@@ -33,12 +33,12 @@ program
 	.option("-e, --extension <path>", "Path to the extension bundle directory")
 	.option("-d, --debug", "Enable debug output (includes detailed debug information)", false)
 	.option("-a, --require-approval", "Require manual approval for actions", false)
-	.option("--provider <provider>", "API provider (anthropic, openrouter, ollama, etc.)")
 	.option(
-		"-m, --model <model>",
-		"Model to use (defaults to the persisted/settings model, then the provider's default model)",
+		"--provider <provider>",
+		"API provider for every mode of this session (anthropic, openrouter, ollama, etc.; defaults to the provider profile of the mode)",
 	)
-	.option("--base-url <url>", "Base URL override for the selected provider")
+	.option("-m, --model <model>", "Model for every mode of this session (defaults to the provider profile's model)")
+	.option("--base-url <url>", "Base URL of the provider for every mode of this session")
 	.option(
 		"--mode <mode>",
 		`Mode to start in (code, architect, ask, debug, etc.; defaults to the settings mode, then ${DEFAULT_FLAGS.mode})`,
@@ -46,7 +46,7 @@ program
 	.option("--terminal-shell <path>", "Absolute path to shell executable for inline terminal commands")
 	.option(
 		"-r, --reasoning-effort <effort>",
-		`Reasoning effort level for every model of this run (${REASONING_EFFORTS.join(", ")}; defaults to the model's reasoningEffort in the settings file's models, then the model's own default for a Claude model on anthropic, vertex or bedrock, then ${DEFAULT_FLAGS.reasoningEffort}, or unspecified for the openai provider)`,
+		`Reasoning effort for every mode of this session (${REASONING_EFFORTS.join(", ")}; defaults to the provider profile's)`,
 	)
 	.option(
 		"--consecutive-mistake-limit <limit>",
@@ -168,7 +168,7 @@ codexAuthCommand
 
 const cloudAuthCommand = authCommand
 	.command("cloud")
-	.description("Manage the Tumble Code Cloud sign-in (set cloudApiUrl in ~/.roo/cli-settings.json first)")
+	.description("Manage the Tumble Code Cloud sign-in (set cloudApiUrl in ~/.roo/settings.json first)")
 
 cloudAuthCommand
 	.command("login")

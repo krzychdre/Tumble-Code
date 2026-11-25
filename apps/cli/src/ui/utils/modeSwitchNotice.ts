@@ -1,6 +1,6 @@
 /**
  * The toast shown when the user switches modes (Shift+Tab, the `!` picker).
- * A mode can run its own model (per-mode entries in cli-settings.json, /model),
+ * A mode can run its own provider profile (bound in VS Code or with /model),
  * so the toast names the model the new mode runs with: the switch changes it
  * along with the mode, and the user should not have to read the footer to
  * notice. Without a known model it names the mode only.

@@ -18,7 +18,7 @@ export interface UseGlobalInputOptions {
 	mode: string
 	sendToExtension: ((msg: WebviewMessage) => void) | null
 	showInfo: (msg: string, duration?: number) => void
-	/** The model a mode runs with (ExtensionHost.getModelForMode), named in the mode-switch toast. */
+	/** The model a mode's profile runs, named in the mode-switch toast; undefined under an override. */
 	getModelForMode?: (mode: string) => string | undefined
 	exit: () => void
 	cleanup: () => Promise<void>

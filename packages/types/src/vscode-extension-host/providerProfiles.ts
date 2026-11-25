@@ -4,14 +4,12 @@
  * messages of the same domain.
  */
 
-import type { ProviderSettings } from "../provider-settings.js"
-
 /** Provider profiles and model lists. */
 export type ProviderProfilesWebviewMessageType =
 	| "requestProviderModels"
 	| "lockApiConfigAcrossModes"
 	| "lockModeApiConfig"
-	| "cliModeProviderSettings"
+	| "cliSessionStart"
 	| "assignCurrentApiConfigToModes"
 	| "toggleApiConfigPin"
 	| "enhancementApiConfigId"
@@ -23,18 +21,7 @@ export type ProviderProfilesWebviewMessageType =
 	| "startOpenRouterSignIn"
 
 /** Provider profile and model list replies. */
-export type ProviderProfilesExtensionMessageType = "listApiConfig" | "providerModels"
-
-/**
- * Provider settings the CLI resolved from ~/.roo/cli-settings.json, sent once
- * at startup. While set, a mode switch applies `modes[mode] ?? base` instead of
- * the provider profile bound to the mode, and nothing is written to the
- * profile store.
- */
-export interface CliModeProviderSettings {
-	base: ProviderSettings
-	modes: Record<string, ProviderSettings>
-}
+export type ProviderProfilesExtensionMessageType = "listApiConfig" | "providerModels" | "cliSessionStarted"
 
 export interface LanguageModelChatSelector {
 	vendor?: string

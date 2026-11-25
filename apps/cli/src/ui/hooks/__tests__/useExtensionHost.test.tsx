@@ -24,13 +24,8 @@ describe("useExtensionHost", () => {
 	it("hands every host option to the extension host, with output disabled", async () => {
 		const options: ExtensionHostOptions = {
 			mode: "architect",
-			reasoningEffort: "high",
 			consecutiveMistakeLimit: 3,
-			provider: "openai",
-			apiKey: "1111",
-			model: "GLM-5.3-Flash-NVFP4",
-			baseUrl: "http://192.168.50.194:11111/v1",
-			modeProviderSettings: { base: { apiProvider: "openai" }, modes: {} },
+			providerOverride: { apiProvider: "openai", openAiModelId: "GLM-5.3-Flash-NVFP4" },
 			workspacePath: "/tmp/ws",
 			extensionPath: "/tmp/ext",
 			nonInteractive: true,
@@ -45,6 +40,7 @@ describe("useExtensionHost", () => {
 				on: vi.fn(),
 				client: { on: vi.fn(), transcript: { attach: vi.fn(() => () => {}) } },
 				activate: vi.fn(async () => {}),
+				startSession: vi.fn(async () => {}),
 				sendToExtension: vi.fn(),
 			}
 			return host as unknown as ExtensionHostInterface
@@ -65,8 +61,6 @@ describe("useExtensionHost", () => {
 describe("useExtensionHost task completion", () => {
 	const options: ExtensionHostOptions = {
 		mode: "code",
-		provider: "openai",
-		model: "m",
 		workspacePath: "/tmp/ws",
 		extensionPath: "/tmp/ext",
 		nonInteractive: false,
@@ -89,6 +83,7 @@ describe("useExtensionHost task completion", () => {
 			on: vi.fn(),
 			client,
 			activate: vi.fn(async () => {}),
+			startSession: vi.fn(async () => {}),
 			sendToExtension: vi.fn(),
 			dispose,
 		}
@@ -150,8 +145,6 @@ describe("useExtensionHost task completion", () => {
 describe("useExtensionHost cloud sign-in", () => {
 	const options: ExtensionHostOptions = {
 		mode: "code",
-		provider: "openai",
-		model: "m",
 		workspacePath: "/tmp/ws",
 		extensionPath: "/tmp/ext",
 		nonInteractive: false,
@@ -167,6 +160,7 @@ describe("useExtensionHost cloud sign-in", () => {
 		const host = Object.assign(new EventEmitter(), {
 			client: Object.assign(new EventEmitter(), { transcript: new TranscriptReader() }),
 			activate: vi.fn(async () => {}),
+			startSession: vi.fn(async () => {}),
 			sendToExtension: vi.fn(),
 			dispose: vi.fn(async () => {}),
 		})
@@ -216,5 +210,67 @@ describe("useExtensionHost cloud sign-in", () => {
 		expect(host.sendToExtension).toHaveBeenCalledWith({ type: "rooCloudSignOut" })
 		expect(messages).toEqual([{ type: "cloudAuthResult", text: "rooCloudSignOut", success: true }])
 		expect(urls).toEqual(["http://cloud.test/x"])
+	})
+})
+
+describe("useExtensionHost session start", () => {
+	beforeEach(() => {
+		useCLIStore.getState().reset()
+	})
+
+	async function mount() {
+		const order: string[] = []
+		const host = Object.assign(new EventEmitter(), {
+			client: Object.assign(new EventEmitter(), { transcript: new TranscriptReader() }),
+			activate: vi.fn(async () => {}),
+			startSession: vi.fn(async () => void order.push("startSession")),
+			runTask: vi.fn(async () => void order.push("runTask")),
+			sendToExtension: vi.fn(),
+			dispose: vi.fn(async () => {}),
+		})
+
+		function Harness() {
+			useExtensionHost({
+				mode: "code",
+				workspacePath: "/tmp/ws",
+				extensionPath: "/tmp/ext",
+				ephemeral: true,
+				debug: false,
+				initialPrompt: "hello",
+				exitOnComplete: false,
+				transcript: sink,
+				createExtensionHost: () => host as unknown as ExtensionHostInterface,
+			})
+			return <Text>harness</Text>
+		}
+
+		render(<Harness />)
+		await pWaitFor(() => host.runTask.mock.calls.length > 0, { timeout: 2000 })
+		return { host, order }
+	}
+
+	it("starts the session before the first task", async () => {
+		const { order } = await mount()
+
+		expect(order).toEqual(["startSession", "runTask"])
+	})
+
+	it("asks for the model list of each dynamic provider the extension runs", async () => {
+		const { host } = await mount()
+		const requests = () =>
+			host.sendToExtension.mock.calls
+				.map(([message]) => message)
+				.filter((message) => message.type === "requestProviderModels")
+				.map((message) => message.modelSourceRequest.provider)
+
+		useCLIStore.getState().setApiConfiguration({ apiProvider: "openrouter" })
+		await vi.waitFor(() => expect(requests()).toEqual(["openrouter"]))
+
+		// anthropic lists its models statically.
+		useCLIStore.getState().setApiConfiguration({ apiProvider: "anthropic" })
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		useCLIStore.getState().setApiConfiguration({ apiProvider: "ollama" })
+
+		await vi.waitFor(() => expect(requests()).toEqual(["openrouter", "ollama"]))
 	})
 })

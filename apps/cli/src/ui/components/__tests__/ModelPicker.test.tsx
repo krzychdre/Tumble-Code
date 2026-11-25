@@ -1,6 +1,6 @@
 import { render } from "ink-testing-library"
 
-import type { CliModelSettings } from "@/types/types.js"
+import type { ProfilesState } from "@/lib/utils/model-command.js"
 
 import { figures } from "../../figures.js"
 import ModelPicker, { type ModelPickerProps } from "../ModelPicker.js"
@@ -21,10 +21,13 @@ const DOWN = "\x1b[B"
 const UP = "\x1b[A"
 const ENTER = "\r"
 
-const MODELS: Record<string, CliModelSettings> = {
-	"GLM-5.3-NVFP4": { reasoningEffort: "max", contextWindow: 262_144 },
-	"Qwen3.8-27B": { contextWindow: 262_144 },
-	"Qwen3.8-4B": { modelSize: "compact" },
+const PROFILES: ProfilesState = {
+	currentApiConfigName: "qwen",
+	listApiConfigMeta: [
+		{ id: "1", name: "glm", apiProvider: "openai", modelId: "GLM-5.3-NVFP4" },
+		{ id: "2", name: "qwen", apiProvider: "openai", modelId: "Qwen3.8-27B" },
+		{ id: "3", name: "claude", apiProvider: "anthropic" },
+	],
 }
 
 function renderPicker(overrides: Partial<ModelPickerProps> = {}) {
@@ -32,9 +35,9 @@ function renderPicker(overrides: Partial<ModelPickerProps> = {}) {
 	const view = render(
 		<ModelPicker
 			mode="code"
-			currentModel="Qwen3.8-27B"
-			models={MODELS}
-			onSelect={(model) => calls.selected.push(model)}
+			profiles={PROFILES}
+			runningProfile="qwen"
+			onSelect={(name) => calls.selected.push(name)}
 			onClose={() => calls.closed++}
 			{...overrides}
 		/>,
@@ -42,51 +45,48 @@ function renderPicker(overrides: Partial<ModelPickerProps> = {}) {
 	return { ...view, calls }
 }
 
-/** The row of `model` in the frame. */
-function rowOf(frame: string, model: string): string {
-	return frame.split("\n").find((row) => row.includes(`${model} `) || row.includes(`${model}│`)) ?? ""
+/** The row of profile `name` in the frame. */
+function rowOf(frame: string, name: string): string {
+	return frame.split("\n").find((row) => row.includes(` ${name} `)) ?? ""
 }
 
 describe("ModelPicker", () => {
-	it("names the mode and shows every model with its details, the current one marked and highlighted", () => {
+	it("names the mode and shows every profile with its provider and model, the running one marked and highlighted", () => {
 		const frame = renderPicker().lastFrame() ?? ""
 
-		expect(frame).toContain("Model for code mode")
-		expect(rowOf(frame, "GLM-5.3-NVFP4")).toContain("GLM-5.3-NVFP4 (reasoning max, 262,144 tokens)")
-		expect(rowOf(frame, "Qwen3.8-4B")).toContain("Qwen3.8-4B (compact)")
+		expect(frame).toContain("Provider profile for code mode")
+		expect(rowOf(frame, "glm")).toContain("glm (openai GLM-5.3-NVFP4)")
+		expect(rowOf(frame, "claude")).toContain("claude (anthropic)")
 
-		const current = rowOf(frame, "Qwen3.8-27B")
-		expect(current).toContain(`❯ ${bullet} Qwen3.8-27B (262,144 tokens)`)
-		expect(rowOf(frame, "GLM-5.3-NVFP4")).not.toContain(bullet)
+		expect(rowOf(frame, "qwen")).toContain(`❯ ${bullet} qwen (openai Qwen3.8-27B)`)
+		expect(rowOf(frame, "glm")).not.toContain(bullet)
 		expect(frame).toContain("enter switch · esc close")
 	})
 
-	it("lists a current model that has no entry", () => {
-		const frame = renderPicker({ currentModel: "gpt-oss-120b" }).lastFrame() ?? ""
-
-		expect(rowOf(frame, "gpt-oss-120b")).toContain(`❯ ${bullet} gpt-oss-120b (no entry in models)`)
+	it("marks none under an override", () => {
+		expect(renderPicker({ runningProfile: undefined }).lastFrame()).not.toContain(bullet)
 	})
 
-	it("moves with the arrows and picks the highlighted model with Enter", async () => {
+	it("moves with the arrows and picks the highlighted profile with Enter", async () => {
 		const { stdin, lastFrame, calls } = renderPicker()
 
 		stdin.write(DOWN)
-		await until(() => expect(rowOf(lastFrame() ?? "", "Qwen3.8-4B")).toContain("❯"))
+		await until(() => expect(rowOf(lastFrame() ?? "", "claude")).toContain("❯"))
 
 		stdin.write(UP)
 		stdin.write(UP)
-		await until(() => expect(rowOf(lastFrame() ?? "", "GLM-5.3-NVFP4")).toContain("❯"))
+		await until(() => expect(rowOf(lastFrame() ?? "", "glm")).toContain("❯"))
 
 		stdin.write(ENTER)
-		await until(() => expect(calls.selected).toEqual(["GLM-5.3-NVFP4"]))
+		await until(() => expect(calls.selected).toEqual(["glm"]))
 		expect(calls.closed).toBe(0)
 	})
 
-	it("hands the current model back on Enter right away; the caller decides that means no change", async () => {
+	it("hands the running profile back on Enter right away; the caller decides that means no change", async () => {
 		const { stdin, calls } = renderPicker()
 
 		stdin.write(ENTER)
-		await until(() => expect(calls.selected).toEqual(["Qwen3.8-27B"]))
+		await until(() => expect(calls.selected).toEqual(["qwen"]))
 	})
 
 	it("closes on Esc without picking", async () => {

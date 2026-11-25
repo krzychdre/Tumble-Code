@@ -110,6 +110,41 @@ export const providerValidationRegistry = {
 	zai: apiKeyValidation("zai"),
 } as const satisfies { [provider in ProviderName]: ProviderValidationStrategy }
 
+/**
+ * The environment variable the CLI reads a provider's API key from when the
+ * profile it runs has none, for a server or CI that keeps keys out of files.
+ * Providers without a single API key have none.
+ */
+export const providerApiKeyEnvVars: Partial<Record<ProviderName, string>> = {
+	anthropic: "ANTHROPIC_API_KEY",
+	deepseek: "DEEPSEEK_API_KEY",
+	gemini: "GOOGLE_API_KEY",
+	litellm: "LITELLM_API_KEY",
+	minimax: "MINIMAX_API_KEY",
+	mistral: "MISTRAL_API_KEY",
+	moonshot: "MOONSHOT_API_KEY",
+	ollama: "OLLAMA_API_KEY",
+	openai: "OPENAI_API_KEY",
+	"openai-native": "OPENAI_API_KEY",
+	openrouter: "OPENROUTER_API_KEY",
+	// The name the Qwen Code CLI reserves for a Token Plan key.
+	"qwen-code": "BAILIAN_TOKEN_PLAN_API_KEY",
+	xai: "XAI_API_KEY",
+	zai: "ZAI_API_KEY",
+}
+
+/** `settings` with its empty API key field filled from the provider's environment variable, when that is set. */
+export function withApiKeyFromEnv(
+	settings: ProviderSettings,
+	env: Readonly<Record<string, string | undefined>>,
+): ProviderSettings {
+	const provider = settings.apiProvider as ProviderName | undefined
+	const field = provider ? providerApiKeyFields[provider] : undefined
+	const variable = provider ? providerApiKeyEnvVars[provider] : undefined
+	const value = variable ? env[variable] : undefined
+	return field && value && !settings[field] ? { ...settings, [field]: value } : settings
+}
+
 const requiredFields = (provider: ProviderName): readonly string[] => {
 	const strategy: ProviderValidationStrategy = providerValidationRegistry[provider]
 	return strategy.kind === "required-fields" ? strategy.fields : []

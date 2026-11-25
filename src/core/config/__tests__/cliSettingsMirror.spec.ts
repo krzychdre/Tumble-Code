@@ -5,11 +5,9 @@ import os from "os"
 import path from "path"
 
 import type { ExtensionContext } from "vscode"
-import type { ProviderProfilesEnvelope } from "@tumble-code/types"
 
 import { buildVscodeSection, startCliSettingsMirror, writeVscodeSection } from "../cliSettingsMirror"
 import type { ContextProxy } from "../ContextProxy"
-import { ProviderSettingsManager } from "../ProviderSettingsManager"
 
 /** A proxy over plain values and secrets that tells its listeners about every set. */
 function proxyOf(values: Record<string, unknown>, secrets: Record<string, string> = {}) {
@@ -31,34 +29,14 @@ function proxyOf(values: Record<string, unknown>, secrets: Record<string, string
 /** An extension context with an empty secret storage: the mirror listens to its changes. */
 function emptyContext() {
 	return {
-		secrets: { get: async () => undefined, onDidChange: () => ({ dispose: () => {} }) },
-		// The profiles moved out of secret storage already.
-		globalState: { get: () => true },
+		secrets: { onDidChange: () => ({ dispose: () => {} }) },
 	} as unknown as ExtensionContext
 }
 
-/** A GLM profile on an OpenAI-compatible server, saved with its API key, bound to architect mode. */
-async function savedGlmProfile(context: ExtensionContext) {
-	const manager = new ProviderSettingsManager(context)
-	const id = await manager.saveConfig("glm", {
-		apiProvider: "openai",
-		openAiBaseUrl: "http://192.168.50.194:11111/v1",
-		openAiModelId: "GLM-5.3-NVFP4",
-		openAiApiKey: "sk-secret-key",
-	})
-	await manager.setModeConfig("architect", id)
-	return manager
-}
-
-const emptyProfiles = {
-	schemaVersion: 2,
-	data: { currentApiConfigName: "default", apiConfigs: {} },
-} as ProviderProfilesEnvelope
-
 describe("buildVscodeSection", () => {
-	it("carries the engine settings the editor has set and leaves out approvals, profiles, terminal and view state", async () => {
+	it("carries the engine settings the editor has set and leaves out approvals, profiles, terminal and view state", () => {
 		const codebaseIndexConfig = { codebaseIndexEnabled: true, codebaseIndexEmbedderProvider: "ollama" }
-		const { settings } = await buildVscodeSection(
+		const section = buildVscodeSection(
 			proxyOf({
 				subtaskContextStopPercent: 75,
 				autoCondenseContextPercent: 80,
@@ -74,19 +52,21 @@ describe("buildVscodeSection", () => {
 				codebaseIndexConfig,
 				codebaseIndexModels: { ollama: {} },
 			}) as unknown as ContextProxy,
-			{ export: async () => emptyProfiles },
 		)
 
-		expect(settings).toEqual({
-			subtaskContextStopPercent: 75,
-			autoCondenseContextPercent: 80,
-			customInstructions: "Answer in Polish.",
-			codebaseIndexConfig,
+		expect(section).toEqual({
+			settings: {
+				subtaskContextStopPercent: 75,
+				autoCondenseContextPercent: 80,
+				customInstructions: "Answer in Polish.",
+				codebaseIndexConfig,
+			},
+			codeIndexSecrets: {},
 		})
 	})
 
-	it("carries the active embedder's key and Qdrant's, and no other secret", async () => {
-		const { codeIndexSecrets } = await buildVscodeSection(
+	it("carries the active embedder's key and Qdrant's, and no other secret", () => {
+		const { codeIndexSecrets } = buildVscodeSection(
 			proxyOf(
 				{ codebaseIndexConfig: { codebaseIndexEmbedderProvider: "openai-compatible" } },
 				{
@@ -96,24 +76,12 @@ describe("buildVscodeSection", () => {
 					openAiApiKey: "model-key",
 				},
 			) as unknown as ContextProxy,
-			{ export: async () => emptyProfiles },
 		)
 
 		expect(codeIndexSecrets).toEqual({
 			codebaseIndexOpenAiCompatibleApiKey: "embedder-key",
 			codeIndexQdrantApiKey: "qdrant-key",
 		})
-	})
-
-	it("carries the provider profiles and their modes without the API keys", async () => {
-		const manager = await savedGlmProfile(emptyContext())
-
-		const { profiles } = await buildVscodeSection(proxyOf({}) as unknown as ContextProxy, manager)
-
-		const glm = profiles.data.apiConfigs.glm
-		expect(glm).toMatchObject({ provider: { providerId: "openai", config: { openAiModelId: "GLM-5.3-NVFP4" } } })
-		expect(profiles.data.modeApiConfigs?.architect).toBe(glm.id)
-		expect(JSON.stringify(profiles)).not.toContain("sk-secret-key")
 	})
 })
 
@@ -123,7 +91,7 @@ describe("writeVscodeSection", () => {
 
 	beforeEach(async () => {
 		dir = await fs.mkdtemp(path.join(os.tmpdir(), "cli-settings-mirror-"))
-		file = path.join(dir, "cli-settings.json")
+		file = path.join(dir, "settings.json")
 	})
 
 	afterEach(async () => {
@@ -133,7 +101,6 @@ describe("writeVscodeSection", () => {
 	const read = async () => JSON.parse(await fs.readFile(file, "utf-8"))
 	const section = (autoCondenseContextPercent: number) => ({
 		settings: { autoCondenseContextPercent },
-		profiles: emptyProfiles,
 		codeIndexSecrets: {},
 	})
 
@@ -158,28 +125,20 @@ describe("writeVscodeSection", () => {
 		expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs)
 	})
 
-	it("writes now and after a settings change, with the profiles saved since", async () => {
-		const context = emptyContext()
+	it("writes now and after a settings change", async () => {
 		const proxy = proxyOf({ subtaskContextStopPercent: 85 })
-		const mirror = startCliSettingsMirror(context, proxy as unknown as ContextProxy, file)
+		const mirror = startCliSettingsMirror(emptyContext(), proxy as unknown as ContextProxy, file)
 
 		try {
 			await vi.waitFor(async () =>
 				expect((await read()).vscode.settings).toEqual({ subtaskContextStopPercent: 85 }),
 			)
 
-			// Another panel's manager saves a profile, as ClineProvider does.
-			await savedGlmProfile(context)
 			proxy.set("subtaskContextStopPercent", 90)
 			await vi.waitFor(
-				async () => {
-					const { vscode } = await read()
-					expect(vscode.settings).toEqual({ subtaskContextStopPercent: 90 })
-					expect(vscode.profiles.data.apiConfigs.glm).toBeDefined()
-				},
+				async () => expect((await read()).vscode.settings).toEqual({ subtaskContextStopPercent: 90 }),
 				{ timeout: 3000 },
 			)
-			expect(await fs.readFile(file, "utf-8")).not.toContain("sk-secret-key")
 		} finally {
 			mirror.dispose()
 		}

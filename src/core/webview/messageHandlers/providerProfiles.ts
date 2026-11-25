@@ -70,15 +70,17 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 		await provider.postStateToWebview()
 	},
 
-	cliModeProviderSettings: async (ctx, message) => {
+	// The CLI waits for the reply: the first task must not start before the session's provider is set.
+	cliSessionStart: async (ctx, message) => {
 		const { provider } = ctx
-		provider.setCliModeProviderSettings(message.cliModeProviderSettings)
-
-		// `bool`: the settings of the current mode changed (the CLI's /model),
-		// so they apply now instead of on the next mode switch.
-		if (message.bool) {
-			await provider.applyCliProviderSettingsToCurrentMode()
+		let error: string | undefined
+		try {
+			await provider.startCliSession(message.text!, message.apiConfiguration)
+		} catch (caught) {
+			error = caught instanceof Error ? caught.message : String(caught)
+			logger.error(`[cliSessionStart] ${error}`)
 		}
+		await provider.postMessageToWebview({ type: "cliSessionStarted", text: error })
 	},
 
 	assignCurrentApiConfigToModes: async (ctx, message) => {

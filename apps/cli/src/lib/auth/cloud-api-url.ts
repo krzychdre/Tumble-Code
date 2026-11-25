@@ -1,7 +1,7 @@
 /**
  * Which Tumble Code Cloud the CLI signs in to and sends telemetry to.
  *
- * `cloudApiUrl` in ~/.roo/cli-settings.json is handed to the extension as the
+ * `cloudApiUrl` in ~/.roo/settings.json is handed to the extension as the
  * `tumble-code.cloudApiUrl` setting before it activates (the extension reads it
  * once, early in `activate()`). Without it the extension falls back to the
  * `TUMBLE_CODE_API_URL` environment variable.

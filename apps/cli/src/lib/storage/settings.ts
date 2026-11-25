@@ -2,12 +2,11 @@ import fs from "fs/promises"
 import path from "path"
 
 import type { CliSettings } from "@/types/index.js"
-import { withLockedJsonTransaction } from "@tumble-code/core"
 
 import { getConfigDir } from "./index.js"
 
 export function getSettingsPath(): string {
-	return path.join(getConfigDir(), "cli-settings.json")
+	return path.join(getConfigDir(), "settings.json")
 }
 
 export async function loadSettings(): Promise<CliSettings> {
@@ -39,32 +38,4 @@ export async function isSettingsFileReadableByOthers(): Promise<boolean> {
 	} catch {
 		return false
 	}
-}
-
-export type CliSettingsUpdate = Omit<Partial<CliSettings>, "provider" | "model" | "baseUrl"> & {
-	provider?: CliSettings["provider"] | null
-	model?: string | null
-	baseUrl?: string | null
-}
-
-export async function saveSettings(settings: CliSettingsUpdate): Promise<void> {
-	const settingsPath = getSettingsPath()
-	// The VS Code extension writes the `vscode` section of this file: read and write under the same lock.
-	await withLockedJsonTransaction(settingsPath, settingsPath, async (writeJson) => {
-		const existing = await loadSettings()
-		const merged = { ...existing, ...settings }
-
-		// An explicit `null` clears the persisted value; `undefined` (or absent)
-		// keeps the existing value so a partial save merges instead of wiping.
-		for (const key of ["provider", "model", "baseUrl"] as const) {
-			if (merged[key] === null) {
-				delete merged[key]
-			}
-		}
-
-		if (JSON.stringify(existing) !== JSON.stringify(merged)) {
-			// The file may hold an API key: only the user may read it.
-			await writeJson(merged, { prettyPrint: true, mode: 0o600 })
-		}
-	})
 }

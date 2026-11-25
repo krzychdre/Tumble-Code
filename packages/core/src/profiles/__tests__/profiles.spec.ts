@@ -1,8 +1,8 @@
-// npx vitest run core/config/__tests__/profilesFile.spec.ts
+// cd packages/core && npx vitest run src/profiles/__tests__/profiles.spec.ts
 
 import { createKnownPersistedProviderProfile, type ProviderProfilesData } from "@tumble-code/types"
 
-import { addMovedProfiles, readProfilesSection, writeProfilesSection, type ProfilesSection } from "../profilesFile"
+import { addMovedProfiles, readProfilesSection, writeProfilesSection, type ProfilesSection } from "../index.js"
 
 const NOTHING_SKIPPED = { list: {}, modes: {} }
 
@@ -65,7 +65,7 @@ describe("profiles section", () => {
 		})
 
 		expect(read.problems).toEqual([])
-		expect(read.data.apiConfigs.local.id).toBe("local")
+		expect(read.data.apiConfigs.local?.id).toBe("local")
 		expect(read.data.modeApiConfigs).toEqual({ code: "local" })
 		expect(read.secrets).toEqual({ local: { openAiApiKey: "sk-local" } })
 	})
@@ -150,7 +150,7 @@ describe("profiles section", () => {
 		})
 
 		expect(Object.keys(merged.data.apiConfigs)).toEqual(["GLM", "Haiku"])
-		expect(merged.data.apiConfigs.GLM.id).toBe("id-glm")
+		expect(merged.data.apiConfigs.GLM?.id).toBe("id-glm")
 		expect(merged.data.currentApiConfigName).toBe("GLM")
 		expect(merged.data.modeApiConfigs).toEqual({ code: "id-glm", debug: "id-haiku" })
 		expect(merged.secrets).toEqual({ "id-haiku": { apiKey: "sk-haiku" } })

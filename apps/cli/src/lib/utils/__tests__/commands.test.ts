@@ -148,7 +148,7 @@ describe("globalCommands", () => {
 				"exportTranscript",
 				"cloudLogin",
 				"cloudLogout",
-				"switchModel",
+				"switchProfile",
 			]
 
 			for (const cmd of GLOBAL_COMMANDS) {

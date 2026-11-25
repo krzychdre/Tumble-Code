@@ -61,5 +61,4 @@ export const allowlist = [
 
 	// CLI settings validation contract: providers a run may start without an
 	// API key; pinned by the CLI provider-types spec.
-	"apps/cli/src/lib/utils/provider-types.ts: keylessProviders",
 ]

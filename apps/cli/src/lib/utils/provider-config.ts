@@ -1,351 +1,131 @@
 /**
- * Resolve the provider connection for a run: provider, model, base URL and API
- * key, from layered sources.
- *
- * Sources, highest precedence last in `layers`:
- *  - `fallback`: the CLI's own extension state (~/.vscode-mock, see
- *    vscode-config.ts); used only where no layer supplies a value.
- *  - `layers`: the settings file (top level, then the mode entry), the
- *    model's own `models` entry when it sets a connection (see
- *    resolveProviderConfigWithModel), then the flags.
- *
- * Provider-bound values (model, baseUrl, apiKey, apiKeyEnv) belong to the
- * provider of the layer they are written in. A layer that names no provider
- * inherits the provider of the layer below it. A value is used only while its
- * layer's provider is the active provider, so a model saved for openrouter is
- * never sent to openai after `--provider openai` (decision A3 of
- * ai_plans/2026-08-04_cli-bare-run-settings-sync.md). The reasoning effort is
- * not part of the connection: it belongs to the model (see
- * resolveReasoningEffort).
- *
- * API key order: a layer's `apiKey`, else its `apiKeyEnv` (both only from
- * layers of the active provider, highest first), then the provider's
- * conventional env var (e.g. OPENAI_API_KEY), then the fallback's key.
- *
- * Base URL order, the same without `apiKeyEnv`: a layer's `baseUrl`, then the
- * provider's base-url env var (e.g. OPENAI_BASE_URL), then the fallback's.
+ * The provider settings a run starts with: a provider profile of
+ * ~/.roo/settings.json, which the CLI shares with the VS Code extension, and
+ * the session override the provider flags make of it.
  */
 
-import {
-	getProviderDefaultModelId,
-	getProviderModelDefinition,
-	openAiModelInfoSaneDefaults,
-	type ProviderSettings,
-} from "@tumble-code/types"
+import { profilesSectionSchema, readProfilesSection, toFlatProfile, type ProfilesSection } from "@tumble-code/core"
+import { openAiModelInfoSaneDefaults, type ProviderSettings } from "@tumble-code/types"
 
-import type { CliModelSettings, ReasoningEffortFlagOptions } from "@/types/types.js"
-import { DEFAULT_FLAGS } from "@/types/constants.js"
+import type { FlagOptions } from "@/types/types.js"
 
 import {
-	getApiKeyFromEnv,
-	getBaseUrlFromEnv,
+	getBaseUrlField,
 	getModelField,
-	getProviderSettings,
+	isAcceptedProvider,
 	isSupportedProvider,
 	resolveProviderIdAlias,
+	supportedProviders,
 	type SupportedProvider,
 } from "./provider-types.js"
 
-export interface ProviderConfigLayer {
-	/** Provider id as written; may be an alias such as "tumble". */
-	provider?: string
-	model?: string
-	baseUrl?: string
-	apiKey?: string
-	/** Name of the environment variable that holds the API key. */
-	apiKeyEnv?: string
+/** A provider profile: its name and its flat settings, keys included. */
+export interface Profile {
+	name: string
+	settings: ProviderSettings
 }
 
-export interface ResolvedProviderConfig {
-	/** The provider id as written, before alias resolution (for error messages). */
-	rawProvider: string
-	/** The provider id after alias resolution (tumble -> openrouter). */
-	provider: SupportedProvider
-	model: string
-	baseUrl?: string
-	apiKey?: string
-	/** Set when the chosen key source is an `apiKeyEnv` whose variable is empty or unset. */
-	missingApiKeyEnv?: string
-	/** The model facts of the VS Code profile whose connection this is (vscode-profiles.ts), under the `models` entry. */
-	profileModelSettings?: CliModelSettings
+export interface Profiles {
+	list: Profile[]
+	/** The name of the profile each bound mode runs, by mode slug. */
+	modes: Record<string, string>
+	/** The name of the profile a mode without its own runs. */
+	current: string
+	/** One line per entry the extension skips too, naming it and what is wrong. */
+	problems: string[]
 }
 
-export interface ResolveProviderConfigInput {
-	fallback?: ProviderConfigLayer
-	layers: (ProviderConfigLayer | undefined)[]
-}
+/** The `profiles` section of the settings file, read as the extension reads it. */
+export function readProfiles(section: ProfilesSection | undefined): Profiles {
+	if (!section) {
+		return { list: [], modes: {}, current: "", problems: [] }
+	}
 
-type ScopedLayer = { layer: ProviderConfigLayer; provider: string | undefined }
-
-function scopeLayers(fallback: ProviderConfigLayer | undefined, layers: ProviderConfigLayer[]): ScopedLayer[] {
-	// Bottom-up: each layer is scoped to its own provider, else the one below.
-	let provider = fallback?.provider !== undefined ? resolveProviderIdAlias(fallback.provider) : undefined
-	return layers.map((layer) => {
-		if (layer.provider !== undefined) {
-			provider = resolveProviderIdAlias(layer.provider)
-		}
-		return { layer, provider }
+	// The file is written by hand too: check the section's shape as the extension does.
+	const { data, secrets, problems } = readProfilesSection(profilesSectionSchema.parse(section))
+	const list = Object.entries(data.apiConfigs).map(([name, profile]) => {
+		const { id: _id, ...settings } = toFlatProfile(profile, secrets[profile.id!])
+		return { name, settings }
 	})
-}
-
-/**
- * The model a provider runs when no layer names one: the CLI's own OpenRouter
- * default, else the provider's default from the shared tables. openai, ollama
- * and lmstudio have no default model ("", the user names one); the run stops
- * with an error for them instead of sending another provider's model id.
- */
-function defaultModelFor(provider: SupportedProvider): string {
-	if (provider === "openrouter") {
-		return DEFAULT_FLAGS.model
-	}
-	return getProviderDefaultModelId(provider)
-}
-
-/**
- * The reasoning effort a model runs with: the --reasoning-effort flag (one
- * level for every model of the run), else the model's own entry in `models`
- * of cli-settings.json, else the provider's default. It is looked up per
- * model, never shared between models, because the levels differ from model to
- * model: a level one model takes (GLM-5.3 and "max") is rejected by another.
- *
- * The default is "unspecified" (nothing is sent) for the openai provider,
- * which talks to any OpenAI-compatible server and knows nothing about its
- * model, the model's own default level for a Claude model (Opus 5.5 runs at
- * "medium", most others at "high"), and "medium" for every other provider.
- */
-export function resolveReasoningEffort(
-	provider: SupportedProvider,
-	modelSettings: CliModelSettings | undefined,
-	flagReasoningEffort?: ReasoningEffortFlagOptions,
-	model?: string,
-): ReasoningEffortFlagOptions {
-	return (
-		flagReasoningEffort ??
-		modelSettings?.reasoningEffort ??
-		claudeDefaultReasoningEffort(provider, model) ??
-		(provider === "openai" ? "unspecified" : DEFAULT_FLAGS.reasoningEffort)
+	const nameOfId = new Map(Object.entries(data.apiConfigs).map(([name, profile]) => [profile.id, name]))
+	const modes = Object.fromEntries(
+		Object.entries(data.modeApiConfigs ?? {}).map(([mode, id]) => [mode, nameOfId.get(id)!]),
 	)
+	return { list, modes, current: data.currentApiConfigName, problems }
 }
 
-const CLAUDE_PROVIDERS: readonly string[] = ["anthropic", "vertex", "bedrock"]
+/** The profile `mode` starts on, as the extension picks it: the mode's own, else the current one. */
+export function startProfile(profiles: Profiles, mode: string): Profile | undefined {
+	const name = profiles.modes[mode] ?? profiles.current
+	return profiles.list.find((profile) => profile.name === name)
+}
 
-/** The default effort a Claude model lists, so the CLI does not pin every Claude model to "medium". */
-function claudeDefaultReasoningEffort(provider: SupportedProvider, model: string | undefined) {
-	if (!model || !CLAUDE_PROVIDERS.includes(provider)) {
+type ProviderFlags = Pick<FlagOptions, "provider" | "model" | "baseUrl" | "reasoningEffort">
+
+/**
+ * The provider settings the flags make of the start profile's, for every mode
+ * of the session, or undefined without provider flags. A flag that names
+ * another provider than the profile's starts from that provider's defaults.
+ * Throws with the message to print when the provider is unknown or has no
+ * base-url field for --base-url.
+ */
+export function buildProviderOverride(
+	flags: ProviderFlags,
+	profile: ProviderSettings | undefined,
+): ProviderSettings | undefined {
+	const { provider: providerFlag, model, baseUrl, reasoningEffort } = flags
+	if ([providerFlag, model, baseUrl, reasoningEffort].every((flag) => flag === undefined)) {
 		return undefined
 	}
-	return getProviderModelDefinition(provider)?.models?.[model]?.reasoningEffort
-}
 
-export function resolveProviderConfig({ fallback, layers }: ResolveProviderConfigInput): ResolvedProviderConfig {
-	const present = layers.filter((layer): layer is ProviderConfigLayer => layer !== undefined)
-	// Highest precedence first from here on.
-	const scoped = scopeLayers(fallback, present).reverse()
+	const named = providerFlag ?? profile?.apiProvider
+	if (!named) {
+		throw new Error("No provider: pass --provider, or create a provider profile in the settings file.")
+	}
+	if (!isAcceptedProvider(named)) {
+		throw new Error(`Invalid provider: ${named}; must be one of: ${supportedProviders.join(", ")}`)
+	}
 
-	const rawProvider =
-		scoped.map((entry) => entry.layer).find((layer) => layer.provider !== undefined)?.provider ??
-		fallback?.provider ??
-		DEFAULT_FLAGS.provider
-	const provider = resolveProviderIdAlias(rawProvider) as SupportedProvider
+	const provider = resolveProviderIdAlias(named) as SupportedProvider
+	const settings: Record<string, unknown> =
+		profile?.apiProvider === provider ? { ...profile } : { apiProvider: provider }
 
-	const own = scoped.filter((entry) => entry.provider === provider).map((entry) => entry.layer)
-	const fallbackIsOwn = fallback?.provider !== undefined && resolveProviderIdAlias(fallback.provider) === provider
-
-	const fromLayers = (key: "model" | "baseUrl"): string | undefined => own.find((layer) => layer[key])?.[key]
-	const fromFallback = (key: "model" | "baseUrl"): string | undefined =>
-		fallbackIsOwn ? fallback?.[key] || undefined : undefined
-
-	const model = fromLayers("model") ?? fromFallback("model") ?? defaultModelFor(provider)
-	const baseUrl = fromLayers("baseUrl") ?? (getBaseUrlFromEnv(provider) || undefined) ?? fromFallback("baseUrl")
-
-	let apiKey: string | undefined
-	let missingApiKeyEnv: string | undefined
-	const keyLayer = own.find((layer) => layer.apiKey || layer.apiKeyEnv)
-	if (keyLayer?.apiKey) {
-		apiKey = keyLayer.apiKey
-	} else if (keyLayer?.apiKeyEnv) {
-		apiKey = process.env[keyLayer.apiKeyEnv] || undefined
-		if (!apiKey) {
-			missingApiKeyEnv = keyLayer.apiKeyEnv
+	if (model) {
+		const modelField = getModelField(provider)
+		// The model info describes the profile's own model.
+		if (provider === "openai" && settings[modelField] !== model) {
+			delete settings.openAiCustomModelInfo
 		}
-	} else {
-		apiKey = getApiKeyFromEnv(provider) || (fallbackIsOwn ? fallback?.apiKey : undefined) || undefined
+		settings[modelField] = model
 	}
 
-	return {
-		rawProvider,
-		provider,
-		model,
-		baseUrl,
-		apiKey,
-		missingApiKeyEnv,
+	if (baseUrl) {
+		const baseUrlField = getBaseUrlField(provider)
+		if (!baseUrlField) {
+			throw new Error(`Provider '${provider}' does not support a base URL`)
+		}
+		settings[baseUrlField] = baseUrl
 	}
-}
 
-/** The provider-connection fields of a settings object, without its other keys. */
-export function pickProviderConfig(source: ProviderConfigLayer): ProviderConfigLayer {
-	const { provider, model, baseUrl, apiKey, apiKeyEnv } = source
-	return { provider, model, baseUrl, apiKey, apiKeyEnv }
-}
-
-/**
- * The connection a `models` entry sets (provider, baseUrl, apiKey,
- * apiKeyEnv) as a layer that names its model, or undefined when the entry
- * sets none of them.
- */
-export function modelConnectionLayer(
-	model: string,
-	entry: CliModelSettings | undefined,
-): ProviderConfigLayer | undefined {
-	const { provider, baseUrl, apiKey, apiKeyEnv } = entry ?? {}
-	if ([provider, baseUrl, apiKey, apiKeyEnv].every((value) => value === undefined)) {
-		return undefined
-	}
-	return { provider, model, baseUrl, apiKey, apiKeyEnv }
-}
-
-/**
- * resolveProviderConfig with the model's own connection: when the resolved
- * model's `models` entry sets a provider, base URL or key, the configuration
- * is resolved again with that entry as a layer between `layers` and `top`
- * (the flags), so the entry overrides the settings file and the flags still
- * override the entry. `model` forces the model id, for /model, whose model
- * must run even where a higher layer names another.
- */
-export function resolveProviderConfigWithModel({
-	fallback,
-	layers,
-	top,
-	models,
-	model,
-}: ResolveProviderConfigInput & {
-	top?: ProviderConfigLayer
-	models: Record<string, CliModelSettings> | undefined
-	model?: string
-}): ResolvedProviderConfig {
-	const resolved = { ...resolveProviderConfig({ fallback, layers: [...layers, top] }), ...(model ? { model } : {}) }
-	const own = modelConnectionLayer(resolved.model, models?.[resolved.model])
-	if (!own) {
-		return resolved
-	}
-	return {
-		...resolveProviderConfig({ fallback, layers: [...layers, own, top] }),
-		...(model ? { model } : {}),
-	}
-}
-
-/**
- * The extension's provider settings for a resolved configuration: the
- * provider's own model/base-url/key fields plus the reasoning switches
- * ("unspecified" leaves reasoning to the model's default, "disabled" turns it
- * off), and for the openai provider the model info that carries the model's
- * context window, its prices, whether it sees images and the configured
- * reasoning effort, plus whether the model's earlier reasoning is sent back to
- * it. Throws like
- * getProviderSettings for a base URL the provider has no field for.
- */
-export function toProviderSettings(
-	config: Pick<ResolvedProviderConfig, "provider" | "model" | "baseUrl" | "apiKey"> & {
-		reasoningEffort?: ReasoningEffortFlagOptions
-		/** The model's entry in `models` of cli-settings.json; only the openai provider has a field for it. */
-		modelSettings?: CliModelSettings
-	},
-): ProviderSettings {
-	const settings = getProviderSettings(
-		config.provider,
-		config.apiKey,
-		config.model,
-		config.baseUrl,
-	) as ProviderSettings
-
-	return applyModelSettings(settings, config.provider, config)
-}
-
-/** Writes the model-dependent fields of toProviderSettings onto `settings`. */
-function applyModelSettings(
-	settings: ProviderSettings,
-	provider: SupportedProvider,
-	config: { reasoningEffort?: ReasoningEffortFlagOptions; modelSettings?: CliModelSettings },
-): ProviderSettings {
-	const effort =
-		config.reasoningEffort === "disabled" || config.reasoningEffort === "unspecified"
-			? undefined
-			: config.reasoningEffort
-	if (config.reasoningEffort === "disabled") {
+	if (reasoningEffort === "disabled") {
 		settings.enableReasoningEffort = false
-	} else if (effort) {
+	} else if (reasoningEffort === "unspecified") {
+		delete settings.enableReasoningEffort
+		delete settings.reasoningEffort
+	} else if (reasoningEffort) {
 		settings.enableReasoningEffort = true
-		settings.reasoningEffort = effort
+		settings.reasoningEffort = reasoningEffort
+		// The openai handler sends an effort only when the model info takes one.
+		if (provider === "openai") {
+			settings.openAiCustomModelInfo = {
+				...(settings.openAiCustomModelInfo ?? openAiModelInfoSaneDefaults),
+				supportsReasoningEffort: true,
+				reasoningEffort,
+			}
+		}
 	}
 
-	// The model size picks the prompt and the tool set with every provider, and
-	// strictTools how the tools are sent. Written always, like the openai fields
-	// below: a compact model must not leave the extension's persisted state
-	// compact for the next model or run.
-	const { modelSize, hideMcp, strictTools } = config.modelSettings ?? {}
-	settings.slimToolset = modelSize === "slim"
-	settings.slimHidesMcp = hideMcp !== false
-	settings.compactProfile = modelSize === "compact"
-	settings.strictTools = strictTools === true
-
-	// How many requests the provider takes for this model at once, the cap on
-	// the subagents that run on it. Written always (undefined clears it), for
-	// the same reason as the model size.
-	settings.maxConcurrentRequests = config.modelSettings?.maxConcurrentRequests
-
-	// The model's temperature, written always (null clears it) for the same reason.
-	settings.modelTemperature = config.modelSettings?.temperature ?? null
-
-	// The openai provider sizes and prices its model from
-	// openAiCustomModelInfo, else from openAiModelInfoSaneDefaults (128,000
-	// tokens, $0, sees images): its model list has ids only. The same model
-	// info decides whether a reasoning effort is sent: without
-	// supportsReasoningEffort or an effort of its own the handler drops
-	// the configured effort, so the effort is written there as well (the
-	// settings UI's reasoning level control also stores it in this model
-	// info). Whether the model sees images is read from it too, by read_file,
-	// by the search for a mode that can look at an image for a text-only one,
-	// and when images are stripped from the history. The fields are always
-	// written, because the startup settings are merged into the extension's
-	// persisted state, where a size, a price, an effort, an image setting, a
-	// preserveReasoning or a trimOldReasoning from an earlier run would
-	// otherwise outlive the entry that set it.
-	if (provider === "openai") {
-		const {
-			contextWindow,
-			inputPrice,
-			outputPrice,
-			cacheReadsPrice,
-			cacheWritesPrice,
-			supportsImages,
-			preserveReasoning,
-			trimOldReasoning,
-		} = config.modelSettings ?? {}
-		const configured = Object.fromEntries(
-			Object.entries({
-				contextWindow,
-				inputPrice,
-				outputPrice,
-				cacheReadsPrice,
-				cacheWritesPrice,
-				supportsImages,
-			}).filter(([, value]) => value !== undefined),
-		)
-
-		settings.openAiCustomModelInfo =
-			Object.keys(configured).length > 0 || effort
-				? {
-						...openAiModelInfoSaneDefaults,
-						...configured,
-						...(effort ? { supportsReasoningEffort: true, reasoningEffort: effort } : {}),
-					}
-				: null
-		settings.openAiPreserveReasoning = preserveReasoning ?? false
-		settings.openAiTrimOldReasoning = trimOldReasoning ?? false
-		settings.openAiHeaders = config.modelSettings?.headers ?? {}
-	}
-
-	return settings
+	return settings as ProviderSettings
 }
 
 /**

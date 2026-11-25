@@ -24,7 +24,7 @@ The same-named VS Code settings take priority over most of the extension variabl
 | `NODE_TLS_REJECT_UNAUTHORIZED`                                                 | `src/utils/networkProxy.ts`                                                                                                                                                           | Temporarily set to `0` while the network proxy is active (global-agent 4.x reads it); the original value is restored afterwards. Do not set globally: it disables TLS verification.                 |
 | `GLOBAL_AGENT_HTTP_PROXY`, `GLOBAL_AGENT_HTTPS_PROXY`, `GLOBAL_AGENT_NO_PROXY` | `src/utils/networkProxy.ts`                                                                                                                                                           | Written from the network-proxy setting when the proxy is enabled; global-agent reads them for outbound HTTP(S). Not meant to be set by hand.                                                        |
 | `CLERK_BASE_URL`                                                               | `packages/cloud/src/config.ts` (`getClerkBaseUrl`)                                                                                                                                    | Auth (Clerk-compatible facade) base URL. Overridden by the `roo-cline.clerkBaseUrl` setting; auto-detects to the API URL for self-hosted when unset.                                                |
-| `TUMBLE_CODE_API_URL`                                                          | `packages/cloud/src/config.ts` (`getTumbleCodeApiUrl`)                                                                                                                                | Cloud API base URL. Overridden by the `roo-cline.cloudApiUrl` setting (the CLI: `cloudApiUrl` in `cli-settings.json`). Defaults to `https://app.tumblecode.dev`.                                    |
+| `TUMBLE_CODE_API_URL`                                                          | `packages/cloud/src/config.ts` (`getTumbleCodeApiUrl`)                                                                                                                                | Cloud API base URL. Overridden by the `roo-cline.cloudApiUrl` setting (the CLI: `cloudApiUrl` in `~/.roo/settings.json`). Defaults to `https://app.tumblecode.dev`.                                 |
 | `TUMBLE_CODE_DISABLE_TELEMETRY`                                                | `packages/cloud/src/TelemetryClient.ts`                                                                                                                                               | `1` makes the cloud telemetry client a no-op regardless of settings.                                                                                                                                |
 | `PKG_NAME`, `PKG_VERSION`, `PKG_OUTPUT_CHANNEL`, `PKG_SHA`                     | `src/shared/package.ts`, `apps/vscode-nightly/esbuild.mjs`                                                                                                                            | Injected at build time by esbuild `define`, never read from a real environment: the package name/version/output channel/git sha baked into the bundle.                                              |
 | `DEBUG`                                                                        | `packages/vscode-shim/src/utils/logger.ts`                                                                                                                                            | Any non-empty value enables the shim's `debug()` log lines (used by the CLI host).                                                                                                                  |
@@ -54,17 +54,15 @@ a string literal. `packages/vscode-shim` still reads two `globalThis` slots by l
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TUMBLE_IMAGES` | `off` draws no images; `kitty`, `iterm` or `sixel` forces that protocol (also inside tmux, which needs passthrough); anything else asks the terminal. |
 
-## CLI provider keys (`apps/cli/src/lib/utils/provider-types.ts`)
+## CLI provider keys (`packages/types/src/provider-validation.ts`)
 
-The CLI reads `<PROVIDER>_API_KEY` and `<PROVIDER>_BASE_URL` from the environment when neither a flag nor the settings
-file (or the mode's override) sets the value; they win over the CLI's own extension state (`getApiKeyFromEnv` /
-`getBaseUrlFromEnv`, called from `resolveProviderConfig` in `provider-config.ts`). Key vars: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (openai and
-openai-native), `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`, `LITELLM_API_KEY`, `DEEPSEEK_API_KEY`, `OLLAMA_API_KEY`
-(optional), `MISTRAL_API_KEY`, `MOONSHOT_API_KEY`, `MINIMAX_API_KEY`, `BAILIAN_TOKEN_PLAN_API_KEY` (qwen-code, the name the
-Qwen Code CLI uses), `XAI_API_KEY`, `ZAI_API_KEY`. Base-URL vars:
-`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `GOOGLE_GEMINI_BASE_URL`, `OPENROUTER_BASE_URL`, `LITELLM_BASE_URL`,
-`DEEPSEEK_BASE_URL`, `OLLAMA_BASE_URL`, `LMSTUDIO_BASE_URL`, `AWS_BEDROCK_ENDPOINT`, `MOONSHOT_BASE_URL`,
-`MINIMAX_BASE_URL`, `BAILIAN_TOKEN_PLAN_BASE_URL` (mistral has none: the extension uses its custom URL only for Codestral models). Keyless providers (codex, lmstudio, bedrock, vertex) resolve
+In the CLI runtime `buildApiHandler` (`src/api/index.ts`) fills the empty API key field of a provider profile from the
+provider's key variable (`providerApiKeyEnvVars`, applied by `withApiKeyFromEnv`); a key in the profile wins, and the
+CLI's start check (`apps/cli/src/commands/cli/run.ts`) applies the same fallback before it reports a missing key. Key
+vars: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (openai and openai-native), `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`,
+`LITELLM_API_KEY`, `DEEPSEEK_API_KEY`, `OLLAMA_API_KEY` (optional), `MISTRAL_API_KEY`, `MOONSHOT_API_KEY`,
+`MINIMAX_API_KEY`, `BAILIAN_TOKEN_PLAN_API_KEY` (qwen-code, the name the Qwen Code CLI uses), `XAI_API_KEY`,
+`ZAI_API_KEY`. Keyless providers (codex, lmstudio, bedrock, vertex) resolve
 credentials through OAuth caches, the AWS SDK or gcloud instead; those SDK chains bring their own standard variables
 (`AWS_*`, `GOOGLE_APPLICATION_CREDENTIALS`, ...), which this page does not duplicate.
 
@@ -159,5 +157,7 @@ What is left of the cloud URL family: `TUMBLE_CODE_API_URL` and `CLERK_BASE_URL`
 The extension's own configuration lives in VS Code settings (`roo-cline.*`) and profiles, not the environment; the
 cloud URLs are the one family where both exist. `src/activate/cloud-urls.ts` pushes the settings into the
 `@tumble-code/cloud` runtime overrides, which win over the env vars: setting → env var → production default. The CLI
-keeps its config in `~/.roo/cli/cli-settings.json` and per-mode overrides; provider API keys may come from the
-environment via the table above when a profile does not carry one.
+keeps its config in `~/.roo/settings.json`, next to the provider profiles it shares with the extension. In the CLI
+runtime `buildApiHandler` (`src/api/index.ts`) fills an empty API key of a profile from the provider's key variable
+(`providerApiKeyEnvVars` in `packages/types/src/provider-validation.ts`), so a server or CI keeps keys out of the
+file; the extension in VS Code reads none of them. The CLI reads no base-URL variables.

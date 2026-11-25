@@ -64,7 +64,6 @@ import type {
 import type {
 	ProviderProfilesWebviewMessageType,
 	ProviderProfilesExtensionMessageType,
-	CliModeProviderSettings,
 } from "./vscode-extension-host/providerProfiles.js"
 import type {
 	MarketplaceWebviewMessageType,
@@ -342,11 +341,6 @@ export interface WebviewMessage {
 	dataUri?: string
 	askResponse?: ClineAskResponse
 	apiConfiguration?: ProviderSettings
-	/**
-	 * For `cliModeProviderSettings`: the CLI's provider settings per mode. With
-	 * `bool: true` the current mode's entry also applies at once (the CLI's /model).
-	 */
-	cliModeProviderSettings?: CliModeProviderSettings
 	images?: string[]
 	bool?: boolean
 	value?: number

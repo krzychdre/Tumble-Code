@@ -1,14 +1,12 @@
 import * as vscode from "vscode"
 
 import {
-	type CliModeProviderSettings,
 	type GlobalState,
 	type HistoryItem,
 	type ModeConfig,
 	type ProviderSettings,
 	type ProviderSettingsEntry,
 	TumbleCodeEventName,
-	readCliRuntimeEnv,
 	TelemetryEventName,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
@@ -47,7 +45,7 @@ export interface ModeProfileBindingHost
 	/** Inherited from ProviderSettingsManagerHostMember; ModeProfileBinding additionally calls these. */
 	readonly providerSettingsManager: Pick<
 		ProviderSettingsManager,
-		"getModeConfigId" | "activateProfile" | "setModeConfig" | "saveConfig"
+		"getModeConfigId" | "activateProfile" | "setModeConfig" | "saveConfig" | "readProfiles"
 	> &
 		ProviderSettingsManagerHostMember["providerSettingsManager"]
 	isApiConfigLockedAcrossModes(): boolean
@@ -72,9 +70,10 @@ export interface ModeProfileBindingHost
  * Where the provider settings of a mode come from, most specific source
  * first:
  *
- * - `cli`: the CLI's per-mode settings file (`modes[mode] ?? base`). While
- *   present it replaces the profile store for mode switches, mode-scoped
- *   subagents and resumed tasks, and wins over the workspace lock.
+ * - `cli`: the CLI's session override (provider flags, or a session that
+ *   persists nothing). While set it replaces the profile store for every
+ *   mode: mode switches, mode-scoped subagents and resumed tasks, and wins
+ *   over the workspace lock.
  * - `locked`: the workspace locks one API profile across modes
  *   (`lockApiConfigAcrossModes`); the current profile stays. A mode locked
  *   to its own profile (`lockedApiConfigModes`) resolves from the store.
@@ -109,7 +108,8 @@ export type StoredModeBinding =
  * plus profile activation and the current task's sticky profile.
  */
 export class ModeProfileBinding {
-	private cliModeProviderSettings?: CliModeProviderSettings
+	/** The CLI's session override: the provider settings of every mode, in memory only. */
+	private cliProviderSettings?: ProviderSettings
 
 	constructor(private readonly host: ModeProfileBindingHost) {}
 
@@ -119,47 +119,33 @@ export class ModeProfileBinding {
 	}
 
 	/**
-	 * Provider settings per mode from the CLI's settings file. While set, mode
-	 * switches, mode-scoped subagents and resumed tasks take their provider
-	 * settings from here (`modes[mode] ?? base`) instead of the profile store.
-	 * The value lives in memory only: the CLI sends it on every start, and the
-	 * profile store is never touched.
+	 * Start a CLI session in `mode`. Without an override the mode runs its
+	 * bound profile, else the current one, as in VS Code, and no binding is
+	 * written. An override (the CLI's provider flags, or a session that
+	 * persists nothing) becomes the provider settings of every mode for the
+	 * rest of the session; sent again (the CLI's /model in such a session), it
+	 * replaces the current task's handler too.
 	 */
-	setCliModeProviderSettings(settings: CliModeProviderSettings | undefined) {
-		this.cliModeProviderSettings = settings
-	}
-
-	/**
-	 * Apply the CLI's provider settings of the current mode now, without a
-	 * mode switch: the CLI's /model changed the model of that mode. The task
-	 * gets a new handler, so its next request goes to the new model (one
-	 * still streaming finishes on the old one). Does nothing without CLI
-	 * settings.
-	 */
-	async applyCliProviderSettingsToCurrentMode() {
-		const { mode } = await this.host.getState()
-		const settings = this.getCliProviderSettingsForMode(mode)
-		if (!settings) {
+	async startCliSession(mode: string, override: ProviderSettings | undefined) {
+		this.cliProviderSettings = override
+		if (override) {
+			await this.host.contextProxy.setProviderSettings(override)
+			this.updateTaskApiHandler(override)
+			await this.host.postStateToWebview()
 			return
 		}
 
-		await this.host.contextProxy.setProviderSettings(settings)
-		this.updateTaskApiHandler(settings)
-		await this.host.postStateToWebview()
-	}
-
-	get hasCliModeProviderSettings(): boolean {
-		return this.cliModeProviderSettings !== undefined
+		const resolution = await this.resolve(mode)
+		const name =
+			resolution.source === "store" && resolution.binding.status === "usable"
+				? resolution.binding.name
+				: (await this.providerSettingsManager.readProfiles()).currentApiConfigName
+		await this.activateProviderProfile({ name }, { persistModeConfig: false, persistTaskHistory: false })
 	}
 
 	/** The mode's profile binding is locked (`lockedApiConfigModes`): nothing rebinds it. */
 	private isModeLocked(mode: string): boolean {
 		return this.host.getGlobalState("lockedApiConfigModes")?.[mode] === true
-	}
-
-	private getCliProviderSettingsForMode(mode: string): ProviderSettings | undefined {
-		const settings = this.cliModeProviderSettings
-		return settings ? (settings.modes[mode] ?? settings.base) : undefined
 	}
 
 	/**
@@ -169,9 +155,8 @@ export class ModeProfileBinding {
 	 * the binding or the profile list is thrown.
 	 */
 	async resolve(mode: string): Promise<ModeProfileResolution> {
-		const cliSettings = this.getCliProviderSettingsForMode(mode)
-		if (cliSettings) {
-			return { source: "cli", apiConfiguration: cliSettings }
+		if (this.cliProviderSettings) {
+			return { source: "cli", apiConfiguration: this.cliProviderSettings }
 		}
 
 		if (this.host.isApiConfigLockedAcrossModes() && !this.isModeLocked(mode)) {
@@ -240,9 +225,7 @@ export class ModeProfileBinding {
 
 		const resolution = await this.resolve(newMode)
 
-		// The CLI resolves provider settings per mode from its own settings
-		// file; they replace the profile store's mode bindings, which the CLI
-		// never configures (every mode may still point at an unrelated profile).
+		// The CLI's session override stands for every mode instead of the mode's profile.
 		if (resolution.source === "cli") {
 			await this.host.contextProxy.setProviderSettings(resolution.apiConfiguration)
 			this.updateTaskApiHandler(resolution.apiConfiguration)
@@ -287,18 +270,13 @@ export class ModeProfileBinding {
 	 * Restore the mode and provider profile a task was saved with, before the
 	 * task is rebuilt from history. The mode falls back to the default mode
 	 * when it no longer exists. The item's own profile (`apiConfigName`) wins
-	 * over the mode's binding. In the CLI (runtime flag or per-mode settings)
-	 * the profile store is left alone and the mode's CLI settings apply.
+	 * over the mode's binding. Under the CLI's session override the profile
+	 * store is left alone and the override applies.
 	 * Failures to read or activate a profile are logged, never thrown.
 	 */
 	async restoreForHistoryItem(historyItem: HistoryItem) {
-		const isCliRuntime = readCliRuntimeEnv(process.env).isCliRuntime
-		// CLI injects runtime provider settings from command flags/env at startup.
-		// Restoring provider profiles from task history can overwrite those
-		// runtime settings with stale/incomplete persisted profiles. The CLI's
-		// per-mode settings replace the profile store the same way, even when
-		// ROO_CLI_RUNTIME is not set.
-		const skipProfileRestoreFromHistory = isCliRuntime || this.hasCliModeProviderSettings
+		// The CLI's session override stands for every mode, so a task's saved profile does not replace it.
+		const skipProfileRestoreFromHistory = this.cliProviderSettings !== undefined
 
 		// If the history item has a saved mode, restore it and its associated API configuration.
 		if (historyItem.mode) {
@@ -323,7 +301,7 @@ export class ModeProfileBinding {
 				const resolution = await this.resolve(historyItem.mode)
 
 				// "locked" keeps the current profile; "cli" cannot occur here
-				// (per-mode settings skip the restore above).
+				// (the override skips the restore above).
 				if (resolution.source === "store") {
 					const { profiles, binding } = resolution
 
@@ -381,15 +359,13 @@ export class ModeProfileBinding {
 			}
 		} else if (historyItem.apiConfigName && skipProfileRestoreFromHistory) {
 			logger.info(
-				`Skipping restore of provider profile '${historyItem.apiConfigName}' for task ${historyItem.id} in CLI runtime.`,
+				`Skipping restore of provider profile '${historyItem.apiConfigName}' for task ${historyItem.id}: the CLI's session override applies.`,
 			)
 		}
 
-		// A task resumed in the CLI (including a parent returning from its
-		// subtask) runs with the provider settings of its own mode.
-		const cliProviderSettings = historyItem.mode ? this.getCliProviderSettingsForMode(historyItem.mode) : undefined
-		if (cliProviderSettings) {
-			await this.host.contextProxy.setProviderSettings(cliProviderSettings)
+		// A task resumed under the CLI's override (including a parent returning from its subtask) runs with it.
+		if (this.cliProviderSettings) {
+			await this.host.contextProxy.setProviderSettings(this.cliProviderSettings)
 		}
 	}
 
@@ -467,7 +443,7 @@ export class ModeProfileBinding {
 
 	/**
 	 * The modes that run on a model which can see images: their own provider
-	 * settings (a CLI per-mode entry or a profile pinned to the mode) resolve
+	 * settings (the CLI's session override or a profile pinned to the mode) resolve
 	 * to a model with `supportsImages`. A mode without its own settings runs
 	 * on the current profile and is not listed; neither is any mode while the
 	 * workspace locks one profile across modes. Read-only (no profile is

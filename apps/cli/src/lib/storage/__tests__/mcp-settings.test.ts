@@ -6,7 +6,7 @@ import { getDefaultMcpSettingsPath, resolveMcpSettingsPath } from "../mcp-settin
 describe("MCP settings path", () => {
 	const rooDir = path.join(os.homedir(), ".roo")
 
-	it("defaults to ~/.roo/mcp.json, next to cli-settings.json", () => {
+	it("defaults to ~/.roo/mcp.json, next to settings.json", () => {
 		expect(getDefaultMcpSettingsPath()).toBe(path.join(rooDir, "mcp.json"))
 		expect(resolveMcpSettingsPath(undefined)).toBe(path.join(rooDir, "mcp.json"))
 	})

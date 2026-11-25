@@ -28,23 +28,23 @@ import {
 	readCliRuntimeEnv,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { withLockedJsonTransaction } from "@tumble-code/core"
-
-import { Mode, modes } from "../../shared/modes"
-import { resolveProviderModel } from "../../api"
-import { logger } from "../../utils/logging"
 import {
 	addMovedProfiles,
 	profilesSectionSchema,
 	readProfilesSection,
-	SETTINGS_PATH,
 	toFlatProfile,
 	toPersistedProfile,
+	withLockedJsonTransaction,
 	writeProfilesSection,
 	type ProfileSecrets,
 	type ReadProfiles,
 	type SkippedEntries,
-} from "./profilesFile"
+} from "@tumble-code/core"
+
+import { Mode, modes } from "../../shared/modes"
+import { resolveProviderModel } from "../../api"
+import { logger } from "../../utils/logging"
+import { SETTINGS_PATH } from "./profilesFile"
 
 export interface SyncCloudProfilesResult {
 	hasChanges: boolean

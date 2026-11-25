@@ -1,7 +1,13 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 
-import { classifyProvider, type ProviderSettings, type ModelInfo } from "@tumble-code/types"
+import {
+	classifyProvider,
+	readCliRuntimeEnv,
+	withApiKeyFromEnv,
+	type ProviderSettings,
+	type ModelInfo,
+} from "@tumble-code/types"
 
 import { ApiStream } from "./transform/stream"
 import { limitModelRequests } from "./model-request-limiter"
@@ -167,10 +173,14 @@ function getExecutableProviderEntry(configuration: ProviderSettings): RuntimePro
 }
 
 export function buildApiHandler(configuration: ProviderSettings): ApiHandler {
-	const { apiProvider: _apiProvider, ...options } = configuration
+	// The CLI runs a profile without a key on the provider's key variable (a server or CI keeps keys out of files).
+	const settings = readCliRuntimeEnv(process.env).isCliRuntime
+		? withApiKeyFromEnv(configuration, process.env)
+		: configuration
+	const { apiProvider: _apiProvider, ...options } = settings
 
-	const handler = getExecutableProviderEntry(configuration).factory(options)
-	limitModelRequests(handler, configuration)
+	const handler = getExecutableProviderEntry(settings).factory(options)
+	limitModelRequests(handler, settings)
 	return handler
 }
 

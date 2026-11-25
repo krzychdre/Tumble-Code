@@ -5,13 +5,19 @@ import { fileURLToPath } from "url"
 import { createElement } from "react"
 
 import { setLogger } from "@tumble-code/vscode-shim"
-import { MAX_PARALLEL_TASKS_MAX_CONCURRENCY, PARALLEL_TASKS_NO_LIMIT } from "@tumble-code/types"
+import {
+	MAX_PARALLEL_TASKS_MAX_CONCURRENCY,
+	PARALLEL_TASKS_NO_LIMIT,
+	SECRET_STATE_KEYS,
+	providerApiKeyEnvVars,
+	withApiKeyFromEnv,
+	type ProviderSettings,
+} from "@tumble-code/types"
 import { debugLog, getDebugLogPath } from "@tumble-code/core/cli"
 
 import {
 	type CliSettings,
 	FlagOptions,
-	isAcceptedProvider,
 	supportedProviders,
 	DEFAULT_FLAGS,
 	MAX_COMMAND_EXECUTION_TIMEOUT_SECONDS,
@@ -23,40 +29,23 @@ import { isValidOutputFormat } from "@/types/json-events.js"
 import { JsonEventEmitter } from "@/agent/json-event-emitter.js"
 
 import {
-	createModelChoiceSaver,
 	getSettingsPath,
 	isSettingsFileReadableByOthers,
 	loadSettings,
 	resolveMcpSettingsPath,
 } from "@/lib/storage/index.js"
+import { cliSettingsMoved } from "@/lib/storage/migrate-cli-settings.js"
 import { cloudApiUrlSetting } from "@/lib/auth/cloud-api-url.js"
 import { applyTimeZoneSetting } from "@/lib/utils/time-zone.js"
 import { readWorkspaceTaskSessions, resolveWorkspaceResumeSessionId } from "@/lib/task-history/index.js"
 import {
 	getApiKeyField,
-	getEnvVarName,
-	getProviderSettings,
+	getModelField,
+	isSupportedProvider,
 	providerRequiresApiKey,
 	providerRequiresModelId,
-} from "@/lib/utils/provider.js"
-import {
-	modelConnectionLayer,
-	pickProviderConfig,
-	resolveProviderConfigWithModel,
-	resolveReasoningEffort,
-	toProviderSettings,
-	type ResolvedProviderConfig,
-} from "@/lib/utils/provider-config.js"
-import {
-	MODEL_SETTINGS_PROVIDER,
-	findModeBindingProblems,
-	findModelSettingsProblems,
-	getConfiguredModelSettings,
-	getEffectiveModeSettings,
-	listSetModelSettings,
-} from "@/lib/utils/model-settings.js"
-import { readVsCodeConfig } from "@/lib/utils/vscode-config.js"
-import { definedOnly, readVscodeProfiles, type VscodeProfiles } from "@/lib/utils/vscode-profiles.js"
+} from "@/lib/utils/provider-types.js"
+import { buildProviderOverride, readProfiles, startProfile } from "@/lib/utils/provider-config.js"
 import { findCodeIndexProblems, resolveCodeIndexSettings } from "@/lib/utils/code-index-settings.js"
 import { validateTerminalShellPath } from "@/lib/utils/shell.js"
 import { getDefaultExtensionPath } from "@/lib/utils/extension.js"
@@ -90,30 +79,28 @@ function parseCommandExecutionTimeout(value: unknown): number | undefined {
 		: undefined
 }
 
-function missingApiKeyEnvMessage(env: string): string {
-	return `apiKeyEnv names ${env}, but that environment variable is empty or unset.`
-}
-
-/** The key to hand the extension: only providers with an API-key field get it. */
-function keyFor(config: ResolvedProviderConfig): string | undefined {
-	return getApiKeyField(config.provider) !== null ? config.apiKey : undefined
-}
+/** A profile to start from, as the settings file holds one, for the error that finds none. */
+const PROFILE_EXAMPLE = `"profiles": { "current": "main", "list": { "main": { "apiProvider": "anthropic", "apiModelId": "claude-sonnet-5" } } }`
 
 /**
- * What is wrong with one resolved provider configuration, as the lines to
- * print (the first becomes the error line), or undefined when it can run.
+ * What stops the session from starting on `settings`, as the lines to print
+ * (the first becomes the error line), or undefined when it can run. `label`
+ * names where the settings came from.
  */
-async function findProviderConfigProblem(
-	config: ResolvedProviderConfig,
+async function findStartProblem(
+	settings: ProviderSettings,
+	label: string,
 	{ ephemeral }: { ephemeral: boolean },
 ): Promise<string[] | undefined> {
-	// The raw (possibly aliased) id must be accepted; the resolved provider is
-	// already the alias target (tumble -> openrouter).
-	if (!isAcceptedProvider(config.rawProvider)) {
-		return [`Invalid provider: ${config.rawProvider}; must be one of: ${supportedProviders.join(", ")}`]
+	const provider = settings.apiProvider
+	if (!provider || !isSupportedProvider(provider)) {
+		return [
+			`${label} runs provider ${provider ?? "(none)"}, which the CLI cannot run; it runs ${supportedProviders.join(", ")}.`,
+			`Bind another profile to the mode in profiles.modes of ${getSettingsPath()}, or pass --provider.`,
+		]
 	}
 
-	if (config.provider === "openai-codex") {
+	if (provider === "openai-codex") {
 		// OAuth credentials live in persistent vscode-shim SecretStorage. An
 		// ephemeral host starts with an empty store, so fail here with an
 		// actionable message instead of a generic provider auth error.
@@ -130,34 +117,23 @@ async function findProviderConfigProblem(
 		}
 	}
 
-	// A base-url is only valid where the provider's settings schema has a
-	// base-url field. Reject early with the provider's name (decision 5).
-	if (config.baseUrl) {
-		try {
-			getProviderSettings(config.provider, undefined, undefined, config.baseUrl)
-		} catch (error) {
-			return [(error as Error).message]
+	// The rule the settings UI validates profiles with. OAuth, local and
+	// SDK-credential providers and Ollama, whose key is optional, run without one.
+	if (providerRequiresApiKey(provider)) {
+		const keyField = getApiKeyField(provider)!
+		if (!(withApiKeyFromEnv(settings, process.env) as Record<string, unknown>)[keyField]) {
+			return [
+				`${label} has no API key for ${provider}.`,
+				`Set ${keyField} in the profile in ${getSettingsPath()}, or set ${providerApiKeyEnvVars[provider]}.`,
+			]
 		}
 	}
 
-	// API-key gate: the rule the settings UI validates profiles with. OAuth,
-	// local and SDK-credential providers (openai-codex, lmstudio, bedrock,
-	// vertex) and Ollama, whose key is optional, run without one.
-	if (providerRequiresApiKey(config.provider) && !config.apiKey) {
-		if (config.missingApiKeyEnv) {
-			return [missingApiKeyEnvMessage(config.missingApiKeyEnv)]
-		}
-
+	// openai, ollama and lmstudio have no default model; the settings UI requires one for them too.
+	if (providerRequiresModelId(provider) && !(settings as Record<string, unknown>)[getModelField(provider)]) {
 		return [
-			`No API key provided. Set apiKey or apiKeyEnv in ${getSettingsPath()}, or set the provider's environment variable.`,
-			`For ${config.provider}, set ${getEnvVarName(config.provider)}`,
+			`${label} names no model for ${provider}. Set ${getModelField(provider)} in the profile, or pass --model.`,
 		]
-	}
-
-	// The provider needs a model named when it has no default model (openai,
-	// ollama, lmstudio); the settings UI requires one for the same providers.
-	if (!config.model && providerRequiresModelId(config.provider)) {
-		return [`No model given for ${config.provider}. Use --model or set model in ${getSettingsPath()}.`]
 	}
 
 	return undefined
@@ -234,142 +210,75 @@ function readPromptAndSession(promptArg: string | undefined, flagOptions: FlagOp
 	return { prompt, requestedSessionId, requestedCreateSessionId, isResumeRequested }
 }
 
-/** cli-settings.json, with its time zone applied and a warning when others can read a key in it. */
+/** The settings file, with its time zone applied. */
 async function loadRunSettings(): Promise<CliSettings> {
 	const settings = await loadSettings()
 	applyTimeZoneSetting(settings, (message) => console.error(`[CLI] Warning: ignoring ${message}`))
-
-	const settingsHoldAKey = [
-		settings,
-		...Object.values(settings.modes ?? {}),
-		...Object.values(settings.models ?? {}),
-	].some((entry) => entry?.apiKey)
-	if (settingsHoldAKey && (await isSettingsFileReadableByOthers())) {
-		console.warn(
-			`[CLI] Warning: ${getSettingsPath()} holds an apiKey and other users can read it. Run: chmod 600 ${getSettingsPath()}`,
-		)
-	}
-
 	return settings
 }
 
 /**
- * The provider configurations of the run: the base one, one per mode entry
- * (none under provider flags), the one the session starts with, and the
- * configuration /model gives a model in a mode.
+ * The provider settings the session starts with and the override it sends,
+ * from the profiles and the provider flags; prints and exits when it cannot
+ * start. Problems with entries of the profiles section are only warned about:
+ * the extension skips those entries too, and the CLI's shim would swallow its
+ * warning.
  */
-function resolveProviders(
-	settings: CliSettings,
-	flagOptions: FlagOptions,
-	vsCodeConfig: ReturnType<typeof readVsCodeConfig>,
-	vscodeProfiles: VscodeProfiles | undefined,
-) {
-	const settingsProviderConfig = pickProviderConfig(settings)
-	const flagProviderConfig = {
-		provider: flagOptions.provider,
-		model: flagOptions.model,
-		baseUrl: flagOptions.baseUrl,
-	}
-	// The VS Code profile of a mode is the bottom layer of its configuration, in
-	// place of the CLI's own extension state, whose key it keeps for the same
-	// provider. The profile's model facts come with it while the run uses its
-	// connection.
-	const resolveOnProfile = (
-		mode: string | undefined,
-		input: Omit<Parameters<typeof resolveProviderConfigWithModel>[0], "fallback">,
-	): ResolvedProviderConfig => {
-		const profile = vscodeProfiles?.forMode(mode)
-		const connection = profile?.connection
-		const fallback = connection
-			? {
-					...connection,
-					apiKey: vsCodeConfig?.provider === connection.provider ? vsCodeConfig?.apiKey : undefined,
-				}
-			: vsCodeConfig
-		const config = resolveProviderConfigWithModel({ ...input, fallback })
-		const sameConnection =
-			config.provider === connection?.provider &&
-			config.model === connection.model &&
-			config.baseUrl === connection.baseUrl
-		return sameConnection ? { ...config, profileModelSettings: profile!.modelSettings } : config
+async function resolveStartProvider(settings: CliSettings, flagOptions: FlagOptions, mode: string) {
+	const profiles = readProfiles(settings.profiles)
+	for (const problem of profiles.problems) {
+		console.error(`[CLI] Warning: ${getSettingsPath()}: skipped ${problem}`)
 	}
 
-	// A model whose `models` entry sets a provider, base URL or key runs on
-	// that connection, under the flags.
-	const baseProviderConfig = resolveOnProfile(undefined, {
-		layers: [settingsProviderConfig],
-		top: flagProviderConfig,
-		models: settings.models,
-	})
-
-	// Per-mode overrides from the settings file (`modes`, and the modes a
-	// `models` entry lists) and the modes VS Code binds to a profile, each
-	// resolved on top of the file's global values. Any provider flag makes
-	// this run use one configuration for every mode, so the overrides are
-	// dropped.
-	const isProviderForcedByFlags = Object.values(flagProviderConfig).some((value) => value !== undefined)
-	const modeEntries = getEffectiveModeSettings(settings)
-	const modeSlugs = new Set([...Object.keys(modeEntries), ...(vscodeProfiles?.boundModes ?? [])])
-	const modeProviderConfigs: Record<string, ResolvedProviderConfig> = isProviderForcedByFlags
-		? {}
-		: Object.fromEntries(
-				[...modeSlugs].map((modeSlug) => [
-					modeSlug,
-					resolveOnProfile(modeSlug, {
-						layers: [settingsProviderConfig, pickProviderConfig(modeEntries[modeSlug]?.settings ?? {})],
-						models: settings.models,
-					}),
-				]),
-			)
-
-	const effectiveMode = flagOptions.mode || settings.mode || DEFAULT_FLAGS.mode
-	// The session starts with the configuration of the mode it starts in.
-	const providerConfig = modeProviderConfigs[effectiveMode] ?? baseProviderConfig
-	// `models` entries follow the model wherever it runs, flags included, and
-	// so does the reasoning effort, which is read from them.
-	const modelSettingsFor = (config: ResolvedProviderConfig) => {
-		const own = getConfiguredModelSettings(settings.models, config.model)
-		return config.profileModelSettings ? { ...config.profileModelSettings, ...definedOnly(own ?? {}) } : own
+	const holdsAKey = profiles.list.some(({ settings }) =>
+		SECRET_STATE_KEYS.some((key) => (settings as Record<string, unknown>)[key]),
+	)
+	if (holdsAKey && (await isSettingsFileReadableByOthers())) {
+		console.warn(
+			`[CLI] Warning: ${getSettingsPath()} holds API keys and other users can read it. Run: chmod 600 ${getSettingsPath()}`,
+		)
 	}
-	const reasoningEffortFor = (config: ResolvedProviderConfig) =>
-		resolveReasoningEffort(config.provider, modelSettingsFor(config), flagOptions.reasoningEffort, config.model)
-	// The configuration /model gives `model` in `mode`: the mode's layers (none
-	// under provider flags) with the model's own connection on top, so a model
-	// without one goes back to the mode's connection even after a model that
-	// had its own. The flags stay on top, without their model.
-	const resolveForModel = (mode: string | undefined, model: string) => {
-		const modeSettings = isProviderForcedByFlags || !mode ? undefined : modeEntries[mode]?.settings
-		return resolveOnProfile(isProviderForcedByFlags ? undefined : mode, {
-			layers: [settingsProviderConfig, ...(modeSettings ? [pickProviderConfig(modeSettings)] : [])],
-			top: { ...flagProviderConfig, model: undefined },
-			models: settings.models,
-			model,
-		})
-	}
-	// The provider settings the extension runs `config` with.
-	const settingsFor = (config: ResolvedProviderConfig) =>
-		toProviderSettings({
-			...config,
-			apiKey: keyFor(config),
-			reasoningEffort: reasoningEffortFor(config),
-			modelSettings: modelSettingsFor(config),
-		})
 
-	return {
-		isProviderForcedByFlags,
-		modeEntries,
-		modeProviderConfigs,
-		baseProviderConfig,
-		effectiveMode,
-		providerConfig,
-		modelSettingsFor,
-		reasoningEffortFor,
-		resolveForModel,
-		settingsFor,
+	if (flagOptions.reasoningEffort !== undefined && !REASONING_EFFORTS.includes(flagOptions.reasoningEffort)) {
+		console.error(
+			`[CLI] Error: Invalid reasoning effort: ${flagOptions.reasoningEffort}, must be one of: ${REASONING_EFFORTS.join(", ")}`,
+		)
+		process.exit(1)
 	}
+
+	const profile = startProfile(profiles, mode)
+	let flagOverride: ProviderSettings | undefined
+	try {
+		flagOverride = buildProviderOverride(flagOptions, profile?.settings)
+	} catch (error) {
+		console.error(`[CLI] Error: ${(error as Error).message}`)
+		process.exit(1)
+	}
+
+	const startProviderSettings = flagOverride ?? profile?.settings
+	if (!startProviderSettings) {
+		console.error(`[CLI] Error: No provider profile for ${mode} mode in ${getSettingsPath()}.`)
+		console.error("[CLI] Create one in the VS Code extension, or add one to the file, for example:")
+		console.error(`[CLI]   ${PROFILE_EXAMPLE}`)
+		console.error("[CLI] Or pass --provider and set the provider's key variable (for example ANTHROPIC_API_KEY).")
+		process.exit(1)
+	}
+
+	const label = flagOverride ? "The provider flags" : `Profile "${profile!.name}" (${mode} mode)`
+	const problem = await findStartProblem(startProviderSettings, label, { ephemeral: flagOptions.ephemeral })
+	if (problem) {
+		const [first, ...rest] = problem
+		console.error(`[CLI] Error: ${first}`)
+		for (const line of rest) {
+			console.error(`[CLI] ${line}`)
+		}
+		process.exit(1)
+	}
+
+	// An --ephemeral run persists nothing; activating a profile would write the settings file.
+	const providerOverride = flagOverride ?? (flagOptions.ephemeral ? startProviderSettings : undefined)
+	return { startProviderSettings, providerOverride }
 }
-
-type RunProviders = ReturnType<typeof resolveProviders>
 
 /** The mistake limit, the command timeout, the subagent cap and the terminal shell, from flags and settings. */
 async function resolveRunLimits(settings: CliSettings, flagOptions: FlagOptions) {
@@ -439,122 +348,6 @@ async function resolveRunLimits(settings: CliSettings, flagOptions: FlagOptions)
 	}
 }
 
-/**
- * Check every configuration this run can switch to, and the settings that
- * shape them; exits with the first error, warns about what is ignored.
- */
-async function checkProviders(settings: CliSettings, flagOptions: FlagOptions, providers: RunProviders) {
-	const { providerConfig, baseProviderConfig, modeProviderConfigs, modeEntries, modelSettingsFor, resolveForModel } =
-		providers
-	const effectiveModel = providerConfig.model
-
-	// Validations: every configuration this run can switch to is checked now,
-	// so a broken mode entry fails at startup instead of on the mode switch.
-	const providerConfigsToCheck: [label: string | undefined, config: ResolvedProviderConfig][] = [
-		[undefined, providerConfig],
-		...(providerConfig === baseProviderConfig
-			? []
-			: [
-					[
-						`global settings in ${getSettingsPath()} (used by modes without their own entry)`,
-						baseProviderConfig,
-					] as [string, ResolvedProviderConfig],
-				]),
-		...Object.entries(modeProviderConfigs)
-			.filter(([, config]) => config !== providerConfig)
-			.map(
-				([modeSlug, config]) =>
-					[
-						`${modeEntries[modeSlug]?.label ?? `the VS Code profile of ${modeSlug} mode`} in ${getSettingsPath()}`,
-						config,
-					] as [string, ResolvedProviderConfig],
-			),
-		// A model with its own connection may only be reached by /model or
-		// --model, so it is checked against the top level as well.
-		...Object.entries(settings.models ?? {})
-			.filter(([model, entry]) => modelConnectionLayer(model, entry) !== undefined)
-			.map(
-				([model]) =>
-					[`models.${model} in ${getSettingsPath()}`, resolveForModel(undefined, model)] as [
-						string,
-						ResolvedProviderConfig,
-					],
-			),
-	]
-
-	if (flagOptions.reasoningEffort !== undefined && !REASONING_EFFORTS.includes(flagOptions.reasoningEffort)) {
-		console.error(
-			`[CLI] Error: Invalid reasoning effort: ${flagOptions.reasoningEffort}, must be one of: ${REASONING_EFFORTS.join(", ")}`,
-		)
-		process.exit(1)
-	}
-
-	// A reasoning effort at the top level or in a mode entry applied to every
-	// model that ran there, and a level one model takes is rejected by another
-	// ("max" for GLM-5.3, not for Qwen). It now lives in the model's entry;
-	// say where to move it instead of silently dropping it.
-	const misplacedReasoningEfforts = [
-		...(settings.reasoningEffort !== undefined ? [["reasoningEffort", effectiveModel] as const] : []),
-		...Object.entries(settings.modes ?? {})
-			.filter(([, modeSettings]) => modeSettings.reasoningEffort !== undefined)
-			.map(
-				([modeSlug]) =>
-					[
-						`modes.${modeSlug}.reasoningEffort`,
-						modeProviderConfigs[modeSlug]?.model ?? effectiveModel,
-					] as const,
-			),
-	]
-	for (const [key, model] of misplacedReasoningEfforts) {
-		console.warn(
-			`[CLI] Warning: ${key} in ${getSettingsPath()} is ignored: the reasoning effort is set per model now. Move it into the model's entry, e.g. "models": { ${JSON.stringify(model || "<model id>")}: { "reasoningEffort": "high" } }.`,
-		)
-	}
-
-	const modelSettingsProblems = [
-		...findModelSettingsProblems(settings.models),
-		...findModeBindingProblems(settings),
-		...findCodeIndexProblems(settings.codeIndex),
-	]
-	if (modelSettingsProblems.length > 0) {
-		for (const problem of modelSettingsProblems) {
-			console.error(`[CLI] Error: ${problem} (in ${getSettingsPath()})`)
-		}
-		process.exit(1)
-	}
-
-	// A context window, a price, supportsImages, preserveReasoning or
-	// trimOldReasoning set for a model that some configuration runs on another
-	// provider reaches nothing there; say so instead of letting the gauge, the
-	// condensing, the cost and the image handling silently keep the provider's
-	// own numbers.
-	const ignoredModelSettingsWarnings = new Set(
-		providerConfigsToCheck
-			.map(([, config]) => [config, listSetModelSettings(modelSettingsFor(config))] as const)
-			.filter(([config, keys]) => config.provider !== MODEL_SETTINGS_PROVIDER && keys.length > 0)
-			.map(
-				([config, keys]) =>
-					`[CLI] Warning: models.${config.model} (${keys.join(", ")}) in ${getSettingsPath()} is ignored with the ${config.provider} provider; only ${MODEL_SETTINGS_PROVIDER} takes per-model settings from the settings file.`,
-			),
-	)
-	for (const warning of ignoredModelSettingsWarnings) {
-		console.warn(warning)
-	}
-
-	for (const [label, config] of providerConfigsToCheck) {
-		const problem = await findProviderConfigProblem(config, { ephemeral: flagOptions.ephemeral })
-
-		if (problem) {
-			const [first, ...rest] = problem
-			console.error(`[CLI] Error: ${label ? `${label}: ` : ""}${first}`)
-			for (const line of rest) {
-				console.error(`[CLI] ${line}`)
-			}
-			process.exit(1)
-		}
-	}
-}
-
 /** Everything a run needs after the flags and the settings have been read and checked. */
 interface RunOptions {
 	flagOptions: FlagOptions
@@ -565,6 +358,8 @@ interface RunOptions {
 	outputFormat: OutputFormat
 	exitOnComplete: boolean
 	extensionHostOptions: ExtensionHostOptions
+	/** What the TUI shows until the extension reports the provider settings it runs. */
+	startProviderSettings: ProviderSettings
 	/** Named in every crash report: the debug log, or how to get one (§4). */
 	crashHintOptions: { debug: boolean; logPath: string }
 }
@@ -583,38 +378,15 @@ async function resolveRunOptions(
 	// The interactive session starts on a clean screen. This runs before any
 	// warning below is printed, so the clear never hides one of them, and
 	// before ink draws its first frame, so writing to stdout directly is safe.
-	if (isTuiEnabled) {
+	// The notice of the move of cli-settings.json (index.ts) stays readable.
+	if (isTuiEnabled && !cliSettingsMoved) {
 		process.stdout.write(CLEAR_SCREEN)
 	}
 
 	const settings = await loadRunSettings()
 
-	// Provider connection: flags > settings file > the CLI's own extension
-	// state (~/.vscode-mock) > defaults, with provider-bound values (model,
-	// base URL, key) used only for the provider they were written for.
-	const vsCodeConfig = readVsCodeConfig()
-
-	// With no provider anywhere (flag, settings file, the CLI's own extension
-	// state) the run starts on the default provider; say how to choose one.
-	const vscodeProfiles = readVscodeProfiles(settings.vscode?.profiles)
-	if (settings.vscode?.profiles !== undefined && !vscodeProfiles) {
-		console.error(
-			`[CLI] Warning: ignoring vscode.profiles in ${getSettingsPath()}: another version of the VS Code extension wrote them`,
-		)
-	}
-	if (
-		isTuiEnabled &&
-		!flagOptions.provider &&
-		!settings.provider &&
-		!vscodeProfiles?.forMode(undefined) &&
-		!vsCodeConfig?.provider
-	) {
-		console.log(
-			`[CLI] No provider configured, using ${DEFAULT_FLAGS.provider}. Set provider and apiKey (or apiKeyEnv) in ${getSettingsPath()}, or pass --provider and set the provider's environment variable.`,
-		)
-	}
-	const providers = resolveProviders(settings, flagOptions, vsCodeConfig, vscodeProfiles)
-	const { providerConfig, reasoningEffortFor, resolveForModel, settingsFor } = providers
+	const mode = flagOptions.mode || settings.mode || DEFAULT_FLAGS.mode
+	const { startProviderSettings, providerOverride } = await resolveStartProvider(settings, flagOptions, mode)
 
 	// Workspace precedence: explicit -w/--workspace wins; bare runs always use
 	// the current working directory. The workspace is intentionally NEVER read
@@ -628,60 +400,35 @@ async function resolveRunOptions(
 	const effectiveRequireApproval = flagOptions.requireApproval || legacyRequireApprovalFromSettings || false
 	const effectiveExitOnComplete = flagOptions.print || flagOptions.oneshot || settings.oneshot || false
 	const limits = await resolveRunLimits(settings, flagOptions)
-	const effectiveReasoningEffort = reasoningEffortFor(providerConfig)
+
+	const codeIndexProblems = findCodeIndexProblems(settings.codeIndex)
+	if (codeIndexProblems.length > 0) {
+		for (const problem of codeIndexProblems) {
+			console.error(`[CLI] Error: ${problem} (in ${getSettingsPath()})`)
+		}
+		process.exit(1)
+	}
 
 	const extensionHostOptions: ExtensionHostOptions = {
-		mode: providers.effectiveMode,
-		reasoningEffort: effectiveReasoningEffort === "unspecified" ? undefined : effectiveReasoningEffort,
+		mode,
 		...limits,
-		provider: providerConfig.provider,
-		model: providerConfig.model,
-		modelSettings: providers.modelSettingsFor(providerConfig),
-		models: settings.models,
+		providerOverride,
 		vscodeSettings: settings.vscode?.settings,
 		workspacePath: effectiveWorkspacePath,
 		extensionPath: path.resolve(flagOptions.extension || getDefaultExtensionPath(__dirname)),
 		mcpSettingsPath: resolveMcpSettingsPath(settings.mcpSettingsPath),
 		cloudApiUrl: cloudApiUrlSetting(settings, (message) => console.error(`[CLI] Warning: ignoring ${message}`)),
-		baseUrl: providerConfig.baseUrl,
 		nonInteractive: !effectiveRequireApproval,
 		exitOnError: flagOptions.exitOnError,
 		ephemeral: flagOptions.ephemeral,
 		debug: flagOptions.debug,
-		resolveModelProviderSettings: (mode, model) => {
-			const config = resolveForModel(mode, model)
-			if (providerRequiresApiKey(config.provider) && !config.apiKey) {
-				throw new Error(
-					config.missingApiKeyEnv
-						? missingApiKeyEnvMessage(config.missingApiKeyEnv)
-						: `${model} runs on ${config.provider}, which needs an API key: set apiKey or apiKeyEnv in its models entry, or ${getEnvVarName(config.provider)}.`,
-				)
-			}
-			return settingsFor(config)
-		},
-		// /model keeps its choice for later sessions, except where this run
-		// ignores the file's mode models or promises to persist nothing.
-		saveModelChoice: createModelChoiceSaver({
-			providerFlags: providers.isProviderForcedByFlags,
-			ephemeral: flagOptions.ephemeral,
-		}),
 	}
-
-	await checkProviders(settings, flagOptions, providers)
 
 	const { codeIndexSettings, warnings: codeIndexWarnings } = resolveCodeIndexSettings(settings)
 	for (const warning of codeIndexWarnings) {
 		console.error(`[CLI] Warning: ${warning} (in ${getSettingsPath()})`)
 	}
 	extensionHostOptions.codeIndexSettings = codeIndexSettings
-
-	extensionHostOptions.apiKey = keyFor(providerConfig)
-	extensionHostOptions.modeProviderSettings = {
-		base: settingsFor(providers.baseProviderConfig),
-		modes: Object.fromEntries(
-			Object.entries(providers.modeProviderConfigs).map(([modeSlug, config]) => [modeSlug, settingsFor(config)]),
-		),
-	}
 
 	if (!fs.existsSync(extensionHostOptions.workspacePath)) {
 		console.error(`[CLI] Error: Workspace path does not exist: ${extensionHostOptions.workspacePath}`)
@@ -746,6 +493,7 @@ async function resolveRunOptions(
 		outputFormat,
 		exitOnComplete: effectiveExitOnComplete,
 		extensionHostOptions,
+		startProviderSettings,
 		crashHintOptions: { debug: flagOptions.debug, logPath: getDebugLogPath() },
 	}
 }
@@ -757,6 +505,7 @@ async function runTui({
 	resolvedResumeSessionId,
 	exitOnComplete,
 	extensionHostOptions,
+	startProviderSettings,
 	crashHintOptions,
 }: RunOptions): Promise<void> {
 	try {
@@ -796,6 +545,7 @@ async function runTui({
 						initialSessionId: resolvedResumeSessionId,
 						exitOnComplete,
 						openResumePicker: flagOptions.resume,
+						startProviderSettings,
 						version: VERSION,
 						createExtensionHost: (opts: ExtensionHostOptions) => new ExtensionHost(opts),
 					}),
@@ -931,6 +681,7 @@ async function runPrint({
 
 	try {
 		await host.activate()
+		await host.startSession()
 
 		if (jsonEmitter) {
 			jsonEmitter.attachToClient(host.client)

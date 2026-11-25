@@ -1,5 +1,5 @@
 /**
- * The code index of a run: the `codeIndex` entry of cli-settings.json over the
+ * The code index of a run: the `codeIndex` entry of the settings file over the
  * `vscode` section's codebaseIndexConfig and codeIndexSecrets, field by field.
  * The extension takes it as the message the VS Code code index settings send
  * (saveCodeIndexSettingsAtomic): it saves it and starts or stops indexing.
@@ -14,8 +14,6 @@ import {
 
 import type { CliCodeIndexSettings, CliSettings } from "@/types/types.js"
 
-import { definedOnly } from "./vscode-profiles.js"
-
 export type CodeIndexSettings = NonNullable<WebviewMessage["codeIndexSettings"]>
 
 const EMBEDDERS = Object.keys(CODEBASE_INDEX_EMBEDDER_SECRET_KEYS) as CodebaseIndexEmbedderProvider[]
@@ -24,6 +22,11 @@ const EMBEDDERS = Object.keys(CODEBASE_INDEX_EMBEDDER_SECRET_KEYS) as CodebaseIn
 const BASE_URL_FIELDS: Partial<Record<CodebaseIndexEmbedderProvider, keyof CodeIndexSettings>> = {
 	"openai-compatible": "codebaseIndexOpenAiCompatibleBaseUrl",
 	ollama: "codebaseIndexEmbedderBaseUrl",
+}
+
+/** The entries of `value` that are set. */
+function definedOnly<T extends object>(value: T): T {
+	return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T
 }
 
 /**

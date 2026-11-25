@@ -22,18 +22,40 @@ sequenceDiagram
   EH->>EH: patch require so "vscode" resolves to the shim
   EH->>X: require(extension.js), then activate(context)
   EH->>EH: wait until ready (10 s limit)
-  EH->>X: updateSettings, cliModeProviderSettings, webviewDidLaunch (in this order)
+  EH->>X: updateSettings, saveCodeIndexSettingsAtomic, webviewDidLaunch (in this order)
+  R->>EH: startSession() (the TUI's useExtensionHost, or runPrint)
+  EH->>X: cliSessionStart { text: mode, apiConfiguration: override or none }
+  X-->>EH: cliSessionStarted { text: error or none }
   R->>R: TUI (Ink) if stdin and stdout are TTYs and --print is not set, else print mode (text, json or stream-json)
 ```
+
+Before any command, `index.ts` moves an old `~/.roo/cli-settings.json` into `~/.roo/settings.json` once
+(`lib/storage/migrate-cli-settings.ts`, under the file's lock) and prints what it moved and dropped.
 
 The runtime contract (six environment variables and two `globalThis` slots) is defined once in
 `packages/types/src/cli-runtime.ts`. See [architecture.md](architecture.md).
 
-`cliModeProviderSettings` is one `ProviderSettings` per mode plus a base, built by `toProviderSettings`
-(`apps/cli/src/lib/utils/provider-config.ts`) from the model each mode runs and that model's `models.<id>` entry in
-`cli-settings.json`. The model-level keys that work with every provider (`reasoningEffort`, `modelSize`,
-`maxConcurrentRequests`) land in every profile that runs the model, so a subagent started in a mode gets the limits
-of that mode's model.
+## Provider profiles
+
+The CLI runs on the provider profiles of `~/.roo/settings.json`, which the extension's `ProviderSettingsManager` reads
+and writes in VS Code and in the shim alike (see [06-persistence.md](06-persistence.md)). `run.ts` reads the
+`profiles` section with `readProfilesSection` from `@tumble-code/core` (`readProfiles` in
+`apps/cli/src/lib/utils/provider-config.ts`), prints the entries it skips (the shim swallows the extension's warning)
+and checks the profile the session starts on: the mode's bound profile, else `current`, after filling an empty key
+from the provider's key variable (`withApiKeyFromEnv`), as `buildApiHandler` does in the CLI runtime.
+
+`startSession` sends `cliSessionStart` and waits for `cliSessionStarted` before the first task, because webview
+messages run concurrently in the shim and a task sent earlier could start on another provider. Without an override
+the extension activates the mode's profile without writing a binding, and from then on mode switches, subtasks and
+resumed tasks take the VS Code path. The provider flags make an override of the start profile
+(`buildProviderOverride`); an `--ephemeral` run sends the start profile itself as the override, because an activation
+writes `profiles.current`. `ModeProfileBinding` keeps the override in memory and applies it to every mode.
+
+`/model` (`ExtensionHost.switchProfile`) sends `loadApiConfiguration`, the profile menu's message, which binds the
+profile to the current mode in the file. In a session with an override it sends `cliSessionStart` again, with the
+chosen profile (key included) as the new override, so the choice lasts for the session only. The TUI lists the
+profiles from the extension's state (`listApiConfigMeta`, `currentApiConfigName`, `modeApiConfigs`), which the
+transcript reducer copies into the store.
 
 ## Message flow
 

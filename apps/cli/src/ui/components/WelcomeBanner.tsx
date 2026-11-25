@@ -8,9 +8,9 @@ export interface WelcomeBannerProps {
 	/** Absolute workspace path — shortened with ~ for the home prefix */
 	workspacePath: string
 	/** Provider id (e.g. "openai") */
-	provider: string
+	provider?: string
 	/** Model id (e.g. "gpt-5") */
-	model: string
+	model?: string
 	/** Active mode slug (e.g. "code") */
 	mode: string
 	/** Reasoning effort, if configured (e.g. "high") */

@@ -1,16 +1,18 @@
 /**
  * The commander option table in index.ts must not register defaults for
- * options that also live in ~/.roo/cli-settings.json. Commander fills a
- * registered default in even when the user passed no flag, so run() could not
- * tell "not given" from "given" and the settings value was shadowed on every
- * run (`mode: "architect"` in the file still started in code, a persisted
- * `reasoningEffort` was always replaced by medium).
+ * options that also live in ~/.roo/settings.json or a provider profile.
+ * Commander fills a registered default in even when the user passed no flag,
+ * so run() could not tell "not given" from "given" and the settings value was
+ * shadowed on every run (`mode: "architect"` in the file still started in
+ * code, a profile's reasoning effort was always replaced).
  */
 
 const mockRun = vi.hoisted(() => vi.fn())
 
 vi.mock("@/commands/cli/run.js", () => ({ run: mockRun }))
 vi.mock("@/lib/utils/react-production.js", () => ({ loadReactProductionBuilds: async () => {} }))
+// index.ts moves ~/.roo/cli-settings.json first; a test must never touch the real ~/.roo.
+vi.mock("@/lib/storage/migrate-cli-settings.js", () => ({ migrateCliSettings: async () => [] }))
 
 async function parseArgs(args: string[]): Promise<Record<string, unknown>> {
 	const originalArgv = process.argv

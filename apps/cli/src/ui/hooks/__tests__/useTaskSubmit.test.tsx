@@ -5,7 +5,7 @@ import path from "path"
 
 import { Text } from "ink"
 import { render } from "ink-testing-library"
-import type { ProviderSettings, WebviewMessage } from "@tumble-code/types"
+import type { WebviewMessage } from "@tumble-code/types"
 
 import {
 	PERMISSIONS_COMMAND_USAGE,
@@ -14,17 +14,16 @@ import {
 	type PermissionMode,
 } from "../../../lib/utils/permissions.js"
 import type { CloudAuthChannel } from "../../../lib/auth/tui-cloud-auth.js"
-import type { ModelChoiceSave } from "../../../lib/storage/mode-model.js"
-import type { ModelSwitch } from "../../../agent/extension-host.js"
-import type { CliModelSettings } from "../../../types/types.js"
+import type { ProfileSwitch } from "../../../agent/extension-host.js"
+import { getSettingsPath } from "../../../lib/storage/index.js"
 import { useCLIStore } from "../../store.js"
 import { useUIStateStore } from "../../stores/uiStateStore.js"
 import { useTaskSubmit, type UseTaskSubmitReturn } from "../useTaskSubmit.js"
 
 /** The host members a test does not look at (the TUI always passes all of them). */
 const idleHost = {
-	switchModel: (): ModelSwitch => {
-		throw new Error("switchModel is not part of this test")
+	switchProfile: (): Promise<ProfileSwitch> => {
+		throw new Error("switchProfile is not part of this test")
 	},
 	cloudAuth: { send: () => {}, onMessage: () => () => {}, onOpenExternal: () => () => {} } satisfies CloudAuthChannel,
 }
@@ -489,9 +488,7 @@ describe("useTaskSubmit /model", () => {
 	let api: UseTaskSubmitReturn
 	let sendToExtension: ReturnType<typeof vi.fn<(message: WebviewMessage) => void>>
 	let runTask: ReturnType<typeof vi.fn<(prompt: string) => Promise<void>>>
-	let switchModel: ReturnType<typeof vi.fn<(mode: string, model: string) => ModelSwitch>>
-	let saved: ModelChoiceSave
-	let configuredModels: Record<string, CliModelSettings>
+	let switchProfile: ReturnType<typeof vi.fn<(mode: string, name: string) => Promise<ProfileSwitch>>>
 
 	function Harness() {
 		api = useTaskSubmit({
@@ -501,34 +498,30 @@ describe("useTaskSubmit /model", () => {
 			resetTranscript: () => {},
 			permissionMode: "ask",
 			onPermissionModeChange: () => {},
-			model: "GLM-5.3-NVFP4",
 			mode: "code",
-			configuredModels,
-			switchModel,
+			runningProfile: "main",
+			switchProfile,
 		})
 		return <Text>harness</Text>
 	}
 
 	const lastMessage = () => useCLIStore.getState().messages.at(-1)?.content
+	const main = { id: "1", name: "main", apiProvider: "anthropic" as const }
+	const savedLine = `code mode now runs profile local (GLM-5.3), saved in ${getSettingsPath()}.`
 
 	beforeEach(() => {
 		useCLIStore.getState().reset()
+		useCLIStore.getState().setProfiles({
+			currentApiConfigName: "main",
+			listApiConfigMeta: [main, { id: "2", name: "local", apiProvider: "openai", modelId: "GLM-5.3" }],
+		})
 		useUIStateStore.setState(useUIStateStore.getInitialState())
 		sendToExtension = vi.fn()
 		runTask = vi.fn(async () => undefined)
-		saved = {
-			outcome: "saved",
-			settingsPath: "/home/someone/.roo/cli-settings.json",
-			key: "models.Qwen3.8-27B.modes",
-		}
-		switchModel = vi.fn((_mode: string, model: string) => ({
-			settings: { apiProvider: "openai", openAiModelId: model } satisfies ProviderSettings,
-			saved: Promise.resolve(saved),
+		switchProfile = vi.fn(async (_mode: string, name: string) => ({
+			profile: { name, settings: { apiProvider: "openai" as const, openAiModelId: "GLM-5.3" } },
+			saved: true,
 		}))
-		configuredModels = {
-			"GLM-5.3-NVFP4": { reasoningEffort: "max", contextWindow: 262_144 },
-			"Qwen3.8-27B": { contextWindow: 262_144 },
-		}
 	})
 
 	describe("typed", () => {
@@ -536,80 +529,57 @@ describe("useTaskSubmit /model", () => {
 			render(<Harness />)
 		})
 
-		it("opens the model list without printing, switching or reaching the model", async () => {
+		it("opens the profile list without printing, switching or reaching the model", async () => {
 			await api.handleSubmit("/model")
 
 			expect(useUIStateStore.getState().showModelPicker).toBe(true)
 			expect(useCLIStore.getState().messages).toEqual([])
-			expect(switchModel).not.toHaveBeenCalled()
+			expect(switchProfile).not.toHaveBeenCalled()
 			expect(sendToExtension).not.toHaveBeenCalled()
 			expect(runTask).not.toHaveBeenCalled()
 		})
 
-		it("switches the model of the current mode, saves it and never sends the command to the model", async () => {
-			await api.handleSubmit("/model Qwen3.8-27B")
+		it.each([
+			[true, savedLine],
+			[false, "Every mode now runs profile local (GLM-5.3) for the rest of this session"],
+		])("switches the profile of the current mode and says where it lives (saved: %s)", async (saved, line) => {
+			switchProfile.mockResolvedValue({
+				profile: { name: "local", settings: { apiProvider: "openai", openAiModelId: "GLM-5.3" } },
+				saved,
+			})
 
-			expect(switchModel).toHaveBeenCalledWith("code", "Qwen3.8-27B")
+			await api.handleSubmit("/model local")
+
+			expect(switchProfile).toHaveBeenCalledWith("code", "local")
 			expect(runTask).not.toHaveBeenCalled()
 			expect(sendToExtension).not.toHaveBeenCalled()
-			expect(useUIStateStore.getState().showModelPicker).toBe(false)
-			expect(lastMessage()).toBe(
-				"code mode now runs Qwen3.8-27B; the next request goes to it. Saved in /home/someone/.roo/cli-settings.json (models.Qwen3.8-27B.modes), so later sessions run it in code mode too.",
-			)
+			expect(lastMessage()).toContain(line)
 		})
 
-		it("says why a switch was not saved", async () => {
-			saved = { outcome: "session-only", reason: "an --ephemeral run saves nothing" }
+		it("does nothing for the profile already running", async () => {
+			await api.handleSubmit("/model main")
 
-			await api.handleSubmit("/model Qwen3.8-27B")
-
-			expect(lastMessage()).toBe(
-				"code mode now runs Qwen3.8-27B for the rest of this session; the next request goes to it. Not saved: an --ephemeral run saves nothing.",
-			)
+			expect(switchProfile).not.toHaveBeenCalled()
+			expect(lastMessage()).toBe("code mode already runs profile main.")
 		})
 
-		it("keeps the switch and names the error when the save fails", async () => {
-			saved = { outcome: "failed", settingsPath: "/x/cli-settings.json", error: "EACCES: permission denied" }
+		it("names the error of a failed switch", async () => {
+			switchProfile.mockRejectedValue(new Error('no profile named "gone"'))
 
-			await api.handleSubmit("/model Qwen3.8-27B")
+			await api.handleSubmit("/model gone")
 
-			expect(switchModel).toHaveBeenCalledOnce()
-			expect(lastMessage()).toBe(
-				"code mode now runs Qwen3.8-27B for the rest of this session; the next request goes to it. Saving it in /x/cli-settings.json failed: EACCES: permission denied",
-			)
-		})
-
-		it("warns that an openai model without an entry runs on the defaults", async () => {
-			await api.handleSubmit("/model some-other-model")
-
-			expect(lastMessage()).toContain("It has no entry in models, so it runs with a 128,000-token window")
-		})
-
-		it("does nothing for the model already running", async () => {
-			await api.handleSubmit("/model GLM-5.3-NVFP4")
-
-			expect(switchModel).not.toHaveBeenCalled()
-			expect(lastMessage()).toBe("code mode already runs GLM-5.3-NVFP4.")
+			expect(lastMessage()).toBe('Could not switch the profile: no profile named "gone"')
 		})
 	})
 
-	describe("with nothing to pick besides the current model", () => {
-		it.each([
-			["no models", {}],
-			["only the current model", { "GLM-5.3-NVFP4": { reasoningEffort: "max" as const } }],
-		])("prints the text list instead of opening an empty choice (%s)", async (_name, models) => {
-			configuredModels = models
-			render(<Harness />)
+	it("prints the list instead of opening a choice of only the running profile", async () => {
+		useCLIStore.getState().setProfiles({ currentApiConfigName: "main", listApiConfigMeta: [main] })
+		render(<Harness />)
 
-			await api.handleSubmit("/model")
+		await api.handleSubmit("/model")
 
-			expect(useUIStateStore.getState().showModelPicker).toBe(false)
-			expect(switchModel).not.toHaveBeenCalled()
-			const [message] = useCLIStore.getState().messages
-			expect(message?.role).toBe("system")
-			expect(message?.content).toContain("Model in code mode: GLM-5.3-NVFP4")
-			expect(message?.content).toContain("/model <id> runs another model in this mode")
-		})
+		expect(useUIStateStore.getState().showModelPicker).toBe(false)
+		expect(lastMessage()).toContain("code mode runs profile main (anthropic), the only one in")
 	})
 
 	describe("picked from the list", () => {
@@ -618,44 +588,20 @@ describe("useTaskSubmit /model", () => {
 			useUIStateStore.getState().setShowModelPicker(true)
 		})
 
-		it("switches and saves exactly like the typed command, with the same confirmation, and closes the list", async () => {
-			api.pickModel("Qwen3.8-27B")
+		it("switches exactly like the typed command, with the same confirmation, and closes the list", async () => {
+			api.pickProfile("local")
 			expect(useUIStateStore.getState().showModelPicker).toBe(false)
-			await vi.waitFor(() => expect(useCLIStore.getState().messages).toHaveLength(1))
-			const picked = lastMessage()
+			await vi.waitFor(() => expect(lastMessage()).toBe(savedLine))
 
-			await api.handleSubmit("/model Qwen3.8-27B")
-			const typed = lastMessage()
-
-			expect(switchModel.mock.calls).toEqual([
-				["code", "Qwen3.8-27B"],
-				["code", "Qwen3.8-27B"],
-			])
-			expect(picked).toBe(typed)
-			expect(picked).toContain("Saved in /home/someone/.roo/cli-settings.json")
-			expect(sendToExtension).not.toHaveBeenCalled()
-			expect(runTask).not.toHaveBeenCalled()
+			expect(switchProfile).toHaveBeenCalledWith("code", "local")
 		})
 
-		it("closes with nothing changed and nothing printed on the model already running", () => {
-			api.pickModel("GLM-5.3-NVFP4")
+		it("closes with nothing changed and nothing printed on the profile already running", () => {
+			api.pickProfile("main")
 
 			expect(useUIStateStore.getState().showModelPicker).toBe(false)
-			expect(switchModel).not.toHaveBeenCalled()
+			expect(switchProfile).not.toHaveBeenCalled()
 			expect(useCLIStore.getState().messages).toEqual([])
-		})
-
-		it("reports a failed switch the way the typed command does", async () => {
-			switchModel.mockImplementation(() => {
-				throw new Error("ANTHROPIC_API_KEY is not set")
-			})
-
-			api.pickModel("Qwen3.8-27B")
-
-			expect(useUIStateStore.getState().showModelPicker).toBe(false)
-			await vi.waitFor(() =>
-				expect(lastMessage()).toBe("Could not switch the model: ANTHROPIC_API_KEY is not set"),
-			)
 		})
 	})
 })

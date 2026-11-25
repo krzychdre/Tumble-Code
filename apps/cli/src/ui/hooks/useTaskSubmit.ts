@@ -8,10 +8,15 @@ import { suggestionModeToSwitch, type UsableSuggestion, type WebviewMessage } fr
 import { getGlobalCommand, type GlobalCommandAction } from "../../lib/utils/commands.js"
 import { getPermissionSettings, resolvePermissionArgument, type PermissionMode } from "../../lib/utils/permissions.js"
 import { TuiCloudAuth, type CloudAuthChannel } from "../../lib/auth/tui-cloud-auth.js"
-import { buildModelRows, formatModelList, formatModelSwitched, hasOtherModel } from "../../lib/utils/model-command.js"
+import {
+	buildProfileRows,
+	formatProfileList,
+	formatProfileSwitched,
+	hasOtherProfile,
+} from "../../lib/utils/model-command.js"
 import { getSettingsPath } from "../../lib/storage/index.js"
-import type { CliModelSettings } from "../../types/types.js"
-import type { ModelSwitch } from "../../agent/extension-host.js"
+import { summarizeProviderSettings } from "../../lib/utils/provider-config.js"
+import type { ProfileSwitch } from "../../agent/extension-host.js"
 
 import { useCLIStore } from "../store.js"
 import { useUIStateStore } from "../stores/uiStateStore.js"
@@ -33,14 +38,14 @@ export interface UseTaskSubmitOptions {
 	onPermissionModeChange: (mode: PermissionMode) => void
 	/** Where /export writes (a relative /export path is taken from here). Default: the process cwd. */
 	workspacePath?: string
-	/** The model now running: named in the /export heading and by /model. */
+	/** The model now running: named in the /export heading. */
 	model?: string
-	/** The mode now active, whose model /model changes. */
+	/** The mode now active, whose profile /model changes. */
 	mode?: string
-	/** `models` of cli-settings.json, listed by /model. */
-	configuredModels?: Record<string, CliModelSettings>
-	/** Runs another model in a mode and saves the choice (ExtensionHost.switchModel). */
-	switchModel: (mode: string, model: string) => ModelSwitch
+	/** The profile the session runs now; undefined under an override (provider flags, --ephemeral). */
+	runningProfile?: string
+	/** Runs another profile in a mode (ExtensionHost.switchProfile). */
+	switchProfile: (mode: string, name: string) => Promise<ProfileSwitch>
 	/** The running extension for /login and /logout. */
 	cloudAuth: CloudAuthChannel
 }
@@ -54,8 +59,8 @@ export interface UseTaskSubmitReturn {
 	handleSuggestion: (suggestion: UsableSuggestion, manual: boolean) => void
 	handleApprove: () => void
 	handleReject: () => void
-	/** Enter in the /model list: switches like /model <id>, or just closes on the current model. */
-	pickModel: (model: string) => void
+	/** Enter in the /model list: switches like /model <name>, or just closes on the current profile. */
+	pickProfile: (name: string) => void
 }
 
 /**
@@ -77,14 +82,15 @@ export function useTaskSubmit({
 	workspacePath,
 	model,
 	mode,
-	configuredModels,
-	switchModel,
+	runningProfile,
+	switchProfile,
 	cloudAuth,
 }: UseTaskSubmitOptions): UseTaskSubmitReturn {
 	const {
 		pendingAsk,
 		hasStartedTask,
 		isComplete,
+		profiles,
 		addMessage,
 		setPendingAsk,
 		setHasStartedTask,
@@ -200,71 +206,61 @@ export function useTaskSubmit({
 	)
 
 	/**
-	 * /model <id> and Enter in the /model list both switch through here, so
+	 * /model <name> and Enter in the /model list both switch through here, so
 	 * whatever a switch does, and the line that confirms it, is the same for
 	 * the typed command and the list.
 	 */
-	const switchToModel = useCallback(
-		async (requested: string) => {
+	const switchToProfile = useCallback(
+		async (name: string) => {
 			const activeMode = mode ?? "code"
-			let content: string
-
-			if (requested === model) {
-				content = `${activeMode} mode already runs ${requested}.`
-			} else {
-				try {
-					// In effect from here on; the line waits for the save only.
-					const { settings, saved } = switchModel(activeMode, requested)
-					content = formatModelSwitched({
-						mode: activeMode,
-						model: requested,
-						settings,
-						hasEntry: configuredModels?.[requested] !== undefined,
-						saved: await saved,
-					})
-				} catch (error) {
-					content = `Could not switch the model: ${error instanceof Error ? error.message : String(error)}`
-				}
+			if (name === runningProfile) {
+				note(`${activeMode} mode already runs profile ${name}.`)
+				return
 			}
 
-			note(content)
-		},
-		[mode, model, switchModel, configuredModels, note],
-	)
-
-	/** Enter in the /model list; on the model already running it only closes the list. */
-	const pickModel = useCallback(
-		(requested: string) => {
-			useUIStateStore.getState().setShowModelPicker(false)
-
-			if (requested !== model) {
-				void switchToModel(requested)
-			}
-		},
-		[model, switchToModel],
-	)
-
-	/** /model: switch to the named model, or open the list, or print it when there is nothing to pick. */
-	const runModelCommand = useCallback(
-		async (requested: string) => {
-			if (requested) {
-				await switchToModel(requested)
-			} else if (hasOtherModel(buildModelRows(model, configuredModels))) {
-				useUIStateStore.getState().setShowModelPicker(true)
-			} else {
-				// Nothing to pick besides the model already running: the
-				// printed list says how to add entries.
+			try {
+				const { profile, saved } = await switchProfile(activeMode, name)
 				note(
-					formatModelList({
-						mode: mode ?? "code",
-						currentModel: model,
-						models: configuredModels,
+					formatProfileSwitched({
+						mode: activeMode,
+						name,
+						model: summarizeProviderSettings(profile.settings)?.model,
+						saved,
 						settingsPath: getSettingsPath(),
 					}),
 				)
+			} catch (error) {
+				note(`Could not switch the profile: ${error instanceof Error ? error.message : String(error)}`)
 			}
 		},
-		[switchToModel, model, configuredModels, mode, note],
+		[mode, runningProfile, switchProfile, note],
+	)
+
+	/** Enter in the /model list; on the profile already running it only closes the list. */
+	const pickProfile = useCallback(
+		(name: string) => {
+			useUIStateStore.getState().setShowModelPicker(false)
+
+			if (name !== runningProfile) {
+				void switchToProfile(name)
+			}
+		},
+		[runningProfile, switchToProfile],
+	)
+
+	/** /model: switch to the named profile, or open the list, or print it when there is nothing to pick. */
+	const runModelCommand = useCallback(
+		async (requested: string) => {
+			const rows = buildProfileRows(profiles, runningProfile)
+			if (requested) {
+				await switchToProfile(requested)
+			} else if (hasOtherProfile(rows)) {
+				useUIStateStore.getState().setShowModelPicker(true)
+			} else {
+				note(formatProfileList({ mode: mode ?? "code", rows, settingsPath: getSettingsPath() }))
+			}
+		},
+		[switchToProfile, profiles, runningProfile, mode, note],
 	)
 
 	/** /permissions [mode]: show the options, or switch the approval mode for this session. */
@@ -312,7 +308,7 @@ export function useTaskSubmit({
 			cloudLogout: (argument) => runCloudAuth("cloudLogout", argument),
 			// The # trigger is the resume picker; App types it into the prompt.
 			openResumePicker: () => useUIStateStore.getState().requestInput("#"),
-			switchModel: runModelCommand,
+			switchProfile: runModelCommand,
 			openMcpPanel: () => useUIStateStore.getState().setShowMcpPanel(true),
 			setPermissions,
 		}),
@@ -434,6 +430,6 @@ export function useTaskSubmit({
 		handleSuggestion,
 		handleApprove,
 		handleReject,
-		pickModel,
+		pickProfile,
 	}
 }

@@ -6,13 +6,11 @@ import pWaitFor from "p-wait-for"
 
 import type { TaskSessionEntry } from "@tumble-code/core/cli"
 import type { Command, WebviewMessage } from "@tumble-code/types"
-import { getProviderDefaultModelId } from "@tumble-code/types"
 
 import { ExtensionHost, type ExtensionHostOptions } from "@/agent/index.js"
 import { readWorkspaceTaskSessions } from "@/lib/task-history/index.js"
 import { loadSettings, resolveMcpSettingsPath } from "@/lib/storage/index.js"
 import { getDefaultExtensionPath } from "@/lib/utils/extension.js"
-import { getApiKeyFromEnv } from "@/lib/utils/provider.js"
 import { isRecord } from "@/lib/utils/guards.js"
 import { formatLocalIso } from "@/lib/utils/time-zone.js"
 
@@ -100,17 +98,13 @@ function outputSessionsText(sessions: SessionLike[]): void {
 async function createListHost(options: BaseListOptions, hostOptions: ListHostOptions): Promise<ExtensionHost> {
 	const workspacePath = resolveWorkspacePath(options.workspace)
 	const extensionPath = resolveExtensionPath(options.extension)
-	const apiKey = getApiKeyFromEnv("anthropic")
 	// The same global MCP file as a run uses. A settings file that does not
 	// parse must not break a listing, so it falls back to the default file.
 	const { mcpSettingsPath } = await loadSettings().catch(() => ({ mcpSettingsPath: undefined }))
 
+	// No session starts: a listing runs no model.
 	const extensionHostOptions: ExtensionHostOptions = {
 		mode: "code",
-		reasoningEffort: undefined,
-		provider: "anthropic",
-		model: getProviderDefaultModelId("anthropic"),
-		apiKey,
 		workspacePath,
 		extensionPath,
 		mcpSettingsPath: resolveMcpSettingsPath(mcpSettingsPath),

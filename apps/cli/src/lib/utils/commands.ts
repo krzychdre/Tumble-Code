@@ -20,7 +20,7 @@ export type GlobalCommandAction =
 	| "exportTranscript"
 	| "cloudLogin"
 	| "cloudLogout"
-	| "switchModel"
+	| "switchProfile"
 
 /**
  * Definition of a CLI global command
@@ -76,7 +76,7 @@ export const GLOBAL_COMMANDS: GlobalCommand[] = [
 	},
 	{
 		name: "login",
-		description: "Sign in to Tumble Code Cloud in the browser (needs cloudApiUrl in ~/.roo/cli-settings.json)",
+		description: "Sign in to Tumble Code Cloud in the browser (needs cloudApiUrl in ~/.roo/settings.json)",
 		argumentHint: "[callback-url]",
 		action: "cloudLogin",
 	},
@@ -88,9 +88,9 @@ export const GLOBAL_COMMANDS: GlobalCommand[] = [
 	{
 		name: "model",
 		description:
-			"Pick the model of this mode from ~/.roo/cli-settings.json and save it there; /model <id> runs <id> in this mode",
-		argumentHint: "[model id]",
-		action: "switchModel",
+			"Pick the provider profile of this mode from ~/.roo/settings.json; /model <name> runs profile <name> in this mode",
+		argumentHint: "[profile name]",
+		action: "switchProfile",
 	},
 	{
 		name: "mcp",

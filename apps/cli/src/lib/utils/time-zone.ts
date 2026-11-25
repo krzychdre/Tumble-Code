@@ -4,7 +4,7 @@
  * Node takes its zone from TZ, else /etc/localtime. A container or sandbox
  * without either silently runs in UTC, and the extension core (which runs in
  * this process) then tells the model the user is in UTC. `timeZone` in
- * ~/.roo/cli-settings.json fixes that: it is written to process.env.TZ, which
+ * ~/.roo/settings.json fixes that: it is written to process.env.TZ, which
  * Node applies at once to Date and Intl, and child processes inherit it. Like
  * `cloudApiUrl`, the settings file wins over the environment.
  */
