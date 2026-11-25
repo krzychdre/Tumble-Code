@@ -21,10 +21,16 @@ const LEGACY_SECRETS_KEY = "roo_cline_config_provider_profile_secrets_v2"
 
 /** VS Code's secret storage, where the profiles lived before the settings file. */
 const legacySecrets = new Map<string, string>()
+/** VS Code's global state, which records that the profiles moved. */
+const globalState = new Map<string, unknown>()
 const mockContext = {
 	secrets: {
 		get: async (key: string) => legacySecrets.get(key),
 		delete: async (key: string) => void legacySecrets.delete(key),
+	},
+	globalState: {
+		get: (key: string) => globalState.get(key),
+		update: async (key: string, value: unknown) => void globalState.set(key, value),
 	},
 } as unknown as ExtensionContext
 
@@ -40,6 +46,7 @@ describe("ProviderSettingsManager", () => {
 	beforeEach(async () => {
 		vi.clearAllMocks()
 		legacySecrets.clear()
+		globalState.clear()
 		providerSettingsManager = new ProviderSettingsManager(mockContext)
 		await providerSettingsManager.initialize()
 	})
@@ -781,7 +788,9 @@ describe("ProviderSettingsManager", () => {
 			},
 		}
 
+		/** A machine whose profiles are still in the secret storage. */
 		const seedLegacy = (envelope: unknown = legacyEnvelope) => {
+			globalState.clear()
 			legacySecrets.set(LEGACY_PROFILES_KEY, JSON.stringify(envelope))
 			legacySecrets.set(LEGACY_SECRETS_KEY, JSON.stringify({ "a-id": { apiKey: "a-key" } }))
 		}
@@ -836,6 +845,27 @@ describe("ProviderSettingsManager", () => {
 
 			expect((await manager.listConfig()).map(({ name }) => name)).toEqual(["default"])
 			expect(fs.existsSync(SETTINGS_PATH)).toBe(false)
+		})
+
+		it("adds the moved profiles to the ones the file has already, once per machine", async () => {
+			seedLegacy()
+			seedProfiles({ current: "cli", list: { cli: { apiProvider: "openai", openAiModelId: "m", id: "cli" } } })
+
+			await new ProviderSettingsManager(mockContext).initialize()
+
+			expect(writtenProfiles()).toEqual({
+				current: "cli",
+				modes: { code: "a" },
+				list: {
+					cli: { apiProvider: "openai", openAiModelId: "m", id: "cli" },
+					a: { id: "a-id", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6", apiKey: "a-key" },
+				},
+			})
+
+			const manager = new ProviderSettingsManager(mockContext)
+			await manager.deleteConfig("a")
+			await new ProviderSettingsManager(mockContext).initialize()
+			expect(Object.keys(writtenProfiles().list)).toEqual(["cli"])
 		})
 
 		it("resetAllConfigs removes the profiles section and the legacy entries, so nothing moves back", async () => {

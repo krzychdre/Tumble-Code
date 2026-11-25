@@ -115,7 +115,11 @@ describe("importExport", () => {
 		if (!TelemetryService.hasInstance()) {
 			TelemetryService.createInstance([])
 		}
-		const context = { secrets: { get: async () => undefined } } as unknown as vscode.ExtensionContext
+		const context = {
+			secrets: { get: async () => undefined },
+			// The profiles moved out of secret storage already.
+			globalState: { get: () => true },
+		} as unknown as vscode.ExtensionContext
 		providerSettingsManager = new ProviderSettingsManager(context)
 		contextProxy = {
 			setValues: vi.fn(),

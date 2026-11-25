@@ -32,6 +32,8 @@ function proxyOf(values: Record<string, unknown>, secrets: Record<string, string
 function emptyContext() {
 	return {
 		secrets: { get: async () => undefined, onDidChange: () => ({ dispose: () => {} }) },
+		// The profiles moved out of secret storage already.
+		globalState: { get: () => true },
 	} as unknown as ExtensionContext
 }
 

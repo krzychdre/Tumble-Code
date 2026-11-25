@@ -40,9 +40,10 @@ profile is written flat, with the fields the settings view edits and its API key
 names its profile by name. Every manager operation reads the file and writes it once at its end under a
 cross-process lock (`withLockedJsonTransaction`), so VS Code windows and CLI runs never overwrite each other's
 change. A profile with a key this version does not know, or a mode bound to a missing profile, is skipped with a
-warning and written back as it was. The first read without a `profiles` section moves the profiles from VS Code's
-SecretStorage, where earlier versions kept them, and leaves the old entries there: under Remote-SSH the laptop and
-the remote host share that storage and each moves it into its own file.
+warning and written back as it was. Once per machine (a flag in VS Code's `globalState`), the profiles VS Code
+kept in SecretStorage in earlier versions are added to the file, next to any it holds already (the CLI may have made
+one); a name or id the file has wins. The old entries stay in SecretStorage: under Remote-SSH the laptop and the
+remote host share that storage and each moves it into its own file.
 
 The keys and schemas of every setting are in `packages/types/src/global-settings.ts` and
 `provider-settings.ts`; defaults for unset values are in `packages/types/src/settings-defaults.ts`

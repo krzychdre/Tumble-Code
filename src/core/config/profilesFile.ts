@@ -205,3 +205,38 @@ export function writeProfilesSection(
 		...(data.cloudProfileIds ? { cloudProfileIds: data.cloudProfileIds } : {}),
 	}
 }
+
+/**
+ * The file's profiles with those moved from VS Code's secret storage added. A
+ * moved profile whose name or id the file has already, and a binding of a mode
+ * the file binds already, stay as the file has them; the current profile is
+ * the file's.
+ */
+export function addMovedProfiles(
+	read: ReadProfiles,
+	moved: { data: ProviderProfilesData; secrets: ProfileSecrets },
+): ReadProfiles {
+	const data = structuredClone(read.data)
+	const secrets = structuredClone(read.secrets)
+	const modeApiConfigs = (data.modeApiConfigs ??= {})
+	const ids = new Set(Object.values(data.apiConfigs).map((profile) => profile.id))
+
+	for (const [name, profile] of Object.entries(moved.data.apiConfigs)) {
+		if (data.apiConfigs[name] || read.skipped.list[name] || ids.has(profile.id)) {
+			continue
+		}
+		data.apiConfigs[name] = profile
+		ids.add(profile.id)
+		if (profile.id && moved.secrets[profile.id]) {
+			secrets[profile.id] = moved.secrets[profile.id]
+		}
+	}
+
+	for (const [mode, id] of Object.entries(moved.data.modeApiConfigs ?? {})) {
+		if (!modeApiConfigs[mode] && !read.skipped.modes[mode] && ids.has(id)) {
+			modeApiConfigs[mode] = id
+		}
+	}
+
+	return { ...read, data, secrets }
+}

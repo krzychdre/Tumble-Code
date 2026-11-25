@@ -1,7 +1,7 @@
 # Provider profiles in one settings file for the extension and the CLI (overview)
 
-**Status:** branch 1 in progress on `feat/profiles-in-settings-file`
-**Related plans:** [branch 1](2026-11-25_19-15_profiles-file-store.md); branch 2 plan when it starts.
+**Status:** branch 1 done on `feat/profiles-in-settings-file`; branch 2 in progress
+**Related plans:** [branch 1](2026-11-25_19-15_profiles-file-store.md), [branch 2](2026-11-25_20-30_cli-runs-on-profiles.md)
 
 ## Problem
 
@@ -45,14 +45,12 @@ connection, `cliModeProviderSettings`, `vscode-profiles.ts`, `mode-model.ts`, mo
    One-time migration on first load when the file has no profiles: copy from SecretStorage, keys merged in.
    The legacy entries are NOT deleted: under Remote-SSH SecretStorage is shared by the laptop and the remote host,
    and the second machine must still find them to migrate. The mirror stops writing `vscode.profiles`.
-2. `feat/cli-runs-on-profiles` (CLI). The CLI's engine uses the file's profiles; mode switches follow
-   `modeApiConfigs` as in VS Code. `/model` lists profiles and binds the chosen one to the mode (written to the
-   file, so VS Code sees it too). `--provider/--model/--base-url/--reasoning-effort` stay as a session-only override
-   of every mode. One-time migration of the old keys: the top-level connection and each `models` entry become
-   profiles, `modes` and `models.<id>.modes` become mode bindings. Removed: `models`, `modes`, top-level
-   connection keys, `cliModeProviderSettings`, `vscode-profiles.ts`, `mode-model.ts`.
-3. Docs and changeset: `docs/architecture.md` (CLI runtime contract), CLI README and settings example,
-   `.changeset` entry (`New:`), both apps.
+2. `feat/cli-runs-on-profiles` (CLI), [plan](2026-11-25_20-30_cli-runs-on-profiles.md). The CLI's engine uses
+   the file's profiles; mode switches follow the bindings as in VS Code. `/model` lists profiles and binds the chosen
+   one to the mode (written to the file, so VS Code sees it too). `--provider/--model/--base-url/--reasoning-effort`
+   stay a session-only override of every mode. The CLI's settings move into `~/.roo/settings.json`; `models`,
+   `modes`, `apiKeyEnv` and the top-level connection are dropped (the owner wants one config), except that a CLI
+   without any profile gets one from its old connection. Each branch carries its own docs and changeset.
 
 ## Decisions (owner, 2026-11-25)
 

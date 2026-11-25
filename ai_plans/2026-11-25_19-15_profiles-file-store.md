@@ -24,9 +24,12 @@ two in `src/core/webview/__tests__/`, `docs/06-persistence.md`, `docs/10-adding-
   that changes nothing leaves a hand-formatted file alone). `load`, `store`, `loadProfileSecrets` and
   `storeProfileSecrets` work on the transaction; the public API is unchanged, so `ClineProvider`,
   `ModeProfileBinding`, import/export, cloud sync and the CLI mirror need no change.
-- Migration: the first read without a `profiles` section copies the SecretStorage entries into the file. They are
-  not deleted (Remote-SSH shares them between hosts); `resetAllConfigs` deletes them with the section. A legacy key
-  record that is not a JSON object moves no keys, as the old reader treated it. The CLI
+- Migration: once per machine (`providerProfilesMovedToSettingsFile` in VS Code's `globalState`, set only after the
+  file is written) the SecretStorage profiles are added to the file (`addMovedProfiles`): a name or id the file has
+  already, and a mode it binds already, stay as the file has them, so profiles the CLI wrote first (branch 2 makes
+  one from its old settings) do not strand VS Code's. The entries are not deleted (Remote-SSH shares them between
+  hosts); `resetAllConfigs` deletes them with the section. A legacy key record that is not a JSON object moves no
+  keys, as the old reader treated it. The CLI
   runtime never reads its shim SecretStorage, which is not the user's.
 - Problems are logged and shown once per process (`vscode.window.showWarningMessage`).
 - Tests: `vitest.setup.ts` points `SETTINGS_PATH` at a temp file per test file (made with the real fs, os and path,
@@ -34,15 +37,15 @@ two in `src/core/webview/__tests__/`, `docs/06-persistence.md`, `docs/10-adding-
 
 ## Tests
 
-- `profilesFile.spec.ts` (new, 6): round trip flat with keys and modes by name; a hand-written profile without id;
+- `profilesFile.spec.ts` (new, 7): merge of moved profiles (name, id and skipped-name collisions, bindings); round trip flat with keys and modes by name; a hand-written profile without id;
   skip-and-report of an unknown key, a bad value and the modes bound to them, written back as written; a saved
   profile replacing a skipped one; retired and unknown providers kept unchecked. Mutations (no `.strict()`, skipped
   entries not written back) each turn one test red.
 - `ProviderSettingsManager.spec.ts` rewritten on the file (1416 to about 880 lines, 57 tests): the eleven
   "secret store fails" cases became one `it.each` over invalid JSON; added: a throwing operation writes nothing,
   other sections survive with tabs and mode 600, a hand-written unknown key is reported once and kept, an unchanged
-  sync leaves the file byte-identical, the migration (moves, keeps legacy entries, bad key record, wrong schema, CLI
-  runtime, reset). Mutations of the two late fixes each turn their test red.
+  sync leaves the file byte-identical, the migration (moves, keeps legacy entries, adds to existing profiles once per
+  machine, bad key record, wrong schema, CLI runtime, reset). Mutations of the two late fixes each turn their test red.
 - `importExport`, `cliSettingsMirror`, `CloudSecretValues` specs: seam moved to the file.
 - `ClineProvider.modeProfileBinding` and `ClineProvider.stateBuilder` stub `fs/promises` and `@tumble-code/core/fs`;
   `settingsFileMocks.ts` lets the settings file's calls through. A binding to a deleted profile is no longer stored

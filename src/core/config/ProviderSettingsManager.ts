@@ -34,6 +34,7 @@ import { Mode, modes } from "../../shared/modes"
 import { resolveProviderModel } from "../../api"
 import { logger } from "../../utils/logging"
 import {
+	addMovedProfiles,
 	profilesSectionSchema,
 	readProfilesSection,
 	SETTINGS_PATH,
@@ -58,9 +59,6 @@ export type ProviderProfilesInput = Pick<
 > & {
 	apiConfigs: Record<string, ProviderSettingsWithId | (PersistedProviderProfile & Partial<ProviderSettingsWithId>)>
 }
-/** @deprecated Stage 6 flat fixture alias retained for external test compatibility. */
-export type ProviderProfiles = ProviderProfilesInput
-
 export const providerProfilesSchema = providerProfilesDataSchema
 
 /** One locked operation on the settings file (see `ProviderSettingsManager.lock`). */
@@ -72,7 +70,12 @@ interface ProfilesTransaction {
 	changed: boolean
 	/** The profiles section is to be removed. */
 	reset?: boolean
+	/** The profiles from VS Code's secret storage are in `profiles`: once written, they never move again. */
+	movedFromSecretStorage?: boolean
 }
+
+/** Set in VS Code's global state once this machine's secret-storage profiles are in the settings file. */
+const MOVED_FLAG = "providerProfilesMovedToSettingsFile"
 
 const NOTHING_SKIPPED: SkippedEntries = { list: {}, modes: {} }
 
@@ -175,6 +178,9 @@ export class ProviderSettingsManager {
 						// The file holds API keys: only the user may read it.
 						await writeJson(file, { prettyPrint: true, mode: 0o600 })
 					}
+					if (transaction.movedFromSecretStorage) {
+						await this.context.globalState.update(MOVED_FLAG, true)
+					}
 					return result
 				} finally {
 					this.transaction = undefined
@@ -196,43 +202,50 @@ export class ProviderSettingsManager {
 
 	private async readProfilesFrom(transaction: ProfilesTransaction): Promise<ReadProfiles> {
 		const section = transaction.file.profiles
-		if (section !== undefined) {
-			const read = readProfilesSection(profilesSectionSchema.parse(section))
+		const read = section === undefined ? undefined : readProfilesSection(profilesSectionSchema.parse(section))
+		if (read) {
 			reportProblems(read.problems)
-			return read
 		}
 
-		const moved = await this.readSecretStorage()
+		const moved = await this.readSecretStorageToMove()
 		if (!moved) {
-			return {
-				data: structuredClone(this.defaultProviderProfiles),
-				secrets: {},
-				skipped: NOTHING_SKIPPED,
-				problems: [],
-			}
+			return (
+				read ?? {
+					data: structuredClone(this.defaultProviderProfiles),
+					secrets: {},
+					skipped: NOTHING_SKIPPED,
+					problems: [],
+				}
+			)
 		}
 
 		transaction.changed = true
+		transaction.movedFromSecretStorage = true
 		logger.info(
 			`[ProviderSettingsManager] Moved the provider profiles from VS Code's secret storage to ${SETTINGS_PATH}`,
 		)
-		return { ...moved, skipped: NOTHING_SKIPPED, problems: [] }
+		return read ? addMovedProfiles(read, moved) : { ...moved, skipped: NOTHING_SKIPPED, problems: [] }
 	}
 
 	/**
 	 * The profiles and keys VS Code kept in its secret storage before they moved
-	 * to the settings file. The entries stay there: under Remote-SSH the local
-	 * and the remote host share that storage, and each host moves them into its
-	 * own file. In the CLI the storage is the shim's, not the user's, so it is
-	 * not read.
+	 * to the settings file, once per machine: `MOVED_FLAG` in VS Code's global
+	 * state is set when they are in the file. The entries stay in the secret
+	 * storage: under Remote-SSH the local and the remote host share it, and each
+	 * host moves them into its own file. The file may already hold profiles (the
+	 * CLI makes one from its old settings); the moved ones are added to them. In
+	 * the CLI the storage is the shim's, not the user's, so it is not read.
 	 */
-	private async readSecretStorage(): Promise<{ data: ProviderProfilesData; secrets: ProfileSecrets } | undefined> {
-		if (readCliRuntimeEnv(process.env).isCliRuntime) {
+	private async readSecretStorageToMove(): Promise<
+		{ data: ProviderProfilesData; secrets: ProfileSecrets } | undefined
+	> {
+		if (readCliRuntimeEnv(process.env).isCliRuntime || this.context.globalState.get(MOVED_FLAG)) {
 			return undefined
 		}
 
 		const content = await this.context.secrets.get(this.secretsKey)
 		if (!content) {
+			await this.context.globalState.update(MOVED_FLAG, true)
 			return undefined
 		}
 

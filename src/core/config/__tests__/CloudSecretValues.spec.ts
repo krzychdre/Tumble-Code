@@ -10,6 +10,8 @@ describe("CloudSecretValues", () => {
 	it("holds the keys and header values of the live settings and of every stored profile", async () => {
 		const manager = new ProviderSettingsManager({
 			secrets: { get: async () => undefined },
+			// The profiles moved out of secret storage already.
+			globalState: { get: () => true },
 		} as unknown as ExtensionContext)
 		await manager.saveConfig("active", { apiProvider: "anthropic", apiKey: "sk-TEST-LEAK-123" })
 		await manager.saveConfig("other", {

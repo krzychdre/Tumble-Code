@@ -2,7 +2,7 @@
 
 import { createKnownPersistedProviderProfile, type ProviderProfilesData } from "@tumble-code/types"
 
-import { readProfilesSection, writeProfilesSection, type ProfilesSection } from "../profilesFile"
+import { addMovedProfiles, readProfilesSection, writeProfilesSection, type ProfilesSection } from "../profilesFile"
 
 const NOTHING_SKIPPED = { list: {}, modes: {} }
 
@@ -123,5 +123,37 @@ describe("profiles section", () => {
 		expect(read.problems).toEqual([])
 		expect(read.secrets).toEqual({ "id-old": { apiKey: "sk-old" } })
 		expect(writeProfilesSection(read.data, read.secrets, read.skipped).list).toEqual({ old: entry })
+	})
+
+	it("adds moved profiles and bindings without replacing what the file has", () => {
+		const read = readProfilesSection({
+			current: "GLM",
+			modes: { code: "GLM", ask: "Typo" },
+			list: {
+				GLM: { apiProvider: "openai", openAiModelId: "GLM-5.3-NVFP4", id: "id-glm" },
+				Typo: { apiProvider: "openai", openAiBaseURL: "http://x/v1" },
+			},
+		})
+
+		const merged = addMovedProfiles(read, {
+			data: {
+				currentApiConfigName: "Haiku",
+				apiConfigs: {
+					GLM: haiku, // same name as a file profile
+					Typo: haiku, // same name as a skipped file profile
+					"GLM copy": glm, // same id as a file profile
+					Haiku: haiku,
+				},
+				modeApiConfigs: { code: "id-haiku", ask: "id-haiku", debug: "id-haiku", gone: "id-deleted" },
+			},
+			secrets: { "id-haiku": { apiKey: "sk-haiku" }, "id-glm": { openAiApiKey: "sk-moved" } },
+		})
+
+		expect(Object.keys(merged.data.apiConfigs)).toEqual(["GLM", "Haiku"])
+		expect(merged.data.apiConfigs.GLM.id).toBe("id-glm")
+		expect(merged.data.currentApiConfigName).toBe("GLM")
+		expect(merged.data.modeApiConfigs).toEqual({ code: "id-glm", debug: "id-haiku" })
+		expect(merged.secrets).toEqual({ "id-haiku": { apiKey: "sk-haiku" } })
+		expect(merged.skipped).toEqual(read.skipped)
 	})
 })
