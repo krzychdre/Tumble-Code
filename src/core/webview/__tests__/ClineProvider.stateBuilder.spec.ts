@@ -31,16 +31,19 @@ vi.mock("p-wait-for", () => ({
 	default: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock("fs/promises", () => ({
-	mkdir: vi.fn().mockResolvedValue(undefined),
-	writeFile: vi.fn().mockResolvedValue(undefined),
-	readFile: vi.fn().mockRejectedValue(Object.assign(new Error("missing"), { code: "ENOENT" })),
-	readdir: vi.fn().mockResolvedValue([]),
-	unlink: vi.fn().mockResolvedValue(undefined),
-	rmdir: vi.fn().mockResolvedValue(undefined),
-	access: vi.fn().mockResolvedValue(undefined),
-	rm: vi.fn().mockResolvedValue(undefined),
-}))
+vi.mock("fs/promises", async (importOriginal) => {
+	const { fsPromisesMock } = await import("../../../__tests__/helpers/settingsFileMocks")
+	return fsPromisesMock(await importOriginal(), {
+		mkdir: vi.fn().mockResolvedValue(undefined),
+		writeFile: vi.fn().mockResolvedValue(undefined),
+		readFile: vi.fn().mockRejectedValue(Object.assign(new Error("missing"), { code: "ENOENT" })),
+		readdir: vi.fn().mockResolvedValue([]),
+		unlink: vi.fn().mockResolvedValue(undefined),
+		rmdir: vi.fn().mockResolvedValue(undefined),
+		access: vi.fn().mockResolvedValue(undefined),
+		rm: vi.fn().mockResolvedValue(undefined),
+	})
+})
 
 vi.mock("axios", () => ({
 	default: { get: vi.fn().mockResolvedValue({ data: { data: [] } }), post: vi.fn() },
@@ -65,17 +68,15 @@ vi.mock("../../../utils/storage", () => ({
 	getStorageBasePath: vi.fn().mockImplementation((defaultPath: string) => defaultPath),
 }))
 
-vi.mock("@tumble-code/core/fs", () => {
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const { withRealSettingsTransactions } = await import("../../../__tests__/helpers/settingsFileMocks")
 	const write = vi.fn().mockResolvedValue(undefined)
 	return {
 		safeWriteJson: write,
 		writeFileAtomic: vi.fn().mockResolvedValue(undefined),
-		withLockedJsonTransaction: vi.fn(
-			async <T>(
-				_lockTarget: string,
-				_destination: string,
-				body: (writeJson: (data: unknown) => Promise<void>) => Promise<T>,
-			) => body((data) => write(data)),
+		withLockedJsonTransaction: withRealSettingsTransactions(
+			await importOriginal(),
+			async (_lockTarget, _destination, body) => body((data) => write(data)),
 		),
 	}
 })
@@ -529,11 +530,14 @@ describe("ClineProvider state builders (CORE-R1 characterization)", () => {
 
 	it("the posted state carries the mode bindings of the profile store", async () => {
 		const provider = await makeProvider({ cloudMode: "signedOut" })
-		await provider.providerSettingsManager.setModeConfig("architect", "cfg-architect")
+		const architectId = await provider.providerSettingsManager.saveConfig("architect-profile", {
+			apiProvider: "anthropic",
+		})
+		await provider.providerSettingsManager.setModeConfig("architect", architectId)
 
 		const posted = await provider.getStateToPostToWebview()
 
-		expect(posted.modeApiConfigs).toMatchObject({ architect: "cfg-architect" })
+		expect(posted.modeApiConfigs).toMatchObject({ architect: architectId })
 	})
 
 	it("an unreadable profile store posts no mode bindings and the rest of the state", async () => {

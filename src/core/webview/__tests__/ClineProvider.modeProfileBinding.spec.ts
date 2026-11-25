@@ -44,17 +44,15 @@ vi.mock("../../task/Task", () => ({
 
 vi.mock("../../prompts/sections/custom-instructions")
 
-vi.mock("@tumble-code/core/fs", () => {
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const { withRealSettingsTransactions } = await import("../../../__tests__/helpers/settingsFileMocks")
 	const write = vi.fn().mockResolvedValue(undefined)
 	return {
 		safeWriteJson: write,
 		writeFileAtomic: vi.fn().mockResolvedValue(undefined),
-		withLockedJsonTransaction: vi.fn(
-			async <T>(
-				_lockTarget: string,
-				destination: string,
-				body: (writeJson: (data: unknown) => Promise<void>) => Promise<T>,
-			) => body((data) => write(destination, data)),
+		withLockedJsonTransaction: withRealSettingsTransactions(
+			await importOriginal(),
+			async (_lockTarget, destination, body) => body((data) => write(destination, data)),
 		),
 	}
 })
@@ -182,13 +180,16 @@ vi.mock("p-wait-for", () => ({
 	default: vi.fn().mockImplementation(async () => Promise.resolve()),
 }))
 
-vi.mock("fs/promises", () => ({
-	mkdir: vi.fn().mockResolvedValue(undefined),
-	writeFile: vi.fn().mockResolvedValue(undefined),
-	readFile: vi.fn().mockResolvedValue(""),
-	unlink: vi.fn().mockResolvedValue(undefined),
-	rmdir: vi.fn().mockResolvedValue(undefined),
-}))
+vi.mock("fs/promises", async (importOriginal) => {
+	const { fsPromisesMock } = await import("../../../__tests__/helpers/settingsFileMocks")
+	return fsPromisesMock(await importOriginal(), {
+		mkdir: vi.fn().mockResolvedValue(undefined),
+		writeFile: vi.fn().mockResolvedValue(undefined),
+		readFile: vi.fn().mockResolvedValue(""),
+		unlink: vi.fn().mockResolvedValue(undefined),
+		rmdir: vi.fn().mockResolvedValue(undefined),
+	})
+})
 
 vi.mock("@tumble-code/telemetry", () => ({
 	TelemetryService: {
@@ -304,7 +305,8 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 		})
 
 		it("keeps the current profile when the bound profile id no longer exists", async () => {
-			await manager().setModeConfig("architect", "deleted-profile-id")
+			// The file drops a binding to a deleted profile; another process can still delete it between two reads.
+			vi.spyOn(manager(), "getModeConfigId").mockResolvedValueOnce("deleted-profile-id")
 			const activate = vi.spyOn(provider, "activateProviderProfile")
 			const setModeConfig = vi.spyOn(manager(), "setModeConfig")
 
@@ -408,7 +410,8 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 		})
 
 		it("returns undefined when the bound profile id no longer exists", async () => {
-			await manager().setModeConfig("architect", "deleted-profile-id")
+			// The file drops a binding to a deleted profile; another process can still delete it between two reads.
+			vi.spyOn(manager(), "getModeConfigId").mockResolvedValueOnce("deleted-profile-id")
 
 			expect(await provider.getApiConfigurationForMode("architect")).toBeUndefined()
 		})
@@ -501,7 +504,8 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 		})
 
 		it("keeps the current profile when the bound profile id no longer exists", async () => {
-			await manager().setModeConfig("architect", "deleted-profile-id")
+			// The file drops a binding to a deleted profile; another process can still delete it between two reads.
+			vi.spyOn(manager(), "getModeConfigId").mockResolvedValueOnce("deleted-profile-id")
 
 			await provider.createTaskWithHistoryItem(historyItem())
 

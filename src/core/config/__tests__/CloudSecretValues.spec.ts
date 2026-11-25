@@ -6,18 +6,11 @@ import { CloudSecretValues } from "../CloudSecretValues"
 import type { ContextProxy } from "../ContextProxy"
 import { ProviderSettingsManager } from "../ProviderSettingsManager"
 
-function inMemorySecrets() {
-	const store = new Map<string, string>()
-	return {
-		get: async (key: string) => store.get(key),
-		store: async (key: string, value: string) => void store.set(key, value),
-		delete: async (key: string) => void store.delete(key),
-	}
-}
-
 describe("CloudSecretValues", () => {
 	it("holds the keys and header values of the live settings and of every stored profile", async () => {
-		const manager = new ProviderSettingsManager({ secrets: inMemorySecrets() } as unknown as ExtensionContext)
+		const manager = new ProviderSettingsManager({
+			secrets: { get: async () => undefined },
+		} as unknown as ExtensionContext)
 		await manager.saveConfig("active", { apiProvider: "anthropic", apiKey: "sk-TEST-LEAK-123" })
 		await manager.saveConfig("other", {
 			apiProvider: "openai",
@@ -55,7 +48,7 @@ describe("CloudSecretValues", () => {
 		)
 		await secrets.refresh()
 
-		listProfileSettings.mockRejectedValueOnce(new Error("Failed to read provider profiles from secrets"))
+		listProfileSettings.mockRejectedValueOnce(new Error("Failed to read provider profiles"))
 		await secrets.refresh()
 
 		expect(secrets.get()).toEqual(["free-form-key-7f3a9c"])

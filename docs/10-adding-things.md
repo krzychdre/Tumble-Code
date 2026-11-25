@@ -27,8 +27,8 @@ Save buffer (the `cachedState` rule from `AGENTS.md`: controls bind to the buffe
    `ProviderStateBuilder` (`src/core/webview/ProviderStateBuilder.ts`) posts, so it arrives as part of `ExtensionState`.
 6. **Docs and changelog**: a changeset written as [.changeset/README.md](../.changeset/README.md) says, and when the
    setting changes a documented mechanism, the docs page in the same PR. If a secret or credential is involved, it
-   belongs in `SecretStorage` (via `ContextProxy` secrets or `ProviderSettingsManager`), never in `globalState` or a
-   plain env var (see [06-persistence.md](06-persistence.md)).
+   belongs in `SecretStorage` (via `ContextProxy` secrets) or, for a provider profile's credential, in the profile
+   that `ProviderSettingsManager` keeps in the mode-600 settings file, never in `globalState` or a plain env var (see [06-persistence.md](06-persistence.md)).
 
 For an environment variable instead of (or beside) a setting, add a row to
 [09-environment-variables.md](09-environment-variables.md) in the same PR.
@@ -79,7 +79,7 @@ like this).
       keys) in `providerCredentialFields`. Everything else about the settings schema is generated from these two
       tables: the persisted `knownProviderConfigurationSchema` arm, the legacy arm in
       `providerSettingsSchemaDiscriminated`, the flat `providerSettingsSchema` (`provider-settings.ts`) and
-      `SECRET_STATE_KEYS` (`global-settings.ts`, so the credentials go to `SecretStorage`).
+      `SECRET_STATE_KEYS` (`global-settings.ts`, so the credentials stay out of `globalState`).
       `provider-schema-derivation.spec.ts` snapshots the generated schemas: review its diff and update it with `-u`.
     - `provider-model-selection.ts`: the case in `resolveProviderModelSelection` that resolves the configured model
       (a static-list provider joins the `resolveFromCatalog` group). The request (`resolvePortableProviderModel`)

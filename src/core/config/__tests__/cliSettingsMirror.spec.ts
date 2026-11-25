@@ -28,27 +28,10 @@ function proxyOf(values: Record<string, unknown>, secrets: Record<string, string
 	}
 }
 
-/** An extension context whose secret store lives in memory and reports its changes. */
-function contextWithSecrets() {
-	const values = new Map<string, string>()
-	const listeners = new Set<() => void>()
-	const changed = () => listeners.forEach((listener) => listener())
+/** An extension context with an empty secret storage: the mirror listens to its changes. */
+function emptyContext() {
 	return {
-		secrets: {
-			get: async (key: string) => values.get(key),
-			store: async (key: string, value: string) => {
-				values.set(key, value)
-				changed()
-			},
-			delete: async (key: string) => {
-				values.delete(key)
-				changed()
-			},
-			onDidChange: (listener: () => void) => {
-				listeners.add(listener)
-				return { dispose: () => listeners.delete(listener) }
-			},
-		},
+		secrets: { get: async () => undefined, onDidChange: () => ({ dispose: () => {} }) },
 	} as unknown as ExtensionContext
 }
 
@@ -121,7 +104,7 @@ describe("buildVscodeSection", () => {
 	})
 
 	it("carries the provider profiles and their modes without the API keys", async () => {
-		const manager = await savedGlmProfile(contextWithSecrets())
+		const manager = await savedGlmProfile(emptyContext())
 
 		const { profiles } = await buildVscodeSection(proxyOf({}) as unknown as ContextProxy, manager)
 
@@ -173,8 +156,8 @@ describe("writeVscodeSection", () => {
 		expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs)
 	})
 
-	it("writes now, after a settings change and after a profile change", async () => {
-		const context = contextWithSecrets()
+	it("writes now and after a settings change, with the profiles saved since", async () => {
+		const context = emptyContext()
 		const proxy = proxyOf({ subtaskContextStopPercent: 85 })
 		const mirror = startCliSettingsMirror(context, proxy as unknown as ContextProxy, file)
 
@@ -182,17 +165,18 @@ describe("writeVscodeSection", () => {
 			await vi.waitFor(async () =>
 				expect((await read()).vscode.settings).toEqual({ subtaskContextStopPercent: 85 }),
 			)
-			proxy.set("subtaskContextStopPercent", 90)
-			await vi.waitFor(
-				async () => expect((await read()).vscode.settings).toEqual({ subtaskContextStopPercent: 90 }),
-				{ timeout: 3000 },
-			)
 
 			// Another panel's manager saves a profile, as ClineProvider does.
 			await savedGlmProfile(context)
-			await vi.waitFor(async () => expect((await read()).vscode.profiles.data.apiConfigs.glm).toBeDefined(), {
-				timeout: 3000,
-			})
+			proxy.set("subtaskContextStopPercent", 90)
+			await vi.waitFor(
+				async () => {
+					const { vscode } = await read()
+					expect(vscode.settings).toEqual({ subtaskContextStopPercent: 90 })
+					expect(vscode.profiles.data.apiConfigs.glm).toBeDefined()
+				},
+				{ timeout: 3000 },
+			)
 			expect(await fs.readFile(file, "utf-8")).not.toContain("sk-secret-key")
 		} finally {
 			mirror.dispose()

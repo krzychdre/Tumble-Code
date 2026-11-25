@@ -6,8 +6,9 @@
 graph TD
   subgraph vscodeStore["VS Code storage"]
     GS[globalState<br/>settings, mode, UI flags]
-    SEC[SecretStorage<br/>API keys, provider profiles]
+    SEC[SecretStorage<br/>global API keys]
   end
+  SF["~/.roo/settings.json<br/>provider profiles with their API keys"]
   subgraph disk["globalStorage folder (or the custom storage path)"]
     IDX[tasks/_index.json<br/>history index]
     TD["tasks/&lt;id&gt;/"]
@@ -18,7 +19,7 @@ graph TD
   end
   CP[ContextProxy] --> GS
   CP --> SEC
-  PSM[ProviderSettingsManager] --> SEC
+  PSM[ProviderSettingsManager] --> SF
   TH[TaskMessageLog - per task] --> API
   TH --> UI
   THS[TaskHistoryStore - all tasks] --> IDX
@@ -28,10 +29,20 @@ graph TD
 | Owner                                                | Stores                                                                                              |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `src/core/config/ContextProxy.ts`                    | Settings (`globalState`) and secrets (`SecretStorage`) behind one cache; runs legacy key migrations |
-| `src/core/config/ProviderSettingsManager.ts`         | Named provider profiles, in SecretStorage                                                           |
+| `src/core/config/ProviderSettingsManager.ts`         | Named provider profiles and their keys, in `~/.roo/settings.json` (see below)                       |
 | `src/core/task/TaskMessageLog.ts`                    | One task's API and UI messages                                                                      |
 | `src/core/task-persistence/TaskHistoryStore.ts`      | The history list across tasks: in-memory cache, `_index.json`, per-task records                     |
 | `src/core/checkpoints/`, `src/services/checkpoints/` | Shadow git repositories                                                                             |
+
+The provider profiles live in the `profiles` section of `~/.roo/settings.json`, the one store the extension and
+the CLI (which runs the same manager in the shim) both read and write (`src/core/config/profilesFile.ts`). Each
+profile is written flat, with the fields the settings view edits and its API keys, so the file is mode 600; a mode
+names its profile by name. Every manager operation reads the file and writes it once at its end under a
+cross-process lock (`withLockedJsonTransaction`), so VS Code windows and CLI runs never overwrite each other's
+change. A profile with a key this version does not know, or a mode bound to a missing profile, is skipped with a
+warning and written back as it was. The first read without a `profiles` section moves the profiles from VS Code's
+SecretStorage, where earlier versions kept them, and leaves the old entries there: under Remote-SSH the laptop and
+the remote host share that storage and each moves it into its own file.
 
 The keys and schemas of every setting are in `packages/types/src/global-settings.ts` and
 `provider-settings.ts`; defaults for unset values are in `packages/types/src/settings-defaults.ts`

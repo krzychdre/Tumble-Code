@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto"
-import { ExtensionContext } from "vscode"
+import fs from "fs/promises"
+import * as vscode from "vscode"
+import type { ExtensionContext } from "vscode"
 import { z, ZodError } from "zod"
 import deepEqual from "fast-deep-equal"
 
@@ -8,7 +10,6 @@ import {
 	createKnownPersistedProviderProfile,
 	createProviderProfilesEnvelope,
 	parseProviderProfilesEnvelope,
-	opaqueProviderProfileSchema,
 	providerProfileToLegacySettings,
 	providerProfilesDataSchema,
 	type OpaqueProviderProfile,
@@ -24,12 +25,25 @@ import {
 	getModelId,
 	type ProviderName,
 	TelemetryEventName,
+	readCliRuntimeEnv,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
+import { withLockedJsonTransaction } from "@tumble-code/core"
 
 import { Mode, modes } from "../../shared/modes"
 import { resolveProviderModel } from "../../api"
 import { logger } from "../../utils/logging"
+import {
+	profilesSectionSchema,
+	readProfilesSection,
+	SETTINGS_PATH,
+	toFlatProfile,
+	toPersistedProfile,
+	writeProfilesSection,
+	type ProfileSecrets,
+	type ReadProfiles,
+	type SkippedEntries,
+} from "./profilesFile"
 
 export interface SyncCloudProfilesResult {
 	hasChanges: boolean
@@ -48,6 +62,65 @@ export type ProviderProfilesInput = Pick<
 export type ProviderProfiles = ProviderProfilesInput
 
 export const providerProfilesSchema = providerProfilesDataSchema
+
+/** One locked operation on the settings file (see `ProviderSettingsManager.lock`). */
+interface ProfilesTransaction {
+	/** The whole settings file as the operation read it; the other sections are written back as they were. */
+	file: Record<string, unknown>
+	/** The profiles section, once the operation needed it. */
+	profiles?: ReadProfiles
+	changed: boolean
+	/** The profiles section is to be removed. */
+	reset?: boolean
+}
+
+const NOTHING_SKIPPED: SkippedEntries = { list: {}, modes: {} }
+
+async function readSettingsFile(): Promise<Record<string, unknown>> {
+	let text: string
+	try {
+		text = await fs.readFile(SETTINGS_PATH, "utf-8")
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			return {}
+		}
+		throw error
+	}
+	try {
+		return JSON.parse(text)
+	} catch (error) {
+		throw new Error(`${SETTINGS_PATH} is not valid JSON: ${error instanceof Error ? error.message : error}`)
+	}
+}
+
+/** The keys VS Code kept by profile id; a record that is not a JSON object moves no keys. */
+function parseLegacySecrets(value: string | undefined): ProfileSecrets {
+	try {
+		const parsed: unknown = value ? JSON.parse(value) : {}
+		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as ProfileSecrets) : {}
+	} catch {
+		return {}
+	}
+}
+
+function fileAfter({ file, profiles, reset }: ProfilesTransaction): Record<string, unknown> {
+	const { profiles: _, ...otherSections } = file
+	return reset
+		? otherSections
+		: { ...file, profiles: writeProfilesSection(profiles!.data, profiles!.secrets, profiles!.skipped) }
+}
+
+/** Problems shown in this process already: the file is read by every operation. */
+const reportedProblems = new Set<string>()
+
+function reportProblems(problems: string[]) {
+	for (const problem of problems.filter((problem) => !reportedProblems.has(problem))) {
+		reportedProblems.add(problem)
+		const message = `${SETTINGS_PATH}: skipped ${problem}`
+		logger.warn(`[ProviderSettingsManager] ${message}`)
+		void vscode.window.showWarningMessage(message)
+	}
+}
 
 export class ProviderSettingsManager {
 	private static readonly SCOPE_PREFIX = "roo_cline_config_"
@@ -82,14 +155,95 @@ export class ProviderSettingsManager {
 		return randomUUID()
 	}
 
-	// Synchronize readConfig/writeConfig operations to avoid data loss.
+	/** The operation that holds the lock: the settings file as it read it, and what it changed. */
+	private transaction?: ProfilesTransaction
+
+	// One operation at a time, in this instance (_lock) and in every process
+	// that shares the settings file (the file lock). An operation reads the file
+	// once and writes it once, at its end, only when it changed something and
+	// did not fail.
 	private _lock = Promise.resolve()
 	private lock<T>(cb: () => Promise<T>) {
-		const next = this._lock.then(cb)
+		const next = this._lock.then(() =>
+			withLockedJsonTransaction(SETTINGS_PATH, SETTINGS_PATH, async (writeJson) => {
+				const transaction: ProfilesTransaction = { file: await readSettingsFile(), changed: false }
+				this.transaction = transaction
+				try {
+					const result = await cb()
+					const file = transaction.changed ? fileAfter(transaction) : transaction.file
+					if (JSON.stringify(file) !== JSON.stringify(transaction.file)) {
+						// The file holds API keys: only the user may read it.
+						await writeJson(file, { prettyPrint: true, mode: 0o600 })
+					}
+					return result
+				} finally {
+					this.transaction = undefined
+				}
+			}),
+		)
 		this._lock = next.catch(() => {
 			// The caller gets `next`'s rejection; the chain itself must survive it.
 		}) as Promise<void>
 		return next
+	}
+
+	/** The profiles of the operation that holds the lock, read from the file on first use. */
+	private async profilesOfTransaction(): Promise<ReadProfiles> {
+		const transaction = this.transaction!
+		transaction.profiles ??= await this.readProfilesFrom(transaction)
+		return transaction.profiles
+	}
+
+	private async readProfilesFrom(transaction: ProfilesTransaction): Promise<ReadProfiles> {
+		const section = transaction.file.profiles
+		if (section !== undefined) {
+			const read = readProfilesSection(profilesSectionSchema.parse(section))
+			reportProblems(read.problems)
+			return read
+		}
+
+		const moved = await this.readSecretStorage()
+		if (!moved) {
+			return {
+				data: structuredClone(this.defaultProviderProfiles),
+				secrets: {},
+				skipped: NOTHING_SKIPPED,
+				problems: [],
+			}
+		}
+
+		transaction.changed = true
+		logger.info(
+			`[ProviderSettingsManager] Moved the provider profiles from VS Code's secret storage to ${SETTINGS_PATH}`,
+		)
+		return { ...moved, skipped: NOTHING_SKIPPED, problems: [] }
+	}
+
+	/**
+	 * The profiles and keys VS Code kept in its secret storage before they moved
+	 * to the settings file. The entries stay there: under Remote-SSH the local
+	 * and the remote host share that storage, and each host moves them into its
+	 * own file. In the CLI the storage is the shim's, not the user's, so it is
+	 * not read.
+	 */
+	private async readSecretStorage(): Promise<{ data: ProviderProfilesData; secrets: ProfileSecrets } | undefined> {
+		if (readCliRuntimeEnv(process.env).isCliRuntime) {
+			return undefined
+		}
+
+		const content = await this.context.secrets.get(this.secretsKey)
+		if (!content) {
+			return undefined
+		}
+
+		const { currentApiConfigName, apiConfigs, modeApiConfigs, cloudProfileIds } = parseProviderProfilesEnvelope(
+			JSON.parse(content),
+		).data
+		const secrets = await this.context.secrets.get(this.profileSecretsKey)
+		return {
+			data: { currentApiConfigName, apiConfigs, modeApiConfigs, ...(cloudProfileIds ? { cloudProfileIds } : {}) },
+			secrets: parseLegacySecrets(secrets),
+		}
 	}
 
 	private isOpaqueProfile(profile: PersistedProviderProfile): profile is OpaqueProviderProfile {
@@ -97,46 +251,20 @@ export class ProviderSettingsManager {
 	}
 
 	private async toProviderSettings(profile: PersistedProviderProfile): Promise<ProviderSettingsWithId> {
-		// Secrets live in `provider_profile_secrets_v2` for BOTH known and
-		// opaque profiles (C1/C3). Opaque retired/unknown profiles no longer
-		// carry inline SECRET_STATE_KEYS in their `opaqueLegacyPayload`, so the
-		// secret store is the only source for them at read time.
-		const secrets = profile.id ? (await this.loadProfileSecrets())[profile.id] : undefined
-		if (this.isOpaqueProfile(profile)) {
-			return {
-				id: profile.id,
-				...structuredClone(profile.provider.opaqueLegacyPayload),
-				...(secrets ?? {}),
-			} as ProviderSettingsWithId
-		}
-
-		return { id: profile.id, ...providerProfileToLegacySettings(profile), ...(secrets ?? {}) }
+		return toFlatProfile(profile, profile.id ? (await this.loadProfileSecrets())[profile.id] : undefined)
 	}
 
 	private get profileSecretsKey() {
 		return `${ProviderSettingsManager.SCOPE_PREFIX}provider_profile_secrets_v2`
 	}
 
-	private async loadProfileSecrets(): Promise<Record<string, Record<string, unknown>>> {
-		const value = await this.context.secrets.get(this.profileSecretsKey)
-		if (!value) return {}
-		let parsed: unknown
-		try {
-			parsed = JSON.parse(value)
-		} catch {
-			return {}
-		}
-		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-			? (parsed as Record<string, Record<string, unknown>>)
-			: {}
+	private async loadProfileSecrets(): Promise<ProfileSecrets> {
+		return structuredClone((await this.profilesOfTransaction()).secrets)
 	}
 
-	private async storeProfileSecrets(value: Record<string, Record<string, unknown>>): Promise<void> {
-		if (Object.keys(value).length === 0) {
-			await this.context.secrets.delete(this.profileSecretsKey)
-			return
-		}
-		await this.context.secrets.store(this.profileSecretsKey, JSON.stringify(value))
+	private async storeProfileSecrets(value: ProfileSecrets): Promise<void> {
+		;(await this.profilesOfTransaction()).secrets = value
+		this.transaction!.changed = true
 	}
 
 	private async updateProfileSecrets(profileId: string, config: ProviderSettingsWithId): Promise<void> {
@@ -226,23 +354,7 @@ export class ProviderSettingsManager {
 				const existingId = providerProfiles.apiConfigs[name]?.id
 				const id = config.id || existingId || this.generateId()
 
-				// For active providers, filter out settings from other providers.
-				// For retired providers, preserve full profile fields (including legacy
-				// provider-specific keys) to avoid data loss — passthrough() keeps
-				// unknown keys that strict parse() would strip.
-				const classification = classifyProvider(config.apiProvider)
-				const plaintextConfig = { ...config }
-				for (const key of SECRET_STATE_KEYS) delete plaintextConfig[key]
-				providerProfiles.apiConfigs[name] =
-					classification === "retired" || classification === "unknown"
-						? opaqueProviderProfileSchema.parse({
-								id,
-								provider: {
-									providerId: config.apiProvider ?? "unknown",
-									opaqueLegacyPayload: structuredClone(plaintextConfig),
-								},
-							})
-						: createKnownPersistedProviderProfile({ ...plaintextConfig, id })
+				providerProfiles.apiConfigs[name] = toPersistedProfile({ ...config, id })
 				await this.store(providerProfiles)
 				await this.updateProfileSecrets(id, config)
 				return id
@@ -507,11 +619,15 @@ export class ProviderSettingsManager {
 	}
 
 	/**
-	 * Reset provider profiles by deleting them from secrets.
+	 * Reset provider profiles: they leave the settings file, and the copy in
+	 * VS Code's secret storage goes too, or the next read would move it back.
 	 */
 	public async resetAllConfigs() {
 		return await this.lock(async () => {
 			await this.context.secrets.delete(this.secretsKey)
+			await this.context.secrets.delete(this.profileSecretsKey)
+			this.transaction!.reset = true
+			this.transaction!.changed = true
 		})
 	}
 
@@ -521,13 +637,7 @@ export class ProviderSettingsManager {
 
 	private async load(): Promise<ProviderProfilesData> {
 		try {
-			const content = await this.context.secrets.get(this.secretsKey)
-
-			if (!content) {
-				return this.defaultProviderProfiles
-			}
-
-			return parseProviderProfilesEnvelope(JSON.parse(content)).data
+			return structuredClone((await this.profilesOfTransaction()).data)
 		} catch (error) {
 			if (error instanceof ZodError && TelemetryService.hasInstance()) {
 				TelemetryService.instance.capture(TelemetryEventName.SCHEMA_VALIDATION_ERROR, {
@@ -536,23 +646,22 @@ export class ProviderSettingsManager {
 				})
 			}
 
-			throw new Error(`Failed to read provider profiles from secrets: ${error}`)
+			throw new Error(`Failed to read provider profiles from ${SETTINGS_PATH}: ${error}`)
 		}
 	}
 
 	private async store(providerProfiles: ProviderProfilesInput) {
-		try {
-			const apiConfigs = Object.fromEntries(
-				Object.entries(providerProfiles.apiConfigs).map(([name, profile]) => [
-					name,
-					"provider" in profile ? profile : createKnownPersistedProviderProfile(profile),
-				]),
-			)
-			const envelope = createProviderProfilesEnvelope({ ...providerProfiles, apiConfigs })
-			await this.context.secrets.store(this.secretsKey, JSON.stringify(envelope, null, 2))
-		} catch (error) {
-			throw new Error(`Failed to write provider profiles to secrets: ${error}`)
-		}
+		const apiConfigs = Object.fromEntries(
+			Object.entries(providerProfiles.apiConfigs).map(([name, profile]) => [
+				name,
+				"provider" in profile ? profile : createKnownPersistedProviderProfile(profile),
+			]),
+		)
+		;(await this.profilesOfTransaction()).data = createProviderProfilesEnvelope({
+			...providerProfiles,
+			apiConfigs,
+		}).data
+		this.transaction!.changed = true
 	}
 
 	private findUniqueProfileName(baseName: string, existingNames: Set<string>): string {
