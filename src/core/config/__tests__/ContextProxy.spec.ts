@@ -277,12 +277,11 @@ describe("ContextProxy", () => {
 	})
 
 	describe("provider settings", () => {
-		it("replaces the previous provider's values, keeping an empty headers object", async () => {
-			const { proxy } = await startProxy({
-				apiModelId: "old-model",
-				openAiBaseUrl: "https://old-url.com",
-				modelTemperature: 0.7,
-			})
+		it("replaces the previous provider's values and keys, keeping an empty headers object", async () => {
+			const { proxy } = await startProxy(
+				{ apiModelId: "old-model", openAiBaseUrl: "https://old-url.com", modelTemperature: 0.7 },
+				{ openAiApiKey: "old-key" },
+			)
 
 			await proxy.setProviderSettings({
 				apiProvider: "anthropic",
@@ -294,6 +293,7 @@ describe("ContextProxy", () => {
 			expect(proxy.getValue("openAiHeaders")).toEqual({})
 			expect(proxy.getValue("openAiBaseUrl")).toBeUndefined()
 			expect(proxy.getValue("modelTemperature")).toBeUndefined()
+			expect(proxy.getValue("openAiApiKey")).toBeUndefined()
 		})
 
 		it.each([

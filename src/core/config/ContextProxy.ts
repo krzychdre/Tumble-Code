@@ -391,9 +391,10 @@ export class ContextProxy {
 		}
 
 		await this.setValues({
-			...PROVIDER_SETTINGS_KEYS.filter((key) => !isSecretStateKey(key))
-				.filter((key) => !!this.stateCache[key])
-				.reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
+			// Keys too: a profile without one must not run on the previous profile's key.
+			...PROVIDER_SETTINGS_KEYS.filter((key) =>
+				isSecretStateKey(key) ? !!this.secretCache[key] : !!this.stateCache[key as keyof GlobalState],
+			).reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
 			...values,
 		})
 	}
