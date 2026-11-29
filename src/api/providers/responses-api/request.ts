@@ -59,9 +59,8 @@ export function toResponsesApiTools(
 /**
  * Converts the conversation to the Responses API input list (OpenAI Native and Codex).
  *
- * The system prompt is not part of it: the Responses API takes it in the top-level
- * `instructions` field. Encrypted reasoning items of earlier turns (`type: "reasoning"`)
- * are passed through as they are, tool results become `function_call_output` items and
+ * The system prompt is not part of it: `buildResponsesApiRequestBody` places it. Encrypted
+ * reasoning items of earlier turns (`type: "reasoning"`) are passed through as they are, tool results become `function_call_output` items and
  * tool uses `function_call` items, both after the message they came with. Call ids are
  * sanitized to the 64 characters OpenAI accepts.
  */
@@ -144,9 +143,10 @@ export function toResponsesApiInput(messages: Anthropic.Messages.MessageParam[])
 
 export interface ResponsesApiRequestBodyParams {
 	modelId: string
+	/** For `systemPromptAsDeveloperMessage`. */
+	info: ModelInfo
 	input: any[]
-	/** The system prompt. */
-	instructions: string
+	systemPrompt: string
 	/** Undefined: no reasoning block and no encrypted reasoning in the answer. */
 	reasoningEffort: ReasoningEffortExtended | undefined
 	/** Ask for a reasoning summary (only sent together with an effort). */
@@ -200,17 +200,26 @@ export function responsesApiPromptCache(info: ModelInfo): { prompt_cache_retenti
 
 /**
  * The streaming request body shared by OpenAI Native and Codex: stateless (`store: false`,
- * earlier reasoning comes back as encrypted items), the system prompt in `instructions`,
- * the tools in the Responses API shape and parallel tool calls on unless the task turns
- * them off.
+ * earlier reasoning comes back as encrypted items), the tools in the Responses API shape and
+ * parallel tool calls on unless the task turns them off.
+ *
+ * A model with `systemPromptAsDeveloperMessage` gets the system prompt as the first `developer`
+ * message of `input` (none when it is empty, as in the Codex CLI) and no `instructions`; every
+ * other model gets it in `instructions`.
  */
 export function buildResponsesApiRequestBody(params: ResponsesApiRequestBodyParams): Record<string, any> {
+	const asDeveloperMessage = params.info.systemPromptAsDeveloperMessage === true
+	const developerMessages =
+		asDeveloperMessage && params.systemPrompt
+			? [{ role: "developer", content: [{ type: "input_text", text: params.systemPrompt }] }]
+			: []
+
 	return {
 		model: params.modelId,
-		input: params.input,
+		input: [...developerMessages, ...params.input],
 		stream: true,
 		store: false,
-		instructions: params.instructions,
+		...(asDeveloperMessage ? {} : { instructions: params.systemPrompt }),
 		...responsesApiReasoning(params.reasoningEffort, params.reasoningSummary),
 		...params.settings,
 		tools: toResponsesApiTools(params.metadata?.tools, params.profile),

@@ -662,6 +662,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                 "supportsVerbosity": {
                   "type": "boolean",
                 },
+                "systemPromptAsDeveloperMessage": {
+                  "type": "boolean",
+                },
                 "thinkingBlocks": {
                   "enum": [
                     "signed",
@@ -2721,6 +2724,9 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
             "supportsVerbosity": {
               "type": "boolean",
             },
+            "systemPromptAsDeveloperMessage": {
+              "type": "boolean",
+            },
             "thinkingBlocks": {
               "enum": [
                 "signed",
@@ -3478,6 +3484,9 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                       "type": "boolean",
                     },
                     "supportsVerbosity": {
+                      "type": "boolean",
+                    },
+                    "systemPromptAsDeveloperMessage": {
                       "type": "boolean",
                     },
                     "thinkingBlocks": {

@@ -137,8 +137,9 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		// prompt_cache_retention, so they are not sent; the reasoning summary always is.
 		const requestBody = buildResponsesApiRequestBody({
 			modelId: model.id,
+			info: model.info,
 			input: toResponsesApiInput(messages),
-			instructions: systemPrompt,
+			systemPrompt,
 			reasoningEffort: this.getReasoningEffort(model),
 			reasoningSummary: true,
 			settings: responsesApiVerbosity(model.info, model.verbosity),

@@ -468,6 +468,9 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
             "supportsVerbosity": {
               "type": "boolean",
             },
+            "systemPromptAsDeveloperMessage": {
+              "type": "boolean",
+            },
             "thinkingBlocks": {
               "enum": [
                 "signed",

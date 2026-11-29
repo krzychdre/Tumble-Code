@@ -1150,6 +1150,15 @@ exports[`Responses API handlers: request bodies > codex: gpt-5.6-sol with effort
     {
       "content": [
         {
+          "text": "You are a coder.",
+          "type": "input_text",
+        },
+      ],
+      "role": "developer",
+    },
+    {
+      "content": [
+        {
           "text": "Read a.ts",
           "type": "input_text",
         },
@@ -1215,7 +1224,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-5.6-sol with effort
       "role": "assistant",
     },
   ],
-  "instructions": "You are a coder.",
   "model": "gpt-5.6-sol",
   "parallel_tool_calls": true,
   "store": false,
@@ -1292,6 +1300,15 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
     {
       "content": [
         {
+          "text": "You are a coder.",
+          "type": "input_text",
+        },
+      ],
+      "role": "developer",
+    },
+    {
+      "content": [
+        {
           "text": "Read a.ts",
           "type": "input_text",
         },
@@ -1357,7 +1374,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
       "role": "assistant",
     },
   ],
-  "instructions": "You are a coder.",
   "model": "gpt-6.1-sol",
   "parallel_tool_calls": true,
   "reasoning": {
@@ -1438,6 +1454,15 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-terra with effo
     {
       "content": [
         {
+          "text": "You are a coder.",
+          "type": "input_text",
+        },
+      ],
+      "role": "developer",
+    },
+    {
+      "content": [
+        {
           "text": "Read a.ts",
           "type": "input_text",
         },
@@ -1503,7 +1528,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-terra with effo
       "role": "assistant",
     },
   ],
-  "instructions": "You are a coder.",
   "model": "gpt-6.1-terra",
   "parallel_tool_calls": true,
   "reasoning": {

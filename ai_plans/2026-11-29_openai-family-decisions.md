@@ -105,3 +105,51 @@ off, because they send the effort without thinking.
 
 Tests: `ThinkingBudget.spec.tsx`, "OpenRouter Claude with thinking %s shows the select" (off: hidden, on: shown, with
 `openRouterDefaultModelInfo`); `fetchers/__tests__/openrouter.spec.ts` asserts the field on every adaptive id.
+
+## 6. GPT-6.2 system prompt as the first `developer` message
+
+Branch `fix/gpt-6-2-system-prompt-in-input`.
+
+Docs (developers.openai.com/api/docs/guides/prompt-caching.md, fetched 2026-11-29):
+
+- "Models starting with GPT-6.2, including Astra and Sol, append these instructions after `input`, beyond eligible
+  cache breakpoints."
+- "OpenAI bills those instruction tokens at the uncached input-token rate on every request, even if you repeat
+  identical instructions. To make reusable instructions eligible for caching, put them in a `developer` message at the
+  beginning of `input`."
+- Under the summary table: "In the Responses API, models starting with GPT-6.2 append top-level `instructions` after
+  `input` and bill those tokens at the uncached input rate, even on a cache hit. Put reusable instructions in the
+  first `developer` message in `input`."
+
+The rule is for the Responses API and names GPT-6.2 (Astra, Sol); earlier models are not named. In
+`openAiNativeModels` that is `gpt-6.2-astra` and `gpt-6.2-sol`.
+
+Codex: the Codex CLI sends no `instructions` at all. openai/codex #51156 (2026-10-05), "Send base instructions as
+Responses input messages": "Move base instructions from the top-level `instructions` field into a prefixed
+`developer` message in `input` for standard Responses requests ... Remove the field from HTTP and WebSocket request
+types". On main (0c28cdec2, 2026-11-29) `ResponsesApiRequest` in `codex-rs/codex-api/src/common.rs` has no
+`instructions` field, and `build_responses_request` in `codex-rs/core/src/client.rs` prepends a `developer` message
+with an `input_text` block for every model, only when the base instructions are not empty.
+
+Change:
+
+- Catalog field `systemPromptAsDeveloperMessage` (`ModelInfo`), set on `gpt-6.2-astra` and `gpt-6.2-sol` of
+  `openAiNativeModels` and on the shared Codex model info (every Codex model).
+- `buildResponsesApiRequestBody` (`responses-api/request.ts`) is the one place that reads it: with the field the
+  system prompt becomes `{ role: "developer", content: [{ type: "input_text", text }] }` at the start of `input` and
+  `instructions` is left out (an empty system prompt, the Codex one-shot completion, adds no message, as in the Codex
+  CLI); without it the body keeps `instructions`. The builder takes `info` and `systemPrompt` instead of
+  `instructions`.
+- The Native one-shot completion sends no system prompt and is unchanged. xAI builds its own body against xAI's API,
+  which these docs do not cover, and is unchanged.
+
+Tests:
+
+- `openai-native.spec.ts`, "places the system prompt of %s": `gpt-6.2-sol` gets the developer message first and no
+  `instructions`; `gpt-6.1-sol` keeps `instructions` and only the user message.
+- `openai-codex.spec.ts`, "sends a streaming request and joins the text deltas": the completion without a system
+  prompt has only the user message and no `instructions`.
+- The three Codex request-body snapshots of `responses-api-characterization.spec.ts` moved the prompt from
+  `instructions` to the first input message.
+- Mutations: the builder ignoring the field turns the Native case red; dropping the empty-prompt check turns the Codex
+  completion test red.
