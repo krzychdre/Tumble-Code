@@ -99,7 +99,7 @@ type WireCase = {
 	auth: [header: string, value: string]
 	/** The other auth header, which must stay off the request. */
 	absentAuth: string
-	/** temperature in the body: dropped where the API version 2026-10-21 rejects it. */
+	/** temperature in the body: dropped where the API rejects (version 2026-10-21) or ignores it. */
 	temperature: number | undefined
 	/** anthropic-beta values the request must carry (order-insensitive). */
 	betas: string[]
@@ -136,7 +136,7 @@ const CASES: WireCase[] = [
 		url: "https://api.minimax.io/anthropic/v1/messages",
 		auth: ["x-api-key", "test-key"],
 		absentAuth: "authorization",
-		temperature: 1,
+		temperature: undefined,
 		betas: [],
 	},
 	{
