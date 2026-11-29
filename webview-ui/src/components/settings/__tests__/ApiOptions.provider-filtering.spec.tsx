@@ -79,6 +79,7 @@ vi.mock("@src/components/ui", () => ({
 	ThemedRadioGroup: (props: any) => <RealThemedRadioGroup {...props} />,
 	ThemedRadio: (props: any) => <RealThemedRadio {...props} />,
 	Link: ({ children, ...props }: any) => <a {...props}>{children}</a>,
+	StandardTooltip: ({ children, content }: any) => <div title={content}>{children}</div>,
 	SearchableSelect: ({ options, ...props }: any) => {
 		// Store the options in a data attribute for testing
 		return (
