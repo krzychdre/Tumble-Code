@@ -28,6 +28,7 @@ import { copyToArchive, findIndexEntry, readDescription, renderDescription } fro
 import { ENTRYPOINT_NAME } from "./memoryPrompt"
 import { type MemoryHeader } from "./memoryScan"
 import { type SideQuery } from "./relevance"
+import { daysBetween, isDay, readStateEntries, writeStateEntries } from "./stateFile"
 import {
 	type ClaimEvidence,
 	type ClaimRef,
@@ -294,26 +295,9 @@ export function findNewerStatements(
 type CheckVerdict = "still" | "done"
 type CheckEntries = Record<string, { at: string; verdict: CheckVerdict }>
 
-/** The remembered answers; a missing or corrupt file is an empty state. */
-async function readCheckState(memoryDir: string): Promise<CheckEntries> {
-	const checks: CheckEntries = {}
-	try {
-		const parsed = JSON.parse(await fs.readFile(join(memoryDir, CHECK_STATE_FILE), "utf-8"))
-		if (parsed?.version !== 1 || typeof parsed.checks !== "object" || parsed.checks === null) return checks
-		for (const [key, entry] of Object.entries(parsed.checks as Record<string, unknown>)) {
-			const e = entry as { at?: unknown; verdict?: unknown } | null
-			if (
-				typeof e?.at === "string" &&
-				/^\d{4}-\d{2}-\d{2}$/.test(e.at) &&
-				(e.verdict === "still" || e.verdict === "done")
-			) {
-				checks[key] = { at: e.at, verdict: e.verdict }
-			}
-		}
-	} catch {
-		// Missing or unreadable: start empty.
-	}
-	return checks
+function isCheckEntry(entry: unknown): entry is CheckEntries[string] {
+	const e = entry as { at?: unknown; verdict?: unknown } | null
+	return isDay(e?.at) && (e?.verdict === "still" || e?.verdict === "done")
 }
 
 async function writeCheckState(memoryDir: string, checks: CheckEntries, today: string): Promise<void> {
@@ -321,15 +305,7 @@ async function writeCheckState(memoryDir: string, checks: CheckEntries, today: s
 	for (const [key, entry] of Object.entries(checks)) {
 		if (daysBetween(entry.at, today) <= STATE_KEEP_DAYS) kept[key] = entry
 	}
-	await fs.writeFile(
-		join(memoryDir, CHECK_STATE_FILE),
-		`${JSON.stringify({ version: 1, checks: kept }, null, "\t")}\n`,
-		"utf-8",
-	)
-}
-
-function daysBetween(from: string, to: string): number {
-	return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS)
+	await writeStateEntries(memoryDir, CHECK_STATE_FILE, kept)
 }
 
 function checkKey(filename: string, clause: string, facts: ReadonlyArray<string>): string {
@@ -486,7 +462,7 @@ export async function verifyTimeBoundClaims(params: {
 		index: await fs.readFile(indexPath, "utf-8").catch(() => undefined),
 		backedUp: new Set(),
 	}
-	const checks = await readCheckState(memoryDir)
+	const checks: CheckEntries = await readStateEntries(memoryDir, CHECK_STATE_FILE, isCheckEntry)
 	let stateDirty = false
 	let examined = 0
 	let asked = 0

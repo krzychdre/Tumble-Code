@@ -11,7 +11,9 @@ import {
 	syncMemoryIndex,
 } from "../memoryFiles"
 import { scanMemoryFiles } from "../memoryScan"
-import { consolidateMemories, findMergeCandidates, parseDreamVerdict } from "../autoDream"
+import { consolidateMemories, parseDreamVerdict } from "../autoDream"
+import { PAIR_STATE_FILE } from "../dreamCandidates"
+import { FILLERS, writeNotes } from "./dreamFixtures"
 
 describe("memoryFiles", () => {
 	let memDir: string
@@ -75,16 +77,8 @@ describe("memoryFiles", () => {
 	describe("dream consolidation", () => {
 		const signal = new AbortController().signal
 
-		it("pairs only same-type memories with overlapping topics", async () => {
-			await write("feedback_pnpm_only.md", "Use pnpm, never npm, in this repo", "x")
-			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "y")
-			await write("project_pnpm_repo.md", "pnpm repo migration", "z", "project")
-			await write("feedback_tests_real_db.md", "Integration tests hit a real database", "w")
-			const pairs = findMergeCandidates(await scanMemoryFiles(memDir))
-			expect(pairs.map(([a, b]) => [a.filename, b.filename].sort())).toEqual([
-				["feedback_pnpm_not_npm.md", "feedback_pnpm_only.md"],
-			])
-		})
+		// Unrelated notes, so the finder's word weights behave as in a real store.
+		beforeEach(() => writeNotes(memDir, FILLERS.slice(0, 3)))
 
 		it("makes no model call when nothing looks duplicated", async () => {
 			await write("feedback_a.md", "Integration tests hit a real database", "x")
@@ -119,9 +113,10 @@ describe("memoryFiles", () => {
 			const merged = await fs.readFile(older, "utf-8")
 			expect(merged).toContain("description: Use pnpm, never npm\n")
 			expect(merged).toContain("Why: npm breaks the lockfile.")
-			expect((await scanMemoryFiles(memDir)).map((m) => m.filename)).toEqual(["feedback_pnpm_only.md"])
+			expect((await scanMemoryFiles(memDir)).map((m) => m.filename)).not.toContain("feedback_pnpm_not_npm.md")
 			const index = await fs.readFile(path.join(memDir, "MEMORY.md"), "utf-8")
-			expect(index).toBe("- [pnpm](feedback_pnpm_only.md) - Use pnpm, never npm\n")
+			expect(index).toContain("- [pnpm](feedback_pnpm_only.md) - Use pnpm, never npm\n")
+			expect(index).not.toContain("feedback_pnpm_not_npm.md")
 			const archiveDir = path.join(memDir, ARCHIVE_DIR_NAME)
 			const archived = await Promise.all(
 				(await fs.readdir(archiveDir)).map((f) => fs.readFile(path.join(archiveDir, f), "utf-8")),
@@ -134,7 +129,7 @@ describe("memoryFiles", () => {
 			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "npm breaks the lockfile.")
 			const query = vi.fn(async () => "MERGE\nRule: use pnpm\nUse pnpm.\nWhy: npm breaks the lockfile.")
 			await consolidateMemories(memDir, query, signal)
-			const [kept] = await scanMemoryFiles(memDir)
+			const [kept] = (await scanMemoryFiles(memDir)).filter((m) => m.type === "feedback")
 			expect(await fs.readFile(kept.filePath, "utf-8")).toContain('description: "Rule: use pnpm"\n')
 		})
 
@@ -144,7 +139,7 @@ describe("memoryFiles", () => {
 			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "short")
 			const query = vi.fn(async () => "MERGE\nUse pnpm\nUse pnpm.")
 			expect(await consolidateMemories(memDir, query, signal)).toEqual([])
-			expect(await scanMemoryFiles(memDir)).toHaveLength(2)
+			expect(await scanMemoryFiles(memDir)).toHaveLength(2 + 3)
 		})
 
 		it("DROP archives the named file; anything unrecognised keeps both", async () => {
@@ -152,11 +147,12 @@ describe("memoryFiles", () => {
 			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "y")
 			const unsure = vi.fn(async () => "I think these are similar.")
 			expect(await consolidateMemories(memDir, unsure, signal)).toEqual([])
-			expect(await scanMemoryFiles(memDir)).toHaveLength(2)
+			expect(await scanMemoryFiles(memDir)).toHaveLength(2 + 3)
 
+			await fs.rm(path.join(memDir, PAIR_STATE_FILE))
 			const drop = vi.fn(async () => "**DROP 2**")
 			expect(await consolidateMemories(memDir, drop, signal)).toHaveLength(1)
-			expect(await scanMemoryFiles(memDir)).toHaveLength(1)
+			expect(await scanMemoryFiles(memDir)).toHaveLength(1 + 3)
 		})
 
 		it("parseDreamVerdict tolerates a think block and a fence", () => {
