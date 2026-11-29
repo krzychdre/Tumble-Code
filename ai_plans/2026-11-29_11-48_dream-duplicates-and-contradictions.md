@@ -157,13 +157,14 @@ changesets pair for CONFLICT PART, the cli-settings pair for CONFLICT WHOLE):
 - CONFLICT: File 2 no longer agrees with something File 1 says. SCOPE WHOLE when nothing in File 1 still holds,
   PART otherwise.
 
-The code accepts a MERGE only when:
+Both notes go into the prompt whole: the longest note in the measured stores (35k characters) is about 10k tokens,
+a small part of the writer model's window.
 
-1. neither body was cut for the prompt (`MAX_BODY_CHARS_IN_PROMPT`, as today);
-2. the merged text keeps at least 90% of the distinctive facts of EACH original: backticked spans, paths, file
-   names, identifiers containing `_`, `.`, `/` or `-` (link names and dates included), numbers of 2+ digits; a note
-   without any of these counts its words of 5+ letters. This replaces today's "60% of the longer body" rule, which
-   lets a merge silently drop most of the shorter note, exactly the risk of merging notes that complete each other.
+The code accepts a MERGE only when the merged text keeps at least 90% of the distinctive facts of EACH original:
+backticked spans, paths, file names, identifiers containing `_`, `.`, `/` or `-` (link names and dates included),
+numbers of 2+ digits; a note without any of these counts its words of 5+ letters. This replaces today's "60% of the
+longer body" rule, which lets a merge silently drop most of the shorter note, exactly the risk of merging notes that
+complete each other.
 
 The code accepts a CONFLICT only when:
 
@@ -261,8 +262,7 @@ about 9 wrong edits per run on real notes):
    answers each pair's expected verdict with exact quotes (the edits are read one by one).
 3. Live run with `Qwen3.8-27B` when the owner says epyc is free: three runs on the copies, every edit read, the owner
    reviews the diff. Expected: the two Roo-Code conflicts annotated (one archived as WHOLE if the model says so), no
-   edit on the noise pairs. The asr pair is refused and remembered: its notes (13k and 35k characters) are longer
-   than the prompt shows (`MAX_BODY_CHARS_IN_PROMPT`), so a merge would lose their tails.
+   edit on the noise pairs. The asr pair (13k and 35k characters) is shown whole like every other pair.
 4. `CANDIDATE_SIMILARITY` checked against what was asked vs. what was useful.
 
 ## Branches
