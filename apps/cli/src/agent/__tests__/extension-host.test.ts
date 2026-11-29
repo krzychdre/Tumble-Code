@@ -16,7 +16,7 @@ import {
 import { DEFAULT_FLAGS } from "@/types/index.js"
 import { getPermissionSettings } from "@/lib/utils/permissions.js"
 import { VERSION } from "@/lib/utils/version.js"
-import { loadSettings } from "@/lib/storage/index.js"
+import { getSettingsPath, loadSettings } from "@/lib/storage/index.js"
 import { loadFakeAiProviderSettings } from "@/lib/utils/fake-ai-module.js"
 
 import { type ExtensionHostOptions, ExtensionHost } from "../extension-host.js"
@@ -468,7 +468,8 @@ describe("ExtensionHost", () => {
 		})
 
 		it("rejects a profile the CLI cannot run before anything changes", async () => {
-			vi.stubEnv("OPENAI_API_KEY", "")
+			// An OpenAI-compatible profile never takes the user's OpenAI key: its server may be anyone's.
+			vi.stubEnv("OPENAI_API_KEY", "sk-real-openai")
 			vi.mocked(loadSettings).mockResolvedValue({
 				profiles: {
 					current: "main",
@@ -478,7 +479,7 @@ describe("ExtensionHost", () => {
 			const { host, sent } = startedHost()
 
 			await expect(host.switchProfile("code", "keyless")).rejects.toThrow(
-				'Profile "keyless" has no API key for openai.',
+				`Profile "keyless" has no API key for openai. Set openAiApiKey in the profile in ${getSettingsPath()}.`,
 			)
 			expect(sent).toEqual([])
 		})

@@ -72,7 +72,7 @@ describe("migrateCliSettings", () => {
 			'Its provider, model, baseUrl and apiKey are now the provider profile "cli".',
 			"Dropped models (GLM-5.3, Qwen3.8-4B): a model's settings live in its provider profile.",
 			"Dropped modes (ask): bind a profile to a mode with /model or in profiles.modes.",
-			"Dropped apiKeyEnv (LOCAL_KEY): set the provider's own key variable (for example OPENAI_API_KEY) or put the key in the profile.",
+			"Dropped apiKeyEnv (LOCAL_KEY): put the key in the profile (an openai profile needs it there) or set the provider's own key variable (for example ANTHROPIC_API_KEY).",
 			"Dropped reasoningEffort: set the reasoning effort in the provider profile.",
 		])
 	})

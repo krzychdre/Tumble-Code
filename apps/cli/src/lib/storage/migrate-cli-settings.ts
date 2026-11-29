@@ -120,7 +120,7 @@ export async function migrateCliSettings(): Promise<string[]> {
 		}
 		if (apiKeyEnv) {
 			notices.push(
-				`Dropped apiKeyEnv (${apiKeyEnv}): set the provider's own key variable (for example OPENAI_API_KEY) or put the key in the profile.`,
+				`Dropped apiKeyEnv (${apiKeyEnv}): put the key in the profile (an openai profile needs it there) or set the provider's own key variable (for example ANTHROPIC_API_KEY).`,
 			)
 		}
 		if (reasoningEffort !== undefined) {

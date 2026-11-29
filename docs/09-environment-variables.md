@@ -59,7 +59,8 @@ a string literal. `packages/vscode-shim` still reads two `globalThis` slots by l
 In the CLI runtime `buildApiHandler` (`src/api/index.ts`) fills the empty API key field of a provider profile from the
 provider's key variable (`providerApiKeyEnvVars`, applied by `withApiKeyFromEnv`); a key in the profile wins, and the
 CLI's start check (`apps/cli/src/commands/cli/run.ts`) applies the same fallback before it reports a missing key. Key
-vars: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (openai and openai-native), `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`,
+vars: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (openai-native only: an OpenAI-compatible `openai` profile can point at
+any server, so it needs its own key in the profile), `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`,
 `LITELLM_API_KEY`, `DEEPSEEK_API_KEY`, `OLLAMA_API_KEY` (optional), `MISTRAL_API_KEY`, `MOONSHOT_API_KEY`,
 `MINIMAX_API_KEY`, `BAILIAN_TOKEN_PLAN_API_KEY` (qwen-code, the name the Qwen Code CLI uses), `XAI_API_KEY`,
 `ZAI_API_KEY`. Keyless providers (codex, lmstudio, bedrock, vertex) resolve
