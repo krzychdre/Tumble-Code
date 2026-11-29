@@ -10,6 +10,7 @@ export {
 	claudeProjectsDir,
 	claudeSlug,
 	handoffDir,
+	samePath,
 	tumbleStorageRoots,
 	tumbleTaskRoots,
 } from "./locate.js"

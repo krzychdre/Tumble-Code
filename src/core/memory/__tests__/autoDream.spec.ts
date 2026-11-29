@@ -10,7 +10,7 @@ import {
 	type AutoDreamConfig,
 } from "../autoDream"
 import { CLAIM_CHECK_SYSTEM_PROMPT } from "../claimCheck"
-import { initMemoryPaths, resetMemoryPaths } from "../paths"
+import { getAutoMemPath, initMemoryPaths, resetMemoryPaths } from "../paths"
 import * as lock from "../consolidationLock"
 
 /** Two memories the candidate finder pairs up, so a dream asks the model once. */
@@ -24,6 +24,100 @@ async function seedSimilarPair(memDir: string) {
 		"---\ndescription: Use pnpm not npm in this repo\ntype: feedback\n---\n\nnpm breaks the lockfile.\n",
 	)
 }
+
+/** `count` Tumble task-history entries in `workspace`, last active at `ts`. */
+function sessionsIn(workspace: string, count: number, ts: number, prefix = "task") {
+	return Array.from({ length: count }, (_, i) => ({ id: `${prefix}-${i}`, ts, workspace }))
+}
+
+/** One Claude Code transcript for `cwd`, last written at `ts`, laid out as Claude Code does. */
+function writeClaudeSession(claudeDir: string, cwd: string, id: string, ts: number) {
+	const dir = path.join(claudeDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"))
+	const record = { type: "user", cwd, sessionId: id, timestamp: new Date(ts).toISOString(), message: {} }
+	return fs
+		.mkdir(dir, { recursive: true })
+		.then(() => fs.writeFile(path.join(dir, `${id}.jsonl`), JSON.stringify(record) + "\n"))
+}
+
+describe("autoDream session gate counts this project's sessions", () => {
+	const cwd = "/fake/cwd"
+	const config: AutoDreamConfig = { enabled: true, minHours: 24, minSessions: 5 }
+	let tmpBase: string
+	let claudeDir: string
+
+	afterEach(async () => {
+		resetAutoDreamState()
+		resetMemoryPaths()
+		delete process.env.CLAUDE_CONFIG_DIR
+		await fs.rm(tmpBase, { recursive: true, force: true })
+	})
+
+	/** Seeds a dream-ready memory dir whose last dream was two days ago; returns that time. */
+	async function setup(shareWithClaudeCode: boolean): Promise<number> {
+		tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), "roo-dream-gate-"))
+		claudeDir = path.join(tmpBase, "claude")
+		process.env.CLAUDE_CONFIG_DIR = claudeDir
+		initMemoryPaths(path.join(tmpBase, "storage"), () => ({ autoMemoryShareWithClaudeCode: shareWithClaudeCode }))
+		const memDir = getAutoMemPath(cwd)
+		await fs.mkdir(memDir, { recursive: true })
+		await seedSimilarPair(memDir)
+		const lastAt = Date.now() - 48 * 3_600_000
+		const lockPath = path.join(memDir, ".consolidate-lock")
+		await fs.writeFile(lockPath, "999999")
+		await fs.utimes(lockPath, lastAt / 1000, lastAt / 1000)
+		return lastAt
+	}
+
+	async function dreamRan(taskHistory: Parameters<typeof executeAutoDream>[0]["taskHistory"]): Promise<boolean> {
+		const query = vi.fn(async () => "KEEP")
+		await executeAutoDream({ cwd, isMainAgent: true, config, taskHistory, currentTaskId: "current", query })
+		await drainPendingDreams(1000)
+		return query.mock.calls.length > 0
+	}
+
+	it.each([
+		{ name: "five sessions of this project", extra: () => sessionsIn(cwd, 1, Date.now(), "fifth"), runs: true },
+		{
+			name: "other projects' sessions",
+			extra: () => sessionsIn("/other/project", 10, Date.now(), "other"),
+			runs: false,
+		},
+		{ name: "the current task", extra: () => [{ id: "current", ts: Date.now(), workspace: cwd }], runs: false },
+		{
+			name: "a parallel subagent",
+			extra: () => [{ id: "sub", ts: Date.now(), workspace: cwd, isSubagent: true }],
+			runs: false,
+		},
+		{ name: "a session older than the last dream", extra: () => sessionsIn(cwd, 1, 1000, "old"), runs: false },
+	])("four recent Tumble sessions plus $name: dream runs = $runs", async ({ extra, runs }) => {
+		await setup(false)
+		expect(await dreamRan([...sessionsIn(cwd, 4, Date.now()), ...extra()])).toBe(runs)
+	})
+
+	it.each([
+		{ name: "shared with Claude Code counts its recent sessions", share: true, oldOnly: false, runs: true },
+		{
+			name: "shared with Claude Code skips sessions before the last dream",
+			share: true,
+			oldOnly: true,
+			runs: false,
+		},
+		{ name: "not shared ignores Claude Code sessions", share: false, oldOnly: false, runs: false },
+	])("memory $name", async ({ share, oldOnly, runs }) => {
+		const lastAt = await setup(share)
+		const sessionTs = oldOnly ? lastAt - 3_600_000 : Date.now()
+		await writeClaudeSession(claudeDir, cwd, "cc-1", sessionTs)
+		await writeClaudeSession(claudeDir, cwd, "cc-2", sessionTs)
+		expect(await dreamRan(sessionsIn(cwd, 3, Date.now()))).toBe(runs)
+	})
+
+	it("scanning one project does not delay the scan of another", async () => {
+		await setup(false)
+		const otherCwd = "/fake/other"
+		await executeAutoDream({ cwd: otherCwd, isMainAgent: true, config, taskHistory: [], query: async () => "KEEP" })
+		expect(await dreamRan(sessionsIn(cwd, 5, Date.now()))).toBe(true)
+	})
+})
 
 describe("autoDream gate cascade", () => {
 	let tmpBase: string
@@ -92,7 +186,7 @@ describe("autoDream gate cascade", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: noopRunner,
 			onImproved: (n) => (improved = n),
@@ -111,7 +205,7 @@ describe("autoDream gate cascade", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 2 }, () => ({ lastModified: now - 1000 })), // 2 < 5
+			taskHistory: sessionsIn(cwd, 2, now - 1000), // 2 < 5
 			currentTaskId: "current",
 			query: noopRunner,
 			onImproved: (n) => (improved = n),
@@ -133,7 +227,7 @@ describe("autoDream gate cascade", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: failingRunner,
 			onImproved: () => {},
@@ -194,7 +288,7 @@ describe("autoDream double-fire guard (MEM-3)", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: runner,
 			onImproved: () => {},
@@ -232,7 +326,7 @@ describe("autoDream double-fire guard (MEM-3)", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: runner,
 			onImproved: () => {},
@@ -313,7 +407,7 @@ describe("drainPendingDreams (MEM-2)", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: runner,
 			onImproved: () => {},
@@ -349,7 +443,7 @@ describe("drainPendingDreams (MEM-2)", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: runner,
 			onImproved: () => {},
@@ -387,7 +481,7 @@ describe("drainPendingDreams (MEM-2)", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: runner,
 			onImproved: () => {},
@@ -428,7 +522,7 @@ describe("drainPendingDreams (MEM-2)", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: runner,
 			onImproved: () => {},
@@ -488,7 +582,7 @@ describe("autoDream claim check", () => {
 			cwd,
 			isMainAgent: true,
 			config: baseConfig,
-			taskHistory: Array.from({ length: 10 }, () => ({ lastModified: now - 1000 })),
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
 			currentTaskId: "current",
 			query: runner,
 			onImproved: (_n, paths) => (improved = paths),
