@@ -36,16 +36,16 @@ import { BaseProvider } from "./base-provider"
 import { logger } from "../../utils/logging"
 import { Package } from "../../shared/package"
 import { getModelParams } from "../transform/model-params"
-import type { CompletionResult, SingleCompletionHandler } from "../index"
+import type { ApiHandlerCreateMessageMetadata, CompletionResult, SingleCompletionHandler } from "../index"
 import { handleProviderError } from "./utils/error-handler"
 import { createRequestAbortController } from "./utils/request-abort"
 import {
-	type BedrockCreateMessageMetadata,
 	additionalFieldsPayload,
 	buildConversationId,
 	buildConverseStreamPayload,
 	buildInferenceConfig,
 	buildThinkingFields,
+	isThinkingOn,
 	convertToConverseMessages,
 	convertToolChoiceForBedrock,
 	convertToolsForBedrock,
@@ -149,36 +149,6 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		this.client = new BedrockRuntimeClient(clientConfig)
 	}
 
-	/**
-	 * Detect models that require the adaptive-thinking API contract.
-	 *
-	 * Starting with Claude Opus 4.7 (and the matching Sonnet 4.7), and continuing
-	 * in Opus 4.8 / Sonnet 4.8, Anthropic removed sampling parameters
-	 * (temperature/top_p/top_k) and replaced budget_tokens-based thinking with
-	 * `thinking.type: "adaptive"` plus `output_config.effort`. The migration guide
-	 * from 4.7 → 4.8 confirms there are no further breaking API changes, and the
-	 * Claude 5 family (Sonnet 5, Opus 5 / 5.5, Fable 5 / 5.1, Haiku 5.5) keeps the same
-	 * contract, so a single guard matches every generation. Shared by createMessage and completePrompt so
-	 * both request paths omit temperature for these models (sending it causes a 400).
-	 *
-	 * Accepts a model ID (with or without a cross-region/global prefix) and strips
-	 * the prefix via parseBaseModelId before matching.
-	 */
-	private isAdaptiveThinkingModel(modelId: string): boolean {
-		const baseModelId = this.parseBaseModelId(modelId)
-		return (
-			baseModelId.includes("opus-4-7") ||
-			baseModelId.includes("opus-4-8") ||
-			baseModelId.includes("opus-5") || // also matches opus-5-5
-			baseModelId.includes("fable-5") || // also matches fable-5-1/5-2
-			baseModelId.includes("mythos-5") || // the Mythos family keeps the Fable contract
-			baseModelId.includes("sonnet-4-7") ||
-			baseModelId.includes("sonnet-4-8") ||
-			baseModelId.includes("sonnet-5") ||
-			baseModelId.includes("haiku-5") // Haiku 5.5
-		)
-	}
-
 	// Helper to guess model info from custom modelId string if not in bedrockModels
 	private guessModelInfoFromId(modelId: string): Partial<ModelInfo> {
 		// Define a mapping for model ID patterns and their configurations
@@ -241,7 +211,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	override async *createMessage(
 		systemPrompt: string,
 		messages: Anthropic.Messages.MessageParam[],
-		metadata?: BedrockCreateMessageMetadata,
+		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const modelConfig = this.getModel()
 		const usePromptCache = Boolean((this.options.awsUsePromptCache ?? true) && supportsAwsPromptCache(modelConfig))
@@ -258,11 +228,8 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			model: modelConfig,
 			// Without cross-region inference prefixes, for the 1M context and service tier lists
 			baseModelId: this.parseBaseModelId(modelConfig.id),
-			// The same guard is reused in completePrompt so both request paths stay consistent.
-			isAdaptiveThinkingModel: this.isAdaptiveThinkingModel(modelConfig.id),
 			settings: this.options,
 			formatted,
-			thinking: metadata?.thinking,
 			toolConfig: {
 				tools: this.convertToolsForBedrock(metadata?.tools ?? []),
 				toolChoice: this.convertToolChoiceForBedrock(metadata?.tool_choice),
@@ -330,12 +297,11 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
 		try {
 			const modelConfig = this.getModel()
-			const isAdaptiveThinkingModel = this.isAdaptiveThinkingModel(modelConfig.id)
+			const thinkingFields = buildThinkingFields(modelConfig, this.options)
 
 			const inferenceConfig = buildInferenceConfig(
 				modelConfig,
-				// Same temperature guard as createMessage: adaptive-thinking models reject it with a 400.
-				{ isAdaptiveThinkingModel },
+				{ thinkingOn: isThinkingOn(thinkingFields) },
 				this.options.modelTemperature as number,
 			)
 
@@ -357,9 +323,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 					conversationId,
 				).messages,
 				inferenceConfig,
-				...additionalFieldsPayload(
-					buildThinkingFields({ model: modelConfig, settings: this.options, isAdaptiveThinkingModel }),
-				),
+				...additionalFieldsPayload(thinkingFields),
 			}
 
 			const command = new ConverseCommand(payload)

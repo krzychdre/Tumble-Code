@@ -22,6 +22,7 @@
 		"models": {
 			"claude-opus-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -29,16 +30,19 @@
 				"outputPrice": 20,
 				"cacheWritesPrice": 5,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price."
 			},
 			"claude-opus-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -46,16 +50,20 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5 is Anthropic's model for complex agentic coding and enterprise work, strongest on deep reasoning and long-horizon tasks."
 			},
 			"claude-sonnet-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -63,16 +71,20 @@
 				"outputPrice": 10,
 				"cacheWritesPrice": 2.5,
 				"cacheReadsPrice": 0.1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "between_tools",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Sonnet 5.5 succeeds Sonnet 5 as the best combination of speed and intelligence, for everyday coding, agentic and enterprise work."
 			},
 			"claude-sonnet-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -80,16 +92,19 @@
 				"outputPrice": 10,
 				"cacheWritesPrice": 2.5,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work."
 			},
 			"claude-sonnet-4-6": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -97,14 +112,15 @@
 				"outputPrice": 15,
 				"cacheWritesPrice": 3.75,
 				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
+				"supportsReasoningBinary": true,
 				"supportsTemperature": false
 			},
 			"claude-opus-4-6": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -112,14 +128,15 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
+				"supportsReasoningBinary": true,
 				"supportsTemperature": false
 			},
 			"claude-opus-4-7": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -127,7 +144,6 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
@@ -136,6 +152,7 @@
 			},
 			"claude-opus-4-8": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -143,7 +160,6 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
@@ -152,6 +168,7 @@
 			},
 			"claude-fable-5-2": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -159,16 +176,19 @@
 				"outputPrice": 40,
 				"cacheWritesPrice": 10,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work."
 			},
 			"claude-fable-5-1": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -176,16 +196,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 0.25,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research."
 			},
 			"claude-fable-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -193,16 +216,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work."
 			},
 			"claude-mythos-5-2": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -210,16 +236,19 @@
 				"outputPrice": 40,
 				"cacheWritesPrice": 10,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs."
 			},
 			"claude-mythos-5-1": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -227,16 +256,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 0.25,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs."
 			},
 			"claude-mythos-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -244,16 +276,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5 has the same specifications and pricing as Claude Fable 5, and is available only to organizations verified through Anthropic's verification programs."
 			},
 			"claude-opus-4-5-20251101": {
 				"maxTokens": 64000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 200000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -271,6 +306,7 @@
 			},
 			"claude-haiku-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -285,16 +321,20 @@
 					"cacheWritesPriceMultiplier": 5,
 					"cacheReadsPriceMultiplier": 5
 				},
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Haiku 5.5 is Anthropic's fastest and cheapest model, for high-volume, latency-sensitive work such as classification, extraction, routing and subagent tasks."
 			},
 			"claude-haiku-4-5-20251001": {
 				"maxTokens": 64000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 200000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -345,6 +385,7 @@
 		"models": {
 			"claude-sonnet-4-6": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -352,14 +393,15 @@
 				"outputPrice": 15,
 				"cacheWritesPrice": 3.75,
 				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
+				"supportsReasoningBinary": true,
 				"supportsTemperature": false
 			},
 			"claude-haiku-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -374,16 +416,20 @@
 					"cacheWritesPriceMultiplier": 5,
 					"cacheReadsPriceMultiplier": 5
 				},
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Haiku 5.5 is Anthropic's fastest and cheapest model, for high-volume, latency-sensitive work such as classification, extraction, routing and subagent tasks."
 			},
 			"claude-haiku-4-5@20251001": {
 				"maxTokens": 64000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 200000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -397,6 +443,7 @@
 			},
 			"claude-opus-4-6": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -404,14 +451,15 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
+				"supportsReasoningBinary": true,
 				"supportsTemperature": false
 			},
 			"claude-opus-4-7": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -419,7 +467,6 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
@@ -428,6 +475,7 @@
 			},
 			"claude-opus-4-8": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -435,7 +483,6 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
@@ -444,6 +491,7 @@
 			},
 			"claude-opus-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -451,16 +499,19 @@
 				"outputPrice": 20,
 				"cacheWritesPrice": 5,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price."
 			},
 			"claude-opus-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -468,16 +519,20 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5 is Anthropic's model for complex agentic coding and enterprise work, strongest on deep reasoning and long-horizon tasks."
 			},
 			"claude-sonnet-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -485,16 +540,20 @@
 				"outputPrice": 10,
 				"cacheWritesPrice": 2.5,
 				"cacheReadsPrice": 0.1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "between_tools",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Sonnet 5.5 succeeds Sonnet 5 as the best combination of speed and intelligence, for everyday coding, agentic and enterprise work."
 			},
 			"claude-sonnet-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -502,16 +561,19 @@
 				"outputPrice": 10,
 				"cacheWritesPrice": 2.5,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work."
 			},
 			"claude-fable-5-2": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -519,16 +581,19 @@
 				"outputPrice": 40,
 				"cacheWritesPrice": 10,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work."
 			},
 			"claude-fable-5-1": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -536,16 +601,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 0.25,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research."
 			},
 			"claude-fable-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -553,16 +621,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work."
 			},
 			"claude-mythos-5-2": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -570,16 +641,19 @@
 				"outputPrice": 40,
 				"cacheWritesPrice": 10,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs."
 			},
 			"claude-mythos-5-1": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -587,16 +661,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 0.25,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs."
 			},
 			"claude-mythos-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -604,16 +681,19 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5 has the same specifications and pricing as Claude Fable 5, and is available only to organizations verified through Anthropic's verification programs."
 			},
 			"claude-opus-4-5@20251101": {
 				"maxTokens": 64000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 200000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -683,6 +763,7 @@
 		"models": {
 			"anthropic.claude-sonnet-4-6": {
 				"maxTokens": 64000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -690,16 +771,17 @@
 				"outputPrice": 15,
 				"cacheWritesPrice": 3.75,
 				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
+				"supportsReasoningBinary": true,
 				"minTokensPerCachePoint": 1024,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
 			"anthropic.claude-opus-4-6-v1": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -707,16 +789,17 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
+				"supportsReasoningBinary": true,
 				"minTokensPerCachePoint": 4096,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
 			"anthropic.claude-opus-4-7": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -724,7 +807,6 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
@@ -736,6 +818,7 @@
 			},
 			"anthropic.claude-opus-4-8": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -743,7 +826,6 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
@@ -755,6 +837,7 @@
 			},
 			"anthropic.claude-opus-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -762,11 +845,13 @@
 				"outputPrice": 20,
 				"cacheWritesPrice": 5,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price.",
 				"minTokensPerCachePoint": 512,
@@ -775,6 +860,7 @@
 			},
 			"anthropic.claude-opus-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -782,11 +868,14 @@
 				"outputPrice": 25,
 				"cacheWritesPrice": 6.25,
 				"cacheReadsPrice": 0.5,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5 is Anthropic's model for complex agentic coding and enterprise work, strongest on deep reasoning and long-horizon tasks.",
 				"minTokensPerCachePoint": 512,
@@ -795,6 +884,7 @@
 			},
 			"anthropic.claude-sonnet-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -802,11 +892,14 @@
 				"outputPrice": 10,
 				"cacheWritesPrice": 2.5,
 				"cacheReadsPrice": 0.1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "between_tools",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Sonnet 5.5 succeeds Sonnet 5 as the best combination of speed and intelligence, for everyday coding, agentic and enterprise work.",
 				"minTokensPerCachePoint": 512,
@@ -815,6 +908,7 @@
 			},
 			"anthropic.claude-sonnet-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -822,11 +916,13 @@
 				"outputPrice": 10,
 				"cacheWritesPrice": 2.5,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work.",
 				"minTokensPerCachePoint": 1024,
@@ -835,6 +931,7 @@
 			},
 			"anthropic.claude-fable-5-2": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -842,11 +939,13 @@
 				"outputPrice": 40,
 				"cacheWritesPrice": 10,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work.",
 				"minTokensPerCachePoint": 512,
@@ -855,6 +954,7 @@
 			},
 			"anthropic.claude-fable-5-1": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -862,11 +962,13 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 0.25,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research.",
 				"minTokensPerCachePoint": 512,
@@ -875,6 +977,7 @@
 			},
 			"anthropic.claude-fable-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -882,11 +985,13 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 1,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "signed",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
 				"minTokensPerCachePoint": 512,
@@ -895,6 +1000,7 @@
 			},
 			"anthropic.claude-mythos-5-2": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -902,11 +1008,13 @@
 				"outputPrice": 40,
 				"cacheWritesPrice": 10,
 				"cacheReadsPrice": 0.2,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs.",
 				"minTokensPerCachePoint": 512,
@@ -915,6 +1023,7 @@
 			},
 			"anthropic.claude-mythos-5-1": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -922,11 +1031,13 @@
 				"outputPrice": 50,
 				"cacheWritesPrice": 12.5,
 				"cacheReadsPrice": 0.25,
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs.",
 				"minTokensPerCachePoint": 512,
@@ -935,6 +1046,7 @@
 			},
 			"anthropic.claude-opus-4-5-20251101-v1:0": {
 				"maxTokens": 64000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 200000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -954,6 +1066,7 @@
 			},
 			"anthropic.claude-opus-4-20250514-v1:0": {
 				"maxTokens": 32000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 200000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -969,6 +1082,7 @@
 			},
 			"anthropic.claude-haiku-5-5": {
 				"maxTokens": 128000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -983,11 +1097,14 @@
 					"cacheWritesPriceMultiplier": 5,
 					"cacheReadsPriceMultiplier": 5
 				},
-				"supportsReasoningBudget": true,
 				"thinkingBlocks": "preserved",
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "disabled",
+					"maxEffort": "high"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Haiku 5.5 is Anthropic's fastest and cheapest model, for high-volume, latency-sensitive work such as classification, extraction, routing and subagent tasks.",
 				"minTokensPerCachePoint": 512,
@@ -996,6 +1113,7 @@
 			},
 			"anthropic.claude-haiku-4-5-20251001-v1:0": {
 				"maxTokens": 64000,
+				"defaultMaxTokens": 32000,
 				"contextWindow": 200000,
 				"supportsImages": true,
 				"supportsPromptCache": true,

@@ -14,6 +14,7 @@ vitest.mock("@tumble-code/telemetry", () => ({
 }))
 
 import type { Anthropic } from "@anthropic-ai/sdk"
+import type OpenAI from "openai"
 import type { MockInstance } from "vitest"
 import { GoogleAuth, OAuth2Client } from "google-auth-library"
 
@@ -105,6 +106,8 @@ type WireCase = {
 	temperature: number | undefined
 	/** anthropic-beta values the request must carry (order-insensitive). */
 	betas: string[]
+	/** `eager_input_streaming` on each tool: Claude only (it replaces the fine-grained tool streaming beta). */
+	eagerInputStreaming: true | undefined
 }
 
 const CASES: WireCase[] = [
@@ -115,7 +118,8 @@ const CASES: WireCase[] = [
 		auth: ["x-api-key", "test-key"],
 		absentAuth: "authorization",
 		temperature: undefined,
-		betas: ["fine-grained-tool-streaming-2025-05-14"],
+		betas: [],
+		eagerInputStreaming: true,
 	},
 	{
 		name: "Anthropic gateway with an auth token",
@@ -130,7 +134,8 @@ const CASES: WireCase[] = [
 		auth: ["authorization", "Bearer test-key"],
 		absentAuth: "x-api-key",
 		temperature: undefined,
-		betas: ["fine-grained-tool-streaming-2025-05-14"],
+		betas: [],
+		eagerInputStreaming: true,
 	},
 	{
 		name: "MiniMax",
@@ -140,6 +145,7 @@ const CASES: WireCase[] = [
 		absentAuth: "authorization",
 		temperature: undefined,
 		betas: [],
+		eagerInputStreaming: undefined,
 	},
 	{
 		name: "Anthropic Vertex",
@@ -154,6 +160,7 @@ const CASES: WireCase[] = [
 		absentAuth: "x-api-key",
 		temperature: undefined,
 		betas: [],
+		eagerInputStreaming: true,
 	},
 ]
 
@@ -184,7 +191,7 @@ describe("Anthropic-protocol handlers over the real SDK (DEP-6 wire)", () => {
 		vitest.unstubAllEnvs()
 	})
 
-	describe.each(CASES)("$name", ({ build, url, auth, absentAuth, temperature, betas }) => {
+	describe.each(CASES)("$name", ({ build, url, auth, absentAuth, temperature, betas, eagerInputStreaming }) => {
 		it("parses the SSE stream into the pinned chunk list", async () => {
 			const handler = build()
 			const chunks: ApiStreamChunk[] = []
@@ -201,9 +208,15 @@ describe("Anthropic-protocol handlers over the real SDK (DEP-6 wire)", () => {
 			expect(chunks).toEqual([...TOKEN_CHUNKS, { type: "usage", inputTokens: 0, outputTokens: 0, totalCost }])
 		})
 
-		it("sends one streaming request with the auth header, betas and cache_control breakpoints", async () => {
+		it("sends one streaming request with the auth header, betas, tools and cache_control breakpoints", async () => {
 			const handler = build()
-			for await (const _chunk of handler.createMessage("You are a test.", CONVERSATION)) {
+			const tools: OpenAI.Chat.ChatCompletionTool[] = [
+				{ type: "function", function: { name: "read_file", parameters: { type: "object", properties: {} } } },
+			]
+			for await (const _chunk of handler.createMessage("You are a test.", CONVERSATION, {
+				taskId: "t1",
+				tools,
+			})) {
 				// drain
 			}
 
@@ -221,6 +234,9 @@ describe("Anthropic-protocol handlers over the real SDK (DEP-6 wire)", () => {
 			const body = JSON.parse(await request.text())
 			expect(body.stream).toBe(true)
 			expect(body.temperature).toBe(temperature)
+			expect(body.tools.map((tool: { eager_input_streaming?: boolean }) => tool.eager_input_streaming)).toEqual([
+				eagerInputStreaming,
+			])
 			// Prompt caching (the Opus 5 fix keyed on supportsPromptCache): the
 			// system prompt and the last user message carry the breakpoint.
 			expect(body.system).toEqual([

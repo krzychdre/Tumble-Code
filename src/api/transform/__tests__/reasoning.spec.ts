@@ -3,12 +3,13 @@
 // shouldUseReasoningEffort (packages/core, own spec). This spec covers how each provider format
 // turns that decision into its request field.
 
-import type { ModelInfo, ProviderSettings } from "@tumble-code/types"
+import { type ModelInfo, type ProviderSettings, anthropicModels } from "@tumble-code/types"
 
 import {
+	type ClaudeThinking,
 	getAnthropicEffort,
-	getAnthropicProviderReasoning,
 	getAnthropicReasoning,
+	getClaudeThinking,
 	getGeminiReasoning,
 	getOpenAiReasoning,
 	getOpenRouterReasoning,
@@ -89,20 +90,80 @@ describe("getAnthropicReasoning", () => {
 	})
 })
 
-describe("getAnthropicProviderReasoning", () => {
-	const adaptive: ModelInfo = { ...optionalBudget, supportsReasoningBinary: true }
-
-	it.each([
+describe("getClaudeThinking", () => {
+	// The real catalog records: the thinking contract per model is catalog data.
+	it.each<[string, keyof typeof anthropicModels, ProviderSettings, ClaudeThinking]>([
 		[
-			"adaptive thinking for a binary model with reasoning on",
-			adaptive,
-			true,
-			{ type: "adaptive", display: "summarized" },
+			"adaptive thinking with the toggle on (Opus 4.6, no longer a budget)",
+			"claude-opus-4-6",
+			{ enableReasoningEffort: true, reasoningEffort: "max" },
+			{ thinking: { type: "adaptive", display: "summarized" }, effort: "max" },
 		],
-		["nothing for a binary model with reasoning off", adaptive, false, undefined],
-		["budget thinking for a budget model", optionalBudget, true, { type: "enabled", budget_tokens: 2000 }],
-	])("sends %s", (_label, model, enableReasoningEffort, expected) => {
-		expect(getAnthropicProviderReasoning(options(model, { enableReasoningEffort }))).toEqual(expected)
+		[
+			"no thinking with the toggle off (Opus 4.6)",
+			"claude-opus-4-6",
+			{ reasoningEffort: "low" },
+			{ effort: "low" },
+		],
+		[
+			"no thinking with the toggle unset, the model's default (Sonnet 5 thinks by default)",
+			"claude-sonnet-5",
+			{ reasoningEffort: "xhigh" },
+			{ effort: "xhigh" },
+		],
+		[
+			"disabled at any effort (Sonnet 5)",
+			"claude-sonnet-5",
+			{ enableReasoningEffort: false, reasoningEffort: "xhigh" },
+			{ thinking: { type: "disabled" }, effort: "xhigh" },
+		],
+		[
+			"disabled with the effort capped at high (Opus 5)",
+			"claude-opus-5",
+			{ enableReasoningEffort: false, reasoningEffort: "xhigh" },
+			{ thinking: { type: "disabled" }, effort: "high" },
+		],
+		[
+			"disabled with the model's default effort (Haiku 5.5)",
+			"claude-haiku-5-5",
+			{ enableReasoningEffort: false },
+			{ thinking: { type: "disabled" }, effort: undefined },
+		],
+		[
+			"between_tools with the effort capped at high (Sonnet 5.5)",
+			"claude-sonnet-5-5",
+			{ enableReasoningEffort: false, reasoningEffort: "max" },
+			{ thinking: { type: "between_tools" }, effort: "high" },
+		],
+		[
+			"between_tools below the cap (Sonnet 5.5)",
+			"claude-sonnet-5-5",
+			{ enableReasoningEffort: false, reasoningEffort: "low" },
+			{ thinking: { type: "between_tools" }, effort: "low" },
+		],
+		[
+			"adaptive thinking whatever the stored toggle where it cannot be turned off (Opus 5.5)",
+			"claude-opus-5-5",
+			{ enableReasoningEffort: false, reasoningEffort: "max" },
+			{ thinking: { type: "adaptive", display: "summarized" }, effort: "max" },
+		],
+		[
+			"adaptive thinking without a stored toggle (Fable 5.2)",
+			"claude-fable-5-2",
+			{},
+			{ thinking: { type: "adaptive", display: "summarized" }, effort: undefined },
+		],
+		[
+			"a budget on a model without adaptive thinking (Opus 4.5)",
+			"claude-opus-4-5-20251101",
+			{ enableReasoningEffort: true, reasoningEffort: "low" },
+			{ thinking: { type: "enabled", budget_tokens: 2000 }, effort: "low" },
+		],
+		["nothing with the budget off (Haiku 4.5)", "claude-haiku-4-5-20251001", {}, { effort: undefined }],
+	])("sends %s", (_label, modelId, settings, expected) => {
+		expect(getClaudeThinking({ model: anthropicModels[modelId], settings, reasoningBudget: 2000 })).toEqual(
+			expected,
+		)
 	})
 })
 

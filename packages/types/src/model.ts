@@ -101,6 +101,17 @@ export const modelInfoSchema = z.object({
 	// The effort level is sent only while the reasoning toggle is on (Claude on OpenRouter), so the
 	// settings hide the effort select when the toggle is off.
 	effortRequiresReasoning: z.boolean().optional(),
+	// Claude: the `thinking` value that turns thinking off, and the highest effort the API accepts with it.
+	// "unavailable": thinking cannot be turned off, so the settings show no toggle and the request always
+	// thinks. Without it the request omits `thinking` when the toggle is off.
+	thinkingOff: z
+		.object({
+			type: z.enum(["disabled", "between_tools", "unavailable"]),
+			maxEffort: z.literal("high").optional(),
+		})
+		.optional(),
+	// Claude: the max_tokens sent when the user sets none, clamped to maxTokens.
+	defaultMaxTokens: z.number().optional(),
 	// Capability flag to indicate whether the model supports temperature parameter
 	supportsTemperature: z.boolean().optional(),
 	defaultTemperature: z.number().optional(),

@@ -355,7 +355,7 @@ describe("createMessage request", () => {
 				{ role: "assistant", content: [{ text: "Hi, how can I help?" }] },
 				{ role: "user", content: [{ text: "Read a file" }] },
 			],
-			inferenceConfig: { maxTokens: 8192, temperature: 0.3 },
+			inferenceConfig: { maxTokens: 32_000, temperature: 0.3 },
 			additionalModelRequestFields: { anthropic_beta: [FINE_GRAINED] },
 			toolConfig: { tools: [], toolChoice: { auto: {} } },
 		})
@@ -363,11 +363,11 @@ describe("createMessage request", () => {
 
 	it.each([
 		[
-			"budget thinking from the settings",
-			{ enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
+			"budget thinking from the settings, without temperature",
+			{ apiModelId: HAIKU_45, enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
 			{
-				modelId: SONNET_46,
-				inferenceConfig: { maxTokens: 8192, temperature: 1 },
+				modelId: HAIKU_45,
+				inferenceConfig: { maxTokens: 8192 },
 				additionalModelRequestFields: {
 					anthropic_beta: [FINE_GRAINED],
 					thinking: { type: "enabled", budget_tokens: 4096 },
@@ -450,14 +450,6 @@ describe("createMessage request", () => {
 			...rest
 		} = await requestFor(handlerFor({ awsUsePromptCache: false, ...(settings as Partial<ProviderSettings>) }))
 		expect(rest).toEqual(expected)
-	})
-
-	it("enables budget thinking from the request metadata", async () => {
-		const input = await requestFor(handlerFor(), {
-			metadata: { taskId: "t1", thinking: { enabled: true, maxThinkingTokens: 2048 } },
-		})
-		expect(input.additionalModelRequestFields.thinking).toEqual({ type: "enabled", budget_tokens: 2048 })
-		expect(input.anthropic_version).toBe("bedrock-2023-05-31")
 	})
 
 	it("converts the request tools and tool_choice", async () => {
@@ -654,12 +646,13 @@ describe("completePrompt", () => {
 
 	// The same thinking and effort fields as createMessage, without the streaming beta.
 	it.each([
-		["no thinking with reasoning off", {}, { inferenceConfig: { maxTokens: 8192, temperature: 0.3 } }],
+		["no thinking with reasoning off", {}, { inferenceConfig: { maxTokens: 32_000, temperature: 0.3 } }],
 		[
-			"budget thinking from the settings",
-			{ enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
+			"budget thinking from the settings, without temperature",
+			{ apiModelId: HAIKU_45, enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
 			{
-				inferenceConfig: { maxTokens: 8192, temperature: 1 },
+				modelId: HAIKU_45,
+				inferenceConfig: { maxTokens: 8192 },
 				additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: 4096 } },
 				anthropic_version: "bedrock-2023-05-31",
 			},
@@ -714,8 +707,6 @@ describe("completePrompt", () => {
 	it.each([
 		["anthropic.claude-opus-4-7", {}, false],
 		["anthropic.claude-opus-4-8", {}, false],
-		["anthropic.claude-sonnet-4-7", {}, false],
-		["anthropic.claude-sonnet-4-8", {}, false],
 		["anthropic.claude-sonnet-5", {}, false],
 		["anthropic.claude-opus-5-5", {}, false],
 		["anthropic.claude-fable-5", { awsUseGlobalInference: true }, false],

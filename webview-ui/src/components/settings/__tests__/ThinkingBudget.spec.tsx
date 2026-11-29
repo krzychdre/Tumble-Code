@@ -118,6 +118,31 @@ describe("ThinkingBudget", () => {
 		expect(screen.getAllByTestId("slider")).toHaveLength(2)
 	})
 
+	it("starts the max output slider of a Claude budget model at the default the request sends", () => {
+		render(
+			<ThinkingBudget
+				{...defaultProps}
+				apiConfiguration={{ enableReasoningEffort: true }}
+				modelInfo={anthropicModels["claude-opus-4-5-20251101"]}
+			/>,
+		)
+
+		expect(screen.getByText("32000")).toBeInTheDocument()
+	})
+
+	it("shows the toggle instead of the budget sliders on Opus 4.6", () => {
+		render(
+			<ThinkingBudget
+				{...defaultProps}
+				apiConfiguration={{ enableReasoningEffort: true }}
+				modelInfo={anthropicModels["claude-opus-4-6"]}
+			/>,
+		)
+
+		expect(screen.getByText("settings:providers.useReasoning")).toBeInTheDocument()
+		expect(screen.queryByTestId("slider")).not.toBeInTheDocument()
+	})
+
 	it("should update modelMaxThinkingTokens", () => {
 		const setApiConfigurationField = vi.fn()
 
@@ -482,8 +507,8 @@ describe("ThinkingBudget", () => {
 
 	describe("Claude effort select (thinking toggle plus output_config.effort)", () => {
 		it.each([
-			["binary thinking toggle", "claude-opus-5-5", "medium"],
-			["budget thinking toggle", "claude-opus-4-6", "high"],
+			["binary thinking toggle", "claude-haiku-5-5", "medium"],
+			["budget thinking toggle", "claude-opus-4-5-20251101", "high"],
 		] as const)("shows the select next to the %s, even with thinking off", (_name, id, modelDefault) => {
 			render(
 				<ThinkingBudget
@@ -499,6 +524,40 @@ describe("ThinkingBudget", () => {
 			expect(screen.getByTestId("select")).toHaveAttribute("data-value", modelDefault)
 			expect(screen.queryByTestId("reasoning-effort")).not.toBeInTheDocument()
 		})
+
+		// An unset toggle sends no `thinking`, which runs the model's default: on for Claude 5, off for Opus 4.8.
+		it.each([
+			["claude-sonnet-5", undefined, true],
+			["claude-sonnet-5", false, false],
+			["claude-opus-4-8", undefined, false],
+		] as const)("shows %s with the toggle %s as checked: %s", (id, enableReasoningEffort, checked) => {
+			render(
+				<ThinkingBudget
+					{...defaultProps}
+					apiConfiguration={{ apiModelId: id, enableReasoningEffort }}
+					modelInfo={anthropicModels[id]}
+				/>,
+			)
+
+			expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(checked)
+		})
+
+		// The catalog's thinkingOff "unavailable": a toggle there would change nothing.
+		it.each(["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"] as const)(
+			"shows only the effort select where thinking cannot be turned off (%s)",
+			(id) => {
+				render(
+					<ThinkingBudget
+						{...defaultProps}
+						apiConfiguration={{ apiModelId: id, enableReasoningEffort: false }}
+						modelInfo={anthropicModels[id]}
+					/>,
+				)
+
+				expect(screen.queryByText("settings:providers.useReasoning")).not.toBeInTheDocument()
+				expect(screen.getByTestId("anthropic-reasoning-effort")).toBeInTheDocument()
+			},
+		)
 
 		it("offers exactly the model's levels", () => {
 			render(<ThinkingBudget {...defaultProps} modelInfo={anthropicModels["claude-opus-4-6"]} />)

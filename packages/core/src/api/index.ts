@@ -7,6 +7,7 @@ export {
 	DEFAULT_HYBRID_REASONING_MODEL_THINKING_TOKENS,
 	GEMINI_25_PRO_MIN_THINKING_TOKENS,
 	getModelMaxOutputTokens,
+	getCatalogDefaultMaxTokens,
 	getCompactOutputReservation,
 } from "./model-options.js"
 export type { ApiHandlerOptions, FetchableModelSourceId, GetModelsOptions } from "./model-options.js"

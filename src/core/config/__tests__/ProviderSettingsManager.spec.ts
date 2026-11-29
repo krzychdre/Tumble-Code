@@ -386,7 +386,13 @@ describe("ProviderSettingsManager", () => {
 			seedProfiles({
 				current: "glm",
 				list: {
-					reasoning: { id: "r-id", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6", ...tokens },
+					reasoning: {
+						id: "r-id",
+						apiProvider: "anthropic",
+						apiModelId: "claude-haiku-4-5-20251001",
+						...tokens,
+					},
+					adaptive: { id: "a-id", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6", ...tokens },
 					glm: { id: "glm-id", apiProvider: "zai", apiModelId: "glm-5.1", ...tokens },
 					bedrock: { id: "b-id", apiProvider: "bedrock", apiModelId: "amazon.nova-pro-v1:0", ...tokens },
 					router: { id: "router-id", apiProvider: "openrouter", openRouterModelId: "a/b" },
@@ -402,6 +408,9 @@ describe("ProviderSettingsManager", () => {
 
 			expect(buildApiHandler).not.toHaveBeenCalled()
 			expect(sharedOf("reasoning")).toMatchObject(tokens)
+			// Adaptive thinking has no budget, so the stored budget sliders go.
+			expect(sharedOf("adaptive")?.modelMaxTokens).toBeUndefined()
+			expect(sharedOf("adaptive")?.modelMaxThinkingTokens).toBeUndefined()
 			// GLM has a configurable max output but no reasoning budget.
 			expect(sharedOf("glm")?.modelMaxTokens).toBe(8192)
 			expect(sharedOf("glm")?.modelMaxThinkingTokens).toBeUndefined()

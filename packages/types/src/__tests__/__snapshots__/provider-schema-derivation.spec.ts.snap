@@ -481,6 +481,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                 "contextWindow": {
                   "type": "number",
                 },
+                "defaultMaxTokens": {
+                  "type": "number",
+                },
                 "defaultTemperature": {
                   "type": "number",
                 },
@@ -671,6 +674,27 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                     "preserved",
                   ],
                   "type": "string",
+                },
+                "thinkingOff": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxEffort": {
+                      "const": "high",
+                      "type": "string",
+                    },
+                    "type": {
+                      "enum": [
+                        "disabled",
+                        "between_tools",
+                        "unavailable",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "type",
+                  ],
+                  "type": "object",
                 },
                 "tiers": {
                   "items": {
@@ -2543,6 +2567,9 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
             "contextWindow": {
               "type": "number",
             },
+            "defaultMaxTokens": {
+              "type": "number",
+            },
             "defaultTemperature": {
               "type": "number",
             },
@@ -2733,6 +2760,27 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
                 "preserved",
               ],
               "type": "string",
+            },
+            "thinkingOff": {
+              "additionalProperties": false,
+              "properties": {
+                "maxEffort": {
+                  "const": "high",
+                  "type": "string",
+                },
+                "type": {
+                  "enum": [
+                    "disabled",
+                    "between_tools",
+                    "unavailable",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "type",
+              ],
+              "type": "object",
             },
             "tiers": {
               "items": {
@@ -3305,6 +3353,9 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                     "contextWindow": {
                       "type": "number",
                     },
+                    "defaultMaxTokens": {
+                      "type": "number",
+                    },
                     "defaultTemperature": {
                       "type": "number",
                     },
@@ -3495,6 +3546,27 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                         "preserved",
                       ],
                       "type": "string",
+                    },
+                    "thinkingOff": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "maxEffort": {
+                          "const": "high",
+                          "type": "string",
+                        },
+                        "type": {
+                          "enum": [
+                            "disabled",
+                            "between_tools",
+                            "unavailable",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "type",
+                      ],
+                      "type": "object",
                     },
                     "tiers": {
                       "items": {

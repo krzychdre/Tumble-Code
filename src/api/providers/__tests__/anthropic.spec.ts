@@ -35,7 +35,7 @@ async function requestOf(
 		// drain
 	}
 	const [body, requestOptions] = mocks.create.mock.calls.at(-1)!
-	return { body, betas: (requestOptions?.headers?.["anthropic-beta"] ?? "").split(","), requestOptions }
+	return { body, requestOptions }
 }
 
 beforeEach(() => {
@@ -106,33 +106,49 @@ describe("getModel", () => {
 	})
 
 	it("honors custom max tokens and thinking budget only with the reasoning budget on", () => {
-		const custom = { modelMaxTokens: 32_768, modelMaxThinkingTokens: 16_384 }
+		const custom = {
+			apiModelId: "claude-opus-4-5-20251101",
+			modelMaxTokens: 40_960,
+			modelMaxThinkingTokens: 16_384,
+		}
 		expect(handlerFor({ ...custom, enableReasoningEffort: true }).getModel()).toMatchObject({
-			maxTokens: 32_768,
+			maxTokens: 40_960,
 			reasoningBudget: 16_384,
 		})
 		const off = handlerFor(custom).getModel()
-		expect(off.maxTokens).toBe(8192)
+		expect(off.maxTokens).toBe(32_000)
 		expect(off.reasoningBudget).toBeUndefined()
+	})
+
+	// Opus 4.6 had the budget sliders before it moved to adaptive thinking; their stored values no longer apply.
+	it("ignores stored budget values on an adaptive model", () => {
+		const model = handlerFor({
+			apiModelId: "claude-opus-4-6",
+			enableReasoningEffort: true,
+			modelMaxTokens: 16_384,
+			modelMaxThinkingTokens: 8192,
+		}).getModel()
+		expect(model.maxTokens).toBe(32_000)
+		expect(model.reasoningBudget).toBeUndefined()
 	})
 })
 
 describe("createMessage request", () => {
 	it("marks the system prompt and the user messages for caching and passes the task signal", async () => {
 		const signal = new AbortController().signal
-		const { body, betas, requestOptions } = await requestOf(handlerFor(), undefined, { taskId: "t", signal })
+		const { body, requestOptions } = await requestOf(handlerFor(), undefined, { taskId: "t", signal })
 
 		expect(body).toMatchObject({
 			model: "claude-sonnet-4-6",
-			max_tokens: 8192,
+			max_tokens: 32_000,
 			stream: true,
 			system: [{ text: "System", type: "text", cache_control: { type: "ephemeral" } }],
 			messages: [
 				{ role: "user", content: [{ type: "text", text: "Hello", cache_control: { type: "ephemeral" } }] },
 			],
 		})
-		expect(betas).toEqual(["fine-grained-tool-streaming-2025-05-14"])
-		expect(requestOptions.signal).toBe(signal)
+		// eager_input_streaming on each tool replaces the fine-grained tool streaming beta header.
+		expect(requestOptions).toEqual({ signal })
 	})
 
 	// Opus 5 and Sonnet 5 were missing from a hardcoded caching switch once, so their
@@ -156,29 +172,21 @@ describe("createMessage request", () => {
 		expect(body).not.toHaveProperty("temperature")
 	})
 
-	// Sonnet 5.5 and Haiku 5.5 reject `thinking: {type: "disabled"}` and budget_tokens: with the
-	// toggle off the parameter is omitted, which the API runs as adaptive thinking.
-	it.each(["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-7"])(
-		"omits thinking for %s when reasoning is off",
-		async (apiModelId) => {
-			const { body } = await requestOf(handlerFor({ apiModelId, enableReasoningEffort: false }))
-			expect(body.thinking).toBeUndefined()
-		},
-	)
-
-	it("keeps the custom max tokens with adaptive thinking", async () => {
-		const { body } = await requestOf(
-			handlerFor({ apiModelId: "claude-opus-4-7", enableReasoningEffort: true, modelMaxTokens: 32768 }),
-		)
-		expect(body.max_tokens).toBe(32768)
+	// The value per model is pinned on getClaudeThinking (reasoning.spec.ts).
+	it.each([
+		["claude-sonnet-5-5", { type: "between_tools" }],
+		["claude-opus-4-7", undefined],
+	])("sends the off state of %s with reasoning off", async (apiModelId, thinking) => {
+		const { body } = await requestOf(handlerFor({ apiModelId, enableReasoningEffort: false }))
+		expect(body.thinking).toEqual(thinking)
 	})
 
 	describe("output_config.effort", () => {
 		it.each([
 			[
-				"next to the toggle off (Opus 5.5 cannot disable thinking)",
+				"with adaptive thinking whatever the stored toggle (Opus 5.5 cannot turn thinking off)",
 				{ apiModelId: "claude-opus-5-5", enableReasoningEffort: false, reasoningEffort: "xhigh" },
-				undefined,
+				{ type: "adaptive", display: "summarized" },
 				{ effort: "xhigh" },
 			],
 			[
@@ -188,15 +196,15 @@ describe("createMessage request", () => {
 				{ effort: "low" },
 			],
 			[
-				"next to budget thinking (Opus 4.6)",
+				"next to budget thinking (Opus 4.5)",
 				{
-					apiModelId: "claude-opus-4-6",
+					apiModelId: "claude-opus-4-5-20251101",
 					enableReasoningEffort: true,
-					reasoningEffort: "max",
+					reasoningEffort: "high",
 					modelMaxThinkingTokens: 4096,
 				},
 				{ type: "enabled", budget_tokens: 4096 },
-				{ effort: "max" },
+				{ effort: "high" },
 			],
 		])("is sent %s", async (_label, options, thinking, outputConfig) => {
 			const { body } = await requestOf(handlerFor(options as Partial<ApiHandlerOptions>))
@@ -227,7 +235,14 @@ describe("createMessage request", () => {
 			tool_choice: "required",
 			parallelToolCalls: false,
 		})
-		expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(["get_weather"])
+		expect(body.tools).toEqual([
+			{
+				name: "get_weather",
+				description: "",
+				input_schema: { type: "object", properties: {} },
+				eager_input_streaming: true,
+			},
+		])
 		expect(body.tool_choice).toEqual({ type: "any", disable_parallel_tool_use: true })
 	})
 
@@ -261,28 +276,37 @@ describe("createMessage request", () => {
 describe("completePrompt", () => {
 	// The same thinking, effort and max_tokens as createMessage: the budget is capped against max_tokens.
 	it.each([
-		["no thinking with reasoning off", {}, { model: "claude-sonnet-4-6", max_tokens: 8192 }],
+		["no thinking with reasoning off", {}, { model: "claude-sonnet-4-6", max_tokens: 32_000 }],
 		[
-			"the chosen effort with the toggle off",
-			{ apiModelId: "claude-sonnet-5-5", reasoningEffort: "medium" },
-			{ model: "claude-sonnet-5-5", max_tokens: 8192, output_config: { effort: "medium" } },
+			"the off state and the chosen effort with the toggle off",
+			{ apiModelId: "claude-sonnet-5-5", enableReasoningEffort: false, reasoningEffort: "medium" },
+			{
+				model: "claude-sonnet-5-5",
+				max_tokens: 32_000,
+				thinking: { type: "between_tools" },
+				output_config: { effort: "medium" },
+			},
 		],
 		[
 			"budget thinking within the custom max tokens",
 			{
-				apiModelId: "claude-opus-4-6",
+				apiModelId: "claude-opus-4-5-20251101",
 				enableReasoningEffort: true,
 				modelMaxTokens: 32_768,
 				modelMaxThinkingTokens: 16_384,
 			},
-			{ model: "claude-opus-4-6", max_tokens: 32_768, thinking: { type: "enabled", budget_tokens: 16_384 } },
+			{
+				model: "claude-opus-4-5-20251101",
+				max_tokens: 32_768,
+				thinking: { type: "enabled", budget_tokens: 16_384 },
+			},
 		],
 		[
 			"adaptive thinking with the chosen effort",
 			{ apiModelId: "claude-opus-4-7", enableReasoningEffort: true, reasoningEffort: "low" },
 			{
 				model: "claude-opus-4-7",
-				max_tokens: 16_384,
+				max_tokens: 32_000,
 				thinking: { type: "adaptive", display: "summarized" },
 				output_config: { effort: "low" },
 			},
