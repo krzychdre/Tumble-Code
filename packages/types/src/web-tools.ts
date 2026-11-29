@@ -12,8 +12,14 @@ export const WEB_TOOLS_DEFAULTS = {
 	MIN_SEARCH_RESULTS: 1,
 	MAX_SEARCH_RESULTS: 20,
 	DEFAULT_SEARCH_RESULTS: 5,
-	/** Per-request HTTP timeout for both tools. */
-	REQUEST_TIMEOUT_MS: 10_000,
+	/** Timeout of one SearXNG query. */
+	SEARCH_TIMEOUT_MS: 10_000,
+	/**
+	 * Timeout of one `web_fetch` download, patient like a person waiting for a
+	 * slow page. Above crawl4ai's own 60 s page-load limit, so its error reaches
+	 * the model instead of our abort.
+	 */
+	FETCH_TIMEOUT_MS: 90_000,
 	/** Upper bound on how many queries a single `web_search` call may carry. */
 	MAX_QUERIES_PER_CALL: 4,
 } as const
