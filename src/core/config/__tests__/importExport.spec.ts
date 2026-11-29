@@ -1,5 +1,6 @@
 // cd src && ./node_modules/.bin/vitest run core/config/__tests__/importExport.spec.ts
 
+import { readFileSync } from "fs"
 import fs from "fs/promises"
 import * as path from "path"
 
@@ -17,6 +18,7 @@ import { safeWriteJson } from "@tumble-code/core/fs"
 
 import { importSettings, importSettingsFromPath, importSettingsWithFeedback, exportSettings } from "../importExport"
 import { ProviderSettingsManager } from "../ProviderSettingsManager"
+import { SETTINGS_PATH } from "../profilesFile"
 import type { ContextProxy } from "../ContextProxy"
 import type { CustomModesManager } from "../CustomModesManager"
 import { logger } from "../../../utils/logging"
@@ -33,14 +35,20 @@ vi.mock("vscode", () => ({
 	Uri: { file: vi.fn((filePath: string) => ({ fsPath: filePath })) },
 }))
 
-vi.mock("fs/promises", () => {
-	const api = {
-		readFile: vi.fn(),
-		mkdir: vi.fn(),
-		access: vi.fn(),
-		constants: { F_OK: 0, R_OK: 4 },
-	}
-	return { default: api, ...api }
+/** The spec's import and export files. The manager's settings file (in the temp dir) stays on the real disk. */
+const specFiles = vi.hoisted(() => ({ readFile: vi.fn(), mkdir: vi.fn(), access: vi.fn() }))
+
+vi.mock("fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("fs/promises")>()
+	const { tmpdir } = await vi.importActual<typeof import("os")>("os")
+	const route =
+		(name: keyof typeof specFiles) =>
+		(target: string, ...args: unknown[]) =>
+			target.startsWith(tmpdir())
+				? (actual[name] as (...args: unknown[]) => unknown)(target, ...args)
+				: specFiles[name](target, ...args)
+	const api = { ...actual, readFile: route("readFile"), mkdir: route("mkdir"), access: route("access") }
+	return { ...api, default: api }
 })
 
 vi.mock("os", async (importOriginal) => {
@@ -48,13 +56,14 @@ vi.mock("os", async (importOriginal) => {
 	return { ...actual, default: { ...actual, homedir: () => "/mock/home" }, homedir: () => "/mock/home" }
 })
 
-vi.mock("@tumble-code/core/fs")
+vi.mock("@tumble-code/core/fs", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tumble-code/core/fs")>()),
+	safeWriteJson: vi.fn(),
+}))
 
 vi.mock("../../../i18n", () => ({ t: (key: string) => key }))
 
 const FILE = "/mock/path/settings.json"
-const STORE_KEY = "roo_cline_config_api_config"
-const SECRETS_KEY = "roo_cline_config_provider_profile_secrets_v2"
 
 /** The provider profiles envelope that `exportSettings` writes, built from flat profiles. */
 function v2File(profiles: {
@@ -84,11 +93,10 @@ const opaqueProfile = (id: string, providerId: string): PersistedProviderProfile
 
 /** The settings file the next import reads. */
 function settingsFile(content: object | string) {
-	vi.mocked(fs.readFile).mockResolvedValue(typeof content === "string" ? content : JSON.stringify(content))
+	specFiles.readFile.mockResolvedValue(typeof content === "string" ? content : JSON.stringify(content))
 }
 
 describe("importExport", () => {
-	let secrets: Map<string, string>
 	let providerSettingsManager: ProviderSettingsManager
 	let contextProxy: { setValues: Mock; setValue: Mock; getValue: Mock; export: Mock; setProviderSettings: Mock }
 	let customModesManager: { updateCustomMode: Mock }
@@ -107,13 +115,10 @@ describe("importExport", () => {
 		if (!TelemetryService.hasInstance()) {
 			TelemetryService.createInstance([])
 		}
-		secrets = new Map()
 		const context = {
-			secrets: {
-				get: vi.fn(async (key: string) => secrets.get(key)),
-				store: vi.fn(async (key: string, value: string) => void secrets.set(key, value)),
-				delete: vi.fn(async (key: string) => void secrets.delete(key)),
-			},
+			secrets: { get: async () => undefined },
+			// The profiles moved out of secret storage already.
+			globalState: { get: () => true },
 		} as unknown as vscode.ExtensionContext
 		providerSettingsManager = new ProviderSettingsManager(context)
 		contextProxy = {
@@ -140,7 +145,7 @@ describe("importExport", () => {
 			const result = await runImport()
 
 			expect(result).toMatchObject({ success: true, warnings: undefined })
-			expect(fs.readFile).toHaveBeenCalledWith(FILE, "utf-8")
+			expect(specFiles.readFile).toHaveBeenCalledWith(FILE, "utf-8")
 			const stored = await storedProfiles()
 			expect(Object.keys(stored.apiConfigs).sort()).toEqual(["default", "local", "test"])
 			expect(stored.currentApiConfigName).toBe("test")
@@ -340,14 +345,14 @@ describe("importExport", () => {
 			],
 		])("rejects %s and changes nothing", async (_label, content, error) => {
 			await providerSettingsManager.saveConfig("openai", { apiProvider: "openai", id: "openai" })
-			const storedBefore = secrets.get(STORE_KEY)
+			const storedBefore = readFileSync(SETTINGS_PATH, "utf-8")
 			settingsFile(content)
 
 			const result = await runImport()
 
 			expect(result.success).toBe(false)
 			expect(result.error).toContain(error)
-			expect(secrets.get(STORE_KEY)).toBe(storedBefore)
+			expect(readFileSync(SETTINGS_PATH, "utf-8")).toBe(storedBefore)
 			expect(contextProxy.setValues).not.toHaveBeenCalled()
 		})
 
@@ -364,7 +369,7 @@ describe("importExport", () => {
 		})
 
 		it("returns the read error", async () => {
-			vi.mocked(fs.readFile).mockRejectedValue(new Error("File read error"))
+			specFiles.readFile.mockRejectedValue(new Error("File read error"))
 
 			expect(await runImport()).toEqual({ success: false, error: "File read error" })
 		})
@@ -434,7 +439,7 @@ describe("importExport", () => {
 
 			expect(result).toEqual({ success: false, error: "User cancelled file selection" })
 			expect(vscode.Uri.file).toHaveBeenCalledWith(path.join("/mock/home", "Downloads", "roo-code-settings.json"))
-			expect(fs.readFile).not.toHaveBeenCalled()
+			expect(specFiles.readFile).not.toHaveBeenCalled()
 		})
 
 		it("imports the chosen file", async () => {
@@ -447,7 +452,7 @@ describe("importExport", () => {
 			})
 
 			expect((await importSettings(managers())).success).toBe(true)
-			expect(fs.readFile).toHaveBeenCalledWith("/chosen.json", "utf-8")
+			expect(specFiles.readFile).toHaveBeenCalledWith("/chosen.json", "utf-8")
 		})
 	})
 
@@ -477,7 +482,7 @@ describe("importExport", () => {
 
 			await exportSettings(managers())
 
-			expect(fs.mkdir).toHaveBeenCalledWith("/mock/path", { recursive: true })
+			expect(specFiles.mkdir).toHaveBeenCalledWith("/mock/path", { recursive: true })
 			const [writtenPath, written] = vi.mocked(safeWriteJson).mock.calls[0] as [string, any]
 			expect(writtenPath).toBe(target)
 			expect(written.providerProfiles).toEqual(await providerSettingsManager.export())
@@ -490,7 +495,7 @@ describe("importExport", () => {
 		})
 
 		it.each([
-			["the directory cannot be created", () => vi.mocked(fs.mkdir).mockRejectedValueOnce(new Error("mkdir"))],
+			["the directory cannot be created", () => specFiles.mkdir.mockRejectedValueOnce(new Error("mkdir"))],
 			["the file cannot be written", () => vi.mocked(safeWriteJson).mockRejectedValueOnce(new Error("write"))],
 		])("logs and does not throw when %s", async (_label, fail) => {
 			fail()
@@ -518,7 +523,7 @@ describe("importExport", () => {
 				settingsImportedAt: undefined,
 				postStateToWebview: vi.fn(async () => void seenImportedAt.push(provider.settingsImportedAt)),
 			}
-			vi.mocked(fs.access).mockResolvedValue(undefined)
+			specFiles.access.mockResolvedValue(undefined)
 		})
 
 		it("posts the imported state once with the import time, then clears it", async () => {
@@ -526,7 +531,7 @@ describe("importExport", () => {
 
 			await withFeedback(FILE)
 
-			expect(fs.access).toHaveBeenCalledWith(FILE, fs.constants.F_OK | fs.constants.R_OK)
+			expect(specFiles.access).toHaveBeenCalledWith(FILE, fs.constants.F_OK | fs.constants.R_OK)
 			expect(seenImportedAt).toHaveLength(1)
 			expect(seenImportedAt[0]).toBeGreaterThan(0)
 			expect(provider.settingsImportedAt).toBeUndefined()
@@ -557,11 +562,11 @@ describe("importExport", () => {
 		})
 
 		it("shows the error for a file it cannot access, without reading it", async () => {
-			vi.mocked(fs.access).mockRejectedValue(new Error("ENOENT: no such file or directory"))
+			specFiles.access.mockRejectedValue(new Error("ENOENT: no such file or directory"))
 
 			await withFeedback("/nonexistent/settings.json")
 
-			expect(fs.readFile).not.toHaveBeenCalled()
+			expect(specFiles.readFile).not.toHaveBeenCalled()
 			expect(provider.postStateToWebview).not.toHaveBeenCalled()
 			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("common:errors.settings_import_failed")
 		})
@@ -573,37 +578,6 @@ describe("importExport", () => {
 
 			expect(vscode.window.showOpenDialog).toHaveBeenCalled()
 			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("common:errors.settings_import_failed")
-		})
-	})
-
-	it("an opaque retired profile reads its secret from the secret store and exports without it", async () => {
-		secrets.set(
-			STORE_KEY,
-			JSON.stringify({
-				schemaVersion: 2,
-				data: {
-					currentApiConfigName: "retired",
-					apiConfigs: {
-						retired: {
-							id: "retired-id",
-							provider: {
-								providerId: "groq",
-								opaqueLegacyPayload: { apiProvider: "groq", apiModelId: "legacy-model" },
-							},
-						},
-					},
-				},
-			}),
-		)
-		secrets.set(SECRETS_KEY, JSON.stringify({ "retired-id": { apiKey: "legacy-key" } }))
-
-		const exported = await providerSettingsManager.export()
-
-		expect(JSON.stringify(exported)).not.toContain("legacy-key")
-		expect(exported.data.apiConfigs.retired.provider.providerId).toBe("groq")
-		expect(await providerSettingsManager.getProfile({ name: "retired" })).toMatchObject({
-			apiKey: "legacy-key",
-			apiModelId: "legacy-model",
 		})
 	})
 })
