@@ -106,6 +106,9 @@ const createInitialExtensionState = (): StoredExtensionState => ({
 	searxngBaseUrl: "",
 	webSearchMaxResults: WEB_TOOLS_DEFAULTS.DEFAULT_SEARCH_RESULTS,
 	webFetchMaxBytes: WEB_TOOLS_DEFAULTS.DEFAULT_FETCH_BYTES,
+	webFetchBackend: SETTINGS_DEFAULTS.webFetchBackend,
+	crawl4aiBaseUrl: SETTINGS_DEFAULTS.crawl4aiBaseUrl,
+	crawl4aiApiToken: SETTINGS_DEFAULTS.crawl4aiApiToken,
 	pruneBeforeCondense: true,
 	pruneToolResultBudget: PRUNE_CONDENSE_DEFAULTS.DEFAULT_TOOL_RESULT_BUDGET,
 	language: "en", // Default language code

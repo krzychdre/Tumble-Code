@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "Resultats per consulta",
 			"description": "Quants resultats de cerca retorna web_search per a cada consulta. Els valors més baixos mantenen la finestra de context petita. Per defecte 5."
+		},
+		"fetchBackend": {
+			"label": "Lector de pàgines",
+			"description": "Com llegeix web_fetch una pàgina. Directe descarrega l'HTML per si mateix i no executa JavaScript. Un servidor crawl4ai primer renderitza la pàgina en un navegador sense interfície, de manera que també funcionen les pàgines que carreguen el contingut amb JavaScript, fins i tot quan la CLI s'executa en un servidor sense escriptori. Quan el servidor falla, web_fetch informa de l'error.",
+			"direct": "Directe (sense JavaScript)",
+			"crawl4ai": "Servidor crawl4ai (executa JavaScript)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "URL del servidor crawl4ai",
+			"description": "URL base del vostre servidor crawl4ai, per exemple http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "Token d'API de crawl4ai",
+			"description": "Token Bearer del servidor crawl4ai. Deixeu-lo buit quan el servidor funciona sense autenticació."
 		}
 	},
 	"subagents": {

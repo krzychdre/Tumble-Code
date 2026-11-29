@@ -4,7 +4,7 @@ import { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 import type { ToolUse } from "../../shared/tools"
-import { WebFetchError, WebFetchService } from "../../services/web/WebFetchService"
+import { WebFetchError, WebFetchService, webFetchConfigError } from "../../services/web/WebFetchService"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 
@@ -48,6 +48,14 @@ export class WebFetchTool extends BaseTool<"web_fetch"> {
 					"web_fetch is disabled; ask the user to enable web tools in Settings > Web tools, or continue without the page contents",
 				),
 			)
+			return
+		}
+
+		const configError = webFetchConfigError(config)
+		if (configError) {
+			this.recordFailure(task, "web_fetch", { failTurn: true })
+			await task.say("error", configError)
+			pushToolResult(formatResponse.toolError(configError, this.name))
 			return
 		}
 

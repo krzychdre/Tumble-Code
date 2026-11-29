@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "每次查询的结果数",
 			"description": "web_search 每次查询返回的搜索结果数量。较低的值可保持上下文窗口较小。默认 5。"
+		},
+		"fetchBackend": {
+			"label": "页面读取方式",
+			"description": "web_fetch 读取页面的方式。直接：自行下载 HTML，不运行 JavaScript。crawl4ai 服务器会先在无头浏览器中渲染页面，因此通过 JavaScript 加载内容的页面也能读取，在没有桌面的服务器上运行 CLI 时同样适用。服务器出错时，web_fetch 会报告错误。",
+			"direct": "直接（不运行 JavaScript）",
+			"crawl4ai": "crawl4ai 服务器（运行 JavaScript）"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "crawl4ai 服务器 URL",
+			"description": "你的 crawl4ai 服务器的基础 URL，例如 http://localhost:11235。",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "crawl4ai API 令牌",
+			"description": "crawl4ai 服务器的 Bearer 令牌。服务器未启用身份验证时留空。"
 		}
 	},
 	"subagents": {

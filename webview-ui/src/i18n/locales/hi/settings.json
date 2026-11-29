@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "प्रति क्वेरी परिणाम",
 			"description": "web_search प्रति क्वेरी कितने खोज परिणाम लौटाता है। निम्न मान संदर्भ विंडो छोटी रखते हैं। डिफ़ॉल्ट 5।"
+		},
+		"fetchBackend": {
+			"label": "पेज रीडर",
+			"description": "web_fetch किसी पेज को कैसे पढ़ता है। डायरेक्ट HTML को खुद डाउनलोड करता है और कोई JavaScript नहीं चलाता। crawl4ai सर्वर पहले पेज को हेडलेस ब्राउज़र में रेंडर करता है, इसलिए वे पेज भी काम करते हैं जो अपनी सामग्री JavaScript से लोड करते हैं, तब भी जब CLI बिना डेस्कटॉप वाले सर्वर पर चलता है। सर्वर विफल होने पर web_fetch त्रुटि बताता है।",
+			"direct": "डायरेक्ट (JavaScript के बिना)",
+			"crawl4ai": "crawl4ai सर्वर (JavaScript चलाता है)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "crawl4ai सर्वर URL",
+			"description": "आपके crawl4ai सर्वर का बेस URL, उदाहरण के लिए http://localhost:11235।",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "crawl4ai API टोकन",
+			"description": "crawl4ai सर्वर का Bearer टोकन। सर्वर बिना प्रमाणीकरण के चलता हो तो इसे खाली छोड़ें।"
 		}
 	},
 	"subagents": {

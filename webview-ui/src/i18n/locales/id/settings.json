@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "Hasil per kueri",
 			"description": "Berapa banyak hasil pencarian yang web_search kembalikan untuk setiap kueri. Nilai lebih rendah menjaga jendela konteks tetap kecil. Bawaan 5."
+		},
+		"fetchBackend": {
+			"label": "Pembaca halaman",
+			"description": "Cara web_fetch membaca halaman. Langsung mengunduh HTML sendiri dan tidak menjalankan JavaScript. Server crawl4ai terlebih dahulu merender halaman di browser headless, sehingga halaman yang memuat kontennya dengan JavaScript juga berfungsi, termasuk saat CLI berjalan di server tanpa desktop. Jika server gagal, web_fetch melaporkan galatnya.",
+			"direct": "Langsung (tanpa JavaScript)",
+			"crawl4ai": "Server crawl4ai (menjalankan JavaScript)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "URL server crawl4ai",
+			"description": "URL dasar server crawl4ai Anda, misalnya http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "Token API crawl4ai",
+			"description": "Token Bearer server crawl4ai. Biarkan kosong jika server berjalan tanpa autentikasi."
 		}
 	},
 	"subagents": {

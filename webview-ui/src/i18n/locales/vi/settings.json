@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "Kết quả mỗi truy vấn",
 			"description": "Số kết quả tìm kiếm web_search trả về cho mỗi truy vấn. Giá trị thấp hơn giữ cửa sổ ngữ cảnh nhỏ. Mặc định 5."
+		},
+		"fetchBackend": {
+			"label": "Trình đọc trang",
+			"description": "Cách web_fetch đọc một trang. Trực tiếp tự tải HTML về và không chạy JavaScript. Máy chủ crawl4ai trước tiên kết xuất trang trong trình duyệt không giao diện, nên các trang tải nội dung bằng JavaScript cũng hoạt động, kể cả khi CLI chạy trên máy chủ không có màn hình desktop. Khi máy chủ lỗi, web_fetch sẽ báo lỗi.",
+			"direct": "Trực tiếp (không JavaScript)",
+			"crawl4ai": "Máy chủ crawl4ai (chạy JavaScript)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "URL máy chủ crawl4ai",
+			"description": "URL gốc của máy chủ crawl4ai, ví dụ http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "Token API crawl4ai",
+			"description": "Token Bearer của máy chủ crawl4ai. Để trống khi máy chủ chạy không cần xác thực."
 		}
 	},
 	"subagents": {

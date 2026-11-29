@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "Resultaten per query",
 			"description": "Hoeveel zoekresultaten web_search per query teruggeeft. Lagere waarden houden het contextvenster klein. Standaard 5."
+		},
+		"fetchBackend": {
+			"label": "Paginalezer",
+			"description": "Hoe web_fetch een pagina leest. Direct downloadt de HTML zelf en voert geen JavaScript uit. Een crawl4ai-server rendert de pagina eerst in een headless browser, zodat ook pagina's werken die hun inhoud met JavaScript laden, ook als de CLI op een server zonder desktop draait. Als de server faalt, meldt web_fetch de fout.",
+			"direct": "Direct (zonder JavaScript)",
+			"crawl4ai": "crawl4ai-server (voert JavaScript uit)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "URL van de crawl4ai-server",
+			"description": "Basis-URL van je crawl4ai-server, bijvoorbeeld http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "API-token van crawl4ai",
+			"description": "Bearer-token van de crawl4ai-server. Laat leeg als de server zonder authenticatie draait."
 		}
 	},
 	"subagents": {

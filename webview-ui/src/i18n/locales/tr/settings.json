@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "Sorgu başına sonuç",
 			"description": "web_search her sorgu için kaç arama sonucu döndürür. Daha düşük değerler bağlam penceresini küçük tutar. Varsayılan 5."
+		},
+		"fetchBackend": {
+			"label": "Sayfa okuyucu",
+			"description": "web_fetch'in bir sayfayı nasıl okuduğu. Doğrudan, HTML'yi kendisi indirir ve JavaScript çalıştırmaz. Bir crawl4ai sunucusu sayfayı önce başsız bir tarayıcıda işler, böylece içeriğini JavaScript ile yükleyen sayfalar da çalışır; CLI masaüstü olmayan bir sunucuda çalışırken de. Sunucu başarısız olursa web_fetch hatayı bildirir.",
+			"direct": "Doğrudan (JavaScript yok)",
+			"crawl4ai": "crawl4ai sunucusu (JavaScript çalıştırır)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "crawl4ai sunucu URL'si",
+			"description": "crawl4ai sunucunuzun temel URL'si, örneğin http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "crawl4ai API belirteci",
+			"description": "crawl4ai sunucusunun Bearer belirteci. Sunucu kimlik doğrulama olmadan çalışıyorsa boş bırakın."
 		}
 	},
 	"subagents": {

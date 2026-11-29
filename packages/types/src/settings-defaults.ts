@@ -67,6 +67,9 @@ const settingsDefaults = {
 	searxngBaseUrl: "",
 	webSearchMaxResults: WEB_TOOLS_DEFAULTS.DEFAULT_SEARCH_RESULTS,
 	webFetchMaxBytes: WEB_TOOLS_DEFAULTS.DEFAULT_FETCH_BYTES,
+	webFetchBackend: "direct",
+	crawl4aiBaseUrl: "",
+	crawl4aiApiToken: "",
 
 	soundEnabled: DEFAULT_SOUND_ENABLED,
 	soundVolume: 0.5,

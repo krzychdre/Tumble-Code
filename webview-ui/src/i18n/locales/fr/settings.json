@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "Résultats par requête",
 			"description": "Combien de résultats de recherche web_search renvoie pour chaque requête. Les valeurs plus basses gardent la fenêtre de contexte petite. Par défaut 5."
+		},
+		"fetchBackend": {
+			"label": "Lecteur de pages",
+			"description": "Comment web_fetch lit une page. Direct télécharge le HTML lui-même et n'exécute aucun JavaScript. Un serveur crawl4ai affiche d'abord la page dans un navigateur sans interface, donc les pages qui chargent leur contenu avec JavaScript fonctionnent aussi, y compris quand la CLI tourne sur un serveur sans bureau. Si le serveur échoue, web_fetch signale l'erreur.",
+			"direct": "Direct (sans JavaScript)",
+			"crawl4ai": "Serveur crawl4ai (exécute JavaScript)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "URL du serveur crawl4ai",
+			"description": "URL de base de votre serveur crawl4ai, par exemple http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "Jeton d'API crawl4ai",
+			"description": "Jeton Bearer du serveur crawl4ai. Laissez vide si le serveur fonctionne sans authentification."
 		}
 	},
 	"subagents": {

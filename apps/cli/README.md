@@ -948,6 +948,32 @@ key that is malformed stops the run at startup and names the key. The index
 lives in Qdrant under the workspace path, so the CLI and VS Code share one
 index of a workspace.
 
+### Web Tools
+
+`web_search` and `web_fetch` run with the editor's web tools settings, which
+the VS Code extension writes to `vscode.settings`. On a machine without VS
+Code, write those keys there yourself:
+
+```json
+{
+	"vscode": {
+		"settings": {
+			"webToolsEnabled": true,
+			"searxngBaseUrl": "https://searx.example.org",
+			"webFetchBackend": "crawl4ai",
+			"crawl4aiBaseUrl": "http://localhost:11235",
+			"crawl4aiApiToken": "my-token"
+		}
+	}
+}
+```
+
+`webFetchBackend` is `direct` (Tumble downloads the HTML itself, without
+JavaScript) or `crawl4ai` (a crawl4ai server renders the page in a headless
+browser first). Leave `crawl4aiApiToken` empty when the server runs without
+authentication. When the server fails, `web_fetch` reports the error. With
+VS Code installed, its next settings change replaces the section.
+
 ## MCP Servers
 
 The CLI connects the same MCP servers as the VS Code extension, from two files

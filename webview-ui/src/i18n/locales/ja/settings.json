@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "クエリごとの結果",
 			"description": "web_search が各クエリに対して返す検索結果の数。低い値でコンテキストウィンドウを小さく保てます。既定 5。"
+		},
+		"fetchBackend": {
+			"label": "ページリーダー",
+			"description": "web_fetch がページを読み取る方法です。ダイレクトは HTML を自分でダウンロードし、JavaScript は実行しません。crawl4ai サーバーはまずヘッドレスブラウザーでページをレンダリングするため、JavaScript でコンテンツを読み込むページも扱えます。デスクトップのないサーバーで CLI を実行する場合も同様です。サーバーが失敗すると、web_fetch はエラーを報告します。",
+			"direct": "ダイレクト (JavaScript なし)",
+			"crawl4ai": "crawl4ai サーバー (JavaScript を実行)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "crawl4ai サーバー URL",
+			"description": "crawl4ai サーバーのベース URL。例: http://localhost:11235",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "crawl4ai API トークン",
+			"description": "crawl4ai サーバーの Bearer トークン。サーバーが認証なしで動作している場合は空欄のままにしてください。"
 		}
 	},
 	"subagents": {
