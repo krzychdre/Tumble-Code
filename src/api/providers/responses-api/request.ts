@@ -1,7 +1,12 @@
 import * as os from "os"
 import { Anthropic } from "@anthropic-ai/sdk"
 
-import type { ModelInfo, ReasoningEffortExtended, VerbosityLevel } from "@tumble-code/types"
+import {
+	effectiveVerbosity,
+	type ModelInfo,
+	type ReasoningEffortExtended,
+	type VerbosityLevel,
+} from "@tumble-code/types"
 
 import { Package } from "../../../shared/package"
 import type { ApiHandlerCreateMessageMetadata } from "../../index"
@@ -180,12 +185,17 @@ export function responsesApiReasoning(
 	}
 }
 
-/** `text.verbosity` for a model that takes it (the chosen level, else medium); empty otherwise. */
+/** `text.verbosity` for a model that takes it (see `effectiveVerbosity`); empty otherwise. */
 export function responsesApiVerbosity(
 	info: ModelInfo,
 	verbosity: VerbosityLevel | undefined,
 ): { text?: { verbosity: VerbosityLevel } } {
-	return info.supportsVerbosity === true ? { text: { verbosity: verbosity || "medium" } } : {}
+	return info.supportsVerbosity === true ? { text: { verbosity: effectiveVerbosity(info, verbosity) } } : {}
+}
+
+/** `prompt_cache_retention` for a model the catalog gives extended retention; empty otherwise. */
+export function responsesApiPromptCache(info: ModelInfo): { prompt_cache_retention?: "24h" } {
+	return info.promptCacheRetention === "24h" ? { prompt_cache_retention: "24h" } : {}
 }
 
 /**

@@ -290,11 +290,22 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
             "defaultTemperature": {
               "type": "number",
             },
+            "defaultVerbosity": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+              ],
+              "type": "string",
+            },
             "deprecated": {
               "type": "boolean",
             },
             "description": {
               "type": "string",
+            },
+            "effortRequiresReasoning": {
+              "type": "boolean",
             },
             "excludedTools": {
               "items": {

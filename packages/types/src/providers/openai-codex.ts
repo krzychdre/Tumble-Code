@@ -23,7 +23,7 @@ export const openAiCodexDefaultModelId: OpenAiCodexModelId = "gpt-6.2-sol"
  * so the reserve is kept at 20% of the subscription window by hand; otherwise a 128k
  * reserve leaves little usable context and condensing fires almost immediately.
  *
- * Windows, reasoning levels and verbosity support follow the Codex model catalog
+ * Windows, reasoning levels and verbosity (support and default) follow the Codex model catalog
  * (openai/codex `codex-rs/models-manager/models.json`, checked 2026-11-29).
  */
 const SUBSCRIPTION_272K_WINDOW = { contextWindow: 272_000, maxTokens: 54_400 }
@@ -42,6 +42,7 @@ const commonSubscriptionModelInfo = {
 	outputPrice: 0,
 	supportsTemperature: false,
 	supportsVerbosity: true,
+	defaultVerbosity: "low",
 } satisfies Partial<ModelInfo>
 
 /** Models currently documented for Codex with ChatGPT sign-in. */

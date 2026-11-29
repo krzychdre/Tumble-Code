@@ -184,8 +184,9 @@ describe("OpenAiCodexHandler.completePrompt", () => {
 	})
 
 	it.each([
-		["gpt-5.6-sol", {}, "medium"],
-		["gpt-6.2-sol", { verbosity: "low" }, "low"],
+		// Codex CLI's default (models.json `default_verbosity`), unless the user picked a level.
+		["gpt-5.6-sol", {}, "low"],
+		["gpt-6.2-sol", { verbosity: "high" }, "high"],
 	] as const)("sends %s the text verbosity %o asks for", async (apiModelId, options, verbosity) => {
 		const handler = createHandler({ apiModelId, ...options })
 		const create = injectStream(handler, [

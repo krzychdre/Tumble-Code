@@ -484,11 +484,22 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                 "defaultTemperature": {
                   "type": "number",
                 },
+                "defaultVerbosity": {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                  ],
+                  "type": "string",
+                },
                 "deprecated": {
                   "type": "boolean",
                 },
                 "description": {
                   "type": "string",
+                },
+                "effortRequiresReasoning": {
+                  "type": "boolean",
                 },
                 "excludedTools": {
                   "items": {
@@ -2532,11 +2543,22 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
             "defaultTemperature": {
               "type": "number",
             },
+            "defaultVerbosity": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+              ],
+              "type": "string",
+            },
             "deprecated": {
               "type": "boolean",
             },
             "description": {
               "type": "string",
+            },
+            "effortRequiresReasoning": {
+              "type": "boolean",
             },
             "excludedTools": {
               "items": {
@@ -3280,11 +3302,22 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                     "defaultTemperature": {
                       "type": "number",
                     },
+                    "defaultVerbosity": {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                      ],
+                      "type": "string",
+                    },
                     "deprecated": {
                       "type": "boolean",
                     },
                     "description": {
                       "type": "string",
+                    },
+                    "effortRequiresReasoning": {
+                      "type": "boolean",
                     },
                     "excludedTools": {
                       "items": {

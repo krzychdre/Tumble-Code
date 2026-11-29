@@ -26,6 +26,7 @@ import { handleProviderError } from "./utils/error-handler"
 import { ResponsesApiCore, type ResponsesApiErrorTexts } from "./responses-api/core"
 import {
 	buildResponsesApiRequestBody,
+	responsesApiPromptCache,
 	responsesApiReasoning,
 	responsesApiUserAgent,
 	responsesApiVerbosity,
@@ -168,9 +169,6 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		const requestedTier = (this.options.openAiNativeServiceTier as ServiceTier | undefined) || undefined
 		const allowedTierNames = new Set(model.info.tiers?.map((t) => t.name).filter(Boolean) || [])
 
-		// Decide whether to enable extended prompt cache retention for this request
-		const promptCacheRetention = this.getPromptCacheRetention(model)
-
 		const body = buildResponsesApiRequestBody({
 			modelId: model.id,
 			input: formattedInput,
@@ -189,8 +187,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 					(requestedTier === "default" || allowedTierNames.has(requestedTier)) && {
 						service_tier: requestedTier,
 					}),
-				// Extended prompt cache retention for the models that support it.
-				...(promptCacheRetention ? { prompt_cache_retention: promptCacheRetention } : {}),
+				...responsesApiPromptCache(model.info),
 			},
 			metadata,
 			profile: this.options,
@@ -218,23 +215,6 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 			return fallback && supported.includes(fallback) ? fallback : undefined
 		}
 		return selected
-	}
-
-	/**
-	 * Returns the appropriate prompt cache retention policy for the given model, if any.
-	 *
-	 * The policy is driven by ModelInfo.promptCacheRetention so that model-specific details
-	 * live in the shared types layer rather than this provider. When set to "24h" and the
-	 * model supports prompt caching, extended prompt cache retention is requested.
-	 */
-	private getPromptCacheRetention(model: OpenAiNativeModel): "24h" | undefined {
-		if (!model.info.supportsPromptCache) return undefined
-
-		if (model.info.promptCacheRetention === "24h") {
-			return "24h"
-		}
-
-		return undefined
 	}
 
 	// Removed isResponsesApiModel method as ALL models now use the Responses API
@@ -326,13 +306,11 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 				requestBody.max_output_tokens = model.maxTokens
 			}
 
-			Object.assign(requestBody, responsesApiVerbosity(model.info, verbosity))
-
-			// Enable extended prompt cache retention for eligible models
-			const promptCacheRetention = this.getPromptCacheRetention(model)
-			if (promptCacheRetention) {
-				requestBody.prompt_cache_retention = promptCacheRetention
-			}
+			Object.assign(
+				requestBody,
+				responsesApiVerbosity(model.info, verbosity),
+				responsesApiPromptCache(model.info),
+			)
 
 			// Make the non-streaming request. Untyped on purpose: the body is a plain
 			// record and the response is read defensively below.

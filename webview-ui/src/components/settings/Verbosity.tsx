@@ -1,4 +1,10 @@
-import { type ProviderSettings, type ModelInfo, type VerbosityLevel, verbosityLevels } from "@tumble-code/types"
+import {
+	type ProviderSettings,
+	type ModelInfo,
+	type VerbosityLevel,
+	effectiveVerbosity,
+	verbosityLevels,
+} from "@tumble-code/types"
 
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@src/components/ui"
@@ -25,7 +31,7 @@ export const Verbosity = ({ apiConfiguration, setApiConfigurationField, modelInf
 				<label className="block font-medium mb-1">{t("settings:providers.verbosity.label")}</label>
 			</div>
 			<Select
-				value={apiConfiguration.verbosity || "medium"}
+				value={effectiveVerbosity(modelInfo, apiConfiguration.verbosity)}
 				onValueChange={(value) => setApiConfigurationField("verbosity", value as VerbosityLevel)}>
 				<SelectTrigger className="w-full">
 					<SelectValue placeholder={t("settings:common.select")} />
