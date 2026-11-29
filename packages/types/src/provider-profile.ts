@@ -57,7 +57,7 @@ const typedProfileOfRetiredProviderAsOpaque = (value: unknown): unknown => {
  * Provider settings keys that no longer exist. A stored or exported profile, or the live settings
  * copy in global state, may still hold them.
  */
-export const REMOVED_PROVIDER_SETTINGS_KEYS = ["openAiR1FormatEnabled"] as const
+export const REMOVED_PROVIDER_SETTINGS_KEYS = ["openAiR1FormatEnabled", "openAiUseAzure", "azureApiVersion"] as const
 
 /**
  * Flat provider settings with the {@link REMOVED_PROVIDER_SETTINGS_KEYS} carried over to what
@@ -66,17 +66,23 @@ export const REMOVED_PROVIDER_SETTINGS_KEYS = ["openAiR1FormatEnabled"] as const
  *
  * - `openAiR1FormatEnabled` ("Enable R1 model parameters") meant the R1 message format with the
  *   model's reasoning, which "Return reasoning to the model" (`openAiPreserveReasoning`) now does.
+ * - `openAiUseAzure` ("Use Azure") and `azureApiVersion` ("Set Azure API version") configured the
+ *   Azure OpenAI client. Azure's v1 endpoint (`.../openai/v1`) takes the plain OpenAI client, so
+ *   nothing replaces them.
  */
 export const migrateRemovedProviderSettings = <T extends Record<string, unknown>>(settings: T): T => {
 	if (!REMOVED_PROVIDER_SETTINGS_KEYS.some((key) => Object.prototype.hasOwnProperty.call(settings, key))) {
 		return settings
 	}
 
-	const { openAiR1FormatEnabled, ...rest } = settings
-	if (openAiR1FormatEnabled === true && rest.openAiPreserveReasoning === undefined) {
-		return { ...rest, openAiPreserveReasoning: true } as unknown as T
+	const rest: Record<string, unknown> = { ...settings }
+	for (const key of REMOVED_PROVIDER_SETTINGS_KEYS) {
+		delete rest[key]
 	}
-	return rest as unknown as T
+	if (settings.openAiR1FormatEnabled === true && rest.openAiPreserveReasoning === undefined) {
+		rest.openAiPreserveReasoning = true
+	}
+	return rest as T
 }
 
 /** A typed profile read as it would be saved today: its config without removed settings keys. */

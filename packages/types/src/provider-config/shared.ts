@@ -39,8 +39,6 @@ export const openAiCompatibleConfigSchema = z
 		openAiTrimOldReasoning: z.boolean().optional(),
 		openAiModelId: z.string().optional(),
 		openAiCustomModelInfo: modelInfoSchema.nullish(),
-		openAiUseAzure: z.boolean().optional(),
-		azureApiVersion: z.string().optional(),
 		openAiStreamingEnabled: z.boolean().optional(),
 		openAiHostHeader: z.string().optional(), // Keep temporarily for backward compatibility during migration.
 		openAiHeaders: z.record(z.string(), z.string()).optional(),

@@ -59,7 +59,7 @@ vi.mock("openai", () => {
 	const client = vi.fn(function () {
 		return { chat: { completions: { create } } }
 	})
-	return { __esModule: true, default: client, OpenAI: client, AzureOpenAI: client }
+	return { __esModule: true, default: client, OpenAI: client }
 })
 
 import type * as vscode from "vscode"

@@ -81,9 +81,9 @@ describe("provider profile envelope", () => {
 	})
 })
 
-// "Enable R1 model parameters" (openAiR1FormatEnabled) was replaced by "Return reasoning to the
-// model" (openAiPreserveReasoning). The config schema is strict, so a stored or exported profile
-// that still has the old key must be read as it would be saved today, not reject the envelope.
+// The config schema is strict, so a stored or exported profile that still has a removed key must be
+// read as it would be saved today, not reject the envelope. "Enable R1 model parameters"
+// (openAiR1FormatEnabled) carries over to openAiPreserveReasoning; the Azure keys are just dropped.
 describe("removed provider settings keys", () => {
 	const envelopeWith = (config: Record<string, unknown>) => ({
 		schemaVersion: PROVIDER_PROFILES_SCHEMA_VERSION,
@@ -101,6 +101,7 @@ describe("removed provider settings keys", () => {
 		[{ openAiR1FormatEnabled: false }, {}],
 		[{ openAiR1FormatEnabled: true, openAiPreserveReasoning: false }, { openAiPreserveReasoning: false }],
 		[{ openAiPreserveReasoning: true }, { openAiPreserveReasoning: true }],
+		[{ openAiUseAzure: true, azureApiVersion: "2025-01-01" }, {}],
 	])("reads a stored config %j as %j", (removed, expected) => {
 		const config = { openAiModelId: "glm-5.3-flash", ...removed }
 
