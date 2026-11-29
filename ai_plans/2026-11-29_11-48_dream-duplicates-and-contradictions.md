@@ -92,26 +92,25 @@ TF-IDF cosine over name + description + body, pure code:
 - tokens: lower-case words of 3+ characters starting with a letter (identifiers such as `cli-settings.json`,
   `syncMemoryIndex` stay whole); pure numbers dropped (PR numbers collided across repos before); the existing status
   stopwords kept; frontmatter keys (`name`, `description`, `metadata`, `type`) dropped;
-- weight `(1 + ln tf) * ln(N / df)`, words that occur in one note only ignored, vectors normalized;
+- weight `(1 + ln tf) * ln(N / df)`, vectors normalized; a word of one note only cannot link two notes but stays in
+  the norm, otherwise two short notes sharing one common word score as twins (1.0);
 - only notes of the same type are paired (owner decision 2);
-- pairs at or above `CANDIDATE_SIMILARITY` (start at 0.30, adjusted from the dry run), most similar first, each note
-  in at most one pair per run, older note first;
+- pairs at or above `CANDIDATE_SIMILARITY = 0.22`, most similar first, each note in at most one pair per run, older
+  note first;
+- every note of the store is read, not the 200 most recent the recall manifest shows;
 - "older" and "newer" by the note's written date: the latest `YYYY-MM-DD` in the note (body, description, `modified:`
   frontmatter, the drift line's "note from `<date>`"), the mtime only when the note has no date. Extraction's
   `Update <date>:` lines and the drift line bump the mtime, so the mtime alone says which note was touched last, not
   which holds the later decision.
 
-Measured with this exact formula on 2026-11-29:
+Measured with this formula on 2026-11-29:
 
-| Store              | Pairs >= 0.30 | Pairs >= 0.40 | Top pairs                                                                         |
-| ------------------ | ------------- | ------------- | --------------------------------------------------------------------------------- |
-| Roo-Code           | 15            | 5             | changesets reset + unified release 0.41; cli vscode mirror + settings driven 0.34 |
-| private-things     | 31            | 11            | asr_server + asr_server_trial_log 0.62                                            |
-| lids-uniform-api   | 21            | 5             | also noise: `user_notonlytv_sdr_dongle` + `user_ryczalt_income` 0.45              |
-| lab-overview-cloud | 2             | 0             |                                                                                   |
-
-The implementation also splits the file name into words and strips trailing punctuation from tokens; on copies of
-the same stores it finds 13 (Roo-Code, 200 notes scanned), 11, 9 and 1 pairs at 0.30, so 0.30 stays.
+| Store              | Pairs >= 0.22 | Top pairs                                                                                     |
+| ------------------ | ------------- | --------------------------------------------------------------------------------------------- |
+| Roo-Code           | 10            | changesets reset + unified release 0.30 (2nd); cli vscode mirror + settings driven 0.24 (9th) |
+| private-things     | about 20      | asr_server + asr_server_trial_log 0.46 (1st)                                                  |
+| lids-uniform-api   | 9             | the `user_ryczalt_income` + `user_notonlytv_sdr_dongle` noise pair falls below 0.20           |
+| lab-overview-cloud | 0             |                                                                                               |
 
 Both known contradictions and the known complementary pair surface; noise surfaces too, so the judge stays the
 filter and KEEP stays the default.
@@ -256,7 +255,7 @@ about 9 wrong edits per run on real notes):
    reviews the diff. Expected: the two Roo-Code conflicts annotated (one archived as WHOLE if the model says so), no
    edit on the noise pairs. The asr pair is refused and remembered: its notes (13k and 35k characters) are longer
    than the prompt shows (`MAX_BODY_CHARS_IN_PROMPT`), so a merge would lose their tails.
-4. `CANDIDATE_SIMILARITY` adjusted from what was asked vs. what was useful.
+4. `CANDIDATE_SIMILARITY` checked against what was asked vs. what was useful.
 
 ## Branches
 

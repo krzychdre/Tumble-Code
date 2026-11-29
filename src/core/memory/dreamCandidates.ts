@@ -12,7 +12,7 @@ import { type MemoryHeader } from "./memoryScan"
 import { daysBetween, isDay, readStateEntries, writeStateEntries } from "./stateFile"
 
 /** Cosine similarity at or above which two memories are asked about. */
-const CANDIDATE_SIMILARITY = 0.3
+const CANDIDATE_SIMILARITY = 0.22
 /** The pair answers, next to the memories. */
 export const PAIR_STATE_FILE = ".dream-pairs.json"
 /** A KEEP is asked again after this long, even when neither note changed. */
@@ -103,10 +103,10 @@ function tfidfVectors(notes: ReadonlyArray<DreamNote>): Array<Map<string, number
 		for (const [word, n] of tf) {
 			const docs = df.get(word) ?? 0
 			const weight = (1 + Math.log(n)) * Math.log(notes.length / docs)
-			// A word of one note cannot link two notes; a word of every note weighs nothing.
-			if (docs < 2 || weight === 0) continue
-			vector.set(word, weight)
 			norm += weight * weight
+			// A word of one note cannot link two notes, but it stays in the norm: a short note
+			// that shares one common word with another must not score as their twin.
+			if (docs >= 2 && weight > 0) vector.set(word, weight)
 		}
 		norm = Math.sqrt(norm)
 		for (const [word, weight] of vector) vector.set(word, weight / norm)

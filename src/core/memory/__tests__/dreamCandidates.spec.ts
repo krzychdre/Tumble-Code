@@ -69,6 +69,11 @@ describe("dream candidates", () => {
 			a: { file: "project_alpha.md", description: "Alpha", body: STATUS_ONLY },
 			b: { file: "project_beta.md", description: "Beta", body: STATUS_ONLY },
 		},
+		{
+			name: "short notes sharing one common word",
+			a: { file: "project_alpha.md", description: "Alpha", body: "Release of zebra quasar firmware." },
+			b: { file: "project_beta.md", description: "Beta", body: "Release of walrus pulsar plugin." },
+		},
 	])("does not pair $name", async ({ a, b }) => {
 		await writeNotes(memDir, [{ ...CHANGESETS_OLD, ...a }, { ...CHANGESETS_NEW, ...b }, ...FILLERS])
 		expect(await candidates()).toEqual([])

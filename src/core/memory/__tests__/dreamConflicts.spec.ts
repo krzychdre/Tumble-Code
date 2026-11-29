@@ -108,7 +108,8 @@ describe("dream MERGE and CONFLICT writes", () => {
 	})
 
 	it("a MERGE of a note too long to show in full is refused", async () => {
-		const trials = { ...ASR_TRIALS, body: `${ASR_TRIALS.body}\n${"The trial ran without errors. ".repeat(110)}` }
+		// Longer than the prompt shows, still about the same topic.
+		const trials = { ...ASR_TRIALS, body: `${ASR_TRIALS.body}\n`.repeat(Math.ceil(3100 / ASR_TRIALS.body.length)) }
 		const merged = `${ASR_SERVER.body}\n${trials.body}`
 		const originals = await dream([ASR_SERVER, trials], `MERGE\nasr-server\n${merged}`)
 		expect([await read(ASR_SERVER), await read(ASR_TRIALS)]).toEqual(originals)
