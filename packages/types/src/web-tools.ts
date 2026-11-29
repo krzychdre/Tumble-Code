@@ -35,6 +35,18 @@ export const webSearchBackendSchema = z.enum(webSearchBackends)
 export type WebSearchBackend = z.infer<typeof webSearchBackendSchema>
 
 /**
+ * WebFetchBackend
+ *
+ * How `web_fetch` reads a page: `direct` downloads the HTML itself, `crawl4ai`
+ * asks a crawl4ai server, which renders the page in a browser first.
+ */
+export const webFetchBackends = ["direct", "crawl4ai"] as const
+
+export const webFetchBackendSchema = z.enum(webFetchBackends)
+
+export type WebFetchBackend = z.infer<typeof webFetchBackendSchema>
+
+/**
  * WebToolsSettings
  *
  * Global (not per-profile) settings merged into `globalSettingsSchema`.
@@ -76,6 +88,18 @@ export const webToolsSettingsSchema = z.object({
 		.min(WEB_TOOLS_DEFAULTS.MIN_FETCH_BYTES)
 		.max(WEB_TOOLS_DEFAULTS.MAX_FETCH_BYTES)
 		.optional(),
+	/**
+	 * Which reader serves `web_fetch`.
+	 * @default "direct"
+	 */
+	webFetchBackend: webFetchBackendSchema.optional(),
+	/**
+	 * Base URL of the crawl4ai server, e.g. `http://localhost:11235`.
+	 * Ships empty: the server is machine-specific and must be configured.
+	 */
+	crawl4aiBaseUrl: z.string().optional(),
+	/** Bearer token of the crawl4ai server; empty when it runs without one. */
+	crawl4aiApiToken: z.string().optional(),
 })
 
 export type WebToolsSettings = z.infer<typeof webToolsSettingsSchema>
@@ -90,6 +114,9 @@ export interface ResolvedWebToolsConfig {
 	searxngBaseUrl: string
 	maxResults: number
 	maxFetchBytes: number
+	fetchBackend: WebFetchBackend
+	crawl4aiBaseUrl: string
+	crawl4aiApiToken: string
 }
 
 /**
@@ -101,4 +128,7 @@ export const resolveWebToolsConfig = (settings: WebToolsSettings | undefined): R
 	searxngBaseUrl: (settings?.searxngBaseUrl ?? "").trim(),
 	maxResults: settings?.webSearchMaxResults ?? WEB_TOOLS_DEFAULTS.DEFAULT_SEARCH_RESULTS,
 	maxFetchBytes: settings?.webFetchMaxBytes ?? WEB_TOOLS_DEFAULTS.DEFAULT_FETCH_BYTES,
+	fetchBackend: settings?.webFetchBackend ?? "direct",
+	crawl4aiBaseUrl: (settings?.crawl4aiBaseUrl ?? "").trim(),
+	crawl4aiApiToken: (settings?.crawl4aiApiToken ?? "").trim(),
 })

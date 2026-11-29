@@ -22,7 +22,7 @@ export class WebFetchError extends Error {
 
 /** Result of a successful fetch. */
 export interface WebFetchResult {
-	/** Final URL after redirects. */
+	/** Final URL after redirects; the requested URL when crawl4ai read the page. */
 	url: string
 	/** Converted markdown, already capped at the configured byte budget. */
 	markdown: string
@@ -158,11 +158,117 @@ export function truncateToBytes(
 	return { text: `${sliced}${notice}`, truncated: true, bytes: buffer.byteLength }
 }
 
-/** What `readBody` managed to read, and whether it gave up early. */
+/** What `readUpTo` managed to read, and whether it gave up early. */
 interface BodyReadResult {
 	text: string
 	/** True when the read budget was hit before the server said "done". */
 	stoppedEarly: boolean
+}
+
+/**
+ * Reads the response body, stopping once the raw bytes reach `budget` and
+ * reporting whether it stopped early. Falls back to `response.text()` when the
+ * body is not a readable stream (some fetch mocks and polyfills).
+ */
+async function readUpTo(response: Response, budget: number): Promise<BodyReadResult> {
+	const body = response.body
+
+	if (!body || typeof body.getReader !== "function") {
+		const text = await response.text()
+		const buffer = Buffer.from(text, "utf8")
+
+		if (buffer.byteLength <= budget) {
+			return { text, stoppedEarly: false }
+		}
+
+		return {
+			text: buffer.subarray(0, budget).toString("utf8").replace(/�$/, ""),
+			stoppedEarly: true,
+		}
+	}
+
+	const reader = body.getReader()
+	const chunks: Uint8Array[] = []
+	let received = 0
+	let stoppedEarly = false
+
+	try {
+		for (;;) {
+			const { done, value } = await reader.read()
+
+			if (done) {
+				break
+			}
+
+			if (value) {
+				chunks.push(value)
+				received += value.byteLength
+			}
+
+			if (received >= budget) {
+				// The server still had more to send; record that so the
+				// caller can add a truncation notice even if the converted
+				// markdown ends up smaller than the budget.
+				stoppedEarly = true
+				break
+			}
+		}
+	} finally {
+		// Best-effort: an already-closed reader throws on cancel.
+		try {
+			await reader.cancel()
+		} catch {
+			// Ignore - the body is discarded either way.
+		}
+	}
+
+	return {
+		text: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8"),
+		stoppedEarly,
+	}
+}
+
+const isAbort = (error: unknown): boolean =>
+	error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")
+
+/** "timed out after 10 s" or "failed (<reason>)", for the transport error texts. */
+const describeFailure = (error: unknown): string =>
+	isAbort(error)
+		? `timed out after ${WEB_TOOLS_DEFAULTS.REQUEST_TIMEOUT_MS / 1000} s`
+		: `failed (${error instanceof Error ? error.message : String(error)})`
+
+/**
+ * Hard cap on a crawl4ai reply. The page markdown arrives inside JSON, which
+ * cannot be parsed once cut, so a bigger reply is an error, not a truncation.
+ */
+const MAX_CRAWL4AI_REPLY_BYTES = 8 * 1024 * 1024
+
+/**
+ * Corrective text when the crawl4ai backend cannot be used as configured, or
+ * undefined when it can (or is not selected). Checked before approval.
+ */
+export function webFetchConfigError(config: ResolvedWebToolsConfig): string | undefined {
+	if (config.fetchBackend !== "crawl4ai") {
+		return undefined
+	}
+	if (!config.crawl4aiBaseUrl) {
+		return "web_fetch is set to read pages through crawl4ai, but no crawl4ai server URL is configured; ask the user to set the crawl4ai server URL in Settings > Web tools, or continue without the page contents"
+	}
+	if (!/^https?:\/\//i.test(config.crawl4aiBaseUrl)) {
+		return `web_fetch crawl4ai server URL "${config.crawl4aiBaseUrl}" is not an http(s) URL; ask the user to set the crawl4ai server URL in Settings > Web tools, or continue without the page contents`
+	}
+	return undefined
+}
+
+/** The first line of a FastAPI `{"detail": "..."}` error body, or "" when there is none. */
+function firstDetailLine(body: string): string {
+	try {
+		const detail = (JSON.parse(body) as { detail?: unknown }).detail
+		return typeof detail === "string" ? detail.split("\n")[0].trim() : ""
+	} catch {
+		// A proxy in front of the server answers with HTML.
+		return ""
+	}
 }
 
 /**
@@ -239,48 +345,120 @@ export class WebFetchService {
 		const timer = setTimeout(() => controller.abort(), WEB_TOOLS_DEFAULTS.REQUEST_TIMEOUT_MS)
 
 		try {
-			const { response, finalUrl } = await this.requestFollowingRedirects(url, controller.signal)
-
-			if (!response.ok) {
-				throw new WebFetchError(
-					`web_fetch got HTTP ${response.status} for ${finalUrl}; check the URL or continue without the page contents`,
-				)
-			}
-
-			const contentType = (response.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim()
-
-			if (contentType && !isHtmlContentType(contentType) && !isTextContentType(contentType)) {
-				throw new WebFetchError(
-					`web_fetch cannot read "${contentType}" content at ${finalUrl}: only HTML and text responses are supported. Find an HTML version of this resource or continue without it.`,
-				)
-			}
-
-			const { text: body, stoppedEarly } = await this.readBody(response, finalUrl)
-
-			// A missing content-type is not a free pass: sniff the payload and
-			// reject it exactly like a declared binary type would be.
-			let treatAsHtml = isHtmlContentType(contentType)
-
-			if (!contentType) {
-				const kind = sniffBodyKind(body)
-				if (kind === "binary") {
-					throw new WebFetchError(
-						`web_fetch got binary data with no content-type at ${finalUrl}: only HTML and text responses are supported. Find an HTML version of this resource or continue without it.`,
-					)
-				}
-				treatAsHtml = kind === "html"
-			}
-
-			const markdown = treatAsHtml ? htmlToMarkdown(body) : body.trim()
-
-			const { text, truncated, bytes } = truncateToBytes(markdown, this.config.maxFetchBytes, stoppedEarly)
-
-			return { url: finalUrl, markdown: text, truncated, totalBytes: bytes }
+			return this.config.fetchBackend === "crawl4ai"
+				? await this.fetchWithCrawl4ai(url, controller.signal)
+				: await this.fetchDirect(url, controller.signal)
 		} catch (error) {
 			throw this.asToolError(error, url)
 		} finally {
 			clearTimeout(timer)
 		}
+	}
+
+	/**
+	 * Asks the crawl4ai server for the page's main content as markdown. The
+	 * server fetches and renders the page itself, so no DNS check or redirect
+	 * handling happens here, and the server URL (usually on the LAN) is not
+	 * subject to the public-address guard.
+	 */
+	private async fetchWithCrawl4ai(url: string, signal: AbortSignal): Promise<WebFetchResult> {
+		const base = this.config.crawl4aiBaseUrl.replace(/\/+$/, "")
+		const token = this.config.crawl4aiApiToken
+
+		let response: Response
+		let reply: BodyReadResult
+		try {
+			response = await fetch(`${base}/md`, {
+				method: "POST",
+				signal,
+				headers: {
+					"Content-Type": "application/json",
+					Accept: "application/json",
+					...(token ? { Authorization: `Bearer ${token}` } : {}),
+				},
+				body: JSON.stringify({ url, f: "fit" }),
+			})
+			reply = await readUpTo(response, MAX_CRAWL4AI_REPLY_BYTES)
+		} catch (error) {
+			throw new WebFetchError(
+				`web_fetch failed: the crawl4ai server at ${base} did not answer for ${url}, the request ${describeFailure(error)}; tell the user or continue without the page contents`,
+			)
+		}
+
+		if (response.status === 401) {
+			throw new WebFetchError(
+				`web_fetch failed: the crawl4ai server at ${base} rejected the API token (HTTP 401); ask the user to check the crawl4ai token in Settings > Web tools, or continue without the page contents`,
+			)
+		}
+
+		if (!response.ok) {
+			const detail = firstDetailLine(reply.text)
+			throw new WebFetchError(
+				`web_fetch failed: the crawl4ai server at ${base} answered HTTP ${response.status} for ${url}${detail ? ` (${detail})` : ""}; tell the user or continue without the page contents`,
+			)
+		}
+
+		if (reply.stoppedEarly) {
+			throw new WebFetchError(
+				`web_fetch failed: the crawl4ai server at ${base} sent more than ${MAX_CRAWL4AI_REPLY_BYTES} bytes for ${url}; fetch a more specific URL or continue without it`,
+			)
+		}
+
+		let markdown: unknown
+		try {
+			markdown = (JSON.parse(reply.text) as { markdown?: unknown }).markdown
+		} catch {
+			// Reported below together with a JSON reply of the wrong shape.
+		}
+		if (typeof markdown !== "string") {
+			throw new WebFetchError(
+				`web_fetch failed: ${base} did not answer like a crawl4ai server (no page markdown in the reply); ask the user to check the crawl4ai server URL in Settings > Web tools, or continue without the page contents`,
+			)
+		}
+
+		const { text, truncated, bytes } = truncateToBytes(markdown, this.config.maxFetchBytes)
+		return { url, markdown: text, truncated, totalBytes: bytes }
+	}
+
+	/** Downloads the page itself and converts the HTML to markdown. */
+	private async fetchDirect(url: string, signal: AbortSignal): Promise<WebFetchResult> {
+		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal)
+
+		if (!response.ok) {
+			throw new WebFetchError(
+				`web_fetch got HTTP ${response.status} for ${finalUrl}; check the URL or continue without the page contents`,
+			)
+		}
+
+		const contentType = (response.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim()
+
+		if (contentType && !isHtmlContentType(contentType) && !isTextContentType(contentType)) {
+			throw new WebFetchError(
+				`web_fetch cannot read "${contentType}" content at ${finalUrl}: only HTML and text responses are supported. Find an HTML version of this resource or continue without it.`,
+			)
+		}
+
+		const { text: body, stoppedEarly } = await this.readBody(response, finalUrl)
+
+		// A missing content-type is not a free pass: sniff the payload and
+		// reject it exactly like a declared binary type would be.
+		let treatAsHtml = isHtmlContentType(contentType)
+
+		if (!contentType) {
+			const kind = sniffBodyKind(body)
+			if (kind === "binary") {
+				throw new WebFetchError(
+					`web_fetch got binary data with no content-type at ${finalUrl}: only HTML and text responses are supported. Find an HTML version of this resource or continue without it.`,
+				)
+			}
+			treatAsHtml = kind === "html"
+		}
+
+		const markdown = treatAsHtml ? htmlToMarkdown(body) : body.trim()
+
+		const { text, truncated, bytes } = truncateToBytes(markdown, this.config.maxFetchBytes, stoppedEarly)
+
+		return { url: finalUrl, markdown: text, truncated, totalBytes: bytes }
 	}
 
 	/**
@@ -293,13 +471,9 @@ export class WebFetchService {
 			return error
 		}
 
-		const isTimeout = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")
-
-		const reason = isTimeout
-			? `timed out after ${WEB_TOOLS_DEFAULTS.REQUEST_TIMEOUT_MS / 1000} s`
-			: `failed (${error instanceof Error ? error.message : String(error)})`
-
-		return new WebFetchError(`web_fetch ${reason} for ${url}; tell the user or continue without the page contents`)
+		return new WebFetchError(
+			`web_fetch ${describeFailure(error)} for ${url}; tell the user or continue without the page contents`,
+		)
 	}
 
 	/** Validates and normalizes the model-supplied URL. */
@@ -419,12 +593,7 @@ export class WebFetchService {
 		)
 	}
 
-	/**
-	 * Reads the response body, stopping once the raw bytes exceed the read
-	 * budget and reporting whether it stopped early. Falls back to
-	 * `response.text()` when the body is not a readable stream (some fetch
-	 * mocks and polyfills).
-	 */
+	/** Reads the page body up to twice the markdown budget, refusing a declared size far beyond it. */
 	private async readBody(response: Response, url: string): Promise<BodyReadResult> {
 		const readBudget = this.config.maxFetchBytes * 2
 		const declaredLength = Number(response.headers.get("content-length") ?? "")
@@ -435,60 +604,6 @@ export class WebFetchService {
 			)
 		}
 
-		const body = response.body
-
-		if (!body || typeof body.getReader !== "function") {
-			const text = await response.text()
-			const buffer = Buffer.from(text, "utf8")
-
-			if (buffer.byteLength <= readBudget) {
-				return { text, stoppedEarly: false }
-			}
-
-			return {
-				text: buffer.subarray(0, readBudget).toString("utf8").replace(/�$/, ""),
-				stoppedEarly: true,
-			}
-		}
-
-		const reader = body.getReader()
-		const chunks: Uint8Array[] = []
-		let received = 0
-		let stoppedEarly = false
-
-		try {
-			for (;;) {
-				const { done, value } = await reader.read()
-
-				if (done) {
-					break
-				}
-
-				if (value) {
-					chunks.push(value)
-					received += value.byteLength
-				}
-
-				if (received >= readBudget) {
-					// The server still had more to send; record that so the
-					// caller can add a truncation notice even if the converted
-					// markdown ends up smaller than the budget.
-					stoppedEarly = true
-					break
-				}
-			}
-		} finally {
-			// Best-effort: an already-closed reader throws on cancel.
-			try {
-				await reader.cancel()
-			} catch {
-				// Ignore - the body is discarded either way.
-			}
-		}
-
-		return {
-			text: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8"),
-			stoppedEarly,
-		}
+		return readUpTo(response, readBudget)
 	}
 }

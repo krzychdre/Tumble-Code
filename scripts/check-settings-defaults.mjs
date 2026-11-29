@@ -30,6 +30,9 @@ const ALLOWED = {
 	// web-tools.ts, so this resolver cannot read the table.
 	'packages/types/src/web-tools.ts: webSearchBackend ?? "searxng"': "import cycle with the defaults table",
 	'packages/types/src/web-tools.ts: searxngBaseUrl ?? ""': "import cycle with the defaults table",
+	'packages/types/src/web-tools.ts: webFetchBackend ?? "direct"': "import cycle with the defaults table",
+	'packages/types/src/web-tools.ts: crawl4aiBaseUrl ?? ""': "import cycle with the defaults table",
+	'packages/types/src/web-tools.ts: crawl4aiApiToken ?? ""': "import cycle with the defaults table",
 	// Display-only: the empty string is not the default config name, it just
 	// renders "no profile selected" in the input.
 	'webview-ui/src/components/settings/ApiConfigManager.tsx: currentApiConfigName = ""':

@@ -258,6 +258,32 @@ describe("WebFetchTool", () => {
 		expect(toolSays).toHaveLength(0)
 	})
 
+	it.each([
+		["no crawl4ai server URL", "", "no crawl4ai server URL is configured"],
+		["a crawl4ai server URL without a scheme", "c4a.lan:11235", "is not an http(s) URL"],
+	])("asks for the server URL before approval when crawl4ai has %s", async (_label, crawl4aiBaseUrl, reason) => {
+		const task = makeTask({ ...enabledState, webFetchBackend: "crawl4ai", crawl4aiBaseUrl })
+		const callbacks = makeCallbacks()
+
+		await new WebFetchTool().execute({ url: "https://example.com/app" }, task, callbacks)
+
+		expect(resultText(callbacks)).toContain(reason)
+		expect(resultText(callbacks)).toContain("ask the user to set the crawl4ai server URL in Settings > Web tools")
+		expect(callbacks.askApproval).not.toHaveBeenCalled()
+	})
+
+	it("reads the page through a configured crawl4ai server", async () => {
+		vi.stubGlobal("fetch", async () => bodyResponse(JSON.stringify({ markdown: "# Rendered", success: true })))
+
+		const task = makeTask({ ...enabledState, webFetchBackend: "crawl4ai", crawl4aiBaseUrl: "http://c4a.lan:11235" })
+		const callbacks = makeCallbacks()
+
+		await new WebFetchTool().execute({ url: "https://example.com/app" }, task, callbacks)
+
+		expect(callbacks.askApproval).toHaveBeenCalled()
+		expect(resultText(callbacks)).toBe("Fetched https://example.com/app\n\n# Rendered")
+	})
+
 	it("refuses a private address as a tool error after approval", async () => {
 		const fetchMock = vi.fn()
 		vi.stubGlobal("fetch", fetchMock)

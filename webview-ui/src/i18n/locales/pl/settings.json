@@ -976,6 +976,21 @@
 		"maxResults": {
 			"label": "Wyników na zapytanie",
 			"description": "Ile wyników wyszukiwania web_search zwraca dla każdego zapytania. Niższe wartości utrzymują małe okno kontekstu. Wartość domyślna 5."
+		},
+		"fetchBackend": {
+			"label": "Czytnik stron",
+			"description": "Sposób, w jaki web_fetch odczytuje stronę. Tryb bezpośredni sam pobiera kod HTML i nie uruchamia JavaScriptu. Serwer crawl4ai najpierw renderuje stronę w przeglądarce działającej bez okna, więc działają też strony, które wczytują treść przez JavaScript, również gdy CLI działa na serwerze bez pulpitu. Gdy serwer zawiedzie, web_fetch zgłasza błąd.",
+			"direct": "Bezpośrednio (bez JavaScriptu)",
+			"crawl4ai": "Serwer crawl4ai (uruchamia JavaScript)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "Adres URL serwera crawl4ai",
+			"description": "Bazowy adres URL twojego serwera crawl4ai, na przykład http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "Token API crawl4ai",
+			"description": "Token Bearer serwera crawl4ai. Zostaw puste, gdy serwer działa bez uwierzytelniania."
 		}
 	}
 }

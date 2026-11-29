@@ -954,6 +954,21 @@
 		"maxResults": {
 			"label": "Результатов на запрос",
 			"description": "Сколько результатов поиска web_search возвращает для каждого запроса. Меньшие значения сохраняют окно контекста маленьким. По умолчанию 5."
+		},
+		"fetchBackend": {
+			"label": "Чтение страниц",
+			"description": "Как web_fetch читает страницу. Напрямую: HTML загружается самостоятельно, JavaScript не выполняется. Сервер crawl4ai сначала отрисовывает страницу в браузере без интерфейса, поэтому работают и страницы, которые загружают содержимое через JavaScript, в том числе когда CLI запущен на сервере без рабочего стола. Если сервер не отвечает, web_fetch сообщает об ошибке.",
+			"direct": "Напрямую (без JavaScript)",
+			"crawl4ai": "Сервер crawl4ai (выполняет JavaScript)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "URL сервера crawl4ai",
+			"description": "Базовый URL вашего сервера crawl4ai, например http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "API-токен crawl4ai",
+			"description": "Bearer-токен сервера crawl4ai. Оставьте пустым, если сервер работает без аутентификации."
 		}
 	},
 	"subagents": {

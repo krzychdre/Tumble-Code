@@ -594,6 +594,21 @@
 		"maxResults": {
 			"label": "Results per query",
 			"description": "How many search results web_search returns for each query. Lower values keep the context window small. Default 5."
+		},
+		"fetchBackend": {
+			"label": "Page reader",
+			"description": "How web_fetch reads a page. Direct downloads the HTML itself and runs no JavaScript. A crawl4ai server first renders the page in a headless browser, so pages that load their content with JavaScript work too, also when the CLI runs on a server without a desktop. When the server fails, web_fetch reports the error.",
+			"direct": "Direct (no JavaScript)",
+			"crawl4ai": "crawl4ai server (renders JavaScript)"
+		},
+		"crawl4aiBaseUrl": {
+			"label": "crawl4ai server URL",
+			"description": "Base URL of your crawl4ai server, for example http://localhost:11235.",
+			"placeholder": "http://localhost:11235"
+		},
+		"crawl4aiApiToken": {
+			"label": "crawl4ai API token",
+			"description": "Bearer token of the crawl4ai server. Leave it empty when the server runs without authentication."
 		}
 	},
 	"notifications": {
