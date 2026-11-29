@@ -7,6 +7,7 @@
 import { createHash } from "crypto"
 import fs from "fs/promises"
 
+import { parseFrontmatter } from "./frontmatter"
 import { type MemoryHeader } from "./memoryScan"
 import { daysBetween, isDay, readStateEntries, writeStateEntries } from "./stateFile"
 
@@ -33,6 +34,8 @@ const STOPWORDS = new Set(
 export interface DreamNote {
 	header: MemoryHeader
 	content: string
+	/** The frontmatter `name`, the target of `[[links]]` between notes; the file name without `.md` when absent. */
+	name: string
 	/** The latest day the note itself states (see {@link writtenDay}). */
 	day: string
 }
@@ -66,7 +69,8 @@ export async function loadDreamNotes(memories: ReadonlyArray<MemoryHeader>): Pro
 	return Promise.all(
 		memories.map(async (header) => {
 			const content = await fs.readFile(header.filePath, "utf-8")
-			return { header, content, day: writtenDay(content, header.mtimeMs) }
+			const name = parseFrontmatter(content).data.name || header.filename.replace(/\.md$/, "")
+			return { header, content, name, day: writtenDay(content, header.mtimeMs) }
 		}),
 	)
 }
