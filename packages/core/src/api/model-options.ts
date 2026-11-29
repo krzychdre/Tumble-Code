@@ -97,12 +97,23 @@ export function getCompactOutputReservation(contextWindow: number): number {
 		: COMPACT_MAX_OUTPUT_TOKENS
 }
 
-/** The catalog's `defaultMaxTokens` (Claude) within the model's `maxTokens`, or undefined without one. */
+/** Share of the context window the catalog's default output limit may take at most. */
+const CATALOG_DEFAULT_OUTPUT_WINDOW_SHARE = 0.1
+
+/**
+ * The catalog's `defaultMaxTokens` (Claude) within the model's `maxTokens` and 10 percent of its
+ * context window, or undefined without one. The same value is sent and reserved, so a small window
+ * keeps room for the conversation.
+ */
 export function getCatalogDefaultMaxTokens(model: ModelInfo): number | undefined {
 	if (!model.defaultMaxTokens) {
 		return undefined
 	}
-	return model.maxTokens ? Math.min(model.defaultMaxTokens, model.maxTokens) : model.defaultMaxTokens
+	return Math.min(
+		model.defaultMaxTokens,
+		model.maxTokens || Infinity,
+		Math.floor(model.contextWindow * CATALOG_DEFAULT_OUTPUT_WINDOW_SHARE),
+	)
 }
 
 export const getModelMaxOutputTokens = ({

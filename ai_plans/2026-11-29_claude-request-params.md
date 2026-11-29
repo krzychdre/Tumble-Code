@@ -121,17 +121,18 @@ the cap is 128000". The per-model defaults are not published; 32000 is the only 
 limit calculations".
 
 Change: every Claude record gets `defaultMaxTokens: 32_000`; `getModelMaxOutputTokens` returns it clamped to
-`maxTokens` for a model without a budget, and as the default of the budget slider for a budget model (the slider shows
+`maxTokens` and to 10 percent of the context window (owner decision: the reservation must not eat a small window;
+1M windows keep 32000, 200K windows get 20000) for a model without a budget, and as the default of the budget slider for a budget model (the slider shows
 the same value). This replaces 8192 (toggle off) and 16384 (toggle on). The Anthropic `completePrompt` uses the same
 value and thinking strategy instead of a fixed 8192 and no thinking. Bedrock sends the same number: omitting it would
 run at the model's maximum (128K), and the context reservation needs the number that is sent.
 
 Context accounting: `TaskApiLoop`, `TaskContextManager`, `ApiRequestBuilder` and the task header call
 `getModelMaxOutputTokens` with the same model info, so the reserved output equals the request's `max_tokens`
-(32000 on a 1M window instead of 8192 or 16384). OpenRouter's Claude entries carry no `defaultMaxTokens` and keep
+(32000 on a 1M window and 20000 on a 200K window, instead of 8192 or 16384). OpenRouter's Claude entries carry no `defaultMaxTokens` and keep
 their values.
 
-Test: `model-options.spec.ts` (clamp, budget default, a model without the field unchanged), handler specs (the value
+Test: `model-options.spec.ts` (clamp, 10 percent of a 200K and a 128K window, budget default, a model without the field unchanged), handler specs (the value
 in the request).
 
 ## Checks

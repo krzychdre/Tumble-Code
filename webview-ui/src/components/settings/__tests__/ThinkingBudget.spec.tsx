@@ -127,7 +127,7 @@ describe("ThinkingBudget", () => {
 			/>,
 		)
 
-		expect(screen.getByText("32000")).toBeInTheDocument()
+		expect(screen.getByText("20000")).toBeInTheDocument()
 	})
 
 	it("shows the toggle instead of the budget sliders on Opus 4.6", () => {
