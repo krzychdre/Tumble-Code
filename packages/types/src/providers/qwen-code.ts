@@ -1,21 +1,48 @@
 import type { ModelInfo } from "../model.js"
 
-// Alibaba Cloud Model Studio Coding Plan, OpenAI-compatible endpoints per region
-// (https://www.alibabacloud.com/help/en/model-studio/coding-plan, https://help.aliyun.com/zh/model-studio/coding-plan).
-export const QWEN_CODE_INTERNATIONAL_BASE_URL = "https://coding-intl.dashscope.aliyuncs.com/v1"
-export const QWEN_CODE_CHINA_BASE_URL = "https://coding.dashscope.aliyuncs.com/v1"
+// Alibaba Cloud Model Studio Token Plan, OpenAI-compatible endpoints per region: Singapore
+// (https://www.alibabacloud.com/help/en/model-studio/more-tools) and Beijing
+// (https://help.aliyun.com/zh/model-studio/more-tools).
+export const QWEN_CODE_INTERNATIONAL_BASE_URL = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+export const QWEN_CODE_CHINA_BASE_URL = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
 
-// The plan's models (Coding Plan overview); context windows from the Coding Plan FAQ, output limits
-// and image input from the OpenCode/OpenClaw setup pages, thinking modes from
-// https://www.alibabacloud.com/help/en/model-studio/deep-thinking. The plan is billed per call,
-// so no model has a token price. supportsReasoningBinary marks the hybrid thinking models, which
-// take `enable_thinking`; MiniMax-M2.5 always thinks and takes no switch.
-export type QwenCodeModelId = "qwen3.7-plus" | "qwen3.6-plus" | "qwen3.5-plus" | "kimi-k2.5" | "glm-5" | "MiniMax-M2.5"
+// The plan's text models (Personal and Team Edition overviews); context windows, output limits and
+// image input from the Token Plan block of https://www.alibabacloud.com/help/en/model-studio/opencode.
+// Thinking from https://www.alibabacloud.com/help/en/model-studio/deep-thinking and the
+// `reasoning_effort` table of https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions:
+// supportsReasoningBinary marks the hybrid models switched by `enable_thinking` alone; an effort list
+// marks the models that take `reasoning_effort` ("disable" when `enable_thinking: false` turns
+// thinking off); a model with neither always thinks at its own depth. The plan is billed in
+// Credits, so no model has a token price.
+export type QwenCodeModelId =
+	| "qwen4-max"
+	| "qwen3.8-max"
+	| "qwen3.8-flash"
+	| "qwen3.7-max"
+	| "qwen3.7-plus"
+	| "qwen3.6-plus"
+	| "qwen3.6-flash"
+	| "deepseek-v4.1-flash"
+	| "deepseek-v4.1-flash-1017"
+	| "deepseek-v4-pro"
+	| "deepseek-v4-pro-0813"
+	| "deepseek-v4-flash-0731"
+	| "glm-5.3"
+	| "glm-5.2"
+	| "glm-5.1"
+	| "glm-5"
+	| "kimi-k2.7-code"
+	| "kimi-k2.6"
+	| "kimi-k2.5"
+	| "MiniMax-M2.5"
 
-// Upstream qwen-code's Coding Plan preset lists qwen3.5-plus first, which makes it the default.
-export const qwenCodeDefaultModelId: QwenCodeModelId = "qwen3.5-plus"
+// Upstream qwen-code's Token Plan preset lists qwen3.7-plus first, which makes it the default; both
+// editions have it.
+export const qwenCodeDefaultModelId: QwenCodeModelId = "qwen3.7-plus"
 
-const codingPlanModelInfo = {
+const TEAM_ONLY = "Token Plan Team Edition only."
+
+const tokenPlanModelInfo = {
 	supportsPromptCache: false,
 	inputPrice: 0,
 	outputPrice: 0,
@@ -23,39 +50,146 @@ const codingPlanModelInfo = {
 	cacheReadsPrice: 0,
 } satisfies Partial<ModelInfo>
 
-const qwenPlusInfo = {
-	...codingPlanModelInfo,
-	maxTokens: 65_536,
-	contextWindow: 1_000_000,
-	supportsImages: true,
-	supportsReasoningBinary: true,
-} satisfies ModelInfo
+const millionContext = { ...tokenPlanModelInfo, contextWindow: 1_000_000 }
+const glmInfo = { ...tokenPlanModelInfo, maxTokens: 16_384, contextWindow: 202_752, supportsImages: false }
+const kimiInfo = { ...tokenPlanModelInfo, maxTokens: 98_304, contextWindow: 262_144, supportsImages: true }
 
 export const qwenCodeModels = {
-	"qwen3.7-plus": { ...qwenPlusInfo, description: "Qwen3.7 Plus, hybrid thinking, image input" },
-	"qwen3.6-plus": { ...qwenPlusInfo, description: "Qwen3.6 Plus, hybrid thinking, image input" },
-	"qwen3.5-plus": { ...qwenPlusInfo, description: "Qwen3.5 Plus, hybrid thinking, image input" },
-	"kimi-k2.5": {
-		...codingPlanModelInfo,
-		maxTokens: 98_304,
-		contextWindow: 262_144,
+	"qwen4-max": {
+		...millionContext,
+		maxTokens: 262_144,
 		supportsImages: true,
-		supportsReasoningBinary: true,
-		description: "Kimi K2.5, hybrid thinking (off by default on the server), image input",
+		supportsReasoningEffort: ["disable", "low", "high", "xhigh"],
+		reasoningEffort: "high",
+		description: "Qwen4 Max, image input",
 	},
-	"glm-5": {
-		...codingPlanModelInfo,
-		maxTokens: 16_384,
-		contextWindow: 202_752,
+	"qwen3.8-max": {
+		...millionContext,
+		maxTokens: 131_072,
+		supportsImages: true,
+		supportsReasoningEffort: ["disable", "low", "medium", "xhigh"],
+		reasoningEffort: "xhigh",
+		description: "Qwen3.8 Max, image input",
+	},
+	"qwen3.8-flash": {
+		...millionContext,
+		maxTokens: 131_072,
+		supportsImages: true,
+		supportsReasoningEffort: ["disable", "low", "medium", "xhigh"],
+		reasoningEffort: "xhigh",
+		description: "Qwen3.8 Flash, image input",
+	},
+	"qwen3.7-max": {
+		...millionContext,
+		maxTokens: 65_536,
 		supportsImages: false,
 		supportsReasoningBinary: true,
-		description: "GLM-5, hybrid thinking",
+		description: "Qwen3.7 Max, hybrid thinking",
+	},
+	"qwen3.7-plus": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: true,
+		supportsReasoningBinary: true,
+		description: "Qwen3.7 Plus, hybrid thinking, image input",
+	},
+	"qwen3.6-plus": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: true,
+		supportsReasoningBinary: true,
+		description: `Qwen3.6 Plus, hybrid thinking, image input. ${TEAM_ONLY}`,
+	},
+	"qwen3.6-flash": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: true,
+		supportsReasoningBinary: true,
+		description: "Qwen3.6 Flash, hybrid thinking, image input",
+	},
+	"deepseek-v4.1-flash": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: true,
+		supportsReasoningEffort: ["disable", "low", "high", "max"],
+		reasoningEffort: "high",
+		description: "DeepSeek V4.1 Flash, image input",
+	},
+	"deepseek-v4.1-flash-1017": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: true,
+		supportsReasoningBinary: true,
+		description: "DeepSeek V4.1 Flash 1017, hybrid thinking, image input",
+	},
+	"deepseek-v4-pro": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: false,
+		supportsReasoningEffort: ["disable", "high", "max"],
+		reasoningEffort: "high",
+		description: "DeepSeek V4 Pro",
+	},
+	"deepseek-v4-pro-0813": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: false,
+		supportsReasoningEffort: ["disable", "low", "high", "max"],
+		reasoningEffort: "high",
+		description: "DeepSeek V4 Pro 0813",
+	},
+	"deepseek-v4-flash-0731": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: false,
+		supportsReasoningEffort: ["disable", "low", "high", "max"],
+		reasoningEffort: "high",
+		description: "DeepSeek V4 Flash 0731",
+	},
+	// Always thinks: enable_thinking false fails the request.
+	"glm-5.3": {
+		...glmInfo,
+		supportsReasoningEffort: ["low", "high", "max"],
+		reasoningEffort: "max",
+		description: "GLM-5.3, always thinks",
+	},
+	"glm-5.2": {
+		...glmInfo,
+		supportsReasoningEffort: ["disable", "high", "max"],
+		reasoningEffort: "high",
+		description: "GLM-5.2",
+	},
+	"glm-5.1": {
+		...glmInfo,
+		supportsReasoningEffort: ["disable", "high", "max"],
+		reasoningEffort: "high",
+		description: `GLM-5.1. ${TEAM_ONLY}`,
+	},
+	"glm-5": {
+		...glmInfo,
+		supportsReasoningEffort: ["disable", "high", "max"],
+		reasoningEffort: "high",
+		description: `GLM-5. ${TEAM_ONLY}`,
+	},
+	"kimi-k2.7-code": {
+		...kimiInfo,
+		description: `Kimi K2.7 Code, always thinks, image input. ${TEAM_ONLY}`,
+	},
+	"kimi-k2.6": {
+		...kimiInfo,
+		supportsReasoningBinary: true,
+		description: `Kimi K2.6, hybrid thinking (off by default on the server), image input. ${TEAM_ONLY}`,
+	},
+	"kimi-k2.5": {
+		...kimiInfo,
+		supportsReasoningBinary: true,
+		description: `Kimi K2.5, hybrid thinking (off by default on the server), image input. ${TEAM_ONLY}`,
 	},
 	"MiniMax-M2.5": {
-		...codingPlanModelInfo,
+		...tokenPlanModelInfo,
 		maxTokens: 32_768,
 		contextWindow: 196_608,
 		supportsImages: false,
-		description: "MiniMax M2.5, always thinks",
+		description: `MiniMax M2.5, always thinks. ${TEAM_ONLY}`,
 	},
 } as const satisfies Record<QwenCodeModelId, ModelInfo>

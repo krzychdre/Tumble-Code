@@ -115,6 +115,17 @@ describe("ContextProxy", () => {
 			expect(stateMap.has("openAiR1FormatEnabled")).toBe(false)
 		})
 
+		it("moves a Coding Plan base URL to the Token Plan endpoint of the same region", async () => {
+			const { proxy, stateMap } = await startProxy({
+				apiProvider: "qwen-code",
+				qwenCodeBaseUrl: "https://coding.dashscope.aliyuncs.com/v1",
+			})
+
+			const tokenPlanChina = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+			expect(proxy.getProviderSettings().qwenCodeBaseUrl).toBe(tokenPlanChina)
+			expect(stateMap.get("qwenCodeBaseUrl")).toBe(tokenPlanChina)
+		})
+
 		it("writes nothing when no removed key or secret is stored", async () => {
 			const { globalState, secretStorage } = await startProxy({
 				apiProvider: "openai",

@@ -58,7 +58,7 @@ describe("validateApiConfiguration provider registry", () => {
 		["gemini", {}, "settings:validation.apiKey"],
 		["mistral", {}, "settings:validation.apiKey"],
 		["openai-native", {}, "settings:validation.apiKey"],
-		// The hosted DeepSeek, Moonshot, MiniMax, xAI, Z.ai and Coding Plan APIs reject a
+		// The hosted DeepSeek, Moonshot, MiniMax, xAI, Z.ai and Token Plan APIs reject a
 		// request without a key; a profile without one used to pass.
 		["deepseek", {}, "settings:validation.apiKey"],
 		["moonshot", {}, "settings:validation.apiKey"],

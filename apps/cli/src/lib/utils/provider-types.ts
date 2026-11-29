@@ -171,10 +171,10 @@ export const providerEnvMap: Record<SupportedProvider, ProviderEnvMapping> = {
 		baseUrlEnvVar: "MINIMAX_BASE_URL",
 	},
 	"qwen-code": {
-		// The key name the Qwen Code CLI reserves for a Coding Plan key.
-		keyEnvVar: "BAILIAN_CODING_PLAN_API_KEY",
+		// The key name the Qwen Code CLI reserves for a Token Plan key.
+		keyEnvVar: "BAILIAN_TOKEN_PLAN_API_KEY",
 		baseUrlField: "qwenCodeBaseUrl",
-		baseUrlEnvVar: "BAILIAN_CODING_PLAN_BASE_URL",
+		baseUrlEnvVar: "BAILIAN_TOKEN_PLAN_BASE_URL",
 	},
 	vertex: {
 		// Vertex resolves credentials from GOOGLE_APPLICATION_CREDENTIALS or the

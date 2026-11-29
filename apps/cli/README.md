@@ -1061,27 +1061,27 @@ is the same as for the key: `--base-url` flag > `baseUrl` in the settings file
 (or the mode's override) > the environment variable > the CLI's own extension
 state.
 
-| Provider       | API Key Environment Variable  | Base URL Environment Variable  |
-| -------------- | ----------------------------- | ------------------------------ |
-| anthropic      | `ANTHROPIC_API_KEY`           | `ANTHROPIC_BASE_URL`           |
-| openai-native  | `OPENAI_API_KEY`              | `OPENAI_BASE_URL`              |
-| openai         | `OPENAI_API_KEY`              | `OPENAI_BASE_URL`              |
-| openai-codex   | - (`auth codex login`)        | -                              |
-| tumble (alias) | - (uses openrouter)           | - (uses openrouter)            |
-| gemini         | `GOOGLE_API_KEY`              | `GOOGLE_GEMINI_BASE_URL`       |
-| openrouter     | `OPENROUTER_API_KEY`          | `OPENROUTER_BASE_URL`          |
-| litellm        | `LITELLM_API_KEY`             | `LITELLM_BASE_URL`             |
-| deepseek       | `DEEPSEEK_API_KEY`            | `DEEPSEEK_BASE_URL`            |
-| ollama         | `OLLAMA_API_KEY` (optional)   | `OLLAMA_BASE_URL`              |
-| lmstudio       | - (keyless)                   | `LMSTUDIO_BASE_URL`            |
-| bedrock        | - (AWS credential chain)      | `AWS_BEDROCK_ENDPOINT`         |
-| mistral        | `MISTRAL_API_KEY`             | -                              |
-| moonshot       | `MOONSHOT_API_KEY`            | `MOONSHOT_BASE_URL`            |
-| minimax        | `MINIMAX_API_KEY`             | `MINIMAX_BASE_URL`             |
-| qwen-code      | `BAILIAN_CODING_PLAN_API_KEY` | `BAILIAN_CODING_PLAN_BASE_URL` |
-| vertex         | - (gcloud credential chain)   | -                              |
-| xai            | `XAI_API_KEY`                 | -                              |
-| zai            | `ZAI_API_KEY`                 | -                              |
+| Provider       | API Key Environment Variable | Base URL Environment Variable |
+| -------------- | ---------------------------- | ----------------------------- |
+| anthropic      | `ANTHROPIC_API_KEY`          | `ANTHROPIC_BASE_URL`          |
+| openai-native  | `OPENAI_API_KEY`             | `OPENAI_BASE_URL`             |
+| openai         | `OPENAI_API_KEY`             | `OPENAI_BASE_URL`             |
+| openai-codex   | - (`auth codex login`)       | -                             |
+| tumble (alias) | - (uses openrouter)          | - (uses openrouter)           |
+| gemini         | `GOOGLE_API_KEY`             | `GOOGLE_GEMINI_BASE_URL`      |
+| openrouter     | `OPENROUTER_API_KEY`         | `OPENROUTER_BASE_URL`         |
+| litellm        | `LITELLM_API_KEY`            | `LITELLM_BASE_URL`            |
+| deepseek       | `DEEPSEEK_API_KEY`           | `DEEPSEEK_BASE_URL`           |
+| ollama         | `OLLAMA_API_KEY` (optional)  | `OLLAMA_BASE_URL`             |
+| lmstudio       | - (keyless)                  | `LMSTUDIO_BASE_URL`           |
+| bedrock        | - (AWS credential chain)     | `AWS_BEDROCK_ENDPOINT`        |
+| mistral        | `MISTRAL_API_KEY`            | -                             |
+| moonshot       | `MOONSHOT_API_KEY`           | `MOONSHOT_BASE_URL`           |
+| minimax        | `MINIMAX_API_KEY`            | `MINIMAX_BASE_URL`            |
+| qwen-code      | `BAILIAN_TOKEN_PLAN_API_KEY` | `BAILIAN_TOKEN_PLAN_BASE_URL` |
+| vertex         | - (gcloud credential chain)  | -                             |
+| xai            | `XAI_API_KEY`                | -                             |
+| zai            | `ZAI_API_KEY`                | -                             |
 
 Alias: the persisted cloud provider id `tumble` is accepted on the CLI and maps
 to the `openrouter` provider settings (`OPENROUTER_API_KEY`, models, base-url);

@@ -602,23 +602,27 @@ export const PROVIDER_DESCRIPTORS = {
 					key: "qwenCodeBaseUrl",
 					labelKey: "settings:providers.qwenCodeBaseUrl",
 					options: [
-						{ value: QWEN_CODE_INTERNATIONAL_BASE_URL, label: "coding-intl.dashscope.aliyuncs.com" },
-						{ value: QWEN_CODE_CHINA_BASE_URL, label: "coding.dashscope.aliyuncs.com" },
+						{
+							value: QWEN_CODE_INTERNATIONAL_BASE_URL,
+							label: "token-plan.ap-southeast-1.maas.aliyuncs.com",
+						},
+						{ value: QWEN_CODE_CHINA_BASE_URL, label: "token-plan.cn-beijing.maas.aliyuncs.com" },
 					],
 				},
 				apiKey("settings:providers.qwenCodeApiKey", "settings:providers.getQwenCodeApiKey", {
 					field: "qwenCodeBaseUrl",
 					byValue: {
 						[QWEN_CODE_CHINA_BASE_URL]:
-							"https://bailian.console.aliyun.com/cn-beijing/subscription/coding-plan",
+							"https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal",
 					},
-					otherwise: "https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/coding-plan",
+					otherwise:
+						"https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/token-plan/personal",
 				}),
 			],
 		},
 		service: {
-			name: "Alibaba Cloud Model Studio Coding Plan",
-			url: "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+			name: "Alibaba Cloud Model Studio Token Plan",
+			url: "https://www.alibabacloud.com/help/en/model-studio/token-plan-overview",
 		},
 	},
 	vertex: {

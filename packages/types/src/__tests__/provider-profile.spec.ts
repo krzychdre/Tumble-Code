@@ -115,7 +115,7 @@ describe("removed provider settings keys", () => {
 	})
 
 	// The Anthropic, Vertex and Bedrock 1M context beta checkboxes are gone: no model in those tables
-	// takes the beta. Qwen Code takes a Coding Plan API key instead of the OAuth credentials path.
+	// takes the beta. Qwen Code takes a Token Plan API key instead of the OAuth credentials path.
 	it.each([
 		["anthropic", "anthropicBeta1MContext", true],
 		["vertex", "vertex1MContext", true],
@@ -129,6 +129,28 @@ describe("removed provider settings keys", () => {
 		expect(apiConfigs.local).toEqual({
 			id: "local-id",
 			provider: { providerId, config: { apiModelId: "m" } },
+		})
+	})
+
+	// The Coding Plan endpoints were replaced by the Token Plan endpoints of the same region; the
+	// schema holds qwenCodeBaseUrl as an enum, so an old value would make the profile unreadable.
+	it.each([
+		[
+			"https://coding-intl.dashscope.aliyuncs.com/v1",
+			"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+		],
+		[
+			"https://coding.dashscope.aliyuncs.com/v1",
+			"https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+		],
+	])("reads a stored qwen-code config on %s as %s", (oldUrl, newUrl) => {
+		const config = { apiModelId: "qwen3.7-plus", qwenCodeBaseUrl: oldUrl }
+
+		const { apiConfigs } = parseProviderProfilesEnvelope(envelopeWith(config, "qwen-code")).data
+
+		expect(apiConfigs.local).toEqual({
+			id: "local-id",
+			provider: { providerId: "qwen-code", config: { apiModelId: "qwen3.7-plus", qwenCodeBaseUrl: newUrl } },
 		})
 	})
 
