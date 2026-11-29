@@ -2,6 +2,7 @@ import fs from "fs/promises"
 import os from "os"
 import path from "path"
 
+import { logger } from "../../../utils/logging"
 import { consolidateMemories, parseDreamVerdict } from "../autoDream"
 import { PAIR_STATE_FILE } from "../dreamCandidates"
 import { ARCHIVE_DIR_NAME } from "../memoryFiles"
@@ -13,6 +14,7 @@ import {
 	CLI_MIRROR_NEW,
 	CLI_MIRROR_OLD,
 	FILLERS,
+	ONE_PAIR_STORE,
 	type FixtureNote,
 	writeNotes,
 } from "./dreamFixtures"
@@ -185,5 +187,46 @@ describe("dream MERGE and CONFLICT writes", () => {
 		const again = vi.fn(async () => "KEEP")
 		await consolidateMemories(memDir, again, signal)
 		expect(again).not.toHaveBeenCalled()
+	})
+})
+
+describe("dream run summary", () => {
+	it("logs one line with the count of every kind of answer", async () => {
+		const memDir = await fs.mkdtemp(path.join(os.tmpdir(), "roo-dream-summary-"))
+		try {
+			const tableauCopy = { ...FILLERS[0], file: "project_tableau_reporting_copy.md", mtime: "2026-09-08" }
+			await writeNotes(memDir, [
+				CHANGESETS_OLD,
+				CHANGESETS_NEW,
+				CLI_MIRROR_OLD,
+				CLI_MIRROR_NEW,
+				ASR_SERVER,
+				ASR_TRIALS,
+			])
+			await writeNotes(memDir, [tableauCopy])
+			await writeNotes(memDir, ONE_PAIR_STORE)
+			const answers: Record<string, string> = {
+				[ASR_SERVER.file]: `MERGE\nasr\n${ASR_SERVER.body}\n${ASR_TRIALS.body}`,
+				[CLI_MIRROR_OLD.file]: conflict(
+					"WHOLE",
+					"VS Code writes ONE section, `vscode`, and the user's own keys win.",
+					"The CLI `models` and `modes` keys are removed entirely; the `vscode` section is gone.",
+					"2026-11-25",
+				),
+				[FILLERS[0].file]: "DROP 2",
+				"feedback_pnpm_only.md": "MERGE\npnpm\nUse pnpm.",
+			}
+			const query = vi.fn(
+				async (_s: string, user: string) => answers[/File 1: (\S+)/.exec(user)?.[1] ?? ""] ?? "KEEP",
+			)
+			const info = vi.spyOn(logger, "info")
+			await consolidateMemories(memDir, query, new AbortController().signal)
+			expect(info).toHaveBeenCalledWith(
+				`[memory] autoDream ${memDir}: drift 0, claims 0, pairs found 5, asked 5, keep 1, drop 1, merge 1, conflict 1 (whole 1), refused 1`,
+			)
+			info.mockRestore()
+		} finally {
+			await fs.rm(memDir, { recursive: true, force: true })
+		}
 	})
 })

@@ -293,7 +293,8 @@ async function decidePair(
 
 /**
  * One consolidation pass: the snapshot drift check (when `cwd` is given), the
- * claim check, merge decisions on the candidate pairs, then the index repair.
+ * claim check, the decisions on the candidate pairs, the index repair, then
+ * one summary log line, also when nothing changed.
  * Returns the memory files changed (archived ones included).
  */
 export async function consolidateMemories(
@@ -303,18 +304,17 @@ export async function consolidateMemories(
 	options: { evidence?: ClaimEvidenceLookup; cwd?: string } = {},
 ): Promise<string[]> {
 	const { evidence, cwd } = options
-	const changed = cwd
+	const drift = cwd
 		? await checkSnapshotDrift({ memoryDir, memories: await scanMemoryFiles(memoryDir, signal), cwd, signal })
 		: []
-	changed.push(
-		...(await verifyTimeBoundClaims({
-			memoryDir,
-			memories: await scanMemoryFiles(memoryDir, signal),
-			query,
-			evidence,
-			signal,
-		})),
-	)
+	const claims = await verifyTimeBoundClaims({
+		memoryDir,
+		memories: await scanMemoryFiles(memoryDir, signal),
+		query,
+		evidence,
+		signal,
+	})
+	const changed = [...drift, ...claims]
 	const today = new Date().toISOString().slice(0, 10)
 	const answers = await readPairState(memoryDir)
 	const answersRead = JSON.stringify(answers)
@@ -323,15 +323,24 @@ export async function consolidateMemories(
 		notes,
 		(older, newer) => isAnswered(answers, older, newer, today) || isSettledConflict(older, newer),
 	)
-	for (const pair of pairs.slice(0, MAX_DREAM_QUERIES)) {
+	const asked = pairs.slice(0, MAX_DREAM_QUERIES)
+	const outcomes: Record<PairOutcome, number> = { keep: 0, drop: 0, merge: 0, conflict: 0, outdated: 0, refused: 0 }
+	for (const pair of asked) {
 		if (signal.aborted) throw new Error("aborted")
 		const { outcome, changed: edited } = await decidePair(memoryDir, pair, query, signal, today)
+		outcomes[outcome]++
 		changed.push(...edited)
 		if (outcome === "keep" || outcome === "refused") rememberPair(answers, ...pair, outcome, today)
 	}
 	const memories = await scanMemoryFiles(memoryDir, signal)
 	await writePairState(memoryDir, answers, await loadDreamNotes(memories), answersRead)
 	await syncMemoryIndex(memoryDir, memories)
+	logger.info(
+		`[memory] autoDream ${memoryDir}: drift ${drift.length}, claims ${claims.length}, ` +
+			`pairs found ${pairs.length}, asked ${asked.length}, keep ${outcomes.keep}, drop ${outcomes.drop}, ` +
+			`merge ${outcomes.merge}, conflict ${outcomes.conflict + outcomes.outdated} (whole ${outcomes.outdated}), ` +
+			`refused ${outcomes.refused}`,
+	)
 	return [...new Set(changed)]
 }
 
