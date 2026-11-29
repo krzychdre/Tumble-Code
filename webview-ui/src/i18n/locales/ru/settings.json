@@ -300,6 +300,9 @@
 		"moonshotApiKey": "Moonshot API-ключ",
 		"getMoonshotApiKey": "Получить Moonshot API-ключ",
 		"moonshotBaseUrl": "Точка входа Moonshot",
+		"qwenCodeApiKey": "Coding Plan API-ключ",
+		"getQwenCodeApiKey": "Получить Coding Plan API-ключ",
+		"qwenCodeBaseUrl": "Точка входа Coding Plan",
 		"zaiApiKey": "Z AI API-ключ",
 		"getZaiApiKey": "Получить Z AI API-ключ",
 		"zaiEntrypoint": "Точка входа Z AI",
@@ -786,8 +789,7 @@
 		"modelDeprecated": "Эта модель больше недоступна. Пожалуйста, выберите другую модель.",
 		"providerNotAllowed": "Провайдер '{{provider}}' не разрешен вашей организацией",
 		"modelNotAllowed": "Модель '{{model}}' не разрешена для провайдера '{{provider}}' вашей организацией",
-		"profileInvalid": "Этот профиль содержит провайдера или модель, которые не разрешены вашей организацией",
-		"qwenCodeOauthPath": "Вы должны указать допустимый путь к учетным данным OAuth"
+		"profileInvalid": "Этот профиль содержит провайдера или модель, которые не разрешены вашей организацией"
 	},
 	"placeholders": {
 		"apiKey": "Введите API-ключ...",

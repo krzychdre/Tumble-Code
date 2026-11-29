@@ -26,7 +26,7 @@ const validProviderConfigurations = {
 	minimax: { minimaxApiKey: "key" },
 	"openai-codex": {},
 	"openai-native": { openAiNativeApiKey: "key" },
-	"qwen-code": { qwenCodeOauthPath: "/oauth" },
+	"qwen-code": { qwenCodeApiKey: "key" },
 	vertex: { vertexProjectId: "project", vertexRegion: "region" },
 	xai: { xaiApiKey: "key" },
 	zai: { zaiApiKey: "key" },
@@ -58,14 +58,14 @@ describe("validateApiConfiguration provider registry", () => {
 		["gemini", {}, "settings:validation.apiKey"],
 		["mistral", {}, "settings:validation.apiKey"],
 		["openai-native", {}, "settings:validation.apiKey"],
-		// The hosted DeepSeek, Moonshot, MiniMax, xAI and Z.ai APIs reject a
+		// The hosted DeepSeek, Moonshot, MiniMax, xAI, Z.ai and Coding Plan APIs reject a
 		// request without a key; a profile without one used to pass.
 		["deepseek", {}, "settings:validation.apiKey"],
 		["moonshot", {}, "settings:validation.apiKey"],
 		["minimax", {}, "settings:validation.apiKey"],
 		["xai", {}, "settings:validation.apiKey"],
 		["zai", {}, "settings:validation.apiKey"],
-		["qwen-code", {}, "settings:validation.qwenCodeOauthPath"],
+		["qwen-code", {}, "settings:validation.apiKey"],
 		["vertex", {}, "settings:validation.googleCloud"],
 		["vertex", { vertexProjectId: "project" }, "settings:validation.googleCloud"],
 	] as [ProviderName, Partial<ProviderSettings>, string][])(

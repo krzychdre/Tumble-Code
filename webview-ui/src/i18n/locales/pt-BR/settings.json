@@ -300,6 +300,9 @@
 		"moonshotApiKey": "Chave de API Moonshot",
 		"getMoonshotApiKey": "Obter chave de API Moonshot",
 		"moonshotBaseUrl": "Ponto de entrada Moonshot",
+		"qwenCodeApiKey": "Chave de API Coding Plan",
+		"getQwenCodeApiKey": "Obter chave de API Coding Plan",
+		"qwenCodeBaseUrl": "Ponto de entrada Coding Plan",
 		"zaiApiKey": "Chave de API Z AI",
 		"getZaiApiKey": "Obter chave de API Z AI",
 		"zaiEntrypoint": "Ponto de entrada Z AI",
@@ -786,8 +789,7 @@
 		"modelDeprecated": "Este modelo não está mais disponível. Por favor, selecione um modelo diferente.",
 		"providerNotAllowed": "O provedor '{{provider}}' não é permitido pela sua organização",
 		"modelNotAllowed": "O modelo '{{model}}' não é permitido para o provedor '{{provider}}' pela sua organização",
-		"profileInvalid": "Este perfil contém um provedor ou modelo que não é permitido pela sua organização",
-		"qwenCodeOauthPath": "Você deve fornecer um caminho válido de credenciais OAuth"
+		"profileInvalid": "Este perfil contém um provedor ou modelo que não é permitido pela sua organização"
 	},
 	"placeholders": {
 		"apiKey": "Digite a chave API...",

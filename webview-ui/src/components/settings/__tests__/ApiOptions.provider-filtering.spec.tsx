@@ -150,7 +150,7 @@ describe("ApiOptions Provider Filtering", () => {
 		{ value: "openai-codex", label: "OpenAI - ChatGPT Plus/Pro" },
 		{ value: "openai-native", label: "OpenAI" },
 		{ value: "openai", label: "OpenAI Compatible" },
-		{ value: "qwen-code", label: "Qwen Code" },
+		{ value: "qwen-code", label: "Qwen Code (Coding Plan)" },
 		{ value: "vscode-lm", label: "VS Code LM API" },
 		{ value: "xai", label: "xAI (Grok)" },
 		{ value: "zai", label: "Z.ai" },

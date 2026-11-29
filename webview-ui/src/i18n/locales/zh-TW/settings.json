@@ -316,6 +316,9 @@
 		"moonshotApiKey": "Moonshot API 金鑰",
 		"getMoonshotApiKey": "取得 Moonshot API 金鑰",
 		"moonshotBaseUrl": "Moonshot 服務端點",
+		"qwenCodeApiKey": "Coding Plan API 金鑰",
+		"getQwenCodeApiKey": "取得 Coding Plan API 金鑰",
+		"qwenCodeBaseUrl": "Coding Plan 服務端點",
 		"minimaxApiKey": "MiniMax API 金鑰",
 		"getMiniMaxApiKey": "取得 MiniMax API 金鑰",
 		"minimaxBaseUrl": "MiniMax 服務端點",
@@ -802,8 +805,7 @@
 		"modelDeprecated": "此模型已停用，請選擇其他模型。",
 		"providerNotAllowed": "供應商 '{{provider}}' 不允許用於您的組織。",
 		"modelNotAllowed": "模型 '{{model}}' 不允許用於供應商 '{{provider}}'，此設定已被組織禁止",
-		"profileInvalid": "此設定檔包含您的組織不允許的供應商或模型",
-		"qwenCodeOauthPath": "您必須提供有效的 OAuth 憑證路徑"
+		"profileInvalid": "此設定檔包含您的組織不允許的供應商或模型"
 	},
 	"placeholders": {
 		"apiKey": "請輸入 API 金鑰...",

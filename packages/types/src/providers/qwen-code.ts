@@ -1,28 +1,21 @@
 import type { ModelInfo } from "../model.js"
 
-// The Qwen Code Coding Plan model set, https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md.
-// The plan is subscription-billed, so every entry is free per token. The docs list
-// no per-model limits, so the shared Coding Plan limits (1M context, 64K output)
-// apply to every model.
-export type QwenCodeModelId =
-	| "qwen3.5-plus"
-	| "qwen3.6-plus"
-	| "qwen3.7-plus"
-	| "qwen3-coder-plus"
-	| "qwen3-coder-next"
-	| "qwen3-max-2026-01-23"
-	| "glm-5"
-	| "glm-4.7"
-	| "kimi-k2.5"
-	| "MiniMax-M2.5"
-	| "qwen3-coder-flash"
+// Alibaba Cloud Model Studio Coding Plan, OpenAI-compatible endpoints per region
+// (https://www.alibabacloud.com/help/en/model-studio/coding-plan, https://help.aliyun.com/zh/model-studio/coding-plan).
+export const QWEN_CODE_INTERNATIONAL_BASE_URL = "https://coding-intl.dashscope.aliyuncs.com/v1"
+export const QWEN_CODE_CHINA_BASE_URL = "https://coding.dashscope.aliyuncs.com/v1"
 
+// The plan's models (Coding Plan overview); context windows from the Coding Plan FAQ, output limits
+// and image input from the OpenCode/OpenClaw setup pages, thinking modes from
+// https://www.alibabacloud.com/help/en/model-studio/deep-thinking. The plan is billed per call,
+// so no model has a token price. supportsReasoningBinary marks the hybrid thinking models, which
+// take `enable_thinking`; MiniMax-M2.5 always thinks and takes no switch.
+export type QwenCodeModelId = "qwen3.7-plus" | "qwen3.6-plus" | "qwen3.5-plus" | "kimi-k2.5" | "glm-5" | "MiniMax-M2.5"
+
+// Upstream qwen-code's Coding Plan preset lists qwen3.5-plus first, which makes it the default.
 export const qwenCodeDefaultModelId: QwenCodeModelId = "qwen3.5-plus"
 
-const commonCodingPlanModelInfo = {
-	maxTokens: 65_536,
-	contextWindow: 1_000_000,
-	supportsImages: false,
+const codingPlanModelInfo = {
 	supportsPromptCache: false,
 	inputPrice: 0,
 	outputPrice: 0,
@@ -30,53 +23,39 @@ const commonCodingPlanModelInfo = {
 	cacheReadsPrice: 0,
 } satisfies Partial<ModelInfo>
 
+const qwenPlusInfo = {
+	...codingPlanModelInfo,
+	maxTokens: 65_536,
+	contextWindow: 1_000_000,
+	supportsImages: true,
+	supportsReasoningBinary: true,
+} satisfies ModelInfo
+
 export const qwenCodeModels = {
-	"qwen3.5-plus": {
-		...commonCodingPlanModelInfo,
-		description: "Qwen3.5 Plus - Advanced model with thinking enabled, the vendor default",
-	},
-	"qwen3.6-plus": {
-		...commonCodingPlanModelInfo,
-		description: "Qwen3.6 Plus - Latest model with thinking enabled (Pro subscribers only)",
-	},
-	"qwen3.7-plus": {
-		...commonCodingPlanModelInfo,
-		description: "Qwen3.7 Plus - Advanced model with thinking enabled",
-	},
-	"qwen3-coder-plus": {
-		...commonCodingPlanModelInfo,
-		description: "Qwen3 Coder Plus - High-performance coding model with 1M context window for large codebases",
-	},
-	"qwen3-coder-next": {
-		...commonCodingPlanModelInfo,
-		description: "Qwen3 Coder Next - Experimental coding model",
-	},
-	"qwen3-max-2026-01-23": {
-		...commonCodingPlanModelInfo,
-		description: "Qwen3 Max (2026-01-23) - Latest max model with thinking enabled",
+	"qwen3.7-plus": { ...qwenPlusInfo, description: "Qwen3.7 Plus, hybrid thinking, image input" },
+	"qwen3.6-plus": { ...qwenPlusInfo, description: "Qwen3.6 Plus, hybrid thinking, image input" },
+	"qwen3.5-plus": { ...qwenPlusInfo, description: "Qwen3.5 Plus, hybrid thinking, image input" },
+	"kimi-k2.5": {
+		...codingPlanModelInfo,
+		maxTokens: 98_304,
+		contextWindow: 262_144,
+		supportsImages: true,
+		supportsReasoningBinary: true,
+		description: "Kimi K2.5, hybrid thinking (off by default on the server), image input",
 	},
 	"glm-5": {
-		...commonCodingPlanModelInfo,
-		description: "GLM-5 - GLM model with thinking enabled",
-	},
-	"glm-4.7": {
-		...commonCodingPlanModelInfo,
-		description: "GLM-4.7 - GLM model with thinking enabled",
-	},
-	"kimi-k2.5": {
-		...commonCodingPlanModelInfo,
-		supportsImages: true,
-		description: "Kimi K2.5 - Kimi model with thinking and vision/video support",
+		...codingPlanModelInfo,
+		maxTokens: 16_384,
+		contextWindow: 202_752,
+		supportsImages: false,
+		supportsReasoningBinary: true,
+		description: "GLM-5, hybrid thinking",
 	},
 	"MiniMax-M2.5": {
-		...commonCodingPlanModelInfo,
-		description: "MiniMax M2.5 - MiniMax model with thinking enabled",
-	},
-	// Not part of the current Coding Plan set; kept until its retirement is verified.
-	"qwen3-coder-flash": {
-		...commonCodingPlanModelInfo,
-		description:
-			"Qwen3 Coder Flash - Fast coding model with 1M context window optimized for speed. No longer part of the current Coding Plan model set.",
-		deprecated: true,
+		...codingPlanModelInfo,
+		maxTokens: 32_768,
+		contextWindow: 196_608,
+		supportsImages: false,
+		description: "MiniMax M2.5, always thinks",
 	},
 } as const satisfies Record<QwenCodeModelId, ModelInfo>

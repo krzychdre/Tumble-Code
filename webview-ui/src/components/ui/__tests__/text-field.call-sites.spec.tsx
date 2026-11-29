@@ -13,14 +13,11 @@
 // Enter is pressed after an edit; `onBlur` on leaving), the input type, the
 // label passed as children, key handling and the FormattedTextField filter.
 
-import React from "react"
-
 import { act, fireEvent, render, screen, waitFor } from "@/utils/test-utils"
 
 import type { ProviderSettings } from "@tumble-code/types"
 
 import { ApiKeyField } from "@src/components/settings/providers/shared"
-import { QwenCode } from "@src/components/settings/providers/QwenCode"
 import { CreateModeDialog } from "@src/components/modes/CreateModeDialog"
 import ModesView from "@src/components/modes/ModesView"
 import ApiConfigManager from "@src/components/settings/ApiConfigManager"
@@ -97,33 +94,6 @@ describe("VSCodeTextField call sites: provider forms", () => {
 			["openAiApiKey", "sk-n"],
 			["openAiApiKey", "sk-new"],
 		])
-	})
-
-	it("QwenCode: a text label, per-keystroke updates, and the default path restored when left empty", async () => {
-		const set = vi.fn()
-		// The field is controlled: the settings buffer must take the typed value for it to stay shown.
-		const Harness = () => {
-			const [config, setConfig] = React.useState<ProviderSettings>({ qwenCodeOauthPath: "/x.json" })
-			return (
-				<QwenCode
-					apiConfiguration={config}
-					setApiConfigurationField={(field, value) => {
-						set(field, value)
-						setConfig((previous) => ({ ...previous, [field]: value }))
-					}}
-				/>
-			)
-		}
-		render(<Harness />)
-		await ready()
-		const [path] = fields()
-		await waitFor(() => expect(path.value).toBe("/x.json"))
-		expect(labelText(path)).toBe("OAuth Credentials Path")
-
-		type(path, "")
-		expect(set).toHaveBeenLastCalledWith("qwenCodeOauthPath", "")
-		leave(path)
-		expect(set).toHaveBeenLastCalledWith("qwenCodeOauthPath", "~/.qwen/oauth_creds.json")
 	})
 })
 

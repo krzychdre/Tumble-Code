@@ -141,8 +141,8 @@ async function findProviderConfigProblem(
 	}
 
 	// API-key gate: the rule the settings UI validates profiles with. OAuth,
-	// local and SDK-credential providers (openai-codex, qwen-code, lmstudio,
-	// bedrock, vertex) and Ollama, whose key is optional, run without one.
+	// local and SDK-credential providers (openai-codex, lmstudio, bedrock,
+	// vertex) and Ollama, whose key is optional, run without one.
 	if (providerRequiresApiKey(config.provider) && !config.apiKey) {
 		if (config.missingApiKeyEnv) {
 			return [missingApiKeyEnvMessage(config.missingApiKeyEnv)]

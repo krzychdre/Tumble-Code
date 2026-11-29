@@ -250,16 +250,7 @@ const cases: HandlerCase[] = [
 	{
 		name: "Qwen Code",
 		build: (status) => {
-			const handler = new QwenCodeHandler({ apiModelId: "qwen3-coder-plus" })
-			const credentials = {
-				access_token: "t",
-				refresh_token: "r",
-				token_type: "Bearer",
-				expiry_date: Date.now() + 3_600_000,
-			}
-			Reflect.set(handler, "credentials", credentials)
-			// A 401 refreshes the token once and repeats the request.
-			vi.spyOn(handler as any, "refreshAccessToken").mockResolvedValue(credentials)
+			const handler = new QwenCodeHandler({ apiModelId: "qwen3.5-plus", qwenCodeApiKey: "k" })
 			Reflect.set(handler, "client", chatClient(rejectWith(openAiSdkError(status))))
 			return handler
 		},

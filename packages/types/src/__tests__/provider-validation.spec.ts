@@ -52,12 +52,15 @@ describe("providerRequiresApiKey", () => {
 
 	// These hosted APIs reject every request without a key; their handlers send
 	// the placeholder "not-provided" when the profile has none.
-	it.each(["deepseek", "moonshot", "minimax", "xai", "zai"] as const)("%s requires its API key", (provider) => {
-		expect(providerRequiresApiKey(provider)).toBe(true)
-	})
+	it.each(["deepseek", "moonshot", "minimax", "qwen-code", "xai", "zai"] as const)(
+		"%s requires its API key",
+		(provider) => {
+			expect(providerRequiresApiKey(provider)).toBe(true)
+		},
+	)
 
 	it("keeps OAuth, local and SDK-credential providers keyless", () => {
-		for (const provider of ["openai-codex", "qwen-code", "lmstudio", "bedrock", "vertex", "ollama"] as const) {
+		for (const provider of ["openai-codex", "lmstudio", "bedrock", "vertex", "ollama"] as const) {
 			expect(providerRequiresApiKey(provider)).toBe(false)
 		}
 	})

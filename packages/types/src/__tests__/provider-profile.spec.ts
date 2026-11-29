@@ -114,19 +114,21 @@ describe("removed provider settings keys", () => {
 		expect(apiConfigs.other).toBeDefined()
 	})
 
-	// The Anthropic, Vertex and Bedrock 1M context beta checkboxes are gone: no model in those tables takes the beta.
+	// The Anthropic, Vertex and Bedrock 1M context beta checkboxes are gone: no model in those tables
+	// takes the beta. Qwen Code takes a Coding Plan API key instead of the OAuth credentials path.
 	it.each([
-		["anthropic", "anthropicBeta1MContext"],
-		["vertex", "vertex1MContext"],
-		["bedrock", "awsBedrock1MContext"],
-	])("reads a stored %s config without the 1M context beta flag %s", (providerId, removedKey) => {
-		const config = { apiModelId: "claude-opus-5-5", [removedKey]: true }
+		["anthropic", "anthropicBeta1MContext", true],
+		["vertex", "vertex1MContext", true],
+		["bedrock", "awsBedrock1MContext", true],
+		["qwen-code", "qwenCodeOauthPath", "~/.qwen/oauth_creds.json"],
+	])("reads a stored %s config without the removed key %s", (providerId, removedKey, value) => {
+		const config = { apiModelId: "m", [removedKey]: value }
 
 		const { apiConfigs } = parseProviderProfilesEnvelope(envelopeWith(config, providerId)).data
 
 		expect(apiConfigs.local).toEqual({
 			id: "local-id",
-			provider: { providerId, config: { apiModelId: "claude-opus-5-5" } },
+			provider: { providerId, config: { apiModelId: "m" } },
 		})
 	})
 

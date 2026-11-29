@@ -2071,7 +2071,14 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "null",
           ],
         },
-        "qwenCodeOauthPath": {
+        "qwenCodeApiKey": {
+          "type": "string",
+        },
+        "qwenCodeBaseUrl": {
+          "enum": [
+            "https://coding-intl.dashscope.aliyuncs.com/v1",
+            "https://coding.dashscope.aliyuncs.com/v1",
+          ],
           "type": "string",
         },
         "rateLimitSeconds": {
@@ -2215,7 +2222,8 @@ exports[`generated provider settings schemas > keeps the flat schema's keys in o
   "litellmApiKey",
   "zaiApiLine",
   "zaiApiKey",
-  "qwenCodeOauthPath",
+  "qwenCodeBaseUrl",
+  "qwenCodeApiKey",
   "codeIndexOpenAiKey",
   "codeIndexQdrantApiKey",
   "codebaseIndexOpenAiCompatibleBaseUrl",
@@ -2781,7 +2789,14 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
     "openRouterSpecificProvider": {
       "type": "string",
     },
-    "qwenCodeOauthPath": {
+    "qwenCodeApiKey": {
+      "type": "string",
+    },
+    "qwenCodeBaseUrl": {
+      "enum": [
+        "https://coding-intl.dashscope.aliyuncs.com/v1",
+        "https://coding.dashscope.aliyuncs.com/v1",
+      ],
       "type": "string",
     },
     "rateLimitSeconds": {
@@ -3052,7 +3067,7 @@ exports[`generated provider settings schemas > keeps the global state keys in or
   "litellmModelId",
   "litellmUsePromptCache",
   "zaiApiLine",
-  "qwenCodeOauthPath",
+  "qwenCodeBaseUrl",
   "codebaseIndexOpenAiCompatibleBaseUrl",
   "codebaseIndexOpenAiCompatibleModelDimension",
 ]
@@ -3923,7 +3938,11 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
             "apiModelId": {
               "type": "string",
             },
-            "qwenCodeOauthPath": {
+            "qwenCodeBaseUrl": {
+              "enum": [
+                "https://coding-intl.dashscope.aliyuncs.com/v1",
+                "https://coding.dashscope.aliyuncs.com/v1",
+              ],
               "type": "string",
             },
           },
@@ -3967,6 +3986,7 @@ exports[`secret state keys > lists the same keys (order is not significant: read
   "openAiApiKey",
   "openAiNativeApiKey",
   "openRouterApiKey",
+  "qwenCodeApiKey",
   "vertexJsonCredentials",
   "xaiApiKey",
   "zaiApiKey",

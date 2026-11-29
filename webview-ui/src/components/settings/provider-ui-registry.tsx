@@ -12,7 +12,7 @@ import {
 	type RouterModels,
 } from "@tumble-code/types"
 
-import { Bedrock, LiteLLM, OpenAICompatible, OpenAICodex, OpenRouter, QwenCode, Vertex, VSCodeLM } from "./providers"
+import { Bedrock, LiteLLM, OpenAICompatible, OpenAICodex, OpenRouter, Vertex, VSCodeLM } from "./providers"
 import { ProviderDescriptorForm } from "./providers/ProviderDescriptorForm"
 import type { SetApiConfigurationField } from "./providers/shared"
 
@@ -167,13 +167,6 @@ const customForms = {
 			setApiConfigurationField={context.setApiConfigurationField}
 			simplifySettings={context.simplifySettings}
 			openAiCodexIsAuthenticated={context.openAiCodexIsAuthenticated}
-		/>
-	)),
-	"qwen-code": customForm("qwen-code", (context) => (
-		<QwenCode
-			apiConfiguration={context.apiConfiguration}
-			setApiConfigurationField={context.setApiConfigurationField}
-			simplifySettings={context.simplifySettings}
 		/>
 	)),
 	vertex: customForm("vertex", (context) => (
