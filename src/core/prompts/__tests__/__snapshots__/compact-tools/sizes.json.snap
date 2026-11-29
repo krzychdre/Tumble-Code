@@ -2,7 +2,7 @@
   "architect": {
     "todayTools": 18,
     "todayNativeChars": 31717,
-    "todaySentChars": 31823,
+    "todaySentChars": 31777,
     "compactTools": 8,
     "compactNativeChars": 3905,
     "compactSentChars": 4025,
@@ -11,7 +11,7 @@
   "code": {
     "todayTools": 20,
     "todayNativeChars": 37529,
-    "todaySentChars": 37657,
+    "todaySentChars": 37605,
     "compactTools": 9,
     "compactNativeChars": 4321,
     "compactSentChars": 4456,
@@ -20,7 +20,7 @@
   "ask": {
     "todayTools": 16,
     "todayNativeChars": 28003,
-    "todaySentChars": 28095,
+    "todaySentChars": 28047,
     "compactTools": 6,
     "compactNativeChars": 2726,
     "compactSentChars": 2816,
@@ -29,7 +29,7 @@
   "debug": {
     "todayTools": 20,
     "todayNativeChars": 37529,
-    "todaySentChars": 37657,
+    "todaySentChars": 37605,
     "compactTools": 9,
     "compactNativeChars": 4321,
     "compactSentChars": 4456,
@@ -38,7 +38,7 @@
   "orchestrator": {
     "todayTools": 9,
     "todayNativeChars": 14486,
-    "todaySentChars": 14441,
+    "todaySentChars": 14495,
     "compactTools": 3,
     "compactNativeChars": 1187,
     "compactSentChars": 1232,
@@ -47,7 +47,7 @@
   "vision": {
     "todayTools": 16,
     "todayNativeChars": 32555,
-    "todaySentChars": 32654,
+    "todaySentChars": 32599,
     "compactTools": 7,
     "compactNativeChars": 3142,
     "compactSentChars": 3247,
