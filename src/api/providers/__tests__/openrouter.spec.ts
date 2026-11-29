@@ -377,6 +377,22 @@ describe("OpenRouterHandler", () => {
 			)
 		})
 
+		// Adaptive-thinking Claude (the default Opus 5.5): OpenRouter ignores a token budget and
+		// maps reasoning.effort to Anthropic's output_config.effort.
+		it("sends an adaptive Claude model the chosen effort, not a budget", async () => {
+			const handler = new OpenRouterHandler({
+				openRouterApiKey: "test-key",
+				enableReasoningEffort: true,
+				reasoningEffort: "high",
+			})
+			const mockCreate = vitest.fn().mockResolvedValue({ async *[Symbol.asyncIterator]() {} })
+			;(OpenAI as any).prototype.chat = { completions: { create: mockCreate } } as any
+
+			await handler.createMessage("test system", [{ role: "user", content: "hi" }]).next()
+
+			expect(mockCreate.mock.calls[0][0].reasoning).toEqual({ effort: "high" })
+		})
+
 		it("handles API errors and captures telemetry", async () => {
 			const handler = new OpenRouterHandler(mockOptions)
 			const mockStream = {

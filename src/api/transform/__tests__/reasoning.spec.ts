@@ -22,6 +22,12 @@ const base: ModelInfo = { contextWindow: 16_000, supportsPromptCache: true }
 const requiredBudget: ModelInfo = { ...base, requiredReasoningBudget: true }
 const optionalBudget: ModelInfo = { ...base, supportsReasoningBudget: true }
 const effortModel: ModelInfo = { ...base, supportsReasoningEffort: true }
+// Adaptive-thinking Claude on OpenRouter: the toggle, a budget OpenRouter ignores, effort levels.
+const adaptiveClaude: ModelInfo = {
+	...optionalBudget,
+	supportsReasoningBinary: true,
+	supportsReasoningEffort: ["low", "medium", "high"],
+}
 
 function options(model: ModelInfo, settings: ProviderSettings = {}, extra: Partial<GetModelReasoningOptions> = {}) {
 	return { model, settings, reasoningBudget: 2000, reasoningEffort: undefined, ...extra } as GetModelReasoningOptions
@@ -48,6 +54,21 @@ describe("getOpenRouterReasoning", () => {
 			undefined,
 		],
 		["a model without reasoning", options(base, {}, { reasoningEffort: "high" }), undefined],
+		[
+			"adaptive Claude with a level it lists",
+			options(adaptiveClaude, { enableReasoningEffort: true, reasoningEffort: "high" }),
+			{ effort: "high" },
+		],
+		[
+			"adaptive Claude with a level it does not list",
+			options(adaptiveClaude, { enableReasoningEffort: true, reasoningEffort: "minimal" }),
+			{ enabled: true },
+		],
+		[
+			"adaptive Claude with the toggle off",
+			options(adaptiveClaude, { enableReasoningEffort: false, reasoningEffort: "high" }),
+			undefined,
+		],
 	])("%s", (_label, input, expected) => {
 		expect(getOpenRouterReasoning(input)).toEqual(expected)
 	})

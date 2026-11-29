@@ -22,7 +22,12 @@ import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessage
 import { openAiCodexOAuthManager } from "../../integrations/openai-codex/oauth"
 import { t } from "../../i18n"
 import { REFUSAL_TEXT_PREFIX, ResponsesApiCore, type ResponsesApiErrorTexts } from "./responses-api/core"
-import { buildResponsesApiRequestBody, responsesApiUserAgent, toResponsesApiInput } from "./responses-api/request"
+import {
+	buildResponsesApiRequestBody,
+	responsesApiUserAgent,
+	responsesApiVerbosity,
+	toResponsesApiInput,
+} from "./responses-api/request"
 import { wireCaptureFetch } from "./utils/wire-capture"
 
 export type OpenAiCodexModel = ReturnType<OpenAiCodexHandler["getModel"]>
@@ -136,6 +141,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 			instructions: systemPrompt,
 			reasoningEffort: this.getReasoningEffort(model),
 			reasoningSummary: true,
+			settings: responsesApiVerbosity(model.info, model.verbosity),
 			metadata,
 			profile: this.options,
 		})

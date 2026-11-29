@@ -275,6 +275,7 @@ describe("OpenRouter API", () => {
 			expect(result.supportsTemperature).toBe(false)
 			expect(result.supportsReasoningBudget).toBe(true)
 			expect(result.supportsReasoningBinary).toBe(true)
+			expect(result.reasoningEffort).toBe("high")
 		})
 
 		it.each([
@@ -311,6 +312,7 @@ describe("OpenRouter API", () => {
 			expect(result.supportsTemperature).toBe(false)
 			expect(result.supportsReasoningBudget).toBe(true)
 			expect(result.supportsReasoningBinary).toBe(true)
+			expect(result.supportsReasoningEffort).toEqual(["low", "medium", "high", "xhigh", "max"])
 		})
 
 		const gpt6 = (id: string) =>

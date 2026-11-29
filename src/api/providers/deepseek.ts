@@ -61,19 +61,6 @@ const normalizeDeepSeekReasoningEffort = (reasoningEffort?: string): "low" | "hi
 	return reasoningEffort === "xhigh" ? "max" : "high"
 }
 
-// Use the computed maxTokens from getModelParams rather than raw model metadata.
-// DeepSeek advertises a 384K maximum output, but the project convention caps most
-// models to 20% of context unless the user explicitly overrides modelMaxTokens.
-const addDeepSeekMaxTokensIfNeeded = (
-	requestOptions: DeepSeekChatCompletionParams,
-	options: ApiHandlerOptions,
-	computedMaxTokens?: number,
-) => {
-	if (options.includeMaxTokens === true) {
-		requestOptions.max_completion_tokens = options.modelMaxTokens || computedMaxTokens
-	}
-}
-
 export class DeepSeekHandler extends OpenAiHandler {
 	constructor(options: ApiHandlerOptions) {
 		super({
@@ -82,8 +69,20 @@ export class DeepSeekHandler extends OpenAiHandler {
 			openAiModelId: options.apiModelId ?? deepSeekDefaultModelId,
 			openAiBaseUrl: options.deepSeekBaseUrl || "https://api.deepseek.com",
 			openAiStreamingEnabled: true,
-			includeMaxTokens: true,
 		})
+	}
+
+	/**
+	 * DeepSeek documents the output limit as `max_tokens` (it has no `max_completion_tokens`).
+	 * The value is getModelParams' 20% cap of the context, not the 384K the model allows,
+	 * unless the user set modelMaxTokens.
+	 */
+	protected override addMaxTokensIfNeeded(
+		requestOptions:
+			| OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming
+			| OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+	): void {
+		requestOptions.max_tokens = this.options.modelMaxTokens || this.getModel().maxTokens
 	}
 
 	override getModel() {
@@ -104,7 +103,7 @@ export class DeepSeekHandler extends OpenAiHandler {
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const modelId = this.options.apiModelId ?? deepSeekDefaultModelId
-		const { info: modelInfo, temperature, reasoningEffort, maxTokens } = this.getModel()
+		const { info: modelInfo, temperature, reasoningEffort } = this.getModel()
 
 		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
 		const thinking = supportsDeepSeekThinkingToggle(modelId)
@@ -137,13 +136,10 @@ export class DeepSeekHandler extends OpenAiHandler {
 			parallel_tool_calls: metadata?.parallelToolCalls ?? true,
 		}
 
-		addDeepSeekMaxTokensIfNeeded(requestOptions, this.options, maxTokens)
+		const params = requestOptions as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming
+		this.addMaxTokensIfNeeded(params)
 
-		const stream = await this.openChatStream(
-			requestOptions as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
-			metadata?.signal,
-			"DeepSeek",
-		)
+		const stream = await this.openChatStream(params, metadata?.signal, "DeepSeek")
 
 		// DeepSeek sends its thinking in reasoning_content, before the answer
 		// text, and may finish with "stop" or "tool_calls" (AP-6).

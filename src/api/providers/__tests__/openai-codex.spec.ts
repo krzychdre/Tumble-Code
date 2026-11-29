@@ -1,6 +1,7 @@
 // npx vitest run api/providers/__tests__/openai-codex.spec.ts
 
 import { openAiCodexModels } from "@tumble-code/types"
+import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
 import { OpenAiCodexHandler } from "../openai-codex"
 import { openAiCodexOAuthManager } from "../../../integrations/openai-codex/oauth"
@@ -140,8 +141,8 @@ describe("OpenAiCodexHandler.completePrompt", () => {
 		}
 	}
 
-	function createHandler() {
-		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol" })
+	function createHandler(options: Partial<ApiHandlerOptions> = {}) {
+		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol", ...options })
 		vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
 		vitest.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		// The Codex endpoint answers a non-streaming request with this error.
@@ -180,6 +181,19 @@ describe("OpenAiCodexHandler.completePrompt", () => {
 			stream: true,
 			input: [{ role: "user", content: [{ type: "input_text", text: "Hello" }] }],
 		})
+	})
+
+	it.each([
+		["gpt-5.6-sol", {}, "medium"],
+		["gpt-6.2-sol", { verbosity: "low" }, "low"],
+	] as const)("sends %s the text verbosity %o asks for", async (apiModelId, options, verbosity) => {
+		const handler = createHandler({ apiModelId, ...options })
+		const create = injectStream(handler, [
+			{ type: "response.completed", response: { id: "r1", status: "completed", output: [] } },
+		])
+
+		await handler.completePrompt("Hello")
+		expect(create.mock.calls[0][0].text).toEqual({ verbosity })
 	})
 
 	it("omits reasoning from the completion", async () => {

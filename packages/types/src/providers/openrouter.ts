@@ -15,6 +15,8 @@ export const openRouterDefaultModelInfo: ModelInfo = {
 	cacheWritesPrice: 5.0,
 	cacheReadsPrice: 0.2,
 	supportsReasoningBudget: true,
+	supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
+	reasoningEffort: "medium",
 	supportsReasoningBinary: true,
 	supportsTemperature: false,
 	description:

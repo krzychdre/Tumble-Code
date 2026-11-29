@@ -163,15 +163,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 
 			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming = {
 				model: modelId,
-				// Some OpenAI-Compatible models (e.g. claude-opus-4-7, claude-opus-4-8) reject
-				// `temperature` as deprecated/unsupported, so honor the model's `supportsTemperature`
-				// flag and omit it when that flag is false. Beyond that, only send `temperature` when
-				// the user set a custom value or the model needs a specific default (deepseek-reasoner);
-				// otherwise omit it so the server's own default applies instead of forcing 0.
-				...(modelInfo.supportsTemperature !== false &&
-					(this.options.modelTemperature != null || deepseekReasoner) && {
-						temperature: this.options.modelTemperature ?? DEEP_SEEK_DEFAULT_TEMPERATURE,
-					}),
+				...this.temperatureParam(modelInfo, deepseekReasoner),
 				messages: convertedMessages,
 				stream: true as const,
 				...(isGrokXAI ? {} : { stream_options: { include_usage: true } }),
@@ -197,7 +189,9 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		} else {
 			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
 				model: modelId,
+				...this.temperatureParam(modelInfo, deepseekReasoner),
 				messages: convertedMessages,
+				...(reasoning && reasoning),
 				// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS)
 				tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 				tool_choice: metadata?.tool_choice,
@@ -214,6 +208,18 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			const response = await this.sendChatCompletion(requestOptions, metadata?.signal)
 			yield* this.yieldNonStreamingResponse(response, modelInfo)
 		}
+	}
+
+	/**
+	 * Some OpenAI-Compatible models (e.g. claude-opus-4-7, claude-opus-4-8) reject `temperature`,
+	 * so none is sent when the model info has `supportsTemperature: false`. Otherwise it is sent
+	 * only when the user set one or the model needs its own default (deepseek-reasoner), so the
+	 * server's default applies instead of a forced 0.
+	 */
+	private temperatureParam(modelInfo: ModelInfo, deepseekReasoner: boolean): { temperature?: number } {
+		return modelInfo.supportsTemperature !== false && (this.options.modelTemperature != null || deepseekReasoner)
+			? { temperature: this.options.modelTemperature ?? DEEP_SEEK_DEFAULT_TEMPERATURE }
+			: {}
 	}
 
 	/**
