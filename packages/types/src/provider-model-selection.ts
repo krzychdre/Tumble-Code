@@ -1,18 +1,12 @@
 import type { ModelInfo } from "./model.js"
 import type { ProviderSettings } from "./provider-settings.js"
 import { type CatalogModelResolution, providerModelDefinitions, resolveCatalogModel } from "./provider-models.js"
-import {
-	ANTHROPIC_1M_CONTEXT_MODEL_IDS,
-	anthropicDefaultModelId,
-	anthropicModels,
-	type AnthropicModelId,
-} from "./providers/anthropic.js"
+import { anthropicDefaultModelId, anthropicModels, type AnthropicModelId } from "./providers/anthropic.js"
 import { geminiDefaultModelId, geminiModels } from "./providers/gemini.js"
 import { litellmDefaultModelId, litellmDefaultModelInfo } from "./providers/lite-llm.js"
 import { openAiModelInfoSaneDefaults } from "./providers/openai.js"
 import { openRouterDefaultModelId, openRouterFallbackModelInfo } from "./providers/openrouter.js"
 import {
-	VERTEX_1M_CONTEXT_MODEL_IDS,
 	vertexDefaultModelId,
 	vertexUnknownClaudeModelStandInId,
 	vertexUnknownGeminiModelStandInId,
@@ -112,26 +106,9 @@ export function guessAnthropicModelInfo(modelId: string): ModelInfo {
 	}
 }
 
-/** The info of the model's first pricing tier (the 1M context tier), or the info unchanged. */
-function withFirstTier(info: ModelInfo): ModelInfo {
-	const tier = info.tiers?.[0]
-
-	return tier
-		? {
-				...info,
-				contextWindow: tier.contextWindow,
-				inputPrice: tier.inputPrice,
-				outputPrice: tier.outputPrice,
-				cacheWritesPrice: tier.cacheWritesPrice,
-				cacheReadsPrice: tier.cacheReadsPrice,
-			}
-		: info
-}
-
 /**
  * The model an Anthropic profile selects, before request parameters: a listed
- * model, a custom id with guessed info, or the default; with the 1M context
- * tier applied when enabled.
+ * model, a custom id with guessed info, or the default.
  */
 export function selectAnthropicModel(settings: ModelSelectionSettings): SelectedModel {
 	const { id, info } = resolveAnthropicModel(settings, "default-model")
@@ -143,13 +120,9 @@ function resolveAnthropicModel(
 	settings: ModelSelectionSettings,
 	emptyModelId: EmptyModelIdPolicy,
 ): ProviderModelResolution {
-	const resolved = resolveFromCatalog(settings.apiModelId, providerModelDefinitions.anthropic, emptyModelId, {
+	return resolveFromCatalog(settings.apiModelId, providerModelDefinitions.anthropic, emptyModelId, {
 		customModelInfo: guessAnthropicModelInfo,
 	})
-
-	return ANTHROPIC_1M_CONTEXT_MODEL_IDS.includes(resolved.id) && settings.anthropicBeta1MContext
-		? { ...resolved, info: withFirstTier(resolved.info) }
-		: resolved
 }
 
 /**
@@ -186,28 +159,15 @@ const vertexModelCatalog = (family: VertexModelFamily) => ({
 	unknownModelInfoId: vertexUnknownModelStandInIds[family],
 })
 
-/**
- * The Claude model a Vertex profile selects, before request parameters, with
- * the 1M context tier applied when that beta is enabled for the model.
- */
-export function selectAnthropicVertexModel(
-	settings: ModelSelectionSettings,
-): SelectedModel & { enable1MContext: boolean } {
-	const { id, info, enable1MContext } = resolveAnthropicVertexModel(settings, "default-model")
+/** The Claude model a Vertex profile selects, before request parameters. */
+export function selectAnthropicVertexModel(settings: ModelSelectionSettings): SelectedModel {
+	const { id, info } = resolveAnthropicVertexModel(settings, "default-model")
 
-	return { id, info, enable1MContext }
+	return { id, info }
 }
 
-function resolveAnthropicVertexModel(
-	settings: ModelSelectionSettings,
-	emptyModelId: EmptyModelIdPolicy,
-): ProviderModelResolution & { enable1MContext: boolean } {
-	const resolved = resolveFromCatalog(settings.apiModelId, vertexModelCatalog("claude"), emptyModelId)
-	const supports1MContext = (VERTEX_1M_CONTEXT_MODEL_IDS as readonly string[]).includes(resolved.id)
-	const enable1MContext = Boolean(supports1MContext && settings.vertex1MContext)
-
-	return { ...resolved, info: enable1MContext ? withFirstTier(resolved.info) : resolved.info, enable1MContext }
-}
+const resolveAnthropicVertexModel = (settings: ModelSelectionSettings, emptyModelId: EmptyModelIdPolicy) =>
+	resolveFromCatalog(settings.apiModelId, vertexModelCatalog("claude"), emptyModelId)
 
 /**
  * An unlisted Gemini model id (e.g. a newly released model not yet in

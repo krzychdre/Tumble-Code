@@ -199,7 +199,7 @@ describe("importExport", () => {
 			await providerSettingsManager.saveConfig("claude", {
 				apiProvider: "anthropic",
 				id: "claude-id",
-				apiModelId: "claude-sonnet-4-5",
+				apiModelId: "claude-sonnet-4-6",
 			})
 			settingsFile({ providerProfiles: await providerSettingsManager.export() })
 
@@ -212,7 +212,7 @@ describe("importExport", () => {
 			})
 			expect(await providerSettingsManager.getProfile({ name: "claude" })).toMatchObject({
 				apiProvider: "anthropic",
-				apiModelId: "claude-sonnet-4-5",
+				apiModelId: "claude-sonnet-4-6",
 			})
 		})
 

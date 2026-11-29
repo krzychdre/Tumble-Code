@@ -4,7 +4,6 @@ import { CacheControlEphemeral } from "@anthropic-ai/sdk/resources"
 
 import {
 	type ModelInfo,
-	ANTHROPIC_1M_CONTEXT_MODEL_IDS,
 	ANTHROPIC_DEFAULT_MAX_TOKENS,
 	ApiProviderError,
 	selectAnthropicModel,
@@ -70,11 +69,6 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 
 		// Filter out non-Anthropic blocks (reasoning, thoughtSignature, etc.) before sending to the API
 		const sanitizedMessages = filterNonAnthropicBlocks(messages)
-
-		// Add 1M context beta flag if enabled for supported models (the same list the settings checkbox uses)
-		if (ANTHROPIC_1M_CONTEXT_MODEL_IDS.includes(modelId) && this.options.anthropicBeta1MContext) {
-			betas.push("context-1m-2025-08-07")
-		}
 
 		const nativeToolParams = {
 			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),

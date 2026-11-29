@@ -39,16 +39,16 @@ import {
 	bedrockDefaultModelId,
 	bedrockDefaultPromptRouterModelId,
 	bedrockModels,
+	bedrockUnknownModelStandInId,
 } from "@tumble-code/types"
 
 import { AwsBedrockHandler } from "../bedrock"
 import type { ApiStreamChunk } from "../../transform/stream"
 
-const SONNET_45 = "anthropic.claude-sonnet-4-5-20250929-v1:0"
+const SONNET_46 = "anthropic.claude-sonnet-4-6"
 const HAIKU_45 = "anthropic.claude-haiku-4-5-20251001-v1:0"
 const NOVA_PRO = "amazon.nova-pro-v1:0"
 const FINE_GRAINED = "fine-grained-tool-streaming-2025-05-14"
-const CONTEXT_1M = "context-1m-2025-08-07"
 
 const baseSettings: ProviderSettings = {
 	apiProvider: "bedrock",
@@ -64,7 +64,7 @@ const conversation: Anthropic.Messages.MessageParam[] = [
 ]
 
 function handlerFor(settings: Partial<ProviderSettings> = {}) {
-	return new AwsBedrockHandler({ ...baseSettings, apiModelId: SONNET_45, ...settings })
+	return new AwsBedrockHandler({ ...baseSettings, apiModelId: SONNET_46, ...settings })
 }
 
 function modelInfo(id: string): ModelInfo {
@@ -193,7 +193,7 @@ describe("custom ARN", () => {
 	it("uses the ARN region when it differs from the selected one", () => {
 		handlerFor({
 			awsRegion: "us-east-1",
-			awsCustomArn: `arn:aws:bedrock:eu-west-1:123456789012:inference-profile/${SONNET_45}`,
+			awsCustomArn: `arn:aws:bedrock:eu-west-1:123456789012:inference-profile/${SONNET_46}`,
 		})
 		expect(lastClientConfig().region).toBe("eu-west-1")
 		expect(mocks.logger.info).toHaveBeenCalledWith(
@@ -205,21 +205,21 @@ describe("custom ARN", () => {
 	it.each([
 		[
 			"a foundation model is sent by its model id",
-			`arn:aws:bedrock:us-east-1::foundation-model/${SONNET_45}`,
-			SONNET_45,
-			SONNET_45,
+			`arn:aws:bedrock:us-east-1::foundation-model/${SONNET_46}`,
+			SONNET_46,
+			SONNET_46,
 		],
 		[
 			"an inference profile with a cross-region prefix is sent by ARN, priced as its model",
-			`arn:aws:bedrock:us-west-2:123456789012:inference-profile/us.${SONNET_45}`,
+			`arn:aws:bedrock:us-west-2:123456789012:inference-profile/us.${SONNET_46}`,
 			"ARN",
-			SONNET_45,
+			SONNET_46,
 		],
 		[
 			"a GovCloud partition ARN with an unknown prefix gets the stand-in info",
-			`arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:inference-profile/us-gov.${SONNET_45}`,
+			`arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:inference-profile/us-gov.${SONNET_46}`,
 			"ARN",
-			SONNET_45,
+			bedrockUnknownModelStandInId,
 		],
 		[
 			"a China partition ARN",
@@ -241,9 +241,9 @@ describe("custom ARN", () => {
 
 	it("keeps a prefix that is not an inference profile as part of the model id", () => {
 		const model = handlerFor({
-			awsCustomArn: `arn:aws:bedrock:us-east-1::foundation-model/ap.${SONNET_45}`,
+			awsCustomArn: `arn:aws:bedrock:us-east-1::foundation-model/ap.${SONNET_46}`,
 		}).getModel()
-		expect(model.id).toBe(`ap.${SONNET_45}`)
+		expect(model.id).toBe(`ap.${SONNET_46}`)
 	})
 })
 
@@ -252,7 +252,7 @@ describe("getModel", () => {
 		expect(handlerFor({ apiModelId }).getModel().id).toBe(bedrockDefaultModelId)
 	})
 
-	// The default is Claude Opus 5.5, but an unknown id or ARN keeps the Claude Sonnet 4.5 stand-in info:
+	// The default is Claude Opus 5.5, but an unknown id or ARN gets the Claude Haiku 4.5 stand-in info:
 	// Opus 5.5 info would drop temperature and add effort support for models that may not accept them.
 	it.each([
 		[{ apiModelId: "mistral.some-new-model-v1:0" }, "mistral.some-new-model-v1:0"],
@@ -268,7 +268,7 @@ describe("getModel", () => {
 		expect(model.info.supportsTemperature).not.toBe(false)
 		expect(model.info.supportsReasoningEffort).toBeUndefined()
 		expect(model.info.reasoningEffort).toBeUndefined()
-		expect(model.info.inputPrice).toBe(modelInfo(SONNET_45).inputPrice)
+		expect(model.info.inputPrice).toBe(modelInfo(bedrockUnknownModelStandInId).inputPrice)
 	})
 
 	it.each([
@@ -298,21 +298,21 @@ describe("getModel", () => {
 	})
 
 	it.each([
-		["us-east-1", true, `us.${SONNET_45}`],
-		["us-gov-west-1", true, `ug.${SONNET_45}`],
-		["eu-west-1", true, `eu.${SONNET_45}`],
-		["ap-southeast-2", true, `au.${SONNET_45}`],
-		["ap-northeast-1", true, `jp.${SONNET_45}`],
-		["ap-south-1", true, `apac.${SONNET_45}`],
-		["ca-central-1", true, `ca.${SONNET_45}`],
-		["af-south-1", true, SONNET_45],
-		["us-east-1", false, SONNET_45],
+		["us-east-1", true, `us.${SONNET_46}`],
+		["us-gov-west-1", true, `ug.${SONNET_46}`],
+		["eu-west-1", true, `eu.${SONNET_46}`],
+		["ap-southeast-2", true, `au.${SONNET_46}`],
+		["ap-northeast-1", true, `jp.${SONNET_46}`],
+		["ap-south-1", true, `apac.${SONNET_46}`],
+		["ca-central-1", true, `ca.${SONNET_46}`],
+		["af-south-1", true, SONNET_46],
+		["us-east-1", false, SONNET_46],
 	])("cross-region inference in %s (enabled %s) sends %s", (awsRegion, awsUseCrossRegionInference, id) => {
 		expect(handlerFor({ awsRegion, awsUseCrossRegionInference }).getModel().id).toBe(id)
 	})
 
 	it.each([
-		["a supported model, over cross-region", SONNET_45, true, `global.${SONNET_45}`],
+		["a supported model, over cross-region", SONNET_46, true, `global.${SONNET_46}`],
 		["a supported model", "anthropic.claude-fable-5", false, "global.anthropic.claude-fable-5"],
 		[
 			"an unsupported model falls back to cross-region",
@@ -323,44 +323,6 @@ describe("getModel", () => {
 	])("global inference for %s", (_label, apiModelId, awsUseCrossRegionInference, id) => {
 		expect(handlerFor({ apiModelId, awsUseGlobalInference: true, awsUseCrossRegionInference }).getModel().id).toBe(
 			id,
-		)
-	})
-
-	// The Sonnet 4 and 4.5 entries carried no 1M tier pricing once, so with the beta on they were
-	// billed at the 200K prices above 200K tokens.
-	it.each([SONNET_45, "anthropic.claude-sonnet-4-20250514-v1:0"])(
-		"switches %s to the 1M tier window and prices, also with a cross-region prefix",
-		(apiModelId) => {
-			const [tier] = modelInfo(apiModelId).tiers!
-			for (const awsUseCrossRegionInference of [false, true]) {
-				const { info } = handlerFor({
-					apiModelId,
-					awsBedrock1MContext: true,
-					awsUseCrossRegionInference,
-				}).getModel()
-				expect(info).toMatchObject({
-					contextWindow: 1_000_000,
-					inputPrice: tier.inputPrice,
-					outputPrice: tier.outputPrice,
-					cacheWritesPrice: tier.cacheWritesPrice,
-					cacheReadsPrice: tier.cacheReadsPrice,
-				})
-			}
-		},
-	)
-
-	it("keeps the standard prices for a model that serves 1M natively", () => {
-		const { info } = handlerFor({ apiModelId: "anthropic.claude-sonnet-4-6", awsBedrock1MContext: true }).getModel()
-		expect(info.contextWindow).toBe(1_000_000)
-		expect(info.inputPrice).toBe(modelInfo("anthropic.claude-sonnet-4-6").inputPrice)
-	})
-
-	it.each([
-		["the setting is off", SONNET_45, false],
-		["the model has no 1M tier", "anthropic.claude-opus-4-20250514-v1:0", true],
-	])("keeps the table window when %s", (_label, apiModelId, awsBedrock1MContext) => {
-		expect(handlerFor({ apiModelId, awsBedrock1MContext }).getModel().info.contextWindow).toBe(
-			modelInfo(apiModelId).contextWindow,
 		)
 	})
 
@@ -379,14 +341,14 @@ describe("getModel", () => {
 
 	it("ignores the service tier for a model without tiers", () => {
 		const { info } = handlerFor({ awsBedrockServiceTier: "FLEX" }).getModel()
-		expect(info.inputPrice).toBe(modelInfo(SONNET_45).inputPrice)
+		expect(info.inputPrice).toBe(modelInfo(SONNET_46).inputPrice)
 	})
 })
 
 describe("createMessage request", () => {
 	it("builds the ConverseStream input for a plain request", async () => {
 		expect(await requestFor(handlerFor({ awsUsePromptCache: false }))).toEqual({
-			modelId: SONNET_45,
+			modelId: SONNET_46,
 			system: [{ text: "You are a helpful assistant." }],
 			messages: [
 				{ role: "user", content: [{ text: "Hello" }] },
@@ -404,7 +366,7 @@ describe("createMessage request", () => {
 			"budget thinking from the settings",
 			{ enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
 			{
-				modelId: SONNET_45,
+				modelId: SONNET_46,
 				inferenceConfig: { maxTokens: 8192, temperature: 1 },
 				additionalModelRequestFields: {
 					anthropic_beta: [FINE_GRAINED],
@@ -455,12 +417,11 @@ describe("createMessage request", () => {
 			},
 		],
 		[
-			"the 1M beta on the base id behind a cross-region prefix",
-			{ awsBedrock1MContext: true, awsUseCrossRegionInference: true },
+			"no temperature and no Claude beta for a GPT-6 model",
+			{ apiModelId: "openai.gpt-6.2-sol", awsUseGlobalInference: true },
 			{
-				modelId: `us.${SONNET_45}`,
-				inferenceConfig: { maxTokens: expect.any(Number), temperature: 0.3 },
-				additionalModelRequestFields: { anthropic_beta: [CONTEXT_1M, FINE_GRAINED] },
+				modelId: "global.openai.gpt-6.2-sol",
+				inferenceConfig: { maxTokens: expect.any(Number) },
 			},
 		],
 		[
@@ -476,7 +437,7 @@ describe("createMessage request", () => {
 			"a service tier the model does not support",
 			{ awsBedrockServiceTier: "PRIORITY" },
 			{
-				modelId: SONNET_45,
+				modelId: SONNET_46,
 				inferenceConfig: { maxTokens: expect.any(Number), temperature: 0.3 },
 				additionalModelRequestFields: { anthropic_beta: [FINE_GRAINED] },
 			},
@@ -492,7 +453,7 @@ describe("createMessage request", () => {
 	})
 
 	it("enables budget thinking from the request metadata", async () => {
-		const input = await requestFor(handlerFor({ apiModelId: "anthropic.claude-sonnet-4-20250514-v1:0" }), {
+		const input = await requestFor(handlerFor(), {
 			metadata: { taskId: "t1", thinking: { enabled: true, maxThinkingTokens: 2048 } },
 		})
 		expect(input.additionalModelRequestFields.thinking).toEqual({ type: "enabled", budget_tokens: 2048 })
@@ -556,7 +517,7 @@ describe("createMessage stream", () => {
 				{
 					trace: {
 						promptRouter: {
-							invokedModelId: `arn:aws:bedrock:us-east-1:123456789:foundation-model/${SONNET_45}`,
+							invokedModelId: `arn:aws:bedrock:us-east-1:123456789:foundation-model/${SONNET_46}`,
 							usage: {
 								inputTokens: 11,
 								outputTokens: 22,
@@ -598,7 +559,7 @@ describe("createMessage stream", () => {
 		const { chunks, error } = await collect(handler.createMessage("system", conversation))
 		expect(error).toBeUndefined()
 		expect(chunks).toEqual([{ type: "text", text: "still here" }])
-		expect(handler.getModel().id).toBe(SONNET_45)
+		expect(handler.getModel().id).toBe(SONNET_46)
 		expect(mocks.logger.error).toHaveBeenCalledWith("Error handling Bedrock invokedModelId", expect.anything())
 	})
 })
@@ -616,7 +577,7 @@ describe("createMessage errors", () => {
 		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
 			message,
 			provider: "Bedrock",
-			modelId: SONNET_45,
+			modelId: SONNET_46,
 			operation: "createMessage",
 		})
 	}
@@ -698,7 +659,7 @@ describe("completePrompt", () => {
 		respond("answer", { inputTokens: 5 })
 		const result = await handlerFor().completePromptWithUsage("Summarize this")
 		expect(lastCommandInput()).toEqual({
-			modelId: SONNET_45,
+			modelId: SONNET_46,
 			messages: [{ role: "user", content: [{ text: "Summarize this" }] }],
 			inferenceConfig: { maxTokens: 8192, temperature: 0.3 },
 		})
@@ -748,7 +709,7 @@ describe("completePrompt", () => {
 		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
 			message: "Request failed",
 			provider: "Bedrock",
-			modelId: SONNET_45,
+			modelId: SONNET_46,
 			operation: "completePrompt",
 		})
 	})

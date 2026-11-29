@@ -63,15 +63,20 @@ describe("bedrock request builders", () => {
 			})
 		})
 
-		it("omits temperature for adaptive-thinking models", () => {
-			expect(buildInferenceConfig({ info, temperature: 1 }, { isAdaptiveThinkingModel: true }, 0.3)).toEqual({
-				maxTokens: 8192,
-			})
+		it.each([
+			["adaptive-thinking models", info, true],
+			["models that reject temperature", { ...info, supportsTemperature: false }, false],
+		])("omits temperature for %s", (_label, modelInfo, isAdaptiveThinkingModel) => {
+			expect(buildInferenceConfig({ info: modelInfo, temperature: 1 }, { isAdaptiveThinkingModel }, 0.3)).toEqual(
+				{
+					maxTokens: 8192,
+				},
+			)
 		})
 	})
 
 	describe("buildThinkingFields", () => {
-		const model = { id: "anthropic.claude-sonnet-4-5-20250929-v1:0", info }
+		const model = { id: "anthropic.claude-sonnet-4-6", info }
 
 		it("returns undefined when thinking is not requested", () => {
 			expect(buildThinkingFields({ model, settings: {}, isAdaptiveThinkingModel: false })).toBeUndefined()
@@ -191,24 +196,16 @@ describe("bedrock request builders", () => {
 	})
 
 	describe("betas and service tier", () => {
-		it("adds the 1M context beta only for supported models with the setting on", () => {
-			expect(buildAnthropicBetas("anthropic.claude-sonnet-4-5-20250929-v1:0", true)).toEqual([
-				"context-1m-2025-08-07",
+		it("adds the fine-grained tool streaming beta for Claude only", () => {
+			expect(buildAnthropicBetas("anthropic.claude-sonnet-4-6")).toEqual([
 				"fine-grained-tool-streaming-2025-05-14",
 			])
-			expect(buildAnthropicBetas("anthropic.claude-sonnet-4-5-20250929-v1:0", false)).toEqual([
-				"fine-grained-tool-streaming-2025-05-14",
-			])
-			// Claude 4.6 and later serve 1M natively: no beta header.
-			expect(buildAnthropicBetas("anthropic.claude-sonnet-4-6", true)).toEqual([
-				"fine-grained-tool-streaming-2025-05-14",
-			])
-			expect(buildAnthropicBetas("meta.llama3-1-70b-instruct-v1:0", true)).toEqual([])
+			expect(buildAnthropicBetas("meta.llama3-1-70b-instruct-v1:0")).toEqual([])
 		})
 
 		it("keeps the service tier only for supported models", () => {
 			expect(resolveServiceTier("amazon.nova-pro-v1:0", "FLEX")).toBe("FLEX")
-			expect(resolveServiceTier("anthropic.claude-sonnet-4-5-20250929-v1:0", "FLEX")).toBeFalsy()
+			expect(resolveServiceTier("anthropic.claude-sonnet-4-6", "FLEX")).toBeFalsy()
 			expect(resolveServiceTier("amazon.nova-pro-v1:0", undefined)).toBeFalsy()
 		})
 	})
@@ -303,8 +300,8 @@ describe("bedrock request builders", () => {
 		it("assembles the payload with thinking, betas, tools and service tier", () => {
 			const settings: ProviderSettings = { awsBedrockServiceTier: "PRIORITY", modelTemperature: 0.3 }
 			const payload = buildConverseStreamPayload({
-				model: { id: "us.anthropic.claude-sonnet-4-5-20250929-v1:0", info },
-				baseModelId: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+				model: { id: "us.anthropic.claude-sonnet-4-6", info },
+				baseModelId: "anthropic.claude-sonnet-4-6",
 				isAdaptiveThinkingModel: false,
 				settings,
 				formatted: { system: [{ text: "sys" }], messages: [] },
@@ -312,7 +309,7 @@ describe("bedrock request builders", () => {
 				toolConfig: { tools: [], toolChoice: { auto: {} } },
 			})
 			expect(payload).toEqual({
-				modelId: "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+				modelId: "us.anthropic.claude-sonnet-4-6",
 				messages: [],
 				system: [{ text: "sys" }],
 				inferenceConfig: { maxTokens: 8192, temperature: 0.3 },

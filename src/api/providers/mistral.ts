@@ -3,7 +3,9 @@ import { Mistral } from "@mistralai/mistralai"
 import OpenAI from "openai"
 
 import {
+	type ModelInfo,
 	type MistralModelId,
+	type ReasoningEffortExtended,
 	mistralModels,
 	mistralDefaultModelId,
 	MISTRAL_DEFAULT_TEMPERATURE,
@@ -13,7 +15,7 @@ import {
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
-import { ApiHandlerOptions } from "@tumble-code/core/browser"
+import { type ApiHandlerOptions, shouldUseReasoningEffort } from "@tumble-code/core/browser"
 
 import { convertToMistralMessages } from "../transform/mistral-format"
 import { ApiStream } from "../transform/stream"
@@ -80,7 +82,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const { id: model, maxTokens, temperature } = this.getModel()
+		const { id: model, info, maxTokens, temperature } = this.getModel()
 
 		// Build request options
 		const requestOptions: {
@@ -90,6 +92,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			temperature: number
 			tools?: MistralTool[]
 			toolChoice?: "auto" | "none" | "any" | "required" | { type: "function"; function: { name: string } }
+			reasoningEffort?: ReasoningEffortExtended
 		} = {
 			model,
 			messages: [{ role: "system", content: systemPrompt }, ...convertToMistralMessages(messages)],
@@ -100,6 +103,14 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		requestOptions.tools = this.convertToolsForMistral(metadata?.tools ?? [])
 		// Always use "any" to require tool use
 		requestOptions.toolChoice = "any"
+
+		// Only models listing their effort levels take reasoning_effort (Mistral Large 4).
+		// shouldUseReasoningEffort is false for "disable", so what is left is a level.
+		const modelInfo: ModelInfo = info
+		if (shouldUseReasoningEffort({ model: modelInfo, settings: this.options })) {
+			requestOptions.reasoningEffort = (this.options.reasoningEffort ??
+				modelInfo.reasoningEffort) as ReasoningEffortExtended
+		}
 
 		let response
 		try {

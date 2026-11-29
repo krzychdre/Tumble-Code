@@ -6,7 +6,6 @@ import { apiModelConfigSchema, openAiCompatibleConfigSchema } from "./shared.js"
 export const anthropicConfigSchema = apiModelConfigSchema.extend({
 	anthropicBaseUrl: z.string().optional(),
 	anthropicUseAuthToken: z.boolean().optional(),
-	anthropicBeta1MContext: z.boolean().optional(), // Enable 'context-1m-2025-08-07' beta for 1M context window.
 })
 
 export const openRouterConfigSchema = z
@@ -29,7 +28,6 @@ export const bedrockConfigSchema = apiModelConfigSchema.extend({
 	awsModelContextWindow: z.number().optional(),
 	awsBedrockEndpointEnabled: z.boolean().optional(),
 	awsBedrockEndpoint: z.string().optional(),
-	awsBedrock1MContext: z.boolean().optional(), // Enable 'context-1m-2025-08-07' beta for 1M context window.
 	awsBedrockServiceTier: z.enum(["STANDARD", "FLEX", "PRIORITY"]).optional(), // AWS Bedrock service tier selection
 })
 
@@ -37,7 +35,6 @@ export const vertexConfigSchema = apiModelConfigSchema.extend({
 	vertexKeyFile: z.string().optional(),
 	vertexProjectId: z.string().optional(),
 	vertexRegion: z.string().optional(),
-	vertex1MContext: z.boolean().optional(), // Enable 'context-1m-2025-08-07' beta for 1M context window.
 })
 
 // `apiModelId` is not the field the openai handler reads (that is

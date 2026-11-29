@@ -34,19 +34,6 @@ import {
 const fetchedInfo: ModelInfo = { maxTokens: 1234, contextWindow: 56_789, supportsPromptCache: false, inputPrice: 1 }
 const fetched: Record<string, ModelInfo> = { "fetched/known": fetchedInfo }
 
-/** The info of a model's first (1M context) pricing tier. */
-const firstTier = (info: ModelInfo): ModelInfo => {
-	const tier = info.tiers![0]!
-	return {
-		...info,
-		contextWindow: tier.contextWindow,
-		inputPrice: tier.inputPrice,
-		outputPrice: tier.outputPrice,
-		cacheWritesPrice: tier.cacheWritesPrice,
-		cacheReadsPrice: tier.cacheReadsPrice,
-	}
-}
-
 const withoutPricing = (info: ModelInfo): ModelInfo => ({
 	...info,
 	inputPrice: undefined,
@@ -87,13 +74,8 @@ const cases: [string, ProviderSettings, { id: string; info: ModelInfo } | undefi
 	],
 	[
 		"anthropic known",
-		{ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5" },
-		{ id: "claude-sonnet-4-5", info: anthropicModels["claude-sonnet-4-5"] },
-	],
-	[
-		"anthropic known with 1M",
-		{ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5", anthropicBeta1MContext: true },
-		{ id: "claude-sonnet-4-5", info: firstTier(anthropicModels["claude-sonnet-4-5"]) },
+		{ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6" },
+		{ id: "claude-sonnet-4-6", info: anthropicModels["claude-sonnet-4-6"] },
 	],
 	[
 		"anthropic unknown",
@@ -102,8 +84,8 @@ const cases: [string, ProviderSettings, { id: string; info: ModelInfo } | undefi
 	],
 	[
 		"anthropic unknown naming a known model",
-		{ apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-5-x" },
-		{ id: "proxy/claude-sonnet-4-5-x", info: anthropicModels["claude-sonnet-4-5"] },
+		{ apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-6-x" },
+		{ id: "proxy/claude-sonnet-4-6-x", info: anthropicModels["claude-sonnet-4-6"] },
 	],
 	[
 		"anthropic empty",
@@ -121,23 +103,23 @@ const cases: [string, ProviderSettings, { id: string; info: ModelInfo } | undefi
 		{ id: geminiDefaultModelId, info: models(geminiModels)[geminiDefaultModelId]! },
 	],
 
-	// Vertex: Claude ids with the 1M tier, Gemini ids plain.
+	// Vertex: listed Claude and Gemini ids get their own info.
 	[
-		"vertex claude with 1M",
-		{ apiProvider: "vertex", apiModelId: "claude-sonnet-4-5@20250929", vertex1MContext: true },
-		{ id: "claude-sonnet-4-5@20250929", info: firstTier(models(vertexModels)["claude-sonnet-4-5@20250929"]!) },
+		"vertex claude",
+		{ apiProvider: "vertex", apiModelId: "claude-sonnet-5-5" },
+		{ id: "claude-sonnet-5-5", info: models(vertexModels)["claude-sonnet-5-5"]! },
 	],
 	[
 		"vertex gemini",
-		{ apiProvider: "vertex", apiModelId: vertexGemini, vertex1MContext: true },
+		{ apiProvider: "vertex", apiModelId: vertexGemini },
 		{ id: vertexGemini, info: models(vertexModels)[vertexGemini]! },
 	],
 	// An unset id runs the default (a Claude model) on the Anthropic Vertex handler, like the settings show.
 	// It used to run on the Gemini handler, because the handler was picked by the configured id and the
-	// info by the default. (Opus 5 has a 1M window of its own, so there is no tier to apply.)
+	// info by the default.
 	[
-		"vertex unset with 1M",
-		{ apiProvider: "vertex", vertex1MContext: true },
+		"vertex unset",
+		{ apiProvider: "vertex" },
 		{ id: vertexDefaultModelId, info: models(vertexModels)[vertexDefaultModelId]! },
 	],
 	// Unknown ids get a stand-in of their own family: an open model or Gemini id runs on the Gemini
@@ -152,7 +134,7 @@ const cases: [string, ProviderSettings, { id: string; info: ModelInfo } | undefi
 		{ apiProvider: "vertex", apiModelId: "gemini-9-ultra" },
 		{ id: "gemini-9-ultra", info: models(vertexModels)[vertexUnknownGeminiModelStandInId]! },
 	],
-	// An unknown Claude id runs on the Anthropic Vertex handler with Claude Sonnet 4.5 (not the Opus 5 default).
+	// An unknown Claude id runs on the Anthropic Vertex handler with Claude Haiku 4.5 (not the Opus 5.5 default).
 	[
 		"vertex unknown claude",
 		{ apiProvider: "vertex", apiModelId: "claude-next-preview" },
@@ -288,7 +270,7 @@ describe("host model resolution (characterization)", () => {
 	})
 
 	it("the guessed Anthropic info is the named model's", () => {
-		expect(guessAnthropicModelInfo("proxy/claude-sonnet-4-5-x")).toBe(anthropicModels["claude-sonnet-4-5"])
+		expect(guessAnthropicModelInfo("proxy/claude-sonnet-4-6-x")).toBe(anthropicModels["claude-sonnet-4-6"])
 	})
 })
 
@@ -345,8 +327,8 @@ describe("resolveProviderModelSelection policies", () => {
 		],
 		[
 			"anthropic (guessed from the id)",
-			{ apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-5-x" },
-			anthropicModels["claude-sonnet-4-5"],
+			{ apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-6-x" },
+			anthropicModels["claude-sonnet-4-6"],
 		],
 		[
 			"openrouter (stand-in)",

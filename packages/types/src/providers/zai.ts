@@ -7,6 +7,7 @@ import type { ZaiApiLine } from "../provider-config/configs.js"
 // https://docs.z.ai/guides/llm/glm-4.6
 // https://docs.z.ai/guides/llm/glm-5.1
 // https://docs.z.ai/guides/llm/glm-5.3
+// https://docs.z.ai/guides/vlm/glm-5.3-flash
 // https://docs.z.ai/guides/llm/glm-5-turbo
 // https://docs.z.ai/guides/vlm/glm-5v-turbo
 // https://docs.z.ai/guides/capabilities/thinking
@@ -216,6 +217,11 @@ export const internationalZAiModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
+		// Always reasons like GLM-5.3: the API rejects `thinking: { type: "disabled" }`
+		// and accepts only low/high/max, so "disable" is deliberately absent.
+		supportsReasoningEffort: ["low", "high", "max"],
+		reasoningEffort: "max",
+		preserveReasoning: true,
 		inputPrice: 0.15,
 		outputPrice: 0.5,
 		cacheWritesPrice: 0,
@@ -229,6 +235,9 @@ export const internationalZAiModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
+		supportsReasoningEffort: ["low", "high", "max"],
+		reasoningEffort: "max",
+		preserveReasoning: true,
 		inputPrice: 0.37,
 		outputPrice: 1.25,
 		cacheWritesPrice: 0,
@@ -242,6 +251,9 @@ export const internationalZAiModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
+		supportsReasoningEffort: ["low", "high", "max"],
+		reasoningEffort: "max",
+		preserveReasoning: true,
 		inputPrice: 0.37,
 		outputPrice: 1.25,
 		cacheWritesPrice: 0,

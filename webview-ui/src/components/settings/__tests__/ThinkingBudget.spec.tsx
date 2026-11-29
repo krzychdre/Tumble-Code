@@ -576,7 +576,7 @@ describe("ThinkingBudget", () => {
 		})
 
 		it("shows no effort select for a Claude model without effort levels", () => {
-			render(<ThinkingBudget {...defaultProps} modelInfo={anthropicModels["claude-sonnet-4-5"]} />)
+			render(<ThinkingBudget {...defaultProps} modelInfo={anthropicModels["claude-haiku-4-5-20251001"]} />)
 
 			expect(screen.queryByTestId("anthropic-reasoning-effort")).not.toBeInTheDocument()
 		})

@@ -259,28 +259,20 @@ describe("XAIHandler", () => {
 		await expect(handler.completePrompt("test prompt")).rejects.toThrow(`xAI completion error: ${errorMessage}`)
 	})
 
-	it("should include reasoning_effort for mini models", async () => {
-		const miniModelHandler = new XAIHandler({
-			apiModelId: "grok-3-mini",
-			reasoningEffort: "high",
-		})
-
+	// The Responses API takes reasoning.effort, not the Chat Completions reasoning_effort.
+	it.each([
+		["the model's default effort", { apiModelId: "grok-4.7" }, "high"],
+		["the selected effort", { apiModelId: "grok-4.7", reasoningEffort: "xhigh" as const }, "xhigh"],
+		["effort none on grok-4.3", { apiModelId: "grok-4.3", reasoningEffort: "none" as const }, "none"],
+	])("sends %s as reasoning.effort", async (_label, options, effort) => {
 		mockResponsesCreate.mockResolvedValueOnce(mockStream([]))
 
-		const stream = miniModelHandler.createMessage("test prompt", [])
-		await stream.next()
+		await new XAIHandler(options).createMessage("test prompt", []).next()
 
-		expect(mockResponsesCreate).toHaveBeenCalledWith(
-			expect.objectContaining({
-				reasoning: expect.objectContaining({
-					reasoning_effort: "high",
-				}),
-			}),
-			{ signal: undefined },
-		)
+		expect(mockResponsesCreate.mock.calls[0][0].reasoning).toEqual({ effort })
 	})
 
-	it("should not include reasoning for non-mini models", async () => {
+	it("should not include reasoning for a model without reasoning effort", async () => {
 		const regularHandler = new XAIHandler({
 			apiModelId: "grok-3",
 			reasoningEffort: "high",

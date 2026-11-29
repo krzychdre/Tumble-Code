@@ -10,9 +10,6 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "anthropicBaseUrl": {
           "type": "string",
         },
-        "anthropicBeta1MContext": {
-          "type": "boolean",
-        },
         "anthropicUseAuthToken": {
           "type": "boolean",
         },
@@ -204,9 +201,6 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         },
         "awsApiKey": {
           "type": "string",
-        },
-        "awsBedrock1MContext": {
-          "type": "boolean",
         },
         "awsBedrockEndpoint": {
           "type": "string",
@@ -402,9 +396,6 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "high",
           ],
           "type": "string",
-        },
-        "vertex1MContext": {
-          "type": "boolean",
         },
         "vertexJsonCredentials": {
           "type": "string",
@@ -2160,7 +2151,6 @@ exports[`generated provider settings schemas > keeps the flat schema's keys in o
   "apiModelId",
   "anthropicBaseUrl",
   "anthropicUseAuthToken",
-  "anthropicBeta1MContext",
   "apiKey",
   "openRouterModelId",
   "openRouterBaseUrl",
@@ -2177,7 +2167,6 @@ exports[`generated provider settings schemas > keeps the flat schema's keys in o
   "awsModelContextWindow",
   "awsBedrockEndpointEnabled",
   "awsBedrockEndpoint",
-  "awsBedrock1MContext",
   "awsBedrockServiceTier",
   "awsAccessKey",
   "awsSecretKey",
@@ -2186,7 +2175,6 @@ exports[`generated provider settings schemas > keeps the flat schema's keys in o
   "vertexKeyFile",
   "vertexProjectId",
   "vertexRegion",
-  "vertex1MContext",
   "vertexJsonCredentials",
   "openAiBaseUrl",
   "openAiPreserveReasoning",
@@ -2246,9 +2234,6 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
   "properties": {
     "anthropicBaseUrl": {
       "type": "string",
-    },
-    "anthropicBeta1MContext": {
-      "type": "boolean",
     },
     "anthropicUseAuthToken": {
       "type": "boolean",
@@ -2314,9 +2299,6 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
     },
     "awsApiKey": {
       "type": "string",
-    },
-    "awsBedrock1MContext": {
-      "type": "boolean",
     },
     "awsBedrockEndpoint": {
       "type": "string",
@@ -2838,9 +2820,6 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
       ],
       "type": "string",
     },
-    "vertex1MContext": {
-      "type": "boolean",
-    },
     "vertexJsonCredentials": {
       "type": "string",
     },
@@ -3028,7 +3007,6 @@ exports[`generated provider settings schemas > keeps the global state keys in or
   "apiModelId",
   "anthropicBaseUrl",
   "anthropicUseAuthToken",
-  "anthropicBeta1MContext",
   "openRouterModelId",
   "openRouterBaseUrl",
   "openRouterSpecificProvider",
@@ -3043,12 +3021,10 @@ exports[`generated provider settings schemas > keeps the global state keys in or
   "awsModelContextWindow",
   "awsBedrockEndpointEnabled",
   "awsBedrockEndpoint",
-  "awsBedrock1MContext",
   "awsBedrockServiceTier",
   "vertexKeyFile",
   "vertexProjectId",
   "vertexRegion",
-  "vertex1MContext",
   "openAiBaseUrl",
   "openAiPreserveReasoning",
   "openAiTrimOldReasoning",
@@ -3095,9 +3071,6 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
           "properties": {
             "anthropicBaseUrl": {
               "type": "string",
-            },
-            "anthropicBeta1MContext": {
-              "type": "boolean",
             },
             "anthropicUseAuthToken": {
               "type": "boolean",
@@ -3156,9 +3129,6 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
           "properties": {
             "apiModelId": {
               "type": "string",
-            },
-            "awsBedrock1MContext": {
-              "type": "boolean",
             },
             "awsBedrockEndpoint": {
               "type": "string",
@@ -3223,9 +3193,6 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
           "properties": {
             "apiModelId": {
               "type": "string",
-            },
-            "vertex1MContext": {
-              "type": "boolean",
             },
             "vertexKeyFile": {
               "type": "string",

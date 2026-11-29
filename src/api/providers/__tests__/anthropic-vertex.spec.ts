@@ -22,11 +22,12 @@ import { AnthropicVertexHandler } from "../anthropic-vertex"
 import { wireCaptureFetch } from "../utils/wire-capture"
 import { defaultAnthropicCreate } from "./provider-test-helpers"
 
-const SONNET_45 = "claude-sonnet-4-5@20250929"
+// A hybrid model without effort levels: budget thinking, no output_config.effort.
+const HAIKU_45 = "claude-haiku-4-5@20251001"
 
 function handlerFor(options: Partial<ApiHandlerOptions> = {}) {
 	return new AnthropicVertexHandler({
-		apiModelId: SONNET_45,
+		apiModelId: HAIKU_45,
 		vertexProjectId: "test-project",
 		vertexRegion: "us-central1",
 		...options,
@@ -93,19 +94,6 @@ describe("getModel", () => {
 		expect(off.maxTokens).toBe(8192)
 		expect(off.reasoningBudget).toBeUndefined()
 	})
-
-	it.each([
-		["claude-sonnet-4@20250514", true, { contextWindow: 1_000_000, inputPrice: 6.0, outputPrice: 22.5 }, true],
-		[SONNET_45, true, { contextWindow: 1_000_000, inputPrice: 6.0, outputPrice: 22.5 }, true],
-		[SONNET_45, false, { contextWindow: 200_000, inputPrice: 3.0, outputPrice: 15.0 }, false],
-		["claude-haiku-4-5@20251001", true, { contextWindow: 200_000 }, false],
-		["claude-sonnet-4-6", true, { contextWindow: 1_000_000, inputPrice: 3.0, outputPrice: 15.0 }, false],
-		["claude-opus-4-8", true, { contextWindow: 1_000_000, inputPrice: 5.0, outputPrice: 25.0 }, false],
-	])("%s with the 1M flag %s: %o, beta %s", (apiModelId, vertex1MContext, info, beta) => {
-		const model = handlerFor({ apiModelId, vertex1MContext }).getModel()
-		expect(model.info).toMatchObject(info)
-		expect(model.betas).toEqual(beta ? ["context-1m-2025-08-07"] : undefined)
-	})
 })
 
 describe("createMessage request", () => {
@@ -113,7 +101,7 @@ describe("createMessage request", () => {
 		const signal = new AbortController().signal
 		const { body, requestOptions } = await requestOf(handlerFor(), { taskId: "t", signal })
 		expect(body).toMatchObject({
-			model: SONNET_45,
+			model: HAIKU_45,
 			max_tokens: 8192,
 			stream: true,
 			system: [{ text: "System", type: "text", cache_control: { type: "ephemeral" } }],
@@ -122,11 +110,6 @@ describe("createMessage request", () => {
 			],
 		})
 		expect(requestOptions).toEqual({ signal })
-	})
-
-	it("sends the 1M beta header when it is on", async () => {
-		const { requestOptions } = await requestOf(handlerFor({ apiModelId: SONNET_45, vertex1MContext: true }))
-		expect(requestOptions.headers).toEqual({ "anthropic-beta": "context-1m-2025-08-07" })
 	})
 
 	it.each([
@@ -205,7 +188,7 @@ describe("completePrompt", () => {
 		const result = await handlerFor().completePromptWithUsage("Test prompt")
 		expect(result).toMatchObject({ text: "Test response", usage: { inputTokens: 10, outputTokens: 5 } })
 		expect(mocks.create).toHaveBeenCalledWith({
-			model: SONNET_45,
+			model: HAIKU_45,
 			max_tokens: 8192,
 			messages: [
 				{

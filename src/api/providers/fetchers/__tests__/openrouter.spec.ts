@@ -27,7 +27,6 @@ describe("OpenRouter API", () => {
 				cacheWritesPrice: 3.75,
 				cacheReadsPrice: 0.3,
 				description: expect.any(String),
-				supportsReasoningBudget: true,
 				supportsReasoningEffort: true,
 				supportedParameters: ["max_tokens", "temperature", "reasoning", "include_reasoning"],
 			})
@@ -149,8 +148,8 @@ describe("OpenRouter API", () => {
 			const mockEndpointsResponse = {
 				data: {
 					data: {
-						id: "anthropic/claude-sonnet-4",
-						name: "Claude Sonnet 4",
+						id: "anthropic/claude-opus-4.1",
+						name: "Claude Opus 4.1",
 						description: "Latest Claude model",
 						architecture: {
 							input_modalities: ["text", "image"],
@@ -159,14 +158,14 @@ describe("OpenRouter API", () => {
 						endpoints: [
 							{
 								provider_name: "Anthropic",
-								name: "Claude Sonnet 4",
+								name: "Claude Opus 4.1",
 								context_length: 200000,
 								max_completion_tokens: 8192,
 								pricing: {
-									prompt: "0.000003",
-									completion: "0.000015",
-									input_cache_write: "0.00000375",
-									input_cache_read: "0.0000003",
+									prompt: "0.000015",
+									completion: "0.000075",
+									input_cache_write: "0.00001875",
+									input_cache_read: "0.0000015",
 								},
 							},
 						],
@@ -176,16 +175,16 @@ describe("OpenRouter API", () => {
 
 			// Mock cached parent model capabilities
 			const mockCachedModels = {
-				"anthropic/claude-sonnet-4": {
+				"anthropic/claude-opus-4.1": {
 					maxTokens: 8192,
 					contextWindow: 200000,
 					supportsImages: true,
 					supportsPromptCache: true,
 					supportsReasoningBudget: true,
-					inputPrice: 3,
-					outputPrice: 15,
-					cacheWritesPrice: 3.75,
-					cacheReadsPrice: 0.3,
+					inputPrice: 15,
+					outputPrice: 75,
+					cacheWritesPrice: 18.75,
+					cacheReadsPrice: 1.5,
 					supportsReasoningEffort: true,
 					// Tool support is handled via metadata/tools at request time.
 					supportedParameters: ["max_tokens", "temperature", "reasoning"],
@@ -195,10 +194,10 @@ describe("OpenRouter API", () => {
 			const axios = await import("axios")
 			const getSpy = vi.spyOn(axios.default, "get").mockResolvedValue(mockEndpointsResponse)
 
-			const endpoints = await getOpenRouterModelEndpoints("anthropic/claude-sonnet-4")
+			const endpoints = await getOpenRouterModelEndpoints("anthropic/claude-opus-4.1")
 
 			// Simulate what modelEndpointCache does - copy capabilities from parent
-			const parentModel = mockCachedModels["anthropic/claude-sonnet-4"]
+			const parentModel = mockCachedModels["anthropic/claude-opus-4.1"]
 			if (parentModel) {
 				for (const key of Object.keys(endpoints)) {
 					endpoints[key].supportsReasoningEffort = parentModel.supportsReasoningEffort
@@ -211,10 +210,10 @@ describe("OpenRouter API", () => {
 				contextWindow: 200000,
 				supportsImages: true,
 				supportsPromptCache: true,
-				inputPrice: 3,
-				outputPrice: 15,
-				cacheWritesPrice: 3.75,
-				cacheReadsPrice: 0.3,
+				inputPrice: 15,
+				outputPrice: 75,
+				cacheWritesPrice: 18.75,
+				cacheReadsPrice: 1.5,
 				description: undefined,
 				supportsReasoningBudget: true,
 				supportsReasoningEffort: true,
@@ -279,6 +278,8 @@ describe("OpenRouter API", () => {
 		})
 
 		it.each([
+			"anthropic/claude-opus-4.7",
+			"anthropic/claude-opus-4.8",
 			"anthropic/claude-sonnet-5.5",
 			"anthropic/claude-sonnet-5",
 			"anthropic/claude-opus-5",
@@ -286,6 +287,10 @@ describe("OpenRouter API", () => {
 			"anthropic/claude-fable-5.2",
 			"anthropic/claude-fable-5.1",
 			"anthropic/claude-haiku-5.5",
+			"~anthropic/claude-opus-latest",
+			"~anthropic/claude-sonnet-latest",
+			"~anthropic/claude-fable-latest",
+			"~anthropic/claude-haiku-latest",
 		])("applies the adaptive-thinking configuration to %s", (id) => {
 			const result = parseOpenRouterModel({
 				id,
@@ -308,8 +313,8 @@ describe("OpenRouter API", () => {
 			expect(result.supportsReasoningBinary).toBe(true)
 		})
 
-		it.each(["openai/gpt-6-astra", "openai/gpt-6-astra-pro"])("requires a reasoning effort for %s", (id) => {
-			const result = parseOpenRouterModel({
+		const gpt6 = (id: string) =>
+			parseOpenRouterModel({
 				id,
 				model: {
 					name: id,
@@ -324,10 +329,24 @@ describe("OpenRouter API", () => {
 				supportedParameters: ["reasoning", "include_reasoning", "tools"],
 			})
 
-			expect(result.supportsReasoningEffort).toEqual(["low", "medium", "high", "xhigh", "max"])
-			expect(result.requiredReasoningEffort).toBe(true)
-			expect(result.reasoningEffort).toBe("medium")
-			expect(result.supportsTemperature).toBe(false)
+		it.each(["openai/gpt-6-astra", "openai/gpt-6-astra-pro", "openai/gpt-6.2-sol", "openai/gpt-6.1-sol"])(
+			"requires a reasoning effort for %s",
+			(id) => {
+				const result = gpt6(id)
+
+				expect(result.supportsReasoningEffort).toEqual(["low", "medium", "high", "xhigh", "max"])
+				expect(result.requiredReasoningEffort).toBe(true)
+				expect(result.reasoningEffort).toBe("medium")
+				expect(result.supportsTemperature).toBe(false)
+			},
+		)
+
+		// GPT-6 Sol accepts the `none` effort, so it keeps the effort OpenRouter's parameters give it.
+		it("does not require a reasoning effort for openai/gpt-6-sol", () => {
+			const result = gpt6("openai/gpt-6-sol")
+
+			expect(result.supportsReasoningEffort).toBe(true)
+			expect(result.requiredReasoningEffort).toBeUndefined()
 		})
 
 		it("sets horizon-alpha model to 32k max tokens", () => {

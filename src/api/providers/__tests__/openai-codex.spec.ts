@@ -10,75 +10,29 @@ vitest.mock("@tumble-code/telemetry", () => ({
 }))
 
 describe("OpenAiCodexHandler.getModel", () => {
-	it.each(["gpt-6.1-terra", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])(
-		"should expose a 200k subscription model: %s",
-		(apiModelId) => {
-			const handler = new OpenAiCodexHandler({ apiModelId })
-			const model = handler.getModel()
-
-			expect(model.id).toBe(apiModelId)
-			expect(model.info).toMatchObject({
-				contextWindow: 200_000,
-				// Response reservation only (the Codex backend rejects max_output_tokens);
-				// kept at 20% of the window so auto-condense doesn't fire early.
-				maxTokens: 40_000,
-				supportsImages: true,
-				supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-				reasoningEffort: "medium",
-			})
-		},
-	)
-
-	it("should keep reasoning required for GPT-6 Astra", () => {
-		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-6-astra" })
+	// Windows from the Codex model catalog; the response reserve stays at 20% of the window
+	// (the Codex backend rejects max_output_tokens) so auto-condense doesn't fire early.
+	it.each([
+		["gpt-6.2-sol", 500_000, 100_000],
+		["gpt-6.1-sol", 500_000, 100_000],
+		["gpt-6.1-terra", 500_000, 100_000],
+		["gpt-6.2-astra", 272_000, 54_400],
+		["gpt-6-astra", 272_000, 54_400],
+		["gpt-6-sol", 272_000, 54_400],
+		["gpt-6-luna", 272_000, 54_400],
+		["gpt-5.6-sol", 272_000, 54_400],
+		["gpt-5.6-terra", 272_000, 54_400],
+		["gpt-5.6-luna", 272_000, 54_400],
+	])("runs %s on a %i subscription window with reasoning required", (apiModelId, contextWindow, maxTokens) => {
+		const handler = new OpenAiCodexHandler({ apiModelId })
 		const model = handler.getModel()
 
-		expect(model.id).toBe("gpt-6-astra")
-		// Astra rejects `none` with HTTP 400, so reasoning cannot be switched off.
-		expect(model.info.supportsReasoningEffort).toEqual(["low", "medium", "high", "xhigh", "max"])
-		expect(model.info.requiredReasoningEffort).toBe(true)
-		expect(model.info.contextWindow).toBe(200_000)
-	})
-
-	it("should expose current GPT-6.1 Sol capabilities on the 500k subscription window", () => {
-		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-6.1-sol" })
-		const model = handler.getModel()
-
-		expect(model.id).toBe("gpt-6.1-sol")
+		expect(model.id).toBe(apiModelId)
 		expect(model.info).toMatchObject({
-			// Codex runs Sol on a 500k window, not the usual 200k.
-			contextWindow: 500_000,
-			maxTokens: 100_000,
+			contextWindow,
+			maxTokens,
 			supportsImages: true,
-			supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-			reasoningEffort: "medium",
-		})
-	})
-
-	it("should keep reasoning required on GPT-6.2 and run Sol on the 500k window", () => {
-		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-6.2-sol" })
-		const model = handler.getModel()
-
-		expect(model.id).toBe("gpt-6.2-sol")
-		expect(model.info).toMatchObject({
-			contextWindow: 500_000,
-			maxTokens: 100_000,
-			supportsImages: true,
-			supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-			requiredReasoningEffort: true,
-			reasoningEffort: "medium",
-		})
-	})
-
-	it("should run GPT-6.2 Astra on the 272k window with reasoning required", () => {
-		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-6.2-astra" })
-		const model = handler.getModel()
-
-		expect(model.id).toBe("gpt-6.2-astra")
-		expect(model.info).toMatchObject({
-			contextWindow: 272_000,
-			maxTokens: 54_400,
-			supportsImages: true,
+			// Codex offers no `none` level.
 			supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 			requiredReasoningEffort: true,
 			reasoningEffort: "medium",
@@ -92,6 +46,7 @@ describe("OpenAiCodexHandler.getModel", () => {
 			"gpt-6.1-sol",
 			"gpt-6.1-terra",
 			"gpt-6-astra",
+			"gpt-6-sol",
 			"gpt-6-luna",
 			"gpt-5.6-sol",
 			"gpt-5.6-terra",

@@ -85,12 +85,12 @@ describe("provider profile envelope", () => {
 // read as it would be saved today, not reject the envelope. "Enable R1 model parameters"
 // (openAiR1FormatEnabled) carries over to openAiPreserveReasoning; the Azure keys are just dropped.
 describe("removed provider settings keys", () => {
-	const envelopeWith = (config: Record<string, unknown>) => ({
+	const envelopeWith = (config: Record<string, unknown>, providerId = "openai") => ({
 		schemaVersion: PROVIDER_PROFILES_SCHEMA_VERSION,
 		data: {
 			currentApiConfigName: "local",
 			apiConfigs: {
-				local: { id: "local-id", provider: { providerId: "openai", config } },
+				local: { id: "local-id", provider: { providerId, config } },
 				other: { id: "other-id", provider: { providerId: "anthropic", config: {} } },
 			},
 		},
@@ -112,6 +112,22 @@ describe("removed provider settings keys", () => {
 			provider: { providerId: "openai", config: { openAiModelId: "glm-5.3-flash", ...expected } },
 		})
 		expect(apiConfigs.other).toBeDefined()
+	})
+
+	// The Anthropic, Vertex and Bedrock 1M context beta checkboxes are gone: no model in those tables takes the beta.
+	it.each([
+		["anthropic", "anthropicBeta1MContext"],
+		["vertex", "vertex1MContext"],
+		["bedrock", "awsBedrock1MContext"],
+	])("reads a stored %s config without the 1M context beta flag %s", (providerId, removedKey) => {
+		const config = { apiModelId: "claude-opus-5-5", [removedKey]: true }
+
+		const { apiConfigs } = parseProviderProfilesEnvelope(envelopeWith(config, providerId)).data
+
+		expect(apiConfigs.local).toEqual({
+			id: "local-id",
+			provider: { providerId, config: { apiModelId: "claude-opus-5-5" } },
+		})
 	})
 
 	it("carries the old key over when flat settings are saved (settings view, cloud sync)", () => {

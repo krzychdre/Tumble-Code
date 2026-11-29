@@ -1,6 +1,6 @@
 import type { ModelInfo } from "../model.js"
 
-import { claudeModels, oneMillionContextIds, withoutFields } from "./claude.js"
+import { claudeModels, withoutFields } from "./claude.js"
 
 // https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html
 
@@ -9,39 +9,51 @@ export type BedrockModelId = keyof typeof bedrockModels
 export const bedrockDefaultModelId: BedrockModelId = "anthropic.claude-opus-5-5"
 
 // Info stand-in for a model id or custom ARN that is not in the table, before the handler's guess from
-// the model family. It is kept on Claude Sonnet 4.5 when the default moved to Opus 5: Opus 5 info would
-// drop temperature and add effort support for models (Mistral, imported models) that may not accept them.
-export const bedrockUnknownModelStandInId: BedrockModelId = "anthropic.claude-sonnet-4-5-20250929-v1:0"
+// the model family. It is a Claude model without effort levels that keeps temperature: the info of a
+// newer Claude would drop temperature and add effort support for models (Mistral, imported models) that
+// may not accept them.
+export const bedrockUnknownModelStandInId: BedrockModelId = "anthropic.claude-haiku-4-5-20251001-v1:0"
 
 // Priced stand-in for a prompt router until the router reports the model it invoked.
-export const bedrockDefaultPromptRouterModelId: BedrockModelId = "anthropic.claude-sonnet-4-5-20250929-v1:0"
+export const bedrockDefaultPromptRouterModelId: BedrockModelId = "anthropic.claude-sonnet-4-6"
 
-// Bedrock prompt caching for Claude: cache points need at least this many tokens before them.
-const BEDROCK_CLAUDE_CACHE_POINTS = {
-	minTokensPerCachePoint: 1024,
+// Bedrock prompt caching for Claude. The minimum prompt length before a cache point differs per model:
+// https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html
+function claudeCachePoints(minTokensPerCachePoint: number) {
+	return {
+		minTokensPerCachePoint,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+	} satisfies Partial<ModelInfo>
+}
+
+// Amazon Nova prompt caching: 1K tokens per cache point, cache writes are not billed.
+const NOVA_CACHE_POINTS = {
+	minTokensPerCachePoint: 1000,
 	maxCachePoints: 4,
-	cachableFields: ["system", "messages", "tools"],
+	cachableFields: ["system", "messages"],
 } satisfies Partial<ModelInfo>
 
-// March, 12 2025 - updated prices to match US-West-2 list price shown at
-// https://aws.amazon.com/bedrock/pricing.
-// Non-Anthropic entries checked on 2026-11-18 against the AWS Price List API (offer AmazonBedrock,
-// us-east-1 on-demand) and the model cards at docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html.
+// Checked on 2026-11-29 against the model cards (docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html),
+// the model lifecycle pages and the AWS Price List API (offers AmazonBedrock and AmazonBedrockFoundationModels,
+// us-east-1, Standard tier). Claude, GPT and Grok prices are the Global cross-Region rates; Bedrock bills
+// in-Region and geo cross-Region requests for them 10% higher.
 export const bedrockModels = {
-	"anthropic.claude-sonnet-4-5-20250929-v1:0": { ...claudeModels["sonnet-4-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-sonnet-4-6": { ...claudeModels["sonnet-4-6"], ...BEDROCK_CLAUDE_CACHE_POINTS },
+	"anthropic.claude-sonnet-4-6": {
+		...claudeModels["sonnet-4-6"],
+		...claudeCachePoints(1024),
+		maxTokens: 64_000, // Bedrock model card: 64K max output.
+	},
 	"amazon.nova-pro-v1:0": {
-		maxTokens: 5000,
+		maxTokens: 10_000,
 		contextWindow: 300_000,
 		supportsImages: true,
 		supportsPromptCache: true,
 		inputPrice: 0.8,
 		outputPrice: 3.2,
-		cacheWritesPrice: 0, // Nova cache writes are not billed
-		cacheReadsPrice: 0.2, // per million tokens
-		minTokensPerCachePoint: 1000,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages"],
+		cacheWritesPrice: 0,
+		cacheReadsPrice: 0.2,
+		...NOVA_CACHE_POINTS,
 	},
 	"amazon.nova-pro-latency-optimized-v1:0": {
 		maxTokens: 5000,
@@ -50,22 +62,18 @@ export const bedrockModels = {
 		supportsPromptCache: false,
 		inputPrice: 1.0,
 		outputPrice: 4.0,
-		cacheWritesPrice: 1.0, // per million tokens
-		cacheReadsPrice: 0.25, // per million tokens
 		description: "Amazon Nova Pro with latency optimized inference",
 	},
 	"amazon.nova-lite-v1:0": {
-		maxTokens: 5000,
+		maxTokens: 10_000,
 		contextWindow: 300_000,
 		supportsImages: true,
 		supportsPromptCache: true,
 		inputPrice: 0.06,
 		outputPrice: 0.24,
-		cacheWritesPrice: 0, // Nova cache writes are not billed
-		cacheReadsPrice: 0.015, // per million tokens
-		minTokensPerCachePoint: 1000,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages"],
+		cacheWritesPrice: 0,
+		cacheReadsPrice: 0.015,
+		...NOVA_CACHE_POINTS,
 	},
 	"amazon.nova-2-lite-v1:0": {
 		maxTokens: 65_535,
@@ -75,48 +83,101 @@ export const bedrockModels = {
 		inputPrice: 0.33,
 		outputPrice: 2.75,
 		cacheWritesPrice: 0,
-		cacheReadsPrice: 0.0825, // 75% less than input price
-		minTokensPerCachePoint: 1000,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages"],
+		cacheReadsPrice: 0.0825,
+		...NOVA_CACHE_POINTS,
 		description: "Amazon Nova 2 Lite - Comparable to Claude Haiku 4.5",
 	},
 	"amazon.nova-micro-v1:0": {
-		maxTokens: 5000,
+		maxTokens: 10_000,
 		contextWindow: 128_000,
 		supportsImages: false,
 		supportsPromptCache: true,
 		inputPrice: 0.035,
 		outputPrice: 0.14,
-		cacheWritesPrice: 0, // Nova cache writes are not billed
-		cacheReadsPrice: 0.00875, // per million tokens
-		minTokensPerCachePoint: 1000,
-		maxCachePoints: 4,
-		cachableFields: ["system", "messages"],
+		cacheWritesPrice: 0,
+		cacheReadsPrice: 0.00875,
+		...NOVA_CACHE_POINTS,
 	},
-	"anthropic.claude-sonnet-4-20250514-v1:0": { ...claudeModels["sonnet-4"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-opus-4-6-v1": { ...claudeModels["opus-4-6"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-opus-4-7": { ...claudeModels["opus-4-7"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-opus-4-8": { ...claudeModels["opus-4-8"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-opus-5-5": { ...claudeModels["opus-5-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-opus-5": { ...claudeModels["opus-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-sonnet-5-5": { ...claudeModels["sonnet-5-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-sonnet-5": { ...claudeModels["sonnet-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-fable-5-2": { ...claudeModels["fable-5-2"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-fable-5-1": { ...claudeModels["fable-5-1"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-fable-5": { ...claudeModels["fable-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	// The Mythos family is available only to organizations verified through
-	// Anthropic's verification programs (bedrock-runtime only).
-	"anthropic.claude-mythos-5-2": { ...claudeModels["mythos-5-2"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-mythos-5-1": { ...claudeModels["mythos-5-1"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-mythos-5": { ...claudeModels["mythos-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-opus-4-5-20251101-v1:0": { ...claudeModels["opus-4-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-opus-4-20250514-v1:0": { ...claudeModels["opus-4"], ...BEDROCK_CLAUDE_CACHE_POINTS },
-	"anthropic.claude-haiku-5-5": { ...claudeModels["haiku-5-5"], ...BEDROCK_CLAUDE_CACHE_POINTS },
+	"anthropic.claude-opus-4-6-v1": { ...claudeModels["opus-4-6"], ...claudeCachePoints(4096) },
+	"anthropic.claude-opus-4-7": { ...claudeModels["opus-4-7"], ...claudeCachePoints(4096) },
+	"anthropic.claude-opus-4-8": { ...claudeModels["opus-4-8"], ...claudeCachePoints(1024) },
+	"anthropic.claude-opus-5-5": { ...claudeModels["opus-5-5"], ...claudeCachePoints(512) },
+	"anthropic.claude-opus-5": { ...claudeModels["opus-5"], ...claudeCachePoints(512) },
+	"anthropic.claude-sonnet-5-5": { ...claudeModels["sonnet-5-5"], ...claudeCachePoints(512) },
+	"anthropic.claude-sonnet-5": { ...claudeModels["sonnet-5"], ...claudeCachePoints(1024) },
+	"anthropic.claude-fable-5-2": { ...claudeModels["fable-5-2"], ...claudeCachePoints(512) },
+	"anthropic.claude-fable-5-1": { ...claudeModels["fable-5-1"], ...claudeCachePoints(512) },
+	"anthropic.claude-fable-5": { ...claudeModels["fable-5"], ...claudeCachePoints(512) },
+	// The Mythos family is available only to organizations verified through Anthropic's verification
+	// programs. Mythos 5 itself is served on bedrock-mantle only, which this handler does not call.
+	"anthropic.claude-mythos-5-2": { ...claudeModels["mythos-5-2"], ...claudeCachePoints(512) },
+	"anthropic.claude-mythos-5-1": { ...claudeModels["mythos-5-1"], ...claudeCachePoints(512) },
+	"anthropic.claude-opus-4-5-20251101-v1:0": {
+		...claudeModels["opus-4-5"],
+		...claudeCachePoints(4096),
+		description: "Claude Opus 4.5. Legacy: EOL on 2027-05-23; use Claude Opus 5.5 instead.",
+		deprecated: true,
+	},
+	"anthropic.claude-opus-4-20250514-v1:0": { ...claudeModels["opus-4"], ...claudeCachePoints(1024) },
+	"anthropic.claude-haiku-5-5": { ...claudeModels["haiku-5-5"], ...claudeCachePoints(512) },
 	"anthropic.claude-haiku-4-5-20251001-v1:0": {
 		...withoutFields(claudeModels["haiku-4-5"], "description"),
-		...BEDROCK_CLAUDE_CACHE_POINTS,
-		minTokensPerCachePoint: 2048,
+		...claudeCachePoints(4096),
+	},
+	"openai.gpt-6.2-sol": {
+		maxTokens: 128_000,
+		contextWindow: 1_050_000,
+		// Converse rejects images inside tool results; the message converter already replaces them with text.
+		supportsImages: true,
+		// Converse caches implicitly and rejects cache points, so the handler sends none; the cache prices
+		// bill the cache tokens the usage reports.
+		supportsPromptCache: false,
+		supportsTemperature: false,
+		inputPrice: 2.0,
+		outputPrice: 10.0,
+		cacheWritesPrice: 2.5,
+		cacheReadsPrice: 0.1,
+		// Above 272K input tokens the whole request bills at 2x input and cache, 1.5x output.
+		longContextPricing: {
+			thresholdTokens: 272_000,
+			inputPriceMultiplier: 2,
+			outputPriceMultiplier: 1.5,
+			cacheWritesPriceMultiplier: 2,
+			cacheReadsPriceMultiplier: 2,
+		},
+		description: "GPT-6.2 Sol - OpenAI's fast, versatile model for everyday work. Cross-region inference only.",
+	},
+	"openai.gpt-6.2-astra": {
+		maxTokens: 128_000,
+		contextWindow: 1_050_000,
+		supportsImages: true,
+		supportsPromptCache: false,
+		supportsTemperature: false,
+		inputPrice: 8.0,
+		outputPrice: 40.0,
+		cacheWritesPrice: 10.0,
+		cacheReadsPrice: 0.4,
+		longContextPricing: {
+			thresholdTokens: 272_000,
+			inputPriceMultiplier: 2,
+			outputPriceMultiplier: 1.5,
+			cacheWritesPriceMultiplier: 2,
+			cacheReadsPriceMultiplier: 2,
+		},
+		description:
+			"GPT-6.2 Astra - OpenAI's most capable model for the hardest projects. Cross-region inference only.",
+	},
+	"xai.grok-4.7": {
+		// Input and output share the 524,288-token window; this is the request cap of the xAI table.
+		maxTokens: 65_536,
+		contextWindow: 524_288,
+		supportsImages: true,
+		// Implicit caching only, like GPT-6.2 (no cache points; AWS publishes no cache write price).
+		supportsPromptCache: false,
+		inputPrice: 2.0,
+		outputPrice: 6.0,
+		cacheReadsPrice: 0.5,
+		description: "Grok 4.7 - xAI's frontier model for coding and agentic work. Cross-region inference only.",
 	},
 	"deepseek.r1-v1:0": {
 		maxTokens: 8192,
@@ -154,6 +215,24 @@ export const bedrockModels = {
 		inputPrice: 0.15,
 		outputPrice: 0.6,
 		description: "GPT-OSS 120B - Production-ready, general-purpose, high-reasoning model",
+	},
+	"mistral.mistral-large-3-675b-instruct": {
+		maxTokens: 32_768,
+		contextWindow: 262_144,
+		supportsImages: true,
+		supportsPromptCache: false,
+		inputPrice: 0.5,
+		outputPrice: 1.5,
+		description: "Mistral Large 3 (675B) - Mistral AI's flagship multimodal model",
+	},
+	"nvidia.nemotron-super-3-120b": {
+		maxTokens: 32_768,
+		contextWindow: 262_144,
+		supportsImages: false,
+		supportsPromptCache: false,
+		inputPrice: 0.15,
+		outputPrice: 0.65,
+		description: "NVIDIA Nemotron 3 Super 120B - NVIDIA's reasoning model for agentic work",
 	},
 	"meta.llama3-3-70b-instruct-v1:0": {
 		maxTokens: 4096,
@@ -265,6 +344,15 @@ export const bedrockModels = {
 		outputPrice: 1.2,
 		description: "MiniMax M2.5 - Agent-native model that reasons efficiently",
 	},
+	"qwen.qwen3-235b-a22b-2507-v1:0": {
+		maxTokens: 8192,
+		contextWindow: 262_144,
+		supportsImages: false,
+		supportsPromptCache: false,
+		inputPrice: 0.22,
+		outputPrice: 0.88,
+		description: "Qwen3 235B A22B 2507 - Qwen's general-purpose MoE model (22B active parameters)",
+	},
 	"qwen.qwen3-next-80b-a3b": {
 		maxTokens: 8192,
 		contextWindow: 262_144,
@@ -354,27 +442,8 @@ export const BEDROCK_REGIONS = [
 	{ value: "us-gov-west-1", label: "us-gov-west-1" },
 ].sort((a, b) => a.value.localeCompare(b.value))
 
-// Models the 1M context beta (header 'context-1m-2025-08-07') can be enabled for: the entries that price its
-// tier, as for Anthropic and Vertex. Claude 4.6 and later serve 1M natively and are not listed.
-export const BEDROCK_1M_CONTEXT_MODEL_IDS: readonly string[] = oneMillionContextIds(bedrockModels)
-
-// Amazon Bedrock models that support Global Inference profiles
-// As of Nov 2025, AWS supports Global Inference for:
-// - Claude Sonnet 4
-// - Claude Sonnet 4.5
-// - Claude Sonnet 4.6
-// - Claude Haiku 4.5
-// - Claude Opus 4.5
-// - Claude Opus 4.6
-// - Claude Opus 4.7
-// - Claude Sonnet 5 and 5.5
-// - Claude Opus 5 and 5.5
-// - Claude Fable 5, 5.1 and 5.2 (cross-region inference only, can only be used through an inference profile)
-// - Claude Mythos 5, 5.1 and 5.2 (cross-region inference only, verification required)
-// - Claude Haiku 5.5
+// Models with a global cross-Region inference profile ("global." prefix), per their model cards.
 export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
-	"anthropic.claude-sonnet-4-20250514-v1:0",
-	"anthropic.claude-sonnet-4-5-20250929-v1:0",
 	"anthropic.claude-sonnet-4-6",
 	"anthropic.claude-haiku-4-5-20251001-v1:0",
 	"anthropic.claude-opus-4-5-20251101-v1:0",
@@ -390,31 +459,33 @@ export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
 	"anthropic.claude-fable-5",
 	"anthropic.claude-mythos-5-2",
 	"anthropic.claude-mythos-5-1",
-	"anthropic.claude-mythos-5",
 	"anthropic.claude-haiku-5-5",
+	"amazon.nova-2-lite-v1:0",
+	"openai.gpt-6.2-sol",
+	"openai.gpt-6.2-astra",
+	"xai.grok-4.7",
 ] as const
 
 // Amazon Bedrock Service Tier types
 export type BedrockServiceTier = "STANDARD" | "FLEX" | "PRIORITY"
 
-// Models that support service tiers based on AWS documentation
+// Models whose card lists the Priority and Flex tiers and whose prices the price list carries.
 // https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html
+// Grok 4.7 is left out: it serves those tiers on other APIs, but Converse accepts Standard only.
 export const BEDROCK_SERVICE_TIER_MODEL_IDS = [
-	// Amazon Nova models
-	"amazon.nova-lite-v1:0",
 	"amazon.nova-2-lite-v1:0",
 	"amazon.nova-pro-v1:0",
-	"amazon.nova-pro-latency-optimized-v1:0",
-	// DeepSeek models
 	"deepseek.v3.2",
-	// Qwen models
 	"qwen.qwen3-next-80b-a3b",
 	"qwen.qwen3-coder-480b-a35b-v1:0",
-	// OpenAI GPT-OSS models
+	"qwen.qwen3-235b-a22b-2507-v1:0",
 	"openai.gpt-oss-20b-1:0",
 	"openai.gpt-oss-120b-1:0",
-	// MiniMax models
+	"minimax.minimax-m2",
 	"minimax.minimax-m2.5",
+	"moonshot.kimi-k2-thinking",
+	"mistral.mistral-large-3-675b-instruct",
+	"nvidia.nemotron-super-3-120b",
 ] as const
 
 // Service tier pricing multipliers

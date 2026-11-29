@@ -4,18 +4,6 @@ import type { ModelInfo } from "../model.js"
 // https://platform.claude.com/docs/en/about-claude/pricing
 
 /**
- * Prices with the 1M context beta (header 'context-1m-2025-08-07'), above 200K tokens of context.
- * A table entry that carries one of these tiers is a model the beta can be enabled for.
- */
-const SONNET_4_1M_CONTEXT_TIER = {
-	contextWindow: 1_000_000, // 1M tokens with beta flag
-	inputPrice: 6.0, // $6 per million input tokens (>200K context)
-	outputPrice: 22.5, // $22.50 per million output tokens (>200K context)
-	cacheWritesPrice: 7.5, // $7.50 per million tokens (>200K context)
-	cacheReadsPrice: 0.6, // $0.60 per million tokens (>200K context)
-} as const
-
-/**
  * One record per Claude model as the direct Anthropic API serves it: limits, capabilities and
  * Anthropic's prices. The Anthropic, Vertex and Bedrock tables spread these records and add or
  * replace their platform fields, so a price or limit change is made once here.
@@ -116,30 +104,6 @@ export const claudeModels = {
 		supportsReasoningBudget: true,
 		supportsReasoningEffort: ["low", "medium", "high", "max"],
 		reasoningEffort: "high",
-	},
-	"sonnet-4-5": {
-		maxTokens: 64_000, // Overridden to 8k if `enableReasoningEffort` is false.
-		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 3.0, // $3 per million input tokens (≤200K context)
-		outputPrice: 15.0, // $15 per million output tokens (≤200K context)
-		cacheWritesPrice: 3.75, // $3.75 per million tokens
-		cacheReadsPrice: 0.3, // $0.30 per million tokens
-		supportsReasoningBudget: true,
-		tiers: [SONNET_4_1M_CONTEXT_TIER],
-	},
-	"sonnet-4": {
-		maxTokens: 64_000, // Overridden to 8k if `enableReasoningEffort` is false.
-		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 3.0, // $3 per million input tokens (≤200K context)
-		outputPrice: 15.0, // $15 per million output tokens (≤200K context)
-		cacheWritesPrice: 3.75, // $3.75 per million tokens
-		cacheReadsPrice: 0.3, // $0.30 per million tokens
-		supportsReasoningBudget: true,
-		tiers: [SONNET_4_1M_CONTEXT_TIER],
 	},
 	"opus-4-6": {
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
@@ -385,11 +349,4 @@ export function withoutFields<T extends object, K extends keyof T>(info: T, ...f
 		delete copy[field]
 	}
 	return copy
-}
-
-/** The ids of a table's entries that price the 1M context beta, in table order. */
-export function oneMillionContextIds<T extends Record<string, ModelInfo>>(table: T): (keyof T & string)[] {
-	return Object.entries(table)
-		.filter(([, info]) => info.tiers?.some((tier) => tier.contextWindow === 1_000_000 && !tier.name))
-		.map(([id]) => id)
 }

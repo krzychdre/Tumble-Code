@@ -82,14 +82,14 @@ const handlers = {
 	openAiNative: () => new OpenAiNativeHandler({ openAiNativeApiKey: "k", apiModelId: "gpt-5.4" }),
 	openAiCodex: () => new OpenAiCodexHandler({ apiModelId: "gpt-6.1-sol" }),
 	xai: () => new XAIHandler({ xaiApiKey: "k", apiModelId: "grok-4.6" }),
-	anthropic: () => new AnthropicHandler({ apiKey: "k", apiModelId: "claude-sonnet-4-5" }),
+	anthropic: () => new AnthropicHandler({ apiKey: "k", apiModelId: "claude-sonnet-4-6" }),
 	openAiCompatible: () => new OpenAiHandler({ openAiApiKey: "k", openAiModelId: "some-model" }),
 	bedrock: () =>
 		new AwsBedrockHandler({
 			awsAccessKey: "k",
 			awsSecretKey: "s",
 			awsRegion: "us-east-1",
-			apiModelId: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+			apiModelId: "anthropic.claude-sonnet-4-6",
 		}),
 }
 

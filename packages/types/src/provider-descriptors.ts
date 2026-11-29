@@ -1,7 +1,6 @@
 import type { ServiceTier } from "./model.js"
 import type { ModelSourceOptions } from "./model-source.js"
 import { zaiApiLineSchema } from "./provider-config/configs.js"
-import { ANTHROPIC_1M_CONTEXT_MODEL_IDS } from "./providers/anthropic.js"
 import { getProviderModelDefinition } from "./provider-models.js"
 import type { ActiveProviderDefinition } from "./provider-registry.js"
 import type { ModelIdKey, ProviderSettings } from "./provider-settings.js"
@@ -460,13 +459,6 @@ export const PROVIDER_DESCRIPTORS = {
 							labelKey: "settings:providers.anthropicUseAuthToken",
 						},
 					],
-				},
-				{
-					kind: "checkbox",
-					key: "anthropicBeta1MContext",
-					labelKey: "settings:providers.anthropic1MContextBetaLabel",
-					descriptionKey: "settings:providers.anthropic1MContextBetaDescription",
-					visibleWhen: { modelIdIn: ANTHROPIC_1M_CONTEXT_MODEL_IDS },
 				},
 			],
 		},

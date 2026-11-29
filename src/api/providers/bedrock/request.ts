@@ -20,7 +20,6 @@ import {
 	type ProviderSettings,
 	type BedrockModelId,
 	type BedrockServiceTier,
-	BEDROCK_1M_CONTEXT_MODEL_IDS,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
 } from "@tumble-code/types"
 
@@ -38,7 +37,7 @@ export interface BedrockInferenceConfig {
 	temperature?: number
 }
 
-// Thinking configuration, 1M context beta and other model-specific parameters
+// Thinking configuration, Anthropic betas and other model-specific parameters
 export interface BedrockAdditionalModelFields {
 	thinking?:
 		| {
@@ -189,8 +188,10 @@ export function buildInferenceConfig(
 	return {
 		maxTokens: model.maxTokens || (model.info.maxTokens as number),
 		// Claude 4.7+ (including 4.8) removed sampling parameters entirely:
-		// sending temperature causes a 400 error.
-		...(options.isAdaptiveThinkingModel ? {} : { temperature: model.temperature ?? fallbackTemperature }),
+		// sending temperature causes a 400 error. GPT-6 models reject it too.
+		...(options.isAdaptiveThinkingModel || model.info.supportsTemperature === false
+			? {}
+			: { temperature: model.temperature ?? fallbackTemperature }),
 	}
 }
 
@@ -249,13 +250,8 @@ export function buildThinkingFields(options: {
 }
 
 /** anthropic_beta values for the model (base id, without cross-region prefix). */
-export function buildAnthropicBetas(baseModelId: string, awsBedrock1MContext: boolean | undefined): string[] {
+export function buildAnthropicBetas(baseModelId: string): string[] {
 	const betas: string[] = []
-
-	// 1M context for supported Claude 4 models
-	if ((BEDROCK_1M_CONTEXT_MODEL_IDS as readonly string[]).includes(baseModelId) && awsBedrock1MContext) {
-		betas.push("context-1m-2025-08-07")
-	}
 
 	// Fine-grained tool streaming enables proper tool use streaming for Anthropic models on Bedrock
 	if (baseModelId.includes("claude")) {
@@ -360,7 +356,7 @@ export function buildConverseStreamPayload(options: {
 		})
 	}
 
-	const anthropicBetas = buildAnthropicBetas(baseModelId, settings.awsBedrock1MContext)
+	const anthropicBetas = buildAnthropicBetas(baseModelId)
 	if (anthropicBetas.length > 0) {
 		if (!additionalModelRequestFields) {
 			additionalModelRequestFields = {} as BedrockAdditionalModelFields

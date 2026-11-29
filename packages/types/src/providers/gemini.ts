@@ -5,6 +5,52 @@ export type GeminiModelId = keyof typeof geminiModels
 
 export const geminiDefaultModelId: GeminiModelId = "gemini-4-carbon"
 
+// The 3.8 and 3.6 Flash launch prices ($0.75 / $3.75, cache $0.075) run through
+// 2026-12-31; the standard $1.50 / $7.50 (cache $0.15) is recorded here.
+const gemini38FlashInfo = {
+	maxTokens: 65_536,
+	contextWindow: 1_048_576,
+	supportsImages: true,
+	supportsPromptCache: true,
+	supportsReasoningEffort: ["low", "medium", "high"],
+	reasoningEffort: "medium",
+	inputPrice: 1.5,
+	outputPrice: 7.5,
+	cacheReadsPrice: 0.15,
+	supportsReasoningBudget: false,
+	description:
+		"Google's Gemini 3.8 Flash model. Launch pricing of $0.75 / $3.75 runs through 2026-12-31; the listed prices are the standard rates.",
+} as const satisfies ModelInfo
+
+const gemini36FlashInfo = {
+	maxTokens: 65_536,
+	contextWindow: 1_048_576,
+	supportsImages: true,
+	supportsPromptCache: true,
+	supportsReasoningEffort: ["minimal", "low", "medium", "high"],
+	reasoningEffort: "medium",
+	inputPrice: 1.5,
+	outputPrice: 7.5,
+	cacheReadsPrice: 0.15,
+	supportsReasoningBudget: false,
+	description:
+		"Gemini 3.6 Flash. Launch pricing of $0.75 / $3.75 runs through 2026-12-31; the listed prices are the standard rates.",
+} as const satisfies ModelInfo
+
+const gemini35FlashLiteInfo = {
+	maxTokens: 65_536,
+	contextWindow: 1_048_576,
+	supportsImages: true,
+	supportsPromptCache: true,
+	supportsReasoningEffort: ["minimal", "low", "medium", "high"],
+	reasoningEffort: "medium",
+	inputPrice: 0.3,
+	outputPrice: 2.5,
+	cacheReadsPrice: 0.03,
+	supportsReasoningBudget: false,
+	description: "Gemini 3.5 Flash-Lite, a cost-efficient model in the stable Gemini 3 line.",
+} as const satisfies ModelInfo
+
 export const geminiModels = {
 	// Gemini context caching bills cache storage per 1M tokens per hour and has no
 	// per-token cache write price, so the entries carry no cacheWritesPrice.
@@ -25,6 +71,20 @@ export const geminiModels = {
 		supportsReasoningBudget: false,
 		description:
 			"Google's flagship Gemini 4 Carbon reasoning model. Launch pricing of $2 / $10 runs through 2026-11-30; the listed prices are the standard rates.",
+	},
+	"gemini-4-neon": {
+		maxTokens: 65_536,
+		contextWindow: 1_048_576,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsReasoningEffort: ["low", "medium", "high", "xhigh"],
+		reasoningEffort: "high",
+		inputPrice: 3.0,
+		outputPrice: 15.0,
+		cacheReadsPrice: 0.15,
+		supportsReasoningBudget: false,
+		description:
+			"Google's Gemini 4 Neon model, frontier-level intelligence with fast end-to-end task completion for software engineering and agentic work.",
 	},
 	"gemini-4-hydrogen": {
 		maxTokens: 65_536,
@@ -58,51 +118,23 @@ export const geminiModels = {
 	// Google currently ships no stable Gemini 3.x Pro: the Pro line exists only
 	// as `gemini-3.1-pro-preview`, and the whole stable Gemini 3 offering is
 	// Flash and Flash-Lite.
-	//
-	// The 3.8 and 3.6 Flash launch prices ($0.75 / $3.75, cache $0.075) run
-	// through 2026-12-31; the standard $1.50 / $7.50 (cache $0.15) is recorded
-	// here. (3.5 Flash and 3.7 Flash were removed from the Gemini API.)
-	"gemini-3.8-flash": {
-		maxTokens: 65_536,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["low", "medium", "high"],
-		reasoningEffort: "medium",
-		inputPrice: 1.5,
-		outputPrice: 7.5,
-		cacheReadsPrice: 0.15,
-		supportsReasoningBudget: false,
+	"gemini-3.8-flash": gemini38FlashInfo,
+	"gemini-3.6-flash": gemini36FlashInfo,
+	// The Gemini API no longer lists 3.7 and 3.5 Flash but keeps the endpoints
+	// and routes them to 3.8 and 3.6 Flash, which serve and bill the requests.
+	"gemini-3.7-flash": {
+		...gemini38FlashInfo,
 		description:
-			"Google's newest Gemini 3.8 Flash model. Launch pricing of $0.75 / $3.75 runs through 2026-12-31; the listed prices are the standard rates.",
+			"Gemini 3.7 Flash. The Gemini API routes requests to Gemini 3.8 Flash and bills them at its rates; use gemini-3.8-flash.",
+		deprecated: true,
 	},
-	"gemini-3.6-flash": {
-		maxTokens: 65_536,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
-		inputPrice: 1.5,
-		outputPrice: 7.5,
-		cacheReadsPrice: 0.15,
-		supportsReasoningBudget: false,
+	"gemini-3.5-flash": {
+		...gemini36FlashInfo,
 		description:
-			"Gemini 3.6 Flash. Launch pricing of $0.75 / $3.75 runs through 2026-12-31; the listed prices are the standard rates.",
+			"Gemini 3.5 Flash. The Gemini API routes requests to Gemini 3.6 Flash and bills them at its rates; use gemini-3.6-flash.",
+		deprecated: true,
 	},
-	"gemini-3.5-flash-lite": {
-		maxTokens: 65_536,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
-		inputPrice: 0.3,
-		outputPrice: 2.5,
-		cacheReadsPrice: 0.03,
-		supportsReasoningBudget: false,
-		description: "Gemini 3.5 Flash-Lite, a cost-efficient model in the stable Gemini 3 line.",
-	},
+	"gemini-3.5-flash-lite": gemini35FlashLiteInfo,
 	"gemini-3.1-flash-lite": {
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
@@ -186,37 +218,12 @@ export const geminiModels = {
 		outputPrice: 3.0,
 		cacheReadsPrice: 0.05,
 	},
-	// Deprecated: the Gemini API routes requests away from the 2.5 models from
-	// 2026-12-01; move to the Gemini 3.8 / Gemini 4 lines.
-	// 2.5 Pro models
+	// From 2026-12-01 the Gemini API routes the deprecated 2.5 Pro and 2.5 Flash
+	// to 3.8 Flash and 3.5 Flash-Lite, which serve and bill the requests.
 	"gemini-2.5-pro": {
-		maxTokens: 64_000,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-
-		inputPrice: 2.5, // This is the pricing for prompts above 200k tokens.
-		outputPrice: 15,
-		cacheReadsPrice: 0.25,
-		maxThinkingTokens: 32_768,
-		supportsReasoningBudget: true,
-		requiredReasoningBudget: true,
-		tiers: [
-			{
-				contextWindow: 200_000,
-				inputPrice: 1.25,
-				outputPrice: 10,
-				cacheReadsPrice: 0.125,
-			},
-			{
-				contextWindow: Infinity,
-				inputPrice: 2.5,
-				outputPrice: 15,
-				cacheReadsPrice: 0.25,
-			},
-		],
+		...gemini38FlashInfo,
 		description:
-			"Gemini 2.5 Pro. The Gemini API routes requests away from it from 2026-12-01; use the Gemini 3.1 Pro preview or a Gemini 4 model.",
+			"Gemini 2.5 Pro. From 2026-12-01 the Gemini API routes requests to Gemini 3.8 Flash and bills them at its rates; use gemini-3.8-flash.",
 		deprecated: true,
 	},
 
@@ -234,18 +241,9 @@ export const geminiModels = {
 		supportsReasoningBudget: true,
 	},
 	"gemini-2.5-flash": {
-		maxTokens: 64_000,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-
-		inputPrice: 0.3,
-		outputPrice: 2.5,
-		cacheReadsPrice: 0.03,
-		maxThinkingTokens: 24_576,
-		supportsReasoningBudget: true,
+		...gemini35FlashLiteInfo,
 		description:
-			"Gemini 2.5 Flash. The Gemini API routes requests away from it from 2026-12-01; use Gemini 3.6 Flash or newer.",
+			"Gemini 2.5 Flash. From 2026-12-01 the Gemini API routes requests to Gemini 3.5 Flash-Lite and bills them at its rates; use gemini-3.5-flash-lite.",
 		deprecated: true,
 	},
 

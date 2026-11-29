@@ -1,26 +1,17 @@
 import { useMemo } from "react"
 import { Trans } from "react-i18next"
-import { LabeledCheckbox } from "@src/components/ui/labeled-checkbox"
 
-import { VERTEX_REGIONS, VERTEX_1M_CONTEXT_MODEL_IDS, looksLikeFilePath } from "@tumble-code/types"
+import { VERTEX_REGIONS, looksLikeFilePath } from "@tumble-code/types"
 
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Link, Input } from "@src/components/ui"
 
 import { type ProviderFormProps, useProviderField } from "./shared"
-import { checkboxDescription } from "../SettingsCard"
 
 type VertexProps = ProviderFormProps
 
 export const Vertex = ({ apiConfiguration, setApiConfigurationField }: VertexProps) => {
 	const { t } = useAppTranslation()
-
-	// Check if the selected model supports 1M context (supported Claude 4 models)
-	const supports1MContextBeta =
-		!!apiConfiguration?.apiModelId &&
-		VERTEX_1M_CONTEXT_MODEL_IDS.includes(
-			apiConfiguration.apiModelId as (typeof VERTEX_1M_CONTEXT_MODEL_IDS)[number],
-		)
 
 	const handleInputChange = useProviderField(setApiConfigurationField)
 
@@ -110,20 +101,6 @@ export const Vertex = ({ apiConfiguration, setApiConfigurationField }: VertexPro
 					</SelectContent>
 				</Select>
 			</div>
-
-			{supports1MContextBeta && (
-				<div>
-					<LabeledCheckbox
-						data-testid="checkbox-vertex-1m-context"
-						checked={apiConfiguration?.vertex1MContext ?? false}
-						onCheckedChange={(checked: boolean) => {
-							setApiConfigurationField("vertex1MContext", checked)
-						}}>
-						{t("settings:providers.vertex1MContextBetaLabel")}
-					</LabeledCheckbox>
-					<div className={checkboxDescription}>{t("settings:providers.vertex1MContextBetaDescription")}</div>
-				</div>
-			)}
 		</>
 	)
 }
