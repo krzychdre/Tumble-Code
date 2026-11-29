@@ -126,9 +126,6 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
     "awsUsePromptCache": {
       "type": "boolean",
     },
-    "azureApiVersion": {
-      "type": "string",
-    },
     "codeIndexOpenAiKey": {
       "type": "string",
     },
@@ -549,9 +546,6 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
       "type": "boolean",
     },
     "openAiTrimOldReasoning": {
-      "type": "boolean",
-    },
-    "openAiUseAzure": {
       "type": "boolean",
     },
     "openRouterApiKey": {

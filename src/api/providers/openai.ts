@@ -1,13 +1,11 @@
 import { Anthropic } from "@anthropic-ai/sdk"
-import OpenAI, { AzureOpenAI } from "openai"
+import OpenAI from "openai"
 import axios from "axios"
 
 import {
 	type ModelInfo,
-	azureOpenAiDefaultApiVersion,
 	openAiModelInfoSaneDefaults,
 	DEEP_SEEK_DEFAULT_TEMPERATURE,
-	OPENAI_AZURE_AI_INFERENCE_PATH,
 	isCompactProfile,
 } from "@tumble-code/types"
 
@@ -96,47 +94,19 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		const baseURL = this.options.openAiBaseUrl || "https://api.openai.com/v1"
 		// `||`, not `??`: openai 7 rejects an empty key before sending, openai 5 did not.
 		const apiKey = this.options.openAiApiKey || "not-provided"
-		const isAzureAiInference = this._isAzureAiInference(this.options.openAiBaseUrl)
-		const urlHost = this._getUrlHost(this.options.openAiBaseUrl)
-		const isAzureOpenAi = urlHost === "azure.com" || urlHost.endsWith(".azure.com") || this.options.openAiUseAzure
 
 		const headers = {
 			...DEFAULT_HEADERS,
 			...(this.options.openAiHeaders || {}),
 		}
 
-		const timeout = this.timeoutMs
-
-		if (isAzureAiInference) {
-			// Azure AI Inference Service (e.g., for DeepSeek) uses a different path structure
-			return new OpenAI({
-				baseURL,
-				apiKey,
-				defaultHeaders: headers,
-				defaultQuery: { "api-version": this.options.azureApiVersion || "2024-05-01-preview" },
-				timeout,
-				fetch: wireCaptureFetch,
-			})
-		} else if (isAzureOpenAi) {
-			// Azure API shape slightly differs from the core API shape:
-			// https://github.com/openai/openai-node?tab=readme-ov-file#microsoft-azure-openai
-			return new AzureOpenAI({
-				baseURL,
-				apiKey,
-				apiVersion: this.options.azureApiVersion || azureOpenAiDefaultApiVersion,
-				defaultHeaders: headers,
-				timeout,
-				fetch: wireCaptureFetch,
-			})
-		} else {
-			return new OpenAI({
-				baseURL,
-				apiKey,
-				defaultHeaders: headers,
-				timeout,
-				fetch: wireCaptureFetch,
-			})
-		}
+		return new OpenAI({
+			baseURL,
+			apiKey,
+			defaultHeaders: headers,
+			timeout: this.timeoutMs,
+			fetch: wireCaptureFetch,
+		})
 	}
 
 	/**
@@ -450,9 +420,8 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 
 	/**
 	 * Opens a streamed Chat Completions request that the task's signal (the Stop button) or
-	 * cancelRequest() aborts, on the Azure AI Inference path when the base URL is one. A request
-	 * that fails to start is rethrown through handleProviderError; streamUntilDone clears the
-	 * controller once the stream ends.
+	 * cancelRequest() aborts. A request that fails to start is rethrown through
+	 * handleProviderError; streamUntilDone clears the controller once the stream ends.
 	 */
 	protected async openChatStream(
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
@@ -518,14 +487,11 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 	}
 
 	private chatRequestOptions(controller: AbortController): OpenAI.RequestOptions {
-		return {
-			...(this._isAzureAiInference(this.options.openAiBaseUrl) ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {}),
-			signal: controller.signal,
-		}
+		return { signal: controller.signal }
 	}
 
 	// The hostname, without the port, so a base URL with an explicit port
-	// still matches the host checks below.
+	// still matches the x.ai check below.
 	protected _getUrlHost(baseUrl?: string): string {
 		try {
 			return new URL(baseUrl ?? "").hostname
@@ -539,11 +505,6 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		// Match x.ai and its subdomains only: a substring test also caught hosts
 		// such as box.ai, which then lost stream_options (and token usage).
 		return urlHost === "x.ai" || urlHost.endsWith(".x.ai")
-	}
-
-	protected _isAzureAiInference(baseUrl?: string): boolean {
-		const urlHost = this._getUrlHost(baseUrl)
-		return urlHost.endsWith(".services.ai.azure.com")
 	}
 
 	/**

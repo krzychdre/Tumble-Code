@@ -750,8 +750,6 @@
 		"cacheReadsPrice": "缓存读取价格",
 		"cacheWritesPrice": "缓存写入价格",
 		"enableStreaming": "启用流式传输",
-		"useAzure": "使用 Azure 服务",
-		"azureApiVersion": "设置 Azure API 版本",
 		"gemini": {
 			"freeRequests": "* 每分钟免费 {{count}} 个请求。之后，计费取决于提示大小。",
 			"pricingDetails": "有关更多信息，请参阅定价详情。",

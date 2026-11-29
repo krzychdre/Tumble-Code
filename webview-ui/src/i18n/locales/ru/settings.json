@@ -750,8 +750,6 @@
 		"cacheReadsPrice": "Цена чтения из кэша",
 		"cacheWritesPrice": "Цена записи в кэш",
 		"enableStreaming": "Включить потоковую передачу",
-		"useAzure": "Использовать Azure",
-		"azureApiVersion": "Установить версию API Azure",
 		"gemini": {
 			"freeRequests": "* Бесплатно до {{count}} запросов в минуту. Далее тарификация зависит от размера подсказки.",
 			"pricingDetails": "Подробнее о ценах.",

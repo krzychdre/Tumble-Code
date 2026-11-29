@@ -139,8 +139,6 @@ export class DeepSeekHandler extends OpenAiHandler {
 
 		addDeepSeekMaxTokensIfNeeded(requestOptions, this.options, maxTokens)
 
-		// The Azure AI Inference path applies when deepSeekBaseUrl points there (it is the
-		// handler's openAiBaseUrl).
 		const stream = await this.openChatStream(
 			requestOptions as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
 			metadata?.signal,

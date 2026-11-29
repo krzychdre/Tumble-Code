@@ -422,9 +422,6 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "const": "openai",
           "type": "string",
         },
-        "azureApiVersion": {
-          "type": "string",
-        },
         "compactProfile": {
           "type": "boolean",
         },
@@ -720,9 +717,6 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "openAiTrimOldReasoning": {
-          "type": "boolean",
-        },
-        "openAiUseAzure": {
           "type": "boolean",
         },
         "rateLimitSeconds": {
@@ -2138,8 +2132,6 @@ exports[`generated provider settings schemas > keeps the flat schema's keys in o
   "openAiTrimOldReasoning",
   "openAiModelId",
   "openAiCustomModelInfo",
-  "openAiUseAzure",
-  "azureApiVersion",
   "openAiStreamingEnabled",
   "openAiHostHeader",
   "openAiHeaders",
@@ -2311,9 +2303,6 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
     },
     "awsUsePromptCache": {
       "type": "boolean",
-    },
-    "azureApiVersion": {
-      "type": "string",
     },
     "codeIndexOpenAiKey": {
       "type": "string",
@@ -2737,9 +2726,6 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
     "openAiTrimOldReasoning": {
       "type": "boolean",
     },
-    "openAiUseAzure": {
-      "type": "boolean",
-    },
     "openRouterApiKey": {
       "type": "string",
     },
@@ -3000,8 +2986,6 @@ exports[`generated provider settings schemas > keeps the global state keys in or
   "openAiTrimOldReasoning",
   "openAiModelId",
   "openAiCustomModelInfo",
-  "openAiUseAzure",
-  "azureApiVersion",
   "openAiStreamingEnabled",
   "openAiHostHeader",
   "openAiHeaders",
@@ -3205,9 +3189,6 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
           "additionalProperties": false,
           "properties": {
             "apiModelId": {
-              "type": "string",
-            },
-            "azureApiVersion": {
               "type": "string",
             },
             "openAiBaseUrl": {
@@ -3472,9 +3453,6 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
               "type": "boolean",
             },
             "openAiTrimOldReasoning": {
-              "type": "boolean",
-            },
-            "openAiUseAzure": {
               "type": "boolean",
             },
           },

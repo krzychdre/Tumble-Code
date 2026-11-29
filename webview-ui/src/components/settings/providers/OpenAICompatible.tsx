@@ -5,7 +5,6 @@ import {
 	type ModelInfo,
 	type ReasoningEffort,
 	type OrganizationAllowList,
-	azureOpenAiDefaultApiVersion,
 	openAiModelInfoSaneDefaults,
 } from "@tumble-code/types"
 
@@ -80,8 +79,6 @@ export const OpenAICompatible = ({
 	simplifySettings,
 }: OpenAICompatibleProps) => {
 	const { t } = useAppTranslation()
-
-	const [azureApiVersionSelected, setAzureApiVersionSelected] = useState(!!apiConfiguration?.azureApiVersion)
 
 	const { modelIds: openAiModelIds } = useProviderModels("openai", {
 		baseUrl: apiConfiguration.openAiBaseUrl,
@@ -193,32 +190,6 @@ export const OpenAICompatible = ({
 					{t("settings:includeMaxOutputTokens")}
 				</LabeledCheckbox>
 				<div className={checkboxDescription}>{t("settings:includeMaxOutputTokensDescription")}</div>
-			</div>
-			<LabeledCheckbox
-				checked={apiConfiguration?.openAiUseAzure ?? false}
-				onCheckedChange={handleInputChange("openAiUseAzure", noTransform)}>
-				{t("settings:modelInfo.useAzure")}
-			</LabeledCheckbox>
-			<div>
-				<LabeledCheckbox
-					checked={azureApiVersionSelected}
-					onCheckedChange={(checked: boolean) => {
-						setAzureApiVersionSelected(checked)
-
-						if (!checked) {
-							setApiConfigurationField("azureApiVersion", "")
-						}
-					}}>
-					{t("settings:modelInfo.azureApiVersion")}
-				</LabeledCheckbox>
-				{azureApiVersionSelected && (
-					<Input
-						value={apiConfiguration?.azureApiVersion || ""}
-						onChange={handleInputChange("azureApiVersion")}
-						placeholder={`Default: ${azureOpenAiDefaultApiVersion}`}
-						className="w-full mt-1"
-					/>
-				)}
 			</div>
 
 			{/* Custom Headers UI */}

@@ -2,8 +2,8 @@
 // Stream reading (text, reasoning fields, think tags, tool call partials, usage once at the
 // end) is pinned for both request paths by chat-completions-characterization and the
 // streamChatCompletion spec; usage field names by openai-cache-usage-shapes; the compact
-// profile by openai.compact.spec. This spec covers what OpenAiHandler adds: the client per
-// endpoint kind, the request body of each path, the GLM thinking switch, completePrompt,
+// profile by openai.compact.spec. This spec covers what OpenAiHandler adds: the client
+// config, the request body of each path, the GLM thinking switch, completePrompt,
 // cancellation and the model list.
 
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
@@ -15,9 +15,6 @@ vi.mock("openai", () => {
 		default: vi.fn(function () {
 			return client()
 		}),
-		AzureOpenAI: vi.fn(function () {
-			return client()
-		}),
 	}
 })
 vi.mock("axios", () => ({ default: { get: vi.fn() } }))
@@ -26,16 +23,12 @@ vi.mock("../utils/timeout-config", async (importOriginal) => ({
 	getApiRequestTimeout: vi.fn(() => 600_000),
 }))
 
-import OpenAI, { AzureOpenAI } from "openai"
+import OpenAI from "openai"
 import axios from "axios"
 import { Anthropic } from "@anthropic-ai/sdk"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
-import {
-	DEEP_SEEK_DEFAULT_TEMPERATURE,
-	OPENAI_AZURE_AI_INFERENCE_PATH,
-	openAiModelInfoSaneDefaults,
-} from "@tumble-code/types"
+import { DEEP_SEEK_DEFAULT_TEMPERATURE, openAiModelInfoSaneDefaults } from "@tumble-code/types"
 
 import { OpenAiHandler, getOpenAiModels } from "../openai"
 import { DEFAULT_HEADERS } from "../constants"
@@ -77,47 +70,27 @@ beforeEach(() => {
 })
 
 describe("client", () => {
-	const lastConfig = (ctor: unknown) => vi.mocked(ctor as typeof OpenAI).mock.calls.at(-1)![0] as Record<string, any>
-
-	it("is created lazily, once, with the defaults and the user's headers", async () => {
-		const handler = handlerFor({ openAiBaseUrl: "", openAiApiKey: "", openAiHeaders: { "X-Team": "a" } })
+	// An Azure v1 endpoint takes the plain client too: AzureOpenAI would rewrite its path
+	// to /deployments/<model>/..., a route v1 does not have.
+	it.each([
+		["the default endpoint", "", "https://api.openai.com/v1"],
+		["an Azure v1 endpoint", "https://res.openai.azure.com/openai/v1", "https://res.openai.azure.com/openai/v1"],
+	])("is created lazily, once, with the user's headers for %s", async (_label, openAiBaseUrl, baseURL) => {
+		const handler = handlerFor({ openAiBaseUrl, openAiApiKey: "", openAiHeaders: { "X-Team": "a" } })
 		expect(OpenAI).not.toHaveBeenCalled()
 
 		await handler.completePrompt("p")
 		await handler.completePrompt("p")
 
 		expect(OpenAI).toHaveBeenCalledTimes(1)
-		expect(lastConfig(OpenAI)).toEqual({
-			baseURL: "https://api.openai.com/v1",
+		expect(vi.mocked(OpenAI).mock.calls[0][0]).toEqual({
+			baseURL,
 			apiKey: "not-provided",
 			defaultHeaders: { ...DEFAULT_HEADERS, "X-Team": "a" },
 			timeout: 600_000,
 			fetch: wireCaptureFetch,
 		})
 	})
-
-	it.each([
-		["an azure.com host", { openAiBaseUrl: "https://my.openai.azure.com" }, "2024-08-01-preview"],
-		[
-			"the Azure switch",
-			{ openAiBaseUrl: "https://gateway.example.com", openAiUseAzure: true, azureApiVersion: "2025-01-01" },
-			"2025-01-01",
-		],
-	])("uses AzureOpenAI for %s", async (_label, options, apiVersion) => {
-		await handlerFor(options).completePrompt("p")
-		expect(AzureOpenAI).toHaveBeenCalledTimes(1)
-		expect(lastConfig(AzureOpenAI)).toMatchObject({ baseURL: options.openAiBaseUrl, apiVersion, timeout: 600_000 })
-		expect(OpenAI).not.toHaveBeenCalled()
-	})
-
-	it.each(["https://x.services.ai.azure.com/models", "https://x.services.ai.azure.com:443/models"])(
-		"sends the Azure AI Inference api-version and path for %s",
-		async (openAiBaseUrl) => {
-			const { requestOptions } = await requestOf({ openAiBaseUrl })
-			expect(lastConfig(OpenAI).defaultQuery).toEqual({ "api-version": "2024-05-01-preview" })
-			expect(requestOptions.path).toBe(OPENAI_AZURE_AI_INFERENCE_PATH)
-		},
-	)
 })
 
 describe("getModel", () => {
@@ -166,7 +139,6 @@ describe("createMessage request", () => {
 		})
 		expect(body.tools.map((tool: any) => tool.function.name)).toEqual(["read_file"])
 		expect(requestOptions.signal.aborted).toBe(false)
-		expect(requestOptions).not.toHaveProperty("path")
 	})
 
 	it("turns parallel tool calls off when the task asks", async () => {
@@ -408,14 +380,6 @@ describe("o-series request", () => {
 			max_completion_tokens: 32000,
 			...streamFields,
 		})
-	})
-
-	it("uses the Azure AI Inference path", async () => {
-		const { requestOptions } = await requestOf({
-			openAiModelId: "o3-mini",
-			openAiBaseUrl: "https://x.services.ai.azure.com/models",
-		})
-		expect(requestOptions.path).toBe(OPENAI_AZURE_AI_INFERENCE_PATH)
 	})
 })
 
