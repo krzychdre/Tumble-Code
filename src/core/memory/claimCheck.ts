@@ -24,7 +24,7 @@ import { basename, join } from "path"
 
 import { logger } from "../../utils/logging"
 import { type ClaimEvidenceLookup } from "./claimEvidence"
-import { copyToArchive } from "./memoryFiles"
+import { copyToArchive, findIndexEntry, readDescription, renderDescription } from "./memoryFiles"
 import { ENTRYPOINT_NAME } from "./memoryPrompt"
 import { type MemoryHeader } from "./memoryScan"
 import { type SideQuery } from "./relevance"
@@ -336,89 +336,6 @@ function checkKey(filename: string, clause: string, facts: ReadonlyArray<string>
 	return createHash("sha1")
 		.update([filename, clause, ...facts].join("\n"))
 		.digest("hex")
-}
-
-// --- Frontmatter description and index line --------------------------------
-
-const DESCRIPTION_LINE_RE = /^description:[ \t]*(.*)$/m
-
-interface DescriptionLine {
-	/** Offset of the line in the frontmatter text. */
-	at: number
-	line: string
-	value: string
-	quoted: boolean
-	/** Trailing characters of the line kept as they were (a `\r`, spaces). */
-	tail: string
-}
-
-function readDescription(head: string): DescriptionLine | undefined {
-	const m = DESCRIPTION_LINE_RE.exec(head)
-	if (!m) return undefined
-	const raw = m[1].trimEnd()
-	const tail = m[1].slice(raw.length)
-	if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-		let value: string
-		try {
-			value = JSON.parse(raw)
-		} catch {
-			value = raw.slice(1, -1)
-		}
-		return { at: m.index, line: m[0], value, quoted: true, tail }
-	}
-	if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-		return { at: m.index, line: m[0], value: raw.slice(1, -1).replace(/''/g, "'"), quoted: true, tail }
-	}
-	return { at: m.index, line: m[0], value: raw, quoted: false, tail }
-}
-
-/**
- * The description line with a new value. Quoted when plain YAML would misread
- * it: the directory is shared with Claude Code, which parses frontmatter as
- * real YAML.
- */
-function renderDescription(desc: DescriptionLine, value: string): string {
-	const needsQuotes =
-		desc.quoted ||
-		value.includes(": ") ||
-		value.includes(" #") ||
-		value.endsWith(":") ||
-		/^[-?:,[\]{}#&*!|>'"%@`\s]/.test(value)
-	return `description: ${needsQuotes ? JSON.stringify(value) : value}${desc.tail}`
-}
-
-interface IndexEntry {
-	lineNo: number
-	/** `- [` and anything before the title. */
-	lead: string
-	title: string
-	/** `](file.md)` */
-	link: string
-	/** A spaced hyphen, en or em dash, ": " or nothing. */
-	sep: string
-	hook: string
-}
-
-function findIndexEntry(lines: ReadonlyArray<string>, filename: string): IndexEntry | undefined {
-	const link = `](${filename})`
-	for (let lineNo = 0; lineNo < lines.length; lineNo++) {
-		const line = lines[lineNo]
-		const lead = /^\s*[-*]\s+\[/.exec(line)
-		if (!lead) continue
-		const end = line.indexOf(link, lead[0].length)
-		if (end === -1) continue
-		const rest = line.slice(end + link.length)
-		const sep = /^(?:\s+[-\u2013\u2014]\s+|:\s+|\s*)/.exec(rest)?.[0] ?? ""
-		return {
-			lineNo,
-			lead: lead[0],
-			title: line.slice(lead[0].length, end),
-			link,
-			sep,
-			hook: rest.slice(sep.length),
-		}
-	}
-	return undefined
 }
 
 /** Mark the clause on every body line that still carries it unmarked; fenced code is left alone. */

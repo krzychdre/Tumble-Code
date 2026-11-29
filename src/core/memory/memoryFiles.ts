@@ -201,13 +201,116 @@ export async function copyToArchive(memoryDir: string, filePath: string): Promis
 	await fs.copyFile(filePath, join(archiveDir, `${Date.now()}_${basename(filePath)}`))
 }
 
+// --- Frontmatter description and index line --------------------------------
+
+const DESCRIPTION_LINE_RE = /^description:[ \t]*(.*)$/m
+
+export interface DescriptionLine {
+	/** Offset of the line in the frontmatter text. */
+	at: number
+	line: string
+	value: string
+	quoted: boolean
+	/** Trailing characters of the line kept as they were (a `\r`, spaces). */
+	tail: string
+}
+
+export function readDescription(head: string): DescriptionLine | undefined {
+	const m = DESCRIPTION_LINE_RE.exec(head)
+	if (!m) return undefined
+	const raw = m[1].trimEnd()
+	const tail = m[1].slice(raw.length)
+	if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+		let value: string
+		try {
+			value = JSON.parse(raw)
+		} catch {
+			value = raw.slice(1, -1)
+		}
+		return { at: m.index, line: m[0], value, quoted: true, tail }
+	}
+	if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+		return { at: m.index, line: m[0], value: raw.slice(1, -1).replace(/''/g, "'"), quoted: true, tail }
+	}
+	return { at: m.index, line: m[0], value: raw, quoted: false, tail }
+}
+
+/**
+ * The description line with a new value. Quoted when plain YAML would misread
+ * it: the directory is shared with Claude Code, which parses frontmatter as
+ * real YAML.
+ */
+export function renderDescription(desc: DescriptionLine, value: string): string {
+	const needsQuotes =
+		desc.quoted ||
+		value.includes(": ") ||
+		value.includes(" #") ||
+		value.endsWith(":") ||
+		/^[-?:,[\]{}#&*!|>'"%@`\s]/.test(value)
+	return `description: ${needsQuotes ? JSON.stringify(value) : value}${desc.tail}`
+}
+
+export interface IndexEntry {
+	lineNo: number
+	/** `- [` and anything before the title. */
+	lead: string
+	title: string
+	/** `](file.md)` */
+	link: string
+	/** A spaced hyphen, en or em dash, ": " or nothing. */
+	sep: string
+	hook: string
+}
+
+export function findIndexEntry(lines: ReadonlyArray<string>, filename: string): IndexEntry | undefined {
+	const link = `](${filename})`
+	for (let lineNo = 0; lineNo < lines.length; lineNo++) {
+		const line = lines[lineNo]
+		const lead = /^\s*[-*]\s+\[/.exec(line)
+		if (!lead) continue
+		const end = line.indexOf(link, lead[0].length)
+		if (end === -1) continue
+		const rest = line.slice(end + link.length)
+		const sep = /^(?:\s+[-\u2013\u2014]\s+|:\s+|\s*)/.exec(rest)?.[0] ?? ""
+		return {
+			lineNo,
+			lead: lead[0],
+			title: line.slice(lead[0].length, end),
+			link,
+			sep,
+			hook: rest.slice(sep.length),
+		}
+	}
+	return undefined
+}
+
+/**
+ * Give a memory's MEMORY.md line a new hook (the text after the link).
+ * Returns whether the index changed; a memory without a line is left to {@link syncMemoryIndex}.
+ */
+export async function setIndexHook(memoryDir: string, filename: string, hook: string): Promise<boolean> {
+	const index = await readIndex(memoryDir)
+	const lines = index.split("\n")
+	const entry = findIndexEntry(lines, filename)
+	if (!entry) return false
+	const line = entry.lead + entry.title + entry.link + (entry.sep || " - ") + oneLine(hook, 150)
+	if (line === lines[entry.lineNo]) return false
+	lines[entry.lineNo] = line
+	await fs.writeFile(join(memoryDir, ENTRYPOINT_NAME), lines.join("\n"), "utf-8")
+	return true
+}
+
 /** Overwrite a memory's body, keeping its frontmatter unless a new description is given. */
 export async function rewriteMemoryBody(memory: MemoryHeader, body: string, description?: string): Promise<void> {
 	const content = await fs.readFile(memory.filePath, "utf-8")
 	const fence = /^---\s*\n[\s\S]*?\n---\s*\n?/.exec(content)
 	let head = fence ? fence[0] : ""
-	if (head && description) {
-		head = head.replace(/^description:.*$/m, `description: ${oneLine(description)}`)
+	const desc = description ? readDescription(head) : undefined
+	if (desc && description) {
+		head =
+			head.slice(0, desc.at) +
+			renderDescription(desc, oneLine(description)) +
+			head.slice(desc.at + desc.line.length)
 	}
 	await fs.writeFile(memory.filePath, `${head}${head ? "\n" : ""}${body.trim()}\n`, "utf-8")
 }
