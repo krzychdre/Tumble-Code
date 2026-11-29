@@ -13,6 +13,7 @@ import {
 	type TumbleCodeSettings,
 	providerSettingsSchema,
 	globalSettingsSchema,
+	codebaseIndexProviderSchema,
 	isSecretStateKey,
 	isProviderName,
 	isRetiredProvider,
@@ -28,6 +29,9 @@ import { TaskHistoryStore } from "../task-persistence"
 
 type GlobalStateKey = keyof GlobalState
 type SecretStateKey = keyof SecretState
+
+/** Code index fields: in the provider settings schema, but global, so a profile switch neither clears nor sets them. */
+const CODE_INDEX_KEYS: ReadonlySet<string> = new Set(Object.keys(codebaseIndexProviderSchema.shape))
 type TumbleCodeSettingsKey = keyof TumbleCodeSettings
 
 const PASS_THROUGH_STATE_KEYS = [
@@ -390,12 +394,15 @@ export class ContextProxy {
 			}
 		}
 
+		const profileValues = Object.fromEntries(Object.entries(values).filter(([key]) => !CODE_INDEX_KEYS.has(key)))
 		await this.setValues({
 			// Keys too: a profile without one must not run on the previous profile's key.
-			...PROVIDER_SETTINGS_KEYS.filter((key) =>
-				isSecretStateKey(key) ? !!this.secretCache[key] : !!this.stateCache[key as keyof GlobalState],
-			).reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
-			...values,
+			...PROVIDER_SETTINGS_KEYS.filter((key) => !CODE_INDEX_KEYS.has(key))
+				.filter((key) =>
+					isSecretStateKey(key) ? !!this.secretCache[key] : !!this.stateCache[key as keyof GlobalState],
+				)
+				.reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
+			...profileValues,
 		})
 	}
 

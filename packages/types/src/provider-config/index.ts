@@ -112,6 +112,18 @@ export const providerCredentialKeys: readonly ProviderCredentialField[] = [
 	),
 ]
 
+/**
+ * The credential keys a profile of `provider` keeps: its own provider's only,
+ * so a key never travels with another provider's profile, and never the code
+ * index keys, which are global. A retired or unknown provider keeps every
+ * provider credential (it cannot run).
+ */
+export function profileCredentialKeys(provider: unknown): readonly ProviderCredentialField[] {
+	return typeof provider === "string" && Object.hasOwn(providerCredentialFields, provider)
+		? providerCredentialFields[provider as KnownProviderId]
+		: providerCredentialKeys
+}
+
 const knownProviderConfigurationArm = <K extends KnownProviderId>(providerId: K) =>
 	z.object({ providerId: z.literal(providerId), config: providerConfigSchemas[providerId] })
 

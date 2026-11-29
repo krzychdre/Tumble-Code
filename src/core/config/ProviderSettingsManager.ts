@@ -18,7 +18,7 @@ import {
 	type ProviderProfilesEnvelope,
 	type ProviderSettings,
 	type ProviderSettingsWithId,
-	SECRET_STATE_KEYS,
+	profileCredentialKeys,
 	providerSettingsWithIdSchema,
 	isSecretStateKey,
 	ProviderSettingsEntry,
@@ -280,15 +280,15 @@ export class ProviderSettingsManager {
 		this.transaction!.changed = true
 	}
 
+	/** Stores the profile's own credentials, replacing what it held (see `profileCredentialKeys`). */
 	private async updateProfileSecrets(profileId: string, config: ProviderSettingsWithId): Promise<void> {
 		const allSecrets = await this.loadProfileSecrets()
 		const hadProfileSecrets = profileId in allSecrets
-		const profileSecrets = { ...(allSecrets[profileId] ?? {}) }
-		for (const key of SECRET_STATE_KEYS) {
-			const value = config[key]
-			if (value === undefined) delete profileSecrets[key]
-			else profileSecrets[key] = value
-		}
+		const profileSecrets = Object.fromEntries(
+			profileCredentialKeys(config.apiProvider)
+				.filter((key) => config[key] !== undefined)
+				.map((key) => [key, config[key]]),
+		)
 		if (Object.keys(profileSecrets).length > 0) allSecrets[profileId] = profileSecrets
 		else delete allSecrets[profileId]
 		if (Object.keys(profileSecrets).length > 0 || hadProfileSecrets) await this.storeProfileSecrets(allSecrets)

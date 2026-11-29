@@ -5,6 +5,7 @@ import {
 	createKnownPersistedProviderProfile,
 	migrateRemovedProviderSettings,
 	opaqueProviderProfileSchema,
+	profileCredentialKeys,
 	providerProfileToLegacySettings,
 	providerSettingsWithIdSchema,
 	SECRET_STATE_KEYS,
@@ -123,7 +124,9 @@ export function readProfilesSection(section: ProfilesSection): ReadProfiles {
 		const id = typeof entry.id === "string" ? entry.id : name
 		apiConfigs[name] = toPersistedProfile({ ...entry, id })
 		const profileSecrets = Object.fromEntries(
-			SECRET_STATE_KEYS.filter((key) => entry[key] !== undefined).map((key) => [key, entry[key]]),
+			profileCredentialKeys(entry.apiProvider)
+				.filter((key) => entry[key] !== undefined)
+				.map((key) => [key, entry[key]]),
 		)
 		if (Object.keys(profileSecrets).length > 0) {
 			secrets[id] = profileSecrets
