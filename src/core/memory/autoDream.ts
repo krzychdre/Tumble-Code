@@ -5,8 +5,9 @@
  * fire-and-forget) after a task completes, gated on:
  * 1. auto-dream enabled + auto-memory enabled;
  * 2. **Time gate**: hours since `lastConsolidatedAt` ≥ `minHours` (default 24);
- * 3. **Session gate**: task-history entries with mtime > `lastConsolidatedAt`
- *    ≥ `minSessions` (default 5); undercounting is safe (it's a skip-gate);
+ * 3. **Session gate**: sessions of this project active after `lastConsolidatedAt`
+ *    ≥ `minSessions` (default 5): Tumble tasks in this workspace, plus Claude
+ *    Code sessions when the memory dir is shared with Claude Code;
  * 4. **Lock**: `tryAcquireConsolidationLock` (cross-process mutual exclusion).
  *
  * The scan throttle (10 min) prevents re-scanning every turn while the
@@ -36,14 +37,11 @@
 
 import fs from "fs/promises"
 
+import { listClaudeSessions, samePath } from "@tumble-code/agent-interchange"
+
 import { logger } from "../../utils/logging"
-import { getAutoMemPath, isAutoMemoryEnabled } from "./paths"
-import {
-	readLastConsolidatedAt,
-	tryAcquireConsolidationLock,
-	rollbackConsolidationLock,
-	countSessionsSince,
-} from "./consolidationLock"
+import { getAutoMemPath, isAutoMemoryEnabled, sharesMemoryWithClaudeCode } from "./paths"
+import { readLastConsolidatedAt, tryAcquireConsolidationLock, rollbackConsolidationLock } from "./consolidationLock"
 import { drainInFlight } from "./extractMemories"
 import { type MemoryHeader, scanMemoryFiles } from "./memoryScan"
 import { archiveMemory, rewriteMemoryBody, syncMemoryIndex } from "./memoryFiles"
@@ -61,14 +59,22 @@ export interface AutoDreamConfig {
 	minSessions: number
 }
 
+/** The task-history fields the session gate reads; `ts` is the task's last activity. */
+export interface DreamHistoryItem {
+	id: string
+	ts: number
+	workspace?: string
+	isSubagent?: boolean
+}
+
 export interface AutoDreamContext {
 	cwd: string
 	/** Whether this is the main agent (sub-agents are excluded). */
 	isMainAgent: boolean
 	/** The dream config (from settings). */
 	config: AutoDreamConfig
-	/** The task-history entries (for the session gate). */
-	taskHistory: ReadonlyArray<{ lastModified?: number }>
+	/** Tumble's task history, all workspaces (for the session gate). */
+	taskHistory: ReadonlyArray<DreamHistoryItem>
 	/** The current session's task id — excluded from the session count. */
 	currentTaskId?: string
 	/** The one-shot completion each merge decision asks. */
@@ -79,8 +85,8 @@ export interface AutoDreamContext {
 	onImproved?: (count: number, paths: string[]) => void
 }
 
-// Module-scoped scan throttle state (mirrors the upstream closure).
-let lastSessionScanAt = 0
+// Last session-gate scan per memory dir.
+const lastSessionScanAt = new Map<string, number>()
 
 // Module-scoped in-flight state — mirrors extractMemories.ts so the two
 // read identically. Used by drainPendingDreams (MEM-2) to await/abort
@@ -96,7 +102,7 @@ const activeDreamDirs = new Set<string>()
 
 /** Reset module state — for tests only. */
 export function resetAutoDreamState(): void {
-	lastSessionScanAt = 0
+	lastSessionScanAt.clear()
 	inFlightDreams = new Set()
 	inFlightDreamControllers.clear()
 	activeDreamDirs.clear()
@@ -292,6 +298,21 @@ export async function consolidateMemories(
 }
 
 /**
+ * Sessions of `context.cwd` active after `sinceMs`: Tumble tasks other than the
+ * current one and parallel subagents (part of their parent's session), plus
+ * Claude Code's sessions when both agents share this memory dir.
+ */
+function countProjectSessionsSince(context: AutoDreamContext, sinceMs: number): number {
+	const tumble = context.taskHistory.filter(
+		(h) => !h.isSubagent && h.id !== context.currentTaskId && h.ts > sinceMs && samePath(h.workspace, context.cwd),
+	).length
+	const claude = sharesMemoryWithClaudeCode(context.cwd)
+		? listClaudeSessions({ cwd: context.cwd, since: sinceMs }).length
+		: 0
+	return tumble + claude
+}
+
+/**
  * Run the auto-dream gate cascade + consolidation. Fire-and-forget by the
  * caller (the lifecycle hook calls with `void`).
  *
@@ -317,13 +338,10 @@ export async function executeAutoDream(context: AutoDreamContext): Promise<void>
 	// Scan throttle: once the time-gate passes, it keeps passing every turn
 	// (the mtime doesn't advance). Cap the session-gate scan to every 10 min.
 	const now = Date.now()
-	if (now - lastSessionScanAt < SESSION_SCAN_INTERVAL_MS) return
-	lastSessionScanAt = now
+	if (now - (lastSessionScanAt.get(memoryDir) ?? 0) < SESSION_SCAN_INTERVAL_MS) return
+	lastSessionScanAt.set(memoryDir, now)
 
-	const sessionsSince = countSessionsSince(context.taskHistory, lastAt)
-	// The current session's task is always recent; exclude it (best-effort).
-	const effectiveSessions = context.currentTaskId ? Math.max(0, sessionsSince - 1) : sessionsSince
-	if (effectiveSessions < context.config.minSessions) return
+	if (countProjectSessionsSince(context, lastAt) < context.config.minSessions) return
 
 	const priorMtime = await tryAcquireConsolidationLock(memoryDir)
 	if (priorMtime === null) return // held by another process

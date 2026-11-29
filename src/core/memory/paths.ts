@@ -169,16 +169,16 @@ export function getAutoMemPath(cwd: string): string {
 
 /** `[base, "projects", <per-project segment>]` for the active layout. */
 function memorySegmentsFor(cwd: string): [string, string, string] {
-	if (isSharedWithClaudeCode()) {
-		const base = claudeConfigDir()
-		const segment = claudeSlug(cwd)
-		if (hasSlugCollision(cwd, path.join(base, "projects", segment))) {
-			return [getMemoryBaseDir(), "projects", sanitizeCwd(cwd)]
-		}
-		return [base, "projects", segment]
+	if (sharesMemoryWithClaudeCode(cwd)) {
+		return [claudeConfigDir(), "projects", claudeSlug(cwd)]
 	}
 
 	return [getMemoryBaseDir(), "projects", sanitizeCwd(cwd)]
+}
+
+/** Whether the memory dir for `cwd` is Claude Code's own directory for that workspace. */
+export function sharesMemoryWithClaudeCode(cwd: string): boolean {
+	return isSharedWithClaudeCode() && !hasSlugCollision(cwd, path.join(claudeConfigDir(), "projects", claudeSlug(cwd)))
 }
 
 /**

@@ -147,19 +147,6 @@ export async function recordConsolidation(memoryDir: string): Promise<void> {
 	}
 }
 
-/**
- * Count sessions (task-history entries) touched after `sinceMs`.
- *
- * Uses Roo's TaskHistoryStore shape (`{ lastModified: number }[]`) directly
- * instead of porting Claude Code's `listCandidates`. This is a skip-gate, so
- * undercounting worktree sessions (which live under a different cwd) is safe —
- * it only delays a dream, never causes a wrong one. The current session is
- * excluded by the caller.
- */
-export function countSessionsSince(taskHistory: ReadonlyArray<{ lastModified?: number }>, sinceMs: number): number {
-	return taskHistory.filter((t) => typeof t.lastModified === "number" && t.lastModified > sinceMs).length
-}
-
 // Re-export for tests that need to simulate a "live PID" without a real process.
 export const _isProcessRunning = isProcessRunning
 export { execFileSync as _execFileSync }

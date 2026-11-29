@@ -242,17 +242,14 @@ describe("TaskLifecycle.triggerMemoryBackgroundWriters — visibility toasts", (
 		const provider = access.providerRef.deref() as unknown as {
 			getTaskHistory: ReturnType<typeof vi.fn>
 		}
-		// A parallel subagent is not a session of its own.
-		provider.getTaskHistory.mockResolvedValue([
-			{ id: "stored-task", ts: 1234 },
-			{ id: "subagent", ts: 5678, isSubagent: true },
-		])
+		const history = [{ id: "stored-task", ts: 1234, workspace: "/ws" }]
+		provider.getTaskHistory.mockResolvedValue(history)
 
 		new TaskLifecycle(access).triggerMemoryBackgroundWriters()
 		await vi.waitFor(() => expect(executeAutoDream).toHaveBeenCalledTimes(1))
 
 		const opts = (executeAutoDream as ReturnType<typeof vi.fn>).mock.calls[0][0]
-		expect(opts.taskHistory).toEqual([{ lastModified: 1234 }])
+		expect(opts.taskHistory).toBe(history)
 	})
 
 	it("onSaved(0, []) does not call notifyBackgroundOutcome", async () => {

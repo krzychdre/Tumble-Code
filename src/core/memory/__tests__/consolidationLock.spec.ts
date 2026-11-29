@@ -6,7 +6,6 @@ import {
 	readLastConsolidatedAt,
 	tryAcquireConsolidationLock,
 	rollbackConsolidationLock,
-	countSessionsSince,
 	HOLDER_STALE_MS,
 } from "../consolidationLock"
 
@@ -87,19 +86,6 @@ describe("consolidationLock", () => {
 			expect(body).toBe("") // PID body cleared
 			const stat = await fs.stat(lockPath)
 			expect(Math.floor(stat.mtimeMs / 1000)).toBe(priorMtime)
-		})
-	})
-
-	describe("countSessionsSince", () => {
-		it("counts entries with lastModified > sinceMs", () => {
-			const now = Date.now()
-			const history = [
-				{ lastModified: now - 1000 },
-				{ lastModified: now - 2000 },
-				{ lastModified: now - 100_000 }, // older than since
-				{}, // no lastModified → excluded
-			]
-			expect(countSessionsSince(history, now - 50_000)).toBe(2)
 		})
 	})
 })
