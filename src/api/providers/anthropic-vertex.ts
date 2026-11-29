@@ -9,16 +9,14 @@ import { ApiHandlerOptions } from "@tumble-code/core/browser"
 import { ApiStream } from "../transform/stream"
 import { addCacheBreakpoints } from "../transform/caching/vertex"
 import { getModelParams } from "../transform/model-params"
-import { getAnthropicEffort, getAnthropicProviderReasoning } from "../transform/reasoning"
+import { getClaudeThinking } from "../transform/reasoning"
 import { filterNonAnthropicBlocks } from "../transform/anthropic-filter"
 import { processAnthropicStream } from "../transform/anthropic-stream"
-import {
-	convertOpenAIToolsToAnthropic,
-	convertOpenAIToolChoiceToAnthropic,
-} from "../../core/prompts/tools/native-tools/converters"
+import { convertOpenAIToolChoiceToAnthropic } from "../../core/prompts/tools/native-tools/converters"
 
 import { BaseProvider } from "./base-provider"
 import { parseVertexJsonCredentials } from "./utils/vertex-credentials"
+import { claudeTools } from "./utils/claude-tools"
 import { handleProviderError } from "./utils/error-handler"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { anthropicCompletionUsage } from "./utils/completion-usage"
@@ -120,7 +118,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const { id, info, maxTokens, reasoning: thinking, effort } = this.getModel()
+		const { id, info, maxTokens, thinking, effort } = this.getModel()
 
 		const { supportsPromptCache } = info
 
@@ -128,7 +126,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		const sanitizedMessages = filterNonAnthropicBlocks(messages)
 
 		const nativeToolParams = {
-			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
+			tools: claudeTools(metadata?.tools ?? []),
 			tool_choice: convertOpenAIToolChoiceToAnthropic(metadata?.tool_choice, metadata?.parallelToolCalls),
 		}
 
@@ -180,24 +178,12 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 			defaultTemperature: 0,
 		})
 
-		// Adaptive-binary reasoning models (e.g. Opus 4.7/4.8, Fable 5) must send
-		// `thinking: { type: "adaptive" }` rather than the budget-based config that
-		// `getModelParams` produces for hybrid models. Recompute here so Vertex
-		// matches the direct Anthropic provider.
-		const thinking = getAnthropicProviderReasoning({
-			model: info,
-			reasoningBudget: params.reasoningBudget,
-			reasoningEffort: params.reasoningEffort,
-			settings: this.options,
-		})
-
 		return {
 			id,
 			info,
 			...params,
-			reasoning: thinking,
-			// Sent as `output_config.effort`, apart from the thinking toggle (see getAnthropicEffort).
-			effort: getAnthropicEffort({ model: info, settings: this.options }),
+			// `thinking` and `output_config.effort`, the same strategy as the Anthropic and Bedrock handlers.
+			...getClaudeThinking({ model: info, settings: this.options, reasoningBudget: params.reasoningBudget }),
 		}
 	}
 
@@ -211,7 +197,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 				id,
 				info: { supportsPromptCache },
 				maxTokens = ANTHROPIC_DEFAULT_MAX_TOKENS,
-				reasoning: thinking,
+				thinking,
 				effort,
 			} = this.getModel()
 

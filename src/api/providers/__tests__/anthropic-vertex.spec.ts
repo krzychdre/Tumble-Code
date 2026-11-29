@@ -91,7 +91,7 @@ describe("getModel", () => {
 			reasoningBudget: 16_384,
 		})
 		const off = handlerFor(custom).getModel()
-		expect(off.maxTokens).toBe(8192)
+		expect(off.maxTokens).toBe(32_000)
 		expect(off.reasoningBudget).toBeUndefined()
 	})
 })
@@ -102,7 +102,7 @@ describe("createMessage request", () => {
 		const { body, requestOptions } = await requestOf(handlerFor(), { taskId: "t", signal })
 		expect(body).toMatchObject({
 			model: HAIKU_45,
-			max_tokens: 8192,
+			max_tokens: 32_000,
 			stream: true,
 			system: [{ text: "System", type: "text", cache_control: { type: "ephemeral" } }],
 			messages: [
@@ -132,9 +132,9 @@ describe("createMessage request", () => {
 			{ effort: "max" },
 		],
 		[
-			"no thinking but the chosen effort with the toggle off",
+			"the off state and the chosen effort with the toggle off",
 			{ apiModelId: "claude-sonnet-5-5", enableReasoningEffort: false, reasoningEffort: "low" },
-			undefined,
+			{ type: "between_tools" },
 			{ effort: "low" },
 		],
 		["no effort when unset", { apiModelId: "claude-opus-5-5" }, undefined, undefined],
@@ -164,7 +164,14 @@ describe("createMessage request", () => {
 			{ type: "function", function: { name: "get_weather", parameters: { type: "object", properties: {} } } },
 		]
 		const { body } = await requestOf(handlerFor(), { taskId: "t", tools, tool_choice: "auto" })
-		expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual(["get_weather"])
+		expect(body.tools).toEqual([
+			{
+				name: "get_weather",
+				description: "",
+				input_schema: { type: "object", properties: {} },
+				eager_input_streaming: true,
+			},
+		])
 		expect(body.tool_choice).toMatchObject({ type: "auto" })
 	})
 
@@ -189,7 +196,7 @@ describe("completePrompt", () => {
 		expect(result).toMatchObject({ text: "Test response", usage: { inputTokens: 10, outputTokens: 5 } })
 		expect(mocks.create).toHaveBeenCalledWith({
 			model: HAIKU_45,
-			max_tokens: 8192,
+			max_tokens: 32_000,
 			messages: [
 				{
 					role: "user",

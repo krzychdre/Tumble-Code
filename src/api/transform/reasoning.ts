@@ -1,4 +1,4 @@
-import { BetaThinkingConfigParam } from "@anthropic-ai/sdk/resources/beta"
+import type { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 import type { GenerateContentConfig } from "@google/genai"
 
@@ -13,8 +13,7 @@ export type OpenRouterReasoningParams = {
 	enabled?: boolean
 }
 
-export type AnthropicReasoningParams = BetaThinkingConfigParam
-export type AnthropicProviderReasoningParams = AnthropicReasoningParams | { type: "adaptive"; display: "summarized" }
+export type AnthropicReasoningParams = Anthropic.Messages.ThinkingConfigParam
 
 export type OpenAiReasoningParams = { reasoning_effort: OpenAI.Chat.ChatCompletionCreateParams["reasoning_effort"] }
 
@@ -80,8 +79,8 @@ export type AnthropicEffort = (typeof ANTHROPIC_EFFORT_LEVELS)[number]
 /**
  * The `output_config.effort` to send for a Claude model, or undefined to omit it (the API then
  * runs the model's own default). Effort is independent of the thinking toggle: it also sets the
- * depth when thinking is off, and on Opus 5.5, Sonnet 5.5 and Fable 5.x it is the only depth
- * control because thinking cannot be disabled there.
+ * depth when thinking is off, and on Opus 5.5, Fable and Mythos it is the only depth control
+ * because thinking cannot be turned off there.
  *
  * Only a level the model lists in `supportsReasoningEffort` is sent. A value carried over from
  * another model or provider ("minimal", "none", "disable", or "xhigh" on a model without it) is
@@ -107,17 +106,51 @@ export const getAnthropicEffort = ({
 		: undefined
 }
 
-export const getAnthropicProviderReasoning = ({
+/** The `thinking` value and the `output_config.effort` of a Claude request (Anthropic, Vertex, Bedrock). */
+export type ClaudeThinking = {
+	thinking?: AnthropicReasoningParams
+	effort?: AnthropicEffort
+}
+
+/**
+ * Claude's thinking and effort from the catalog fields (see `claudeModels`). The thinking toggle on
+ * sends adaptive thinking with summarized text (`display` defaults to "omitted" on Claude 5 and Opus
+ * 4.7 and later), or a budget on models without adaptive thinking. Off sends the model's `thinkingOff`
+ * value, else no `thinking`. With thinking off the effort is capped at the `maxEffort` the API accepts,
+ * as Claude Code does, because a higher level is a 400 there.
+ */
+export const getClaudeThinking = ({
 	model,
-	reasoningBudget,
 	settings,
-}: GetModelReasoningOptions): AnthropicProviderReasoningParams | undefined => {
-	// `display` defaults to "omitted" (empty thinking text) on Opus 4.7 and later.
-	if (model.supportsReasoningBinary && settings.enableReasoningEffort) {
-		return { type: "adaptive", display: "summarized" }
+	reasoningBudget,
+}: {
+	model: ModelInfo
+	settings: ProviderSettings
+	reasoningBudget: number | undefined
+}): ClaudeThinking => {
+	const effort = getAnthropicEffort({ model, settings })
+
+	if (!model.supportsReasoningBinary) {
+		return {
+			thinking: getAnthropicReasoning({ model, reasoningBudget, reasoningEffort: undefined, settings }),
+			effort,
+		}
 	}
 
-	return getAnthropicReasoning({ model, reasoningBudget, reasoningEffort: undefined, settings })
+	if (settings.enableReasoningEffort) {
+		return { thinking: { type: "adaptive", display: "summarized" }, effort }
+	}
+
+	const off = model.thinkingOff
+	if (!off) {
+		return { effort }
+	}
+
+	const aboveCap =
+		off.maxEffort &&
+		effort &&
+		ANTHROPIC_EFFORT_LEVELS.indexOf(effort) > ANTHROPIC_EFFORT_LEVELS.indexOf(off.maxEffort)
+	return { thinking: { type: off.type }, effort: aboveCap ? off.maxEffort : effort }
 }
 
 export const getOpenAiReasoning = ({

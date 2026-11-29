@@ -287,6 +287,9 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
             "contextWindow": {
               "type": "number",
             },
+            "defaultMaxTokens": {
+              "type": "number",
+            },
             "defaultTemperature": {
               "type": "number",
             },
@@ -477,6 +480,26 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
                 "preserved",
               ],
               "type": "string",
+            },
+            "thinkingOff": {
+              "additionalProperties": false,
+              "properties": {
+                "maxEffort": {
+                  "const": "high",
+                  "type": "string",
+                },
+                "type": {
+                  "enum": [
+                    "disabled",
+                    "between_tools",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "type",
+              ],
+              "type": "object",
             },
             "tiers": {
               "items": {

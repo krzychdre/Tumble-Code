@@ -196,8 +196,8 @@ describe("Claude model tables", () => {
 		}
 	})
 
-	// Bedrock sends adaptive thinking for Opus 4.7+ and Haiku 5.5 by model id (isAdaptiveThinkingModel), the same
-	// request it sends for the Claude 5 models, so the settings show the same on/off toggle there.
+	// The three handlers build thinking from these catalog flags (getClaudeThinking), so the settings show the
+	// same on/off toggle on every platform.
 	it.each([
 		["claude-opus-4-7", "claude-opus-4-7", "anthropic.claude-opus-4-7"],
 		["claude-opus-4-8", "claude-opus-4-8", "anthropic.claude-opus-4-8"],

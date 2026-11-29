@@ -3,14 +3,23 @@ import type { ModelInfo } from "../model.js"
 // https://docs.anthropic.com/en/docs/about-claude/models
 // https://platform.claude.com/docs/en/about-claude/pricing
 
+// Claude Code's documented default output limit (CLAUDE_CODE_MAX_OUTPUT_TOKENS, code.claude.com/docs/en/env-vars).
+const CLAUDE_DEFAULT_MAX_TOKENS = 32_000
+
 /**
  * One record per Claude model as the direct Anthropic API serves it: limits, capabilities and
  * Anthropic's prices. The Anthropic, Vertex and Bedrock tables spread these records and add or
  * replace their platform fields, so a price or limit change is made once here.
+ *
+ * Thinking (https://platform.claude.com/docs/en/build-with-claude/thinking, Configuring thinking): models
+ * with adaptive thinking set `supportsReasoningBinary`, the older ones `supportsReasoningBudget`
+ * (budget_tokens). `thinkingOff` is the value that turns thinking off where omitting `thinking` does not:
+ * on Opus 4.6 to 4.8 an omitted `thinking` is off, and Opus 5.5, Fable and Mythos cannot turn it off.
  */
 export const claudeModels = {
 	"opus-5-5": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native, both the default and the maximum.
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -18,12 +27,8 @@ export const claudeModels = {
 		outputPrice: 20.0, // $20 per million output tokens
 		cacheWritesPrice: 5.0, // $5 per million tokens (1.25x input, 5-minute TTL)
 		cacheReadsPrice: 0.2, // $0.20 per million tokens
-		// Thinking cannot be disabled on Opus 5.5: `{type: "disabled"}` and
-		// `budget_tokens` are both rejected. Turning the toggle off omits the
-		// parameter, which the API runs as adaptive thinking, so no request is
-		// rejected. Forced tool_choice (`any`/`tool`) is also rejected; we only
-		// ever send `auto`.
-		supportsReasoningBudget: true,
+		// Thinking cannot be turned off; with the toggle off it runs without returned text.
+		// Forced tool_choice (`any`/`tool`) is rejected; we only ever send `auto`.
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
@@ -33,7 +38,8 @@ export const claudeModels = {
 			"Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price.",
 	},
 	"opus-5": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native, both the default and the maximum.
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -41,21 +47,18 @@ export const claudeModels = {
 		outputPrice: 25.0, // $25 per million output tokens
 		cacheWritesPrice: 6.25, // $6.25 per million tokens
 		cacheReadsPrice: 0.5, // $0.50 per million tokens
-		// Thinking is on by default on Opus 5 (omitting the parameter runs adaptive),
-		// and disabling it is only accepted at effort `high` or below. Keep the
-		// existing token-cap handling and expose reasoning as a binary toggle, the
-		// same convention Opus 4.7+ uses on the direct Anthropic provider path.
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "disabled", maxEffort: "high" },
 		supportsTemperature: false,
 		description:
 			"Claude Opus 5 is Anthropic's model for complex agentic coding and enterprise work, strongest on deep reasoning and long-horizon tasks.",
 	},
 	"sonnet-5-5": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header.
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -63,21 +66,20 @@ export const claudeModels = {
 		outputPrice: 10.0, // $10 per million output tokens
 		cacheWritesPrice: 2.5, // $2.50 per million tokens (5-minute TTL)
 		cacheReadsPrice: 0.1, // $0.10 per million tokens (0.05x input, pricing page 2026-10-17)
-		// Adaptive thinking is on by default. `{type: "disabled"}` and `budget_tokens`
-		// are rejected; turning the toggle off omits the parameter, which the API runs
-		// as adaptive thinking, so no request is rejected. Non-default sampling values
-		// and forced tool_choice (`any`/`tool`) are rejected too; we only send `auto`.
-		supportsReasoningBudget: true,
+		// `{type: "disabled"}` is rejected; `between_tools` turns off the up-front thinking.
+		// Forced tool_choice (`any`/`tool`) is rejected too; we only send `auto`.
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "between_tools", maxEffort: "high" },
 		supportsTemperature: false,
 		description:
 			"Claude Sonnet 5.5 succeeds Sonnet 5 as the best combination of speed and intelligence, for everyday coding, agentic and enterprise work.",
 	},
 	"sonnet-5": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -85,19 +87,18 @@ export const claudeModels = {
 		outputPrice: 10.0, // $10 per million output tokens
 		cacheWritesPrice: 2.5, // $2.50 per million tokens
 		cacheReadsPrice: 0.2, // $0.20 per million tokens
-		// Adaptive thinking is on by default; manual budget_tokens payloads are
-		// rejected, so the UI presents a binary toggle here too.
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "disabled" },
 		supportsTemperature: false,
 		description:
 			"Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work.",
 	},
 	"sonnet-4-6": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header.
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -105,13 +106,14 @@ export const claudeModels = {
 		outputPrice: 15.0, // $15 per million output tokens
 		cacheWritesPrice: 3.75, // $3.75 per million tokens
 		cacheReadsPrice: 0.3, // $0.30 per million tokens
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "max"],
 		reasoningEffort: "high",
+		supportsReasoningBinary: true,
 	},
 	"opus-4-6": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header.
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -119,13 +121,14 @@ export const claudeModels = {
 		outputPrice: 25.0, // $25 per million output tokens
 		cacheWritesPrice: 6.25, // $6.25 per million tokens
 		cacheReadsPrice: 0.5, // $0.50 per million tokens
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "max"],
 		reasoningEffort: "high",
+		supportsReasoningBinary: true,
 	},
 	"opus-4-7": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -133,19 +136,15 @@ export const claudeModels = {
 		outputPrice: 25.0, // $25 per million output tokens
 		cacheWritesPrice: 6.25, // $6.25 per million tokens
 		cacheReadsPrice: 0.5, // $0.50 per million tokens
-		// Keep the hybrid-reasoning capability so Anthropic token-cap handling and
-		// stored max-token overrides behave the same as before.
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
-		// Direct Anthropic Opus 4.7 no longer accepts budget-token thinking payloads,
-		// so the UI should still present a simple on/off toggle on this provider path.
 		supportsReasoningBinary: true,
 		supportsTemperature: false,
 	},
 	"opus-4-8": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header (same as 4.7)
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -153,20 +152,15 @@ export const claudeModels = {
 		outputPrice: 25.0, // $25 per million output tokens (regular tier)
 		cacheWritesPrice: 6.25, // $6.25 per million tokens
 		cacheReadsPrice: 0.5, // $0.50 per million tokens
-		// 4.8 inherits the adaptive-thinking model introduced in 4.7, no breaking
-		// API changes. supportsReasoningBudget is kept true so the existing token-cap
-		// handling and max-token overrides behave identically.
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
-		// 4.8 still rejects budget_tokens-style thinking payloads, so the UI must
-		// expose reasoning as a binary on/off toggle on this provider path.
 		supportsReasoningBinary: true,
 		supportsTemperature: false,
 	},
 	"fable-5-2": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -174,9 +168,8 @@ export const claudeModels = {
 		outputPrice: 40.0, // $40 per million output tokens
 		cacheWritesPrice: 10.0, // $10 per million tokens (1.25x input, 5-minute TTL)
 		cacheReadsPrice: 0.2, // $0.20 per million tokens
-		// Same always-on thinking contract as Fable 5.1. The 1h cache write is $16,
-		// which the catalog has no field for (the settings only use the 5m rate).
-		supportsReasoningBudget: true,
+		// The 1h cache write is $16, which the catalog has no field for (the settings
+		// only use the 5m rate).
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
@@ -186,7 +179,8 @@ export const claudeModels = {
 			"Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work.",
 	},
 	"fable-5-1": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -194,9 +188,7 @@ export const claudeModels = {
 		outputPrice: 50.0, // $50 per million output tokens
 		cacheWritesPrice: 12.5, // $12.50 per million tokens
 		cacheReadsPrice: 0.25, // $0.25 per million tokens (a quarter of Fable 5's rate)
-		// Same always-on thinking contract as Fable 5; additionally rejects forced
-		// tool_choice (`any`/`tool`), which we never send.
-		supportsReasoningBudget: true,
+		// Rejects forced tool_choice (`any`/`tool`), which we never send.
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
@@ -206,7 +198,8 @@ export const claudeModels = {
 			"Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research.",
 	},
 	"mythos-5-2": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -214,7 +207,6 @@ export const claudeModels = {
 		outputPrice: 40.0, // $40 per million output tokens
 		cacheWritesPrice: 10.0, // $10 per million tokens (5-minute TTL; the 1h write is $16)
 		cacheReadsPrice: 0.2, // $0.20 per million tokens
-		supportsReasoningBudget: true,
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
@@ -224,7 +216,8 @@ export const claudeModels = {
 			"Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs.",
 	},
 	"mythos-5-1": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -232,7 +225,6 @@ export const claudeModels = {
 		outputPrice: 50.0, // $50 per million output tokens
 		cacheWritesPrice: 12.5, // $12.50 per million tokens (5-minute TTL; the 1h write is $20)
 		cacheReadsPrice: 0.25, // $0.25 per million tokens
-		supportsReasoningBudget: true,
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
@@ -242,7 +234,8 @@ export const claudeModels = {
 			"Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs.",
 	},
 	"mythos-5": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -250,7 +243,6 @@ export const claudeModels = {
 		outputPrice: 50.0, // $50 per million output tokens
 		cacheWritesPrice: 12.5, // $12.50 per million tokens (5-minute TTL; the 1h write is $20)
 		cacheReadsPrice: 1.0, // $1.00 per million tokens
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
@@ -260,7 +252,8 @@ export const claudeModels = {
 			"Claude Mythos 5 has the same specifications and pricing as Claude Fable 5, and is available only to organizations verified through Anthropic's verification programs.",
 	},
 	"fable-5": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -268,9 +261,6 @@ export const claudeModels = {
 		outputPrice: 50.0, // $50 per million output tokens
 		cacheWritesPrice: 12.5, // $12.50 per million tokens
 		cacheReadsPrice: 1.0, // $1.00 per million tokens
-		// Fable 5 uses the same adaptive-thinking / binary-toggle convention as
-		// Opus 4.7+ on the direct Anthropic provider path.
-		supportsReasoningBudget: true,
 		thinkingBlocks: "signed",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
@@ -280,7 +270,8 @@ export const claudeModels = {
 			"Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
 	},
 	"opus-4-5": {
-		maxTokens: 64_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 64_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 200_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -294,7 +285,8 @@ export const claudeModels = {
 		reasoningEffort: "high",
 	},
 	"opus-4": {
-		maxTokens: 32_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 32_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 200_000,
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -306,7 +298,8 @@ export const claudeModels = {
 		thinkingBlocks: "signed",
 	},
 	"haiku-5-5": {
-		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
+		maxTokens: 128_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native, no beta header.
 		supportsImages: true,
 		supportsPromptCache: true,
@@ -324,20 +317,20 @@ export const claudeModels = {
 			cacheWritesPriceMultiplier: 5,
 			cacheReadsPriceMultiplier: 5,
 		},
-		// Adaptive thinking is on by default. `budget_tokens` is rejected, so the UI presents a
-		// binary toggle; turning it off omits the parameter. Non-default sampling values and an
-		// assistant prefill are rejected too. Effort defaults to `medium`, like Opus 5.5.
-		supportsReasoningBudget: true,
+		// Non-default sampling values and an assistant prefill are rejected. Effort defaults to
+		// `medium`, like Opus 5.5.
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "disabled", maxEffort: "high" },
 		supportsTemperature: false,
 		description:
 			"Claude Haiku 5.5 is Anthropic's fastest and cheapest model, for high-volume, latency-sensitive work such as classification, extraction, routing and subagent tasks.",
 	},
 	"haiku-4-5": {
 		maxTokens: 64_000,
+		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 200_000,
 		supportsImages: true,
 		supportsPromptCache: true,

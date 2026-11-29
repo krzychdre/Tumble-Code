@@ -61,6 +61,7 @@ import {
 	DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS,
 	DEFAULT_HYBRID_REASONING_MODEL_THINKING_TOKENS,
 	GEMINI_25_PRO_MIN_THINKING_TOKENS,
+	getCatalogDefaultMaxTokens,
 	getModelMaxOutputTokens,
 } from "@tumble-code/core/browser"
 
@@ -178,7 +179,11 @@ export const ThinkingBudget = ({ apiConfiguration, setApiConfigurationField, mod
 	])
 
 	const enableReasoningEffort = apiConfiguration.enableReasoningEffort
-	const customMaxOutputTokens = apiConfiguration.modelMaxTokens || DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS
+	// The same default the request uses (getModelMaxOutputTokens with a budget).
+	const customMaxOutputTokens =
+		apiConfiguration.modelMaxTokens ||
+		(modelInfo && getCatalogDefaultMaxTokens(modelInfo)) ||
+		DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS
 	const customMaxThinkingTokens =
 		apiConfiguration.modelMaxThinkingTokens || DEFAULT_HYBRID_REASONING_MODEL_THINKING_TOKENS
 

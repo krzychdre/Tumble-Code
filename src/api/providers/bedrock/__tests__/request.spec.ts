@@ -9,7 +9,7 @@ vi.mock("../../../../utils/logging", () => ({
 
 import type { Anthropic } from "@anthropic-ai/sdk"
 import { BedrockRuntimeClient, ConverseStreamCommand } from "@aws-sdk/client-bedrock-runtime"
-import type { ModelInfo, ProviderSettings } from "@tumble-code/types"
+import { type ModelInfo, type ProviderSettings, bedrockModels } from "@tumble-code/types"
 
 import {
 	buildAnthropicBetas,
@@ -49,150 +49,43 @@ describe("bedrock request builders", () => {
 	describe("buildInferenceConfig", () => {
 		it("prefers the resolved maxTokens and temperature", () => {
 			expect(
-				buildInferenceConfig(
-					{ info, maxTokens: 4000, temperature: 0.5 },
-					{ isAdaptiveThinkingModel: false },
-					0.3,
-				),
+				buildInferenceConfig({ info, maxTokens: 4000, temperature: 0.5 }, { thinkingOn: false }, 0.3),
 			).toEqual({ maxTokens: 4000, temperature: 0.5 })
 		})
 
 		it("falls back to the model info and the settings temperature", () => {
-			expect(buildInferenceConfig({ info }, { isAdaptiveThinkingModel: false }, 0.3)).toEqual({
+			expect(buildInferenceConfig({ info }, { thinkingOn: false }, 0.3)).toEqual({
 				maxTokens: 8192,
 				temperature: 0.3,
 			})
 		})
 
 		it.each([
-			["adaptive-thinking models", info, true],
+			["thinking on", info, true],
 			["models that reject temperature", { ...info, supportsTemperature: false }, false],
-		])("omits temperature for %s", (_label, modelInfo, isAdaptiveThinkingModel) => {
-			expect(buildInferenceConfig({ info: modelInfo, temperature: 1 }, { isAdaptiveThinkingModel }, 0.3)).toEqual(
-				{
-					maxTokens: 8192,
-				},
-			)
+		])("omits temperature for %s", (_label, modelInfo, thinkingOn) => {
+			expect(buildInferenceConfig({ info: modelInfo, temperature: 1 }, { thinkingOn }, 0.3)).toEqual({
+				maxTokens: 8192,
+			})
 		})
 	})
 
 	describe("buildThinkingFields", () => {
-		const model = { id: "anthropic.claude-sonnet-4-6", info }
+		// What each model sends is pinned on getClaudeThinking (reasoning.spec.ts); this pins the Converse fields.
+		const opus48 = { id: "anthropic.claude-opus-4-8", info: bedrockModels["anthropic.claude-opus-4-8"] }
 
-		it("returns undefined when thinking is not requested", () => {
-			expect(buildThinkingFields({ model, settings: {}, isAdaptiveThinkingModel: false })).toBeUndefined()
+		it("returns undefined without thinking or effort", () => {
+			expect(buildThinkingFields(opus48, {})).toBeUndefined()
 		})
 
-		it("uses the metadata budget, then the model budget, then 4096", () => {
-			const explicit = { enabled: true, maxThinkingTokens: 2048 }
-			expect(
-				buildThinkingFields({ model, settings: {}, thinking: explicit, isAdaptiveThinkingModel: false }),
-			).toEqual({ thinking: { type: "enabled", budget_tokens: 2048 } })
-			expect(
-				buildThinkingFields({
-					model: { ...model, reasoningBudget: 3000 },
-					settings: {},
-					thinking: { enabled: true },
-					isAdaptiveThinkingModel: false,
-				}),
-			).toEqual({ thinking: { type: "enabled", budget_tokens: 3000 } })
-			expect(
-				buildThinkingFields({
-					model,
-					settings: {},
-					thinking: { enabled: true },
-					isAdaptiveThinkingModel: false,
-				}),
-			).toEqual({ thinking: { type: "enabled", budget_tokens: 4096 } })
-		})
-
-		it("uses adaptive thinking and leaves effort to the model default when none is chosen", () => {
-			expect(
-				buildThinkingFields({
-					model,
-					settings: {},
-					thinking: { enabled: true },
-					isAdaptiveThinkingModel: true,
-				}),
-			).toEqual({ thinking: { type: "adaptive", display: "summarized" } })
-		})
-
-		describe("chosen effort level", () => {
-			const adaptiveInfo: ModelInfo = {
-				...info,
-				supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-			}
-			const adaptiveModel = { id: "anthropic.claude-opus-4-8", info: adaptiveInfo }
-
-			it("sends the chosen level on adaptive models", () => {
-				expect(
-					buildThinkingFields({
-						model: adaptiveModel,
-						settings: { reasoningEffort: "medium" },
-						thinking: { enabled: true },
-						isAdaptiveThinkingModel: true,
-					}),
-				).toEqual({
-					thinking: { type: "adaptive", display: "summarized" },
-					output_config: { effort: "medium" },
-				})
+		it("puts thinking and effort into additionalModelRequestFields", () => {
+			expect(buildThinkingFields(opus48, { enableReasoningEffort: true, reasoningEffort: "xhigh" })).toEqual({
+				thinking: { type: "adaptive", display: "summarized" },
+				output_config: { effort: "xhigh" },
 			})
-
-			it("omits effort when the stored level is not offered", () => {
-				expect(
-					buildThinkingFields({
-						model: adaptiveModel,
-						settings: { reasoningEffort: "minimal" },
-						thinking: { enabled: true },
-						isAdaptiveThinkingModel: true,
-					}),
-				).toEqual({ thinking: { type: "adaptive", display: "summarized" } })
+			expect(buildThinkingFields(opus48, { reasoningEffort: "low" })).toEqual({
+				output_config: { effort: "low" },
 			})
-
-			it("is sent alone when thinking is off", () => {
-				expect(
-					buildThinkingFields({
-						model: adaptiveModel,
-						settings: { enableReasoningEffort: false, reasoningEffort: "low" },
-						isAdaptiveThinkingModel: true,
-					}),
-				).toEqual({ output_config: { effort: "low" } })
-			})
-
-			it("is sent next to budget thinking", () => {
-				expect(
-					buildThinkingFields({
-						model: {
-							...model,
-							info: { ...info, supportsReasoningEffort: ["low", "medium", "high", "max"] },
-						},
-						settings: { reasoningEffort: "max" },
-						thinking: { enabled: true, maxThinkingTokens: 2048 },
-						isAdaptiveThinkingModel: false,
-					}),
-				).toEqual({ thinking: { type: "enabled", budget_tokens: 2048 }, output_config: { effort: "max" } })
-			})
-
-			it("is never sent to a model without effort levels", () => {
-				expect(
-					buildThinkingFields({
-						model,
-						settings: { reasoningEffort: "high" },
-						isAdaptiveThinkingModel: false,
-					}),
-				).toBeUndefined()
-			})
-		})
-
-		it("ignores the request when the model has no reasoning budget support", () => {
-			expect(
-				buildThinkingFields({
-					model: { ...model, info: { ...info, supportsReasoningBudget: false } },
-					settings: {},
-					thinking: { enabled: true },
-					isAdaptiveThinkingModel: false,
-				}),
-			).toBeUndefined()
 		})
 	})
 
@@ -299,21 +192,23 @@ describe("bedrock request builders", () => {
 
 	describe("buildConverseStreamPayload", () => {
 		it("assembles the payload with thinking, betas, tools and service tier", () => {
-			const settings: ProviderSettings = { awsBedrockServiceTier: "PRIORITY", modelTemperature: 0.3 }
+			const settings: ProviderSettings = {
+				awsBedrockServiceTier: "PRIORITY",
+				modelTemperature: 0.3,
+				enableReasoningEffort: true,
+			}
 			const payload = buildConverseStreamPayload({
-				model: { id: "us.anthropic.claude-sonnet-4-6", info },
-				baseModelId: "anthropic.claude-sonnet-4-6",
-				isAdaptiveThinkingModel: false,
+				model: { id: "us.anthropic.claude-sonnet-4-5", info, reasoningBudget: 1024 },
+				baseModelId: "anthropic.claude-sonnet-4-5",
 				settings,
 				formatted: { system: [{ text: "sys" }], messages: [] },
-				thinking: { enabled: true, maxThinkingTokens: 1024 },
 				toolConfig: { tools: [], toolChoice: { auto: {} } },
 			})
 			expect(payload).toEqual({
-				modelId: "us.anthropic.claude-sonnet-4-6",
+				modelId: "us.anthropic.claude-sonnet-4-5",
 				messages: [],
 				system: [{ text: "sys" }],
-				inferenceConfig: { maxTokens: 8192, temperature: 0.3 },
+				inferenceConfig: { maxTokens: 8192 },
 				additionalModelRequestFields: {
 					thinking: { type: "enabled", budget_tokens: 1024 },
 					anthropic_beta: ["fine-grained-tool-streaming-2025-05-14"],
@@ -321,6 +216,26 @@ describe("bedrock request builders", () => {
 				anthropic_version: "bedrock-2023-05-31",
 				toolConfig: { tools: [], toolChoice: { auto: {} } },
 			})
+		})
+
+		it("sends Opus 4.6 adaptive thinking without temperature, and keeps temperature with thinking off", () => {
+			const opus46 = { id: "anthropic.claude-opus-4-6-v1", info: bedrockModels["anthropic.claude-opus-4-6-v1"] }
+			const payload = (enableReasoningEffort: boolean) =>
+				buildConverseStreamPayload({
+					model: { ...opus46, maxTokens: 32_000 },
+					baseModelId: opus46.id,
+					settings: { enableReasoningEffort, modelTemperature: 0.3 },
+					formatted: { system: [], messages: [] },
+					toolConfig: { tools: [], toolChoice: { auto: {} } },
+				})
+
+			expect(payload(true).additionalModelRequestFields?.thinking).toEqual({
+				type: "adaptive",
+				display: "summarized",
+			})
+			expect(payload(true).inferenceConfig).toEqual({ maxTokens: 32_000 })
+			expect(payload(false).additionalModelRequestFields?.thinking).toBeUndefined()
+			expect(payload(false).inferenceConfig).toEqual({ maxTokens: 32_000, temperature: 0.3 })
 		})
 
 		// The real SDK serializes only the members it models, so this pins what reaches the HTTP body.
@@ -345,7 +260,6 @@ describe("bedrock request builders", () => {
 			const payload = buildConverseStreamPayload({
 				model: { id: "amazon.nova-pro-v1:0", info: { ...info, supportsReasoningBudget: false } },
 				baseModelId: "amazon.nova-pro-v1:0",
-				isAdaptiveThinkingModel: false,
 				settings: { awsBedrockServiceTier: tier, modelTemperature: 0.3 },
 				formatted: { system: [{ text: "sys" }], messages: [{ role: "user", content: [{ text: "hi" }] }] },
 				toolConfig: { tools: [], toolChoice: { auto: {} } },
@@ -362,7 +276,6 @@ describe("bedrock request builders", () => {
 					info: { ...info, supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"] },
 				},
 				baseModelId: "anthropic.claude-opus-5-5",
-				isAdaptiveThinkingModel: true,
 				settings: { enableReasoningEffort: false, reasoningEffort: "high" },
 				formatted: { system: [{ text: "sys" }], messages: [] },
 				toolConfig: { tools: [], toolChoice: { auto: {} } },

@@ -1,0 +1,5 @@
+---
+"tumble-code": patch
+---
+
+Improved: **Claude thinking and answer length.** On Anthropic, Vertex and Bedrock, Claude Opus 4.6 and Sonnet 4.6 use adaptive thinking with an on/off switch instead of the thinking budget sliders, and switching thinking off now really turns it off on Opus 5, Sonnet 5, Sonnet 5.5 and Haiku 5.5. Claude answers may run to 32,000 tokens by default instead of 8,192 or 16,384, so long answers and large file edits are no longer cut short.

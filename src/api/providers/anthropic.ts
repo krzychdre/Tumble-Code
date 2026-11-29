@@ -15,16 +15,14 @@ import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { filterNonAnthropicBlocks } from "../transform/anthropic-filter"
-import { getAnthropicEffort, getAnthropicProviderReasoning } from "../transform/reasoning"
+import { getClaudeThinking } from "../transform/reasoning"
 import { addAnthropicCacheControl, processAnthropicStream } from "../transform/anthropic-stream"
 
 import { BaseProvider } from "./base-provider"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { anthropicCompletionUsage } from "./utils/completion-usage"
-import {
-	convertOpenAIToolsToAnthropic,
-	convertOpenAIToolChoiceToAnthropic,
-} from "../../core/prompts/tools/native-tools/converters"
+import { convertOpenAIToolChoiceToAnthropic } from "../../core/prompts/tools/native-tools/converters"
+import { claudeTools } from "./utils/claude-tools"
 import { wireCaptureFetch } from "./utils/wire-capture"
 import { xApiKeyAuth } from "./utils/x-api-key-auth"
 
@@ -56,14 +54,13 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		const cacheControl: CacheControlEphemeral = { type: "ephemeral" }
 		const model = this.getModel()
 		const { id: modelId, info } = model
-		const betas = ["fine-grained-tool-streaming-2025-05-14"]
 		const modelParams = this.modelParams(model)
 
 		// Filter out non-Anthropic blocks (reasoning, thoughtSignature, etc.) before sending to the API
 		const sanitizedMessages = filterNonAnthropicBlocks(messages)
 
 		const nativeToolParams = {
-			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
+			tools: claudeTools(metadata?.tools ?? []),
 			tool_choice: convertOpenAIToolChoiceToAnthropic(metadata?.tool_choice, metadata?.parallelToolCalls),
 		}
 
@@ -85,11 +82,8 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 				}
 				stream = await this.client.messages.create(
 					requestParams as Anthropic.Messages.MessageCreateParamsStreaming,
-					{
-						headers: { "anthropic-beta": betas.join(",") },
-						// The task's signal: Stop closes the HTTP request.
-						signal: metadata?.signal,
-					},
+					// The task's signal: Stop closes the HTTP request.
+					{ signal: metadata?.signal },
 				)
 			} catch (error) {
 				TelemetryService.instance.captureException(
@@ -147,15 +141,8 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 
 	/** The model, output limit, thinking and effort from the profile, the same for both request paths. */
 	private modelParams({ id, maxTokens, info, reasoningBudget }: ReturnType<AnthropicHandler["getModel"]>) {
-		const thinking = getAnthropicProviderReasoning({
-			model: info,
-			reasoningBudget,
-			reasoningEffort: undefined,
-			settings: this.options,
-		})
-		// The chosen effort level, sent apart from the thinking toggle. Omitted when unset or not
-		// offered by this model, so the API runs the model's default.
-		const effort = getAnthropicEffort({ model: info, settings: this.options })
+		// The effort is omitted when unset or not offered by this model, so the API runs the model's default.
+		const { thinking, effort } = getClaudeThinking({ model: info, settings: this.options, reasoningBudget })
 		return {
 			model: id,
 			max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,

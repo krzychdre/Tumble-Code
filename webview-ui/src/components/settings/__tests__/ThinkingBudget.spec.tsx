@@ -118,6 +118,31 @@ describe("ThinkingBudget", () => {
 		expect(screen.getAllByTestId("slider")).toHaveLength(2)
 	})
 
+	it("starts the max output slider of a Claude budget model at the default the request sends", () => {
+		render(
+			<ThinkingBudget
+				{...defaultProps}
+				apiConfiguration={{ enableReasoningEffort: true }}
+				modelInfo={anthropicModels["claude-opus-4-5-20251101"]}
+			/>,
+		)
+
+		expect(screen.getByText("32000")).toBeInTheDocument()
+	})
+
+	it("shows the toggle instead of the budget sliders on Opus 4.6", () => {
+		render(
+			<ThinkingBudget
+				{...defaultProps}
+				apiConfiguration={{ enableReasoningEffort: true }}
+				modelInfo={anthropicModels["claude-opus-4-6"]}
+			/>,
+		)
+
+		expect(screen.getByText("settings:providers.useReasoning")).toBeInTheDocument()
+		expect(screen.queryByTestId("slider")).not.toBeInTheDocument()
+	})
+
 	it("should update modelMaxThinkingTokens", () => {
 		const setApiConfigurationField = vi.fn()
 
@@ -483,7 +508,7 @@ describe("ThinkingBudget", () => {
 	describe("Claude effort select (thinking toggle plus output_config.effort)", () => {
 		it.each([
 			["binary thinking toggle", "claude-opus-5-5", "medium"],
-			["budget thinking toggle", "claude-opus-4-6", "high"],
+			["budget thinking toggle", "claude-opus-4-5-20251101", "high"],
 		] as const)("shows the select next to the %s, even with thinking off", (_name, id, modelDefault) => {
 			render(
 				<ThinkingBudget

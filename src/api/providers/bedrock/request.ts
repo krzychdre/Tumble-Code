@@ -26,13 +26,11 @@ import {
 } from "@tumble-code/types"
 
 import { logger } from "../../../utils/logging"
-import { shouldUseReasoningBudget } from "@tumble-code/core/browser"
-import { getAnthropicEffort } from "../../transform/reasoning"
+import { type AnthropicReasoningParams, getClaudeThinking } from "../../transform/reasoning"
 import { normalizeToolSchema } from "../../../utils/json-schema"
 import { MultiPointStrategy } from "../../transform/cache-strategy/multi-point-strategy"
 import type { CachePointPlacement, ModelInfo as CacheModelInfo } from "../../transform/cache-strategy/types"
 import { convertToBedrockConverseMessages as sharedConverter } from "../../transform/bedrock-converse-format"
-import type { ApiHandlerCreateMessageMetadata } from "../../index"
 
 export interface BedrockInferenceConfig {
 	maxTokens: number
@@ -41,19 +39,8 @@ export interface BedrockInferenceConfig {
 
 // Thinking configuration, Anthropic betas and other model-specific parameters
 export interface BedrockAdditionalModelFields {
-	thinking?:
-		| {
-				type: "enabled"
-				budget_tokens: number
-		  }
-		| {
-				// Claude 4.7+ adaptive thinking: no budget_tokens, uses output_config.effort instead
-				type: "adaptive"
-				// "summarized" shows thinking content in UI; omit to keep thinking internal only
-				display?: "summarized" | "none"
-		  }
+	thinking?: AnthropicReasoningParams
 	output_config?: {
-		// Claude 4.7+ effort levels: "low" | "medium" | "high" | "xhigh" | "max"
 		effort: string
 	}
 	anthropic_beta?: string[]
@@ -90,14 +77,6 @@ export interface BedrockRequestModel {
 	temperature?: number
 	reasoning?: any
 	reasoningBudget?: number
-}
-
-export type BedrockCreateMessageMetadata = ApiHandlerCreateMessageMetadata & {
-	thinking?: {
-		enabled: boolean
-		maxTokens?: number
-		maxThinkingTokens?: number
-	}
 }
 
 /** Key under which the prompt-cache point placements of a conversation are remembered. */
@@ -190,71 +169,39 @@ export function convertToConverseMessages(options: {
 
 export function buildInferenceConfig(
 	model: Pick<BedrockRequestModel, "info" | "maxTokens" | "temperature">,
-	options: { isAdaptiveThinkingModel: boolean },
+	options: { thinkingOn: boolean },
 	fallbackTemperature: number,
 ): BedrockInferenceConfig {
 	return {
 		maxTokens: model.maxTokens || (model.info.maxTokens as number),
-		// Claude 4.7+ (including 4.8) removed sampling parameters entirely:
-		// sending temperature causes a 400 error. GPT-6 models reject it too.
-		...(options.isAdaptiveThinkingModel || model.info.supportsTemperature === false
+		// Claude 4.7 and later (and GPT-6) reject temperature; older Claude models reject it with thinking on.
+		...(options.thinkingOn || model.info.supportsTemperature === false
 			? {}
 			: { temperature: model.temperature ?? fallbackTemperature }),
 	}
 }
 
-/**
- * Thinking and effort fields, or undefined when neither applies. Thinking is on when the request
- * metadata asks for it (direct request) or the settings enable a reasoning budget
- * (enableReasoningEffort), and the model supports a reasoning budget. An effort level the user
- * chose and the model lists goes into `output_config.effort` whether thinking is on or off.
- */
-export function buildThinkingFields(options: {
-	model: BedrockRequestModel
-	settings: ProviderSettings
-	thinking?: BedrockCreateMessageMetadata["thinking"]
-	isAdaptiveThinkingModel: boolean
-}): BedrockAdditionalModelFields | undefined {
-	const { model, settings, thinking, isAdaptiveThinkingModel } = options
-
-	const isThinkingExplicitlyEnabled = thinking?.enabled
-	const isThinkingEnabledBySettings =
-		shouldUseReasoningBudget({ model: model.info, settings }) && model.reasoning && model.reasoningBudget
-
-	// Undefined when unset, or when the stored level is not one this model offers.
-	const effort = getAnthropicEffort({ model: model.info, settings })
-
-	if (!((isThinkingExplicitlyEnabled || isThinkingEnabledBySettings) && model.info.supportsReasoningBudget)) {
-		return effort ? { output_config: { effort } } : undefined
+/** Thinking and effort fields (getClaudeThinking), or undefined when neither applies. */
+export function buildThinkingFields(
+	model: BedrockRequestModel,
+	settings: ProviderSettings,
+): BedrockAdditionalModelFields | undefined {
+	const { thinking, effort } = getClaudeThinking({ model: model.info, settings, reasoningBudget: model.reasoningBudget })
+	if (!thinking && !effort) {
+		return undefined
 	}
-
-	let fields: BedrockAdditionalModelFields
-	if (isAdaptiveThinkingModel) {
-		// Claude 4.7+ (incl. 4.8) uses adaptive thinking with effort levels:
-		// budget_tokens causes a 400 error.
-		// display: "summarized" surfaces thinking content in the UI.
-		// Without a chosen (or valid) level the effort is omitted, so the API runs the
-		// model's own default: the level the settings select shows as "(model default)".
-		// The same rule as the Anthropic and Vertex handlers.
-		fields = {
-			thinking: { type: "adaptive", display: "summarized" },
-			...(effort ? { output_config: { effort } } : {}),
-		}
-	} else {
-		fields = {
-			thinking: {
-				type: "enabled",
-				budget_tokens: thinking?.maxThinkingTokens || model.reasoningBudget || 4096,
-			},
-			...(effort ? { output_config: { effort } } : {}),
-		}
+	if (thinking) {
+		logger.info("Thinking configured for Bedrock request", { ctx: "bedrock", modelId: model.id, thinking })
 	}
-	logger.info("Extended thinking enabled for Bedrock request", {
-		ctx: "bedrock",
-		modelId: model.id,
-		thinking: fields?.thinking,
-	})
-	return fields
+	return {
+		...(thinking ? { thinking } : {}),
+		...(effort ? { output_config: { effort } } : {}),
+	}
+}
+
+/** Thinking on (adaptive or a budget), which older Claude models do not combine with temperature. */
+export function isThinkingOn(fields: BedrockAdditionalModelFields | undefined): boolean {
+	return fields?.thinking?.type === "adaptive" || fields?.thinking?.type === "enabled"
 }
 
 /** The additionalModelRequestFields entry, plus the top-level anthropic_version that thinking needs. */
@@ -271,7 +218,8 @@ export function additionalFieldsPayload(
 export function buildAnthropicBetas(baseModelId: string): string[] {
 	const betas: string[] = []
 
-	// Fine-grained tool streaming enables proper tool use streaming for Anthropic models on Bedrock
+	// Fine-grained tool streaming. The Anthropic API's per-tool `eager_input_streaming` replaces this header,
+	// but Converse's ToolSpecification has no such member, so the header is the only form Converse carries.
 	if (baseModelId.includes("claude")) {
 		betas.push("fine-grained-tool-streaming-2025-05-14")
 	}
@@ -348,19 +296,17 @@ export function buildConverseStreamPayload(options: {
 	model: BedrockRequestModel
 	/** model id without cross-region or global prefix */
 	baseModelId: string
-	isAdaptiveThinkingModel: boolean
 	settings: ProviderSettings
 	formatted: { system: SystemContentBlock[]; messages: Message[] }
-	thinking?: BedrockCreateMessageMetadata["thinking"]
 	toolConfig: ToolConfiguration
 }): BedrockPayloadWithServiceTier {
-	const { model, baseModelId, isAdaptiveThinkingModel, settings, formatted, thinking, toolConfig } = options
+	const { model, baseModelId, settings, formatted, toolConfig } = options
 
-	const thinkingFields = buildThinkingFields({ model, settings, thinking, isAdaptiveThinkingModel })
+	const thinkingFields = buildThinkingFields(model, settings)
 
 	const inferenceConfig = buildInferenceConfig(
 		model,
-		{ isAdaptiveThinkingModel },
+		{ thinkingOn: isThinkingOn(thinkingFields) },
 		settings.modelTemperature as number,
 	)
 

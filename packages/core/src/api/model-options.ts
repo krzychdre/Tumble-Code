@@ -97,6 +97,14 @@ export function getCompactOutputReservation(contextWindow: number): number {
 		: COMPACT_MAX_OUTPUT_TOKENS
 }
 
+/** The catalog's `defaultMaxTokens` (Claude) within the model's `maxTokens`, or undefined without one. */
+export function getCatalogDefaultMaxTokens(model: ModelInfo): number | undefined {
+	if (!model.defaultMaxTokens) {
+		return undefined
+	}
+	return model.maxTokens ? Math.min(model.defaultMaxTokens, model.maxTokens) : model.defaultMaxTokens
+}
+
 export const getModelMaxOutputTokens = ({
 	modelId,
 	model,
@@ -108,8 +116,14 @@ export const getModelMaxOutputTokens = ({
 	settings?: ProviderSettings
 	format?: "anthropic" | "openai" | "gemini" | "openrouter"
 }): number | undefined => {
+	const catalogDefault = getCatalogDefaultMaxTokens(model)
+
 	if (shouldUseReasoningBudget({ model, settings })) {
-		return settings?.modelMaxTokens || DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS
+		return settings?.modelMaxTokens || catalogDefault || DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS
+	}
+
+	if (catalogDefault) {
+		return catalogDefault
 	}
 
 	// Compact profile (small local models): a missing or non-positive maxTokens reserves a
