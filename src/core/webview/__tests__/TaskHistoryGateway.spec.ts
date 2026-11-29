@@ -265,6 +265,19 @@ describe("TaskHistoryGateway", () => {
 		})
 	})
 
+	describe("readTaskHistory", () => {
+		it("still reads the shared store after the provider is disposed, through a released handle", async () => {
+			const { gateway, state, handle, records } = await ready()
+			records.set("a", item("a"))
+			state.isDisposed = true
+
+			await expect(gateway.getTaskHistory()).rejects.toThrow("ClineProvider is disposed")
+			expect((await gateway.readTaskHistory()).map((h) => h.id)).toEqual(["a"])
+			expect(acquire).toHaveBeenLastCalledWith("/storage")
+			expect(handle.dispose).toHaveBeenCalledTimes(1)
+		})
+	})
+
 	describe("legacy migration", () => {
 		it("keeps the legacy keys and reports an error when the migration is incomplete, but the store stays usable", async () => {
 			const store = makeHandle()

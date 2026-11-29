@@ -43,11 +43,9 @@ import { t } from "../../i18n"
 import {
 	executeExtractMemories,
 	drainPendingExtraction,
-	executeAutoDream,
 	drainPendingDreams,
 	renderTranscript,
 	isAutoMemoryEnabled,
-	type AutoDreamConfig,
 	type TranscriptMessage,
 } from "../memory"
 
@@ -782,8 +780,9 @@ export class TaskLifecycle {
 	 * Fire-and-forget the memory background writers (extraction + dream).
 	 *
 	 * Extraction saves memories the main agent didn't get to; dream
-	 * periodically consolidates. Both are best-effort and sandboxed; both are
-	 * skipped when memory is disabled or this isn't the main agent.
+	 * periodically consolidates and runs once the extraction has settled, so it
+	 * sees what extraction just wrote. Both are best-effort and sandboxed; both
+	 * are skipped when memory is disabled or this isn't the main agent.
 	 *
 	 * Called on normal completion (via the task's `TaskCompleted` subscription),
 	 * on non-abandoned abort, and on an abandoned abort of a task that is still
@@ -798,12 +797,14 @@ export class TaskLifecycle {
 	 */
 	public triggerMemoryBackgroundWriters(): void {
 		// Both writers hard-gate on the memory master switch internally, but the
-		// prep work here (renderTranscript + a getTaskHistory round-trip) is not
+		// prep work (renderTranscript here, the dream's history read) is not
 		// free. Bail before doing any of it when memory is off.
 		if (!isAutoMemoryEnabled()) return
 		const provider = this.access.providerRef.deref()
 		if (!provider) return
-		const query = provider.backgroundTaskRunner.memoryWriterQuery(this.access.apiConfiguration, this.access.taskId)
+		const runner = provider.backgroundTaskRunner
+		const foreground = this.access.apiConfiguration
+		const query = runner.memoryWriterQuery(foreground, this.access.taskId)
 		// The user-prose signal of the conversation (task statement, replies,
 		// short assistant context), bounded to a few thousand characters.
 		const transcript = renderTranscript(this.access.apiConversationHistory as unknown as TranscriptMessage[])
@@ -812,7 +813,7 @@ export class TaskLifecycle {
 		const logWriterFailure = (writer: string) => (e: unknown) => {
 			logger.error(`[memory] ${writer} trigger failed: ${e instanceof Error ? e.message : String(e)}`)
 		}
-		executeExtractMemories({
+		void executeExtractMemories({
 			cwd: this.access.cwd,
 			isMainAgent: !this.access.parentTaskId,
 			taskId: this.access.taskId,
@@ -822,33 +823,17 @@ export class TaskLifecycle {
 			onSaved: (count) => {
 				if (count > 0) {
 					logger.info(`[memory] extractMemories saved ${count} memor${count === 1 ? "y" : "ies"}`)
-					provider.backgroundTaskRunner.notifyBackgroundOutcome(t("common:info.memory_saved", { count }))
+					runner.notifyBackgroundOutcome(t("common:info.memory_saved", { count }))
 				}
 			},
-		}).catch(logWriterFailure("extractMemories"))
-		const dreamConfig: AutoDreamConfig = {
-			enabled: provider.getValue("autoDreamEnabled") ?? SETTINGS_DEFAULTS.autoDreamEnabled,
-			minHours: provider.getValue("autoDreamMinHours") ?? SETTINGS_DEFAULTS.autoDreamMinHours,
-			minSessions: provider.getValue("autoDreamMinSessions") ?? SETTINGS_DEFAULTS.autoDreamMinSessions,
-		}
-		void provider
-			.getTaskHistory()
-			.then((history) =>
-				executeAutoDream({
+		})
+			.catch(logWriterFailure("extractMemories"))
+			.then(() =>
+				runner.startAutoDream({
 					cwd: this.access.cwd,
 					isMainAgent: !this.access.parentTaskId,
-					config: dreamConfig,
-					taskHistory: history,
-					currentTaskId: this.access.taskId,
-					query,
-					onImproved: (count) => {
-						if (count > 0) {
-							logger.info(`[memory] autoDream improved ${count} memor${count === 1 ? "y" : "ies"}`)
-							provider.backgroundTaskRunner.notifyBackgroundOutcome(
-								t("common:info.memory_consolidated", { count }),
-							)
-						}
-					},
+					foreground: () => foreground,
+					taskId: this.access.taskId,
 				}),
 			)
 			.catch(logWriterFailure("autoDream"))

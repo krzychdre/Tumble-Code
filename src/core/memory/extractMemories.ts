@@ -20,8 +20,8 @@
  *   extraction. The cursor advances only on success.
  * - **No signal, no call**: an empty transcript (no user prose) skips the
  *   model call entirely.
- * - **Fire-and-forget**: the lifecycle hook calls `executeExtractMemories`
- *   with `void` — it never blocks the main response.
+ * - **Off the main path**: the lifecycle hook never awaits it from the
+ *   response loop; it chains the dream after it.
  * - **Drain**: on shutdown, `drainPendingExtraction()` awaits in-flight
  *   extractions with a 60s soft timeout (`.unref()`'d so it never blocks exit).
  *
@@ -300,7 +300,8 @@ function setCursor(taskId: string, value: number): void {
 
 /**
  * Run a single extraction. Gated on: memory enabled, main agent, no direct
- * writes this turn. Fire-and-forget by the caller; tracked in
+ * writes this turn. Resolves once the run has settled (it never rejects for a
+ * failed model call), so the dream can run on what it wrote. Tracked in
  * `inFlightExtractions` for {@link drainPendingExtraction}.
  */
 export async function executeExtractMemories(context: ExtractionContext): Promise<void> {
@@ -363,6 +364,7 @@ export async function executeExtractMemories(context: ExtractionContext): Promis
 	// Registered together so the `finally` above always deregisters both.
 	inFlightControllers.add(controller)
 	inFlightExtractions.add(run)
+	await run
 }
 
 /**

@@ -209,6 +209,20 @@ describe("extractMemories", () => {
 			expect(index).toContain("(feedback_real_db_in_tests.md)")
 		})
 
+		it("resolves only after the memory file is written, so the dream that follows sees it", async () => {
+			const memDir = getAutoMemPath(cwd)
+			await executeExtractMemories({
+				cwd,
+				isMainAgent: true,
+				taskId: "a",
+				messages: [{ type: "say", text: "hi" }] as any,
+				transcript: "User: never mock the database in tests",
+				query: async () => "## feedback: real_db_in_tests\nIntegration tests must use a real database.",
+			})
+			const content = await fs.readFile(path.join(memDir, "feedback_real_db_in_tests.md"), "utf-8")
+			expect(content).toContain("Integration tests must use a real database.")
+		})
+
 		it("appends to an existing memory the answer names instead of creating a duplicate", async () => {
 			const memDir = getAutoMemPath(cwd)
 			const existing = path.join(memDir, "user_role.md")

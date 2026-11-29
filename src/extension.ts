@@ -361,6 +361,23 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Finish initializing the provider.
 	TelemetryService.instance.setProvider(provider)
 
+	// A project worked on only in Claude Code (shared memory dir) never ends a
+	// Tumble task, so each folder also gets its dream at start-up. The dream
+	// applies its own gates (enabled, hours since the last one, sessions, lock).
+	for (const folder of vscode.workspace.workspaceFolders ?? []) {
+		void provider.backgroundTaskRunner
+			.startAutoDream({
+				cwd: folder.uri.fsPath,
+				isMainAgent: true,
+				foreground: () => contextProxy.getProviderSettings(),
+			})
+			.catch((error) => {
+				logger.error(
+					`[memory] autoDream at start-up failed for ${folder.uri.fsPath}: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			})
+	}
+
 	context.subscriptions.push(
 		vscode.window.registerWebviewViewProvider(ClineProvider.sideBarId, provider, {
 			webviewOptions: { retainContextWhenHidden: true },
