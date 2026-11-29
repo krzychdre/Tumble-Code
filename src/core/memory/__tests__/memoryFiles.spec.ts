@@ -94,11 +94,20 @@ describe("memoryFiles", () => {
 			expect(query).not.toHaveBeenCalled()
 		})
 
-		it("MERGE rewrites the older file and archives the newer one", async () => {
+		it("MERGE rewrites the older file, archives both originals and refreshes the index line", async () => {
 			await write("feedback_pnpm_only.md", "Use pnpm, never npm, in this repo", "Use pnpm.")
 			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "npm breaks the lockfile.")
+			await fs.writeFile(
+				path.join(memDir, "MEMORY.md"),
+				"- [pnpm](feedback_pnpm_only.md) - old hook\n- [npm](feedback_pnpm_not_npm.md) - other\n",
+			)
 			const older = path.join(memDir, "feedback_pnpm_only.md")
 			await fs.utimes(older, 1_000, 1_000)
+			const originals = await Promise.all(
+				["feedback_pnpm_only.md", "feedback_pnpm_not_npm.md"].map((f) =>
+					fs.readFile(path.join(memDir, f), "utf-8"),
+				),
+			)
 			const query = vi.fn(
 				async (_system: string, _user: string, _signal: AbortSignal) =>
 					"MERGE\nUse pnpm, never npm\nUse pnpm.\nWhy: npm breaks the lockfile.",
@@ -112,8 +121,21 @@ describe("memoryFiles", () => {
 			expect(merged).toContain("Why: npm breaks the lockfile.")
 			expect((await scanMemoryFiles(memDir)).map((m) => m.filename)).toEqual(["feedback_pnpm_only.md"])
 			const index = await fs.readFile(path.join(memDir, "MEMORY.md"), "utf-8")
-			expect(index).toContain("(feedback_pnpm_only.md)")
-			expect(index).not.toContain("feedback_pnpm_not_npm.md")
+			expect(index).toBe("- [pnpm](feedback_pnpm_only.md) - Use pnpm, never npm\n")
+			const archiveDir = path.join(memDir, ARCHIVE_DIR_NAME)
+			const archived = await Promise.all(
+				(await fs.readdir(archiveDir)).map((f) => fs.readFile(path.join(archiveDir, f), "utf-8")),
+			)
+			expect(archived.sort()).toEqual(originals.sort())
+		})
+
+		it("a merged description that plain YAML would misread is quoted", async () => {
+			await write("feedback_pnpm_only.md", "Use pnpm, never npm, in this repo", "Use pnpm.")
+			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "npm breaks the lockfile.")
+			const query = vi.fn(async () => "MERGE\nRule: use pnpm\nUse pnpm.\nWhy: npm breaks the lockfile.")
+			await consolidateMemories(memDir, query, signal)
+			const [kept] = await scanMemoryFiles(memDir)
+			expect(await fs.readFile(kept.filePath, "utf-8")).toContain('description: "Rule: use pnpm"\n')
 		})
 
 		it("refuses a merge that loses most of the text", async () => {

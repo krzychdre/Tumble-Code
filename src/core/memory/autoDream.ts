@@ -32,7 +32,7 @@
  *    the merged text; a merge that loses too much text is refused;
  * 5. the code repairs the MEMORY.md index (dead links out, unindexed files in).
  * A folded or dropped memory moves to `.archive/`, it is never deleted, and a
- * file the drift or claim check edits is copied there first.
+ * file the drift check, the claim check or a merge edits is copied there first.
  */
 
 import fs from "fs/promises"
@@ -44,7 +44,7 @@ import { getAutoMemPath, isAutoMemoryEnabled, sharesMemoryWithClaudeCode } from 
 import { readLastConsolidatedAt, tryAcquireConsolidationLock, rollbackConsolidationLock } from "./consolidationLock"
 import { drainInFlight } from "./extractMemories"
 import { type MemoryHeader, scanMemoryFiles } from "./memoryScan"
-import { archiveMemory, rewriteMemoryBody, syncMemoryIndex } from "./memoryFiles"
+import { archiveMemory, copyToArchive, rewriteMemoryBody, setIndexHook, syncMemoryIndex } from "./memoryFiles"
 import { type SideQuery } from "./relevance"
 import { verifyTimeBoundClaims } from "./claimCheck"
 import { checkSnapshotDrift } from "./snapshotDrift"
@@ -186,7 +186,7 @@ export const DREAM_SYSTEM_PROMPT = [
 	"Answer with exactly one of these:",
 	"",
 	"KEEP",
-	"(they are about different things, or you are not sure)",
+	"(they are about different things, they disagree, or you are not sure)",
 	"",
 	"DROP 1",
 	"or",
@@ -195,7 +195,7 @@ export const DREAM_SYSTEM_PROMPT = [
 	"",
 	"MERGE",
 	"<one-line summary>",
-	"<merged text: every fact from both files; when they disagree, the newer file wins>",
+	"<merged text: every fact from both files>",
 	"",
 	"Write the summary and the merged text in English. Translate quoted user words into English by meaning and tone; keep names, paths and code unchanged.",
 	"Write nothing else.",
@@ -258,7 +258,9 @@ async function decidePair(
 			logger.info(`[memory] autoDream refused a lossy merge of ${a.filename} and ${b.filename}`)
 			return []
 		}
+		await copyToArchive(memoryDir, a.filePath)
 		await rewriteMemoryBody(a, verdict.body, verdict.description)
+		await setIndexHook(memoryDir, a.filename, verdict.description)
 		await archiveMemory(memoryDir, b)
 		return [a.filePath, b.filePath]
 	}
