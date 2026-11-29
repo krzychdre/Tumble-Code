@@ -25,9 +25,7 @@ interface OpenAIEmbeddingResponse {
  * `/embeddings` to). We cannot cover every provider, only the common ones.
  */
 const FULL_ENDPOINT_PATTERNS = [
-	// Azure OpenAI: /deployments/{deployment-name}/embeddings
-	/\/deployments\/[^/]+\/embeddings(\?|$)/,
-	// Azure Databricks: /serving-endpoints/{endpoint-name}/invocations
+	// Databricks: /serving-endpoints/{endpoint-name}/invocations
 	/\/serving-endpoints\/[^/]+\/invocations(\?|$)/,
 	// Direct endpoints: ends with /embeddings (before query params)
 	/\/embeddings(\?|$)/,
@@ -123,7 +121,7 @@ export class OpenAICompatibleEmbedder extends BaseHttpEmbedder {
 
 	/**
 	 * Makes a direct HTTP request to the embeddings endpoint
-	 * Used when the user provides a full endpoint URL (e.g., Azure OpenAI with query parameters)
+	 * Used when the user provides a full endpoint URL (e.g. with query parameters)
 	 * @param url The full endpoint URL
 	 * @param batchTexts Array of texts to embed
 	 * @param model Model identifier to use
@@ -138,9 +136,6 @@ export class OpenAICompatibleEmbedder extends BaseHttpEmbedder {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
-				// Azure OpenAI uses 'api-key' header, while OpenAI uses 'Authorization'
-				// We'll try 'api-key' first for Azure compatibility
-				"api-key": this.apiKey,
 				Authorization: `Bearer ${this.apiKey}`,
 			},
 			signal: AbortSignal.timeout(getApiRequestTimeout()),

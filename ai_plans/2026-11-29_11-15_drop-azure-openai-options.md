@@ -1,4 +1,4 @@
-# Drop the Azure OpenAI options of the OpenAI Compatible provider
+# Drop the Azure OpenAI special handling (provider and code-index embedder)
 
 Status: done
 
@@ -8,7 +8,8 @@ Touched:
 - `packages/types/src/provider-config/shared.ts`, `packages/types/src/providers/openai.ts`,
   `packages/types/src/provider-profile.ts`
 - `webview-ui/src/components/settings/providers/OpenAICompatible.tsx`, 18 `settings.json` locales
-- specs: `openai.spec.ts`, `provider-profile.spec.ts`, the `openai` module mocks of `compact-off-golden.spec.ts` and
+- `src/services/code-index/embedders/openai-compatible.ts`
+- specs: `openai.spec.ts`, `provider-profile.spec.ts`, `openai-sdk-embedders.spec.ts`, the `openai` module mocks of `compact-off-golden.spec.ts` and
   `compact-tools.spec.ts`; schema snapshots
 
 ## Symptom
@@ -50,6 +51,10 @@ address Microsoft documents could not work, and no setting turned the detection 
   `REMOVED_PROVIDER_SETTINGS_KEYS`. `migrateRemovedProviderSettings` now drops every listed key, so stored profiles,
   imports and the global-state copy that `ContextProxy.migrateRemovedProviderState` cleans still parse.
 - The two checkboxes and their i18n keys are removed.
+- The OpenAI Compatible embedder of the code index drops its Azure deployment URL pattern (`/deployments/<name>/embeddings`,
+  already covered by the generic `/embeddings` pattern) and the `api-key` header it sent to every full endpoint URL.
+  A full URL is still posted as is, with the key as `Authorization: Bearer`; Azure takes the v1 base URL, to which
+  the SDK appends `/embeddings`.
 
 ## Failure surface (before/after)
 
@@ -59,6 +64,7 @@ address Microsoft documents could not work, and no setting turned the detection 
 | `https://<res>.openai.azure.com/openai` (dated API) | worked                                     | the user must append `/v1`        |
 | proxy + "Use Azure" (dated API)                     | worked                                     | point the proxy at the v1 route   |
 | `https://<res>.services.ai.azure.com/models`        | `/models/chat/completions` + `api-version` | the user switches to `/openai/v1` |
+| embedder, full Azure deployment URL + key           | `api-key` header                           | use the v1 base URL               |
 | stored profile with the old keys                    | n/a                                        | keys dropped on read and save     |
 
 ## Tests
@@ -67,11 +73,13 @@ address Microsoft documents could not work, and no setting turned the detection 
   host-based path rewrite for `.azure.com` turned it red.
 - `provider-profile.spec.ts`: a stored config with both Azure keys reads as `{}`. Mutation: taking the keys off
   `REMOVED_PROVIDER_SETTINGS_KEYS` turned it red (strict schema rejects the envelope).
+- `openai-sdk-embedders.spec.ts`: the full-endpoint request pins its exact headers (Bearer only); the Azure URL cases
+  and the `deployments.example.com` host case went with the pattern.
 
 ## Caveats
 
 - Breaking for users of the dated API: their base URL needs `/openai/v1`. The changeset says so.
 - Microsoft's v1 page shows an API key passed to the plain client (sent as `Authorization: Bearer`). Not tested
   against a live Azure resource.
-- The code-index embedder (`src/services/code-index/embedders/openai-compatible.ts`) keeps its own handling of full
-  Azure deployment URLs and the `api-key` header; it is a separate feature and was left as is.
+- The embedder keeps the generic full-URL mode (Databricks `/serving-endpoints/<name>/invocations`, `/embeddings`,
+  `/embed`), which is not Azure-specific.
