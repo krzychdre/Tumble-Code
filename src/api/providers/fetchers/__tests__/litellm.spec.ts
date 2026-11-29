@@ -89,6 +89,28 @@ describe("getLiteLLMModels", () => {
 		expect(models.bare).toMatchObject({ maxTokens: 8192, inputPrice: undefined, cacheReadsPrice: undefined })
 	})
 
+	// https://docs.litellm.ai/docs/reasoning_content: `supports_reasoning` and `reasoning_effort_levels` in model_info.
+	it.each([
+		[
+			"the declared levels, without names outside our set",
+			{ supports_reasoning: true, reasoning_effort_levels: ["none", "low", "turbo", "max"] },
+			["none", "low", "max"],
+		],
+		["the standard select without declared levels", { supports_reasoning: true }, true],
+		[
+			"the standard select for an empty level list",
+			{ supports_reasoning: true, reasoning_effort_levels: [] },
+			true,
+		],
+		["no effort for a model without reasoning", { reasoning_effort_levels: ["low", "high"] }, undefined],
+	])("maps %s", async (_label, reasoning, supportsReasoningEffort) => {
+		get.mockResolvedValueOnce({ data: { data: [entry("m", { max_tokens: 4096, ...reasoning })] } })
+
+		const models = await getLiteLLMModels("key", "http://localhost:4000")
+
+		expect(models.m.supportsReasoningEffort).toEqual(supportsReasoningEffort)
+	})
+
 	it.each([
 		[
 			"an unexpected response shape",

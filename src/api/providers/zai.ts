@@ -46,9 +46,13 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 		})
 	}
 
-	/** GLM-4.7 and the GLM-5 family take the `thinking` toggle and a reasoning effort. */
+	/**
+	 * GLM-4.7 and the GLM-5 family: the `thinking` toggle alone before GLM-5.2, the toggle and a
+	 * reasoning effort from GLM-5.2 on.
+	 */
 	private isThinkingModel(): boolean {
-		return Array.isArray(this.getModel().info.supportsReasoningEffort)
+		const { info } = this.getModel()
+		return info.supportsReasoningBinary === true || Array.isArray(info.supportsReasoningEffort)
 	}
 
 	/**
@@ -72,8 +76,8 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 	/**
 	 * GLM thinking mode. GLM-4.7 and the GLM-5 family have thinking enabled by default in the
 	 * API, so we need to explicitly send { type: "disabled" } when the user turns off reasoning.
-	 * GLM-5.3 is the exception: it cannot be turned off at all. Other models keep the base
-	 * binary switch.
+	 * Before GLM-5.2 a set checkbox is sent as is and no effort goes with it. GLM-5.3 is the
+	 * exception: it cannot be turned off at all. Other models keep the base binary switch.
 	 */
 	protected override getExtraStreamParams(): Pick<ZAiChatCompletionParams, "thinking" | "reasoning_effort"> {
 		if (!this.isThinkingModel()) {
@@ -81,6 +85,12 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 		}
 
 		const { info } = this.getModel()
+
+		// A toggle never set sends nothing, so the API default (thinking on) applies.
+		if (info.supportsReasoningBinary) {
+			const on = this.options.enableReasoningEffort
+			return on === undefined ? {} : { thinking: thinkingParam(on, info) }
+		}
 
 		// Some models always reason and reject `thinking: { type: "disabled" }` outright
 		// (GLM-5.3). We detect them by the absence of "disable" in the supported effort
@@ -106,13 +116,16 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 		const useReasoning = !canDisableReasoning || reasoningEffort !== undefined
 
 		return {
-			// Thinking is ON by default for these models, so we explicitly disable when the
-			// user asked for it and the model actually allows it. Before GLM-5.4 the standard
-			// API line drops the reasoning_content sent back unless clear_thinking is false.
-			thinking: useReasoning
-				? { type: "enabled", ...(info.preserveReasoning && { clear_thinking: false }) }
-				: { type: "disabled" },
+			thinking: thinkingParam(useReasoning, info),
 			reasoning_effort: reasoningEffort as ZAiChatCompletionParams["reasoning_effort"],
 		}
 	}
+}
+
+/**
+ * Thinking is ON by default for the thinking models, so it is disabled explicitly. Before GLM-5.4
+ * the standard API line drops the reasoning_content sent back unless clear_thinking is false.
+ */
+function thinkingParam(on: boolean, info: ModelInfo): ZAiChatCompletionParams["thinking"] {
+	return on ? { type: "enabled", ...(info.preserveReasoning && { clear_thinking: false }) } : { type: "disabled" }
 }

@@ -134,17 +134,11 @@ export const getOpenAiReasoning = ({
 	}
 }
 
+/** Every Gemini model in the catalog takes `thinking_level`; Google documents no budget for them. */
 export const getGeminiReasoning = ({
 	model,
-	reasoningBudget,
-	reasoningEffort,
 	settings,
 }: GetModelReasoningOptions): GeminiReasoningParams | undefined => {
-	// Budget-based (2.5) models: use thinkingBudget, not thinkingLevel.
-	if (shouldUseReasoningBudget({ model, settings })) {
-		return { thinkingBudget: reasoningBudget!, includeThoughts: true }
-	}
-
 	// For effort-based Gemini models, rely directly on the selected effort value.
 	// We intentionally ignore enableReasoningEffort here so that explicitly chosen
 	// efforts in the UI (e.g. "High" for gemini-3.1-pro-preview) always translate

@@ -19,8 +19,6 @@ import { isStrictTool } from "../transform/strict-json-schema"
 import { ResponsesApiCore, type ResponsesApiErrorTexts } from "./responses-api/core"
 import { wireCaptureFetch } from "./utils/wire-capture"
 
-const XAI_DEFAULT_TEMPERATURE = 0
-
 /**
  * xAI has no plain-fetch fallback, so only the texts of stream failures can be shown; they
  * are the same English texts OpenAI Native uses.
@@ -72,7 +70,8 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			modelId: id,
 			model: info,
 			settings: this.options,
-			defaultTemperature: XAI_DEFAULT_TEMPERATURE,
+			// "Omitting a field uses the model's default for that field" (docs.x.ai best practices).
+			defaultTemperature: undefined,
 		})
 		return { id, info, ...params }
 	}

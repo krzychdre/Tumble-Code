@@ -10,7 +10,9 @@ import type { ZaiApiLine } from "../provider-config/configs.js"
 // https://docs.z.ai/guides/vlm/glm-5.3-flash
 // https://docs.z.ai/guides/llm/glm-5-turbo
 // https://docs.z.ai/guides/vlm/glm-5v-turbo
-// https://docs.z.ai/guides/capabilities/thinking
+// https://docs.z.ai/guides/capabilities/thinking ("`reasoning_effort` ... is only supported by
+// `GLM-5.2` and above"): the older thinking models have only the `thinking.type` toggle
+// (supportsReasoningBinary), GLM-5.2 and later an effort list.
 // https://docs.z.ai/guides/overview/pricing
 // https://bigmodel.cn/pricing
 //
@@ -135,8 +137,7 @@ export const internationalZAiModels = {
 		supportsImages: false,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
-		supportsReasoningEffort: ["disable", "medium"],
-		reasoningEffort: "medium",
+		supportsReasoningBinary: true,
 		preserveReasoning: true,
 		inputPrice: 0.6,
 		outputPrice: 2.2,
@@ -151,8 +152,7 @@ export const internationalZAiModels = {
 		supportsImages: false,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
-		supportsReasoningEffort: ["disable", "medium"],
-		reasoningEffort: "medium",
+		supportsReasoningBinary: true,
 		preserveReasoning: true,
 		inputPrice: 1.0,
 		outputPrice: 3.2,
@@ -167,8 +167,7 @@ export const internationalZAiModels = {
 		supportsImages: false,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
-		supportsReasoningEffort: ["disable", "medium"],
-		reasoningEffort: "medium",
+		supportsReasoningBinary: true,
 		preserveReasoning: true,
 		inputPrice: 1.4,
 		outputPrice: 4.4,
@@ -340,8 +339,7 @@ const mainlandOnlyZAiModels = {
 		supportsImages: false,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
-		supportsReasoningEffort: ["disable", "medium"],
-		reasoningEffort: "medium",
+		supportsReasoningBinary: true,
 		preserveReasoning: true,
 		inputPrice: 1.2,
 		outputPrice: 4.0,
@@ -356,8 +354,7 @@ const mainlandOnlyZAiModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
-		supportsReasoningEffort: ["disable", "medium"],
-		reasoningEffort: "medium",
+		supportsReasoningBinary: true,
 		preserveReasoning: true,
 		inputPrice: 1.2,
 		outputPrice: 4.0,

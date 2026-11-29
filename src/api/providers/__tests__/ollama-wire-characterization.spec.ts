@@ -6,7 +6,8 @@
 // expected to pass unchanged on both, except the multi-byte case at the end, which
 // 0.5.x gets wrong.
 
-vi.mock("../fetchers/ollama", () => ({
+vi.mock("../fetchers/ollama", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../fetchers/ollama")>()),
 	getOllamaModels: vi.fn(async () => ({})),
 }))
 
@@ -15,6 +16,7 @@ import type { Anthropic } from "@anthropic-ai/sdk"
 import type { ApiHandlerCreateMessageMetadata } from "../../index"
 import type { ApiStreamChunk } from "../../transform/stream"
 import { NativeOllamaHandler } from "../native-ollama"
+import { getOllamaModels, parseOllamaModel } from "../fetchers/ollama"
 import { logger } from "../../../utils/logging"
 
 type RecordedRequest = {
@@ -43,7 +45,7 @@ function ndjson(lines: unknown[]): Uint8Array {
 const streamLines = [
 	{ model: "llama3.1", created_at: "t", message: { role: "assistant", content: "<think>plan it" }, done: false },
 	{ model: "llama3.1", created_at: "t", message: { role: "assistant", content: "</think>Hello" }, done: false },
-	// The server's separate reasoning field (sent when the request sets `think`); the handler reads only `content`.
+	// The server's separate reasoning field: a thinking model sends it also when the request has no `think`.
 	{
 		model: "llama3.1",
 		created_at: "t",
@@ -255,6 +257,7 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 		expect(chunks).toEqual([
 			{ type: "reasoning", text: "plan it" },
 			{ type: "text", text: "Hello" },
+			{ type: "reasoning", text: "hidden" },
 			{
 				type: "tool_call_partial",
 				index: 0,
@@ -301,6 +304,82 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 			options: { temperature: 0 },
 		})
 		expect(result).toEqual({ text: "Summary.", usage: { inputTokens: 50, outputTokens: 5 } })
+	})
+
+	describe("think, from the model's /api/show thinking metadata and the profile", () => {
+		const levels = { values: ["low", "medium", "high"], default: "medium" }
+		const levelsWithOff = { values: [false, "low", "high"], default: "low" }
+		const onOff = { values: [false, true], default: true }
+
+		afterEach(() => {
+			vi.mocked(getOllamaModels).mockResolvedValue({})
+		})
+
+		it.each([
+			{ name: "the model default level", thinking: levels, settings: {}, think: "medium" },
+			{
+				name: "the chosen level",
+				thinking: levels,
+				settings: { enableReasoningEffort: true, reasoningEffort: "high" },
+				think: "high",
+			},
+			{ name: "nothing for a level the model lacks", thinking: levels, settings: { reasoningEffort: "xhigh" } },
+			{
+				name: "false when reasoning is off and the model can turn it off",
+				thinking: levelsWithOff,
+				settings: { enableReasoningEffort: false, reasoningEffort: "disable" },
+				think: false,
+			},
+			{
+				name: "nothing when reasoning is off and the model cannot turn it off",
+				thinking: levels,
+				settings: { enableReasoningEffort: false, reasoningEffort: "disable" },
+			},
+			{
+				name: "true for the checked toggle",
+				thinking: onOff,
+				settings: { enableReasoningEffort: true },
+				think: true,
+			},
+			{
+				name: "false for the unchecked toggle",
+				thinking: onOff,
+				settings: { enableReasoningEffort: false },
+				think: false,
+			},
+			{ name: "nothing for a toggle never set", thinking: onOff, settings: {} },
+			{
+				name: "nothing for a model without thinking",
+				thinking: { values: [false], default: false },
+				settings: {},
+			},
+			{ name: "nothing without thinking metadata", thinking: undefined, settings: {} },
+		])("sends $name on both request paths", async ({ thinking, settings, think }) => {
+			const info = parseOllamaModel({
+				details: { family: "qwen3", parameter_size: "8B" },
+				model_info: { "qwen3.context_length": 40_960 },
+				capabilities: ["completion", "tools", "thinking"],
+				thinking,
+			})
+			vi.mocked(getOllamaModels).mockResolvedValue({ "llama3.1": info! })
+			const handler = newHandler(settings)
+
+			await collect(handler.createMessage("s", [{ role: "user", content: "Hi" }]))
+			answer = {
+				kind: "json",
+				body: { model: "llama3.1", created_at: "t", message: { content: "" }, done: true },
+			}
+			await handler.completePromptWithUsage("Summarize")
+
+			for (const request of requests) {
+				if (think === undefined) {
+					expect(request.body).not.toHaveProperty("think")
+				} else {
+					expect((request.body as { think: unknown }).think).toBe(think)
+				}
+			}
+			expect(requests).toHaveLength(2)
+		})
 	})
 
 	it("turns a 404 into the pull hint and keeps status 404 (ResponseError.status_code)", async () => {

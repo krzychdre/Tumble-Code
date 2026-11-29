@@ -1,5 +1,5 @@
 import axios from "axios"
-import { ModelInfo, ollamaDefaultModelInfo } from "@tumble-code/types"
+import { ModelInfo, ollamaDefaultModelInfo, isReasoningEffortExtended } from "@tumble-code/types"
 import { z } from "zod"
 import { logger } from "../../../utils/logging"
 
@@ -21,6 +21,12 @@ const OllamaModelSchema = z.object({
 	size: z.number().optional(),
 })
 
+// https://docs.ollama.com/api-reference/show-model-details.md: booleans are on/off, strings are model-defined levels.
+const OllamaThinkingSchema = z.object({
+	values: z.array(z.union([z.boolean(), z.string()])),
+	default: z.union([z.boolean(), z.string()]),
+})
+
 const OllamaModelInfoResponseSchema = z.object({
 	modelfile: z.string().optional(),
 	parameters: z.string().optional(),
@@ -28,6 +34,7 @@ const OllamaModelInfoResponseSchema = z.object({
 	details: OllamaModelDetailsSchema,
 	model_info: z.record(z.string(), z.any()),
 	capabilities: z.array(z.string()).optional(),
+	thinking: OllamaThinkingSchema.optional(),
 })
 
 const OllamaModelsResponseSchema = z.object({
@@ -37,6 +44,31 @@ const OllamaModelsResponseSchema = z.object({
 type OllamaModelsResponse = z.infer<typeof OllamaModelsResponseSchema>
 
 type OllamaModelInfoResponse = z.infer<typeof OllamaModelInfoResponseSchema>
+
+type OllamaThinking = z.infer<typeof OllamaThinkingSchema>
+
+/**
+ * The settings controls for a model's `thinking` metadata: its named levels (with "disable" when
+ * `false` is a value), or the on/off toggle when it has only booleans. Level names outside our
+ * set cannot be stored in a profile and are not offered.
+ */
+function ollamaReasoningInfo(
+	thinking: OllamaThinking | undefined,
+): Pick<ModelInfo, "supportsReasoningEffort" | "reasoningEffort" | "supportsReasoningBinary"> {
+	if (!thinking) {
+		return {}
+	}
+
+	const levels = thinking.values.filter(isReasoningEffortExtended)
+	if (levels.length > 0) {
+		return {
+			supportsReasoningEffort: thinking.values.includes(false) ? ["disable", ...levels] : levels,
+			reasoningEffort: levels.find((level) => level === thinking.default),
+		}
+	}
+
+	return thinking.values.includes(true) && thinking.values.includes(false) ? { supportsReasoningBinary: true } : {}
+}
 
 export const parseOllamaModel = (rawModel: OllamaModelInfoResponse): ModelInfo | null => {
 	const contextKey = Object.keys(rawModel.model_info).find((k) => k.includes("context_length"))
@@ -55,6 +87,7 @@ export const parseOllamaModel = (rawModel: OllamaModelInfoResponse): ModelInfo |
 		supportsPromptCache: true,
 		supportsImages: rawModel.capabilities?.includes("vision"),
 		maxTokens: contextWindow || ollamaDefaultModelInfo.contextWindow,
+		...ollamaReasoningInfo(rawModel.thinking),
 	})
 
 	return modelInfo

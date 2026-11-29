@@ -105,13 +105,14 @@ describe("VertexHandler", () => {
 			const result = await handler.completePrompt("Test prompt")
 			expect(result).toBe("Test Gemini response")
 
-			// The Vertex model's thinking and output settings, as createMessage sends them.
+			// The Vertex model's thinking and output settings, as createMessage sends them
+			// (an unknown id gets the 3.1 Pro preview stand-in and its default level).
 			expect(handler["client"].models.generateContent).toHaveBeenCalledWith({
 				model: "gemini-1.5-pro-001",
 				contents: [{ role: "user", parts: [{ text: "Test prompt" }] }],
 				config: {
 					httpOptions: undefined,
-					thinkingConfig: { thinkingLevel: "low", includeThoughts: true },
+					thinkingConfig: { thinkingLevel: "high", includeThoughts: true },
 					maxOutputTokens: 65_536,
 					temperature: 1,
 				},
@@ -173,7 +174,8 @@ describe("VertexHandler", () => {
 			expect(model.id).toBe("gemini-9-ultra")
 			expect(model.maxTokens).toBe(65_536)
 			expect(model.temperature).toBe(1)
-			expect(model.reasoning).toEqual({ thinkingLevel: "low", includeThoughts: true })
+			// Google's default level for 3.1 Pro preview.
+			expect(model.reasoning).toEqual({ thinkingLevel: "high", includeThoughts: true })
 			expect(model.reasoningBudget).toBeUndefined()
 			expect(model.info.contextWindow).toBe(1_048_576)
 			expect(model.info.supportsTemperature).not.toBe(false)

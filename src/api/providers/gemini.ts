@@ -483,14 +483,8 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 	private generationConfig(): GenerateContentConfig {
 		const { info, reasoning, maxTokens } = this.getModel()
 
-		// For hybrid/budget reasoning models (e.g. Gemini 2.5 Pro), respect user-configured
-		// modelMaxTokens so the ThinkingBudget slider can control the cap. For effort-only or
-		// standard models (like gemini-3.1-pro-preview), ignore any stale modelMaxTokens and
-		// default to the model's computed maxTokens from getModelMaxOutputTokens.
-		const isHybridReasoningModel = info.supportsReasoningBudget || info.requiredReasoningBudget
-		const maxOutputTokens = isHybridReasoningModel
-			? (this.options.modelMaxTokens ?? maxTokens ?? undefined)
-			: (maxTokens ?? undefined)
+		// The model's computed output limit; a stale modelMaxTokens from another model is ignored.
+		const maxOutputTokens = maxTokens ?? undefined
 
 		// Determine temperature respecting model capabilities and defaults:
 		// - If supportsTemperature is explicitly false, ignore user overrides

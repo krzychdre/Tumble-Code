@@ -1,9 +1,25 @@
 import axios from "axios"
 
-import type { ModelRecord } from "@tumble-code/types"
+import { isReasoningEffortExtended, type ModelInfo, type ModelRecord } from "@tumble-code/types"
 
 import { DEFAULT_HEADERS } from "../constants"
 import { logger } from "../../../utils/logging"
+
+/**
+ * The effort select for a model with `supports_reasoning`: the levels the deployment declares in
+ * `reasoning_effort_levels` (the proxy rounds other levels onto them), else the standard select.
+ * https://docs.litellm.ai/docs/reasoning_content
+ */
+function litellmReasoningEffort(modelInfo: {
+	supports_reasoning?: boolean
+	reasoning_effort_levels?: unknown[]
+}): Pick<ModelInfo, "supportsReasoningEffort"> {
+	if (!modelInfo.supports_reasoning) {
+		return {}
+	}
+	const levels = (modelInfo.reasoning_effort_levels ?? []).filter(isReasoningEffortExtended)
+	return { supportsReasoningEffort: levels.length > 0 ? levels : true }
+}
 
 /**
  * Fetches available models from a LiteLLM server
@@ -58,6 +74,7 @@ export async function getLiteLLMModels(apiKey: string, baseUrl: string): Promise
 						? modelInfo.cache_read_input_token_cost * 1000000
 						: undefined,
 					description: `${modelName} via LiteLLM proxy`,
+					...litellmReasoningEffort(modelInfo),
 				}
 			}
 		} else {

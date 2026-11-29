@@ -21,6 +21,10 @@ export const reasoningEffortExtendedSchema = z.enum(reasoningEffortsExtended)
 
 export type ReasoningEffortExtended = z.infer<typeof reasoningEffortExtendedSchema>
 
+/** Whether a level a server reports (e.g. Ollama's or LiteLLM's model info) is one of ours. */
+export const isReasoningEffortExtended = (value: unknown): value is ReasoningEffortExtended =>
+	(reasoningEffortsExtended as readonly unknown[]).includes(value)
+
 /**
  * Reasoning Effort user setting (includes "disable")
  */

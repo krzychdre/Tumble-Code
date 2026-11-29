@@ -60,6 +60,20 @@ describe("getModel", () => {
 		expect(reasoning).toEqual({ thinkingLevel: "medium", includeThoughts: true })
 	})
 
+	// The "Controlling thinking" table of ai.google.dev/gemini-api/docs/thinking; the alias
+	// gemini-flash-latest points to gemini-3-flash-preview (changelog, 2026-01-21).
+	it.each([
+		["gemini-3.5-flash-lite", "minimal"],
+		["gemini-3.1-flash-lite", "minimal"],
+		["gemini-3.1-pro-preview", "high"],
+		["gemini-3-flash-preview", "high"],
+		["gemini-flash-latest", "high"],
+		["gemini-flash-lite-latest", "low"],
+	])("sends %s's default thinking level %s when none is chosen", (apiModelId, thinkingLevel) => {
+		const { reasoning } = handlerFor({ apiModelId }).handler.getModel()
+		expect(reasoning).toEqual({ thinkingLevel, includeThoughts: true })
+	})
+
 	it("reports the same model without building a handler", () => {
 		const options = { apiModelId: "gemini-4-hydrogen" }
 		const { id, info } = handlerFor(options).handler.getModel()
@@ -118,14 +132,18 @@ describe("createMessage", () => {
 		})
 	})
 
-	it("sends no temperature to a Gemini 4 model, even a configured one", async () => {
-		const { handler, models } = handlerFor({ apiModelId: "gemini-4-neon", modelTemperature: 0.4 })
-		models.generateContentStream.mockResolvedValue((async function* () {})())
-		for await (const _chunk of handler.createMessage("System", [{ role: "user", content: "Hi" }])) {
-			// drain
-		}
-		expect(models.generateContentStream.mock.calls[0][0].config.temperature).toBeUndefined()
-	})
+	// Gemini 4, and from 3.6 Flash and 3.5 Flash-Lite on, ignore temperature (whats-new-gemini-3.6).
+	it.each(["gemini-4-neon", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])(
+		"sends no temperature to %s, even a configured one",
+		async (apiModelId) => {
+			const { handler, models } = handlerFor({ apiModelId, modelTemperature: 0.4 })
+			models.generateContentStream.mockResolvedValue((async function* () {})())
+			for await (const _chunk of handler.createMessage("System", [{ role: "user", content: "Hi" }])) {
+				// drain
+			}
+			expect(models.generateContentStream.mock.calls[0][0].config.temperature).toBeUndefined()
+		},
+	)
 
 	it("reads text from a chunk without candidates and prices the last usage", async () => {
 		const { handler, models } = handlerFor()
@@ -169,8 +187,7 @@ describe("createMessage", () => {
 })
 
 describe("completePrompt", () => {
-	// The same thinking and output settings as createMessage: a budget model takes modelMaxTokens,
-	// an effort model keeps its own output limit.
+	// The same thinking and output settings as createMessage: the model keeps its own output limit.
 	it.each([
 		[
 			"an effort model with a thinking level",
@@ -178,9 +195,9 @@ describe("completePrompt", () => {
 			{ thinkingConfig: { thinkingLevel: "high", includeThoughts: true }, maxOutputTokens: 65_536 },
 		],
 		[
-			"a budget model with thinking off",
-			{ apiModelId: "gemini-flash-lite-latest", enableReasoningEffort: false, modelMaxTokens: 10_000 },
-			{ thinkingConfig: undefined, maxOutputTokens: 10_000 },
+			"a model with thinking off",
+			{ apiModelId: "gemini-flash-lite-latest", reasoningEffort: "disable" as const, modelMaxTokens: 10_000 },
+			{ thinkingConfig: undefined, maxOutputTokens: 65_536 },
 		],
 	])("sends the profile's settings for %s and returns the text with usage", async (_label, options, sent) => {
 		const { handler, models } = handlerFor({ ...options, modelTemperature: 0.4 })
