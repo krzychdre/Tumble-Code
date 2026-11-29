@@ -69,6 +69,11 @@ describe("dream candidates", () => {
 			a: { file: "project_alpha.md", description: "Alpha", body: STATUS_ONLY },
 			b: { file: "project_beta.md", description: "Beta", body: STATUS_ONLY },
 		},
+		{
+			name: "short notes sharing one common word",
+			a: { file: "project_alpha.md", description: "Alpha", body: "Release of zebra quasar firmware." },
+			b: { file: "project_beta.md", description: "Beta", body: "Release of walrus pulsar plugin." },
+		},
 	])("does not pair $name", async ({ a, b }) => {
 		await writeNotes(memDir, [{ ...CHANGESETS_OLD, ...a }, { ...CHANGESETS_NEW, ...b }, ...FILLERS])
 		expect(await candidates()).toEqual([])
@@ -128,6 +133,29 @@ describe("dream candidates", () => {
 			} finally {
 				vi.useRealTimers()
 			}
+		})
+
+		it("reads every note of a store larger than the prompt manifest and keeps their index lines", async () => {
+			// 200 newer notes push the changesets pair past the 200-note manifest cap.
+			const newer: FixtureNote[] = Array.from({ length: 200 }, (_, i) => ({
+				file: `project_filler_${i}.md`,
+				type: "project",
+				description: `Item${i}q`,
+				body: `Term${i}z.`,
+				mtime: "2026-11-28",
+			}))
+			const store = [CHANGESETS_OLD, CHANGESETS_NEW, ...newer]
+			await writeNotes(memDir, store)
+			await fs.writeFile(
+				path.join(memDir, "MEMORY.md"),
+				store.map((n) => `- [${n.file}](${n.file}) - ${n.description}`).join("\n") + "\n",
+			)
+			const answer = vi.fn(async (_system: string, _user: string) => "KEEP")
+
+			await consolidateMemories(memDir, answer, signal)
+
+			expect(answer.mock.calls.some(([, user]) => user.includes(CHANGESETS_OLD.file))).toBe(true)
+			expect(await fs.readFile(path.join(memDir, "MEMORY.md"), "utf-8")).toContain(`](${CHANGESETS_OLD.file})`)
 		})
 	})
 })

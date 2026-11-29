@@ -3,7 +3,7 @@ import os from "os"
 import path from "path"
 
 import { logger } from "../../../utils/logging"
-import { consolidateMemories, parseDreamVerdict } from "../autoDream"
+import { CONFLICT_CONFIRM_PROMPT, consolidateMemories, parseDreamVerdict } from "../autoDream"
 import { PAIR_STATE_FILE } from "../dreamCandidates"
 import { ARCHIVE_DIR_NAME } from "../memoryFiles"
 import {
@@ -31,8 +31,10 @@ describe("parseDreamVerdict", () => {
 	it.each([
 		["<think>same topic</think>\n```\nDROP 1\n```", { kind: "drop", which: 1 }],
 		["MERGE\n\nsummary: s\nbody", { kind: "merge", description: "s", body: "body" }],
-		["MERGE\nonly a summary", { kind: "keep" }],
-		["I think these are similar.", { kind: "keep" }],
+		["KEEP", { kind: "keep" }],
+		["MERGE\nonly a summary", { kind: "unanswered" }],
+		["I think these are similar.", { kind: "unanswered" }],
+		["", { kind: "unanswered" }],
 		[
 			conflict("PART", "a b c", "d e f", "2026-10-25"),
 			{ kind: "conflict", scope: "part", old: "a b c", new: "d e f", since: "2026-10-25" },
@@ -68,17 +70,23 @@ describe("dream MERGE and CONFLICT writes", () => {
 		return Promise.all(files.map((f) => fs.readFile(path.join(dir, f), "utf-8")))
 	}
 
+	/** The model answers `answer`, and `confirm` when a CONFLICT is checked. */
+	const answering = (answer: string, confirm = "YES") =>
+		vi.fn(async (system: string, _user: string) => (system === CONFLICT_CONFIRM_PROMPT ? confirm : answer))
+	const pairQuestions = (query: ReturnType<typeof answering>) =>
+		query.mock.calls.filter(([system]) => system !== CONFLICT_CONFIRM_PROMPT)
+
 	/** One pair among fillers, indexed; the model answers `answer`. Returns the originals of the pair. */
-	async function dream(pair: [FixtureNote, FixtureNote], answer: string): Promise<string[]> {
+	async function dream(pair: [FixtureNote, FixtureNote], answer: string, confirm = "YES"): Promise<string[]> {
 		await writeNotes(memDir, [...pair, ...FILLERS])
 		await fs.writeFile(
 			path.join(memDir, "MEMORY.md"),
 			pair.map((n) => `- [${n.file}](${n.file}) - ${n.description}`).join("\n") + "\n",
 		)
 		const originals = await Promise.all(pair.map(read))
-		const query = vi.fn(async () => answer)
+		const query = answering(answer, confirm)
 		await consolidateMemories(memDir, query, signal)
-		expect(query).toHaveBeenCalledTimes(1)
+		expect(pairQuestions(query)).toHaveLength(1)
 		return originals
 	}
 
@@ -108,7 +116,8 @@ describe("dream MERGE and CONFLICT writes", () => {
 	})
 
 	it("a MERGE of a note too long to show in full is refused", async () => {
-		const trials = { ...ASR_TRIALS, body: `${ASR_TRIALS.body}\n${"The trial ran without errors. ".repeat(110)}` }
+		// Longer than the prompt shows, still about the same topic.
+		const trials = { ...ASR_TRIALS, body: `${ASR_TRIALS.body}\n`.repeat(Math.ceil(3100 / ASR_TRIALS.body.length)) }
 		const merged = `${ASR_SERVER.body}\n${trials.body}`
 		const originals = await dream([ASR_SERVER, trials], `MERGE\nasr-server\n${merged}`)
 		expect([await read(ASR_SERVER), await read(ASR_TRIALS)]).toEqual(originals)
@@ -181,10 +190,47 @@ describe("dream MERGE and CONFLICT writes", () => {
 		expect(await archived()).toEqual([])
 	})
 
+	it("a CONFLICT the narrow question does not confirm writes nothing and is not asked again", async () => {
+		const originals = await dream(
+			[CHANGESETS_OLD, CHANGESETS_NEW],
+			conflict("PART", OLD_RELEASE, NEW_RELEASE, "2026-10-25"),
+			"<think>B adds detail</think>\nNO",
+		)
+		expect([await read(CHANGESETS_OLD), await read(CHANGESETS_NEW)]).toEqual(originals)
+		const again = answering("KEEP")
+		await consolidateMemories(memDir, again, signal)
+		expect(pairQuestions(again)).toEqual([])
+	})
+
+	it("asks the narrow question with both sentences and what their notes are about", async () => {
+		const query = answering(conflict("PART", OLD_RELEASE, NEW_RELEASE, "2026-10-25"))
+		await writeNotes(memDir, [CHANGESETS_OLD, CHANGESETS_NEW, ...FILLERS])
+		await consolidateMemories(memDir, query, signal)
+		const [, user] = query.mock.calls.find(([system]) => system === CONFLICT_CONFIRM_PROMPT)!
+		expect(user).toBe(
+			`A (from a note about: ${CHANGESETS_OLD.description}):\n${OLD_RELEASE}\n\n` +
+				`B (from a later note about: ${CHANGESETS_NEW.description}):\n${NEW_RELEASE}`,
+		)
+	})
+
+	it("an answer it cannot read writes nothing and the pair is asked again next run", async () => {
+		const originals = await dream([CHANGESETS_OLD, CHANGESETS_NEW], "")
+		expect([await read(CHANGESETS_OLD), await read(CHANGESETS_NEW)]).toEqual(originals)
+		const again = answering("KEEP")
+		await consolidateMemories(memDir, again, signal)
+		expect(pairQuestions(again)).toHaveLength(1)
+	})
+
+	it("links a note whose name is a title by its file name", async () => {
+		const titled = { ...CHANGESETS_NEW, name: "Unified release system (one version)" }
+		await dream([CHANGESETS_OLD, titled], conflict("PART", OLD_RELEASE, NEW_RELEASE, "2026-10-25"))
+		expect(await read(CHANGESETS_OLD)).toContain(`(see [[${CHANGESETS_NEW.file.replace(/\.md$/, "")}]])`)
+	})
+
 	it("a settled conflict is not asked again, even without the remembered answers", async () => {
 		await dream([CHANGESETS_OLD, CHANGESETS_NEW], conflict("PART", OLD_RELEASE, NEW_RELEASE, "2026-10-25"))
 		await fs.rm(path.join(memDir, PAIR_STATE_FILE), { force: true })
-		const again = vi.fn(async () => "KEEP")
+		const again = answering("KEEP")
 		await consolidateMemories(memDir, again, signal)
 		expect(again).not.toHaveBeenCalled()
 	})
@@ -215,14 +261,15 @@ describe("dream run summary", () => {
 				),
 				[FILLERS[0].file]: "DROP 2",
 				"feedback_pnpm_only.md": "MERGE\npnpm\nUse pnpm.",
+				[CHANGESETS_OLD.file]: "",
 			}
-			const query = vi.fn(
-				async (_s: string, user: string) => answers[/File 1: (\S+)/.exec(user)?.[1] ?? ""] ?? "KEEP",
+			const query = vi.fn(async (system: string, user: string) =>
+				system === CONFLICT_CONFIRM_PROMPT ? "YES" : (answers[/File 1: (\S+)/.exec(user)?.[1] ?? ""] ?? "KEEP"),
 			)
 			const info = vi.spyOn(logger, "info")
 			await consolidateMemories(memDir, query, new AbortController().signal)
 			expect(info).toHaveBeenCalledWith(
-				`[memory] autoDream ${memDir}: drift 0, claims 0, pairs found 5, asked 5, keep 1, drop 1, merge 1, conflict 1 (whole 1), refused 1`,
+				`[memory] autoDream ${memDir}: drift 0, claims 0, pairs found 5, asked 5, keep 0, drop 1, merge 1, conflict 1 (whole 1), refused 1, unanswered 1`,
 			)
 			info.mockRestore()
 		} finally {

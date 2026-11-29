@@ -145,6 +145,14 @@ export const FILLERS: FixtureNote[] = [
 		mtime: "2026-09-06",
 		body: "Discord channels are dumped to JSON and mirrored nightly.",
 	},
+	// A real store holds 40 to 225 notes; a handful would flatten the word weights.
+	...Array.from({ length: 30 }, (_, i) => ({
+		file: `project_unrelated_${i}.md`,
+		type: "project",
+		description: `Subject${i}a`,
+		mtime: "2026-09-07",
+		body: `Detail${i}b.`,
+	})),
 ]
 
 /** The three real pairs plus fillers. */

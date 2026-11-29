@@ -69,7 +69,7 @@ The same stores hold real duplicates and real contradictions that the finder nev
   sentence and every date against the notes before writing.
 - Every edit stays recoverable (`.archive/` copy first), as today for the drift and claim checks.
 - Works on weak local models ([[feedback-design-for-weak-models]]): one short completion per pair, fixed answer
-  format, anything unparseable counts as KEEP.
+  format; an answer the code cannot read writes nothing and the pair is asked again next run.
 - A run that changes nothing still leaves one log line.
 
 Not in scope: contradictions inside one note (notes already carry `Update <date>:` lines), contradictions between
@@ -92,26 +92,25 @@ TF-IDF cosine over name + description + body, pure code:
 - tokens: lower-case words of 3+ characters starting with a letter (identifiers such as `cli-settings.json`,
   `syncMemoryIndex` stay whole); pure numbers dropped (PR numbers collided across repos before); the existing status
   stopwords kept; frontmatter keys (`name`, `description`, `metadata`, `type`) dropped;
-- weight `(1 + ln tf) * ln(N / df)`, words that occur in one note only ignored, vectors normalized;
+- weight `(1 + ln tf) * ln(N / df)`, vectors normalized; a word of one note only cannot link two notes but stays in
+  the norm, otherwise two short notes sharing one common word score as twins (1.0);
 - only notes of the same type are paired (owner decision 2);
-- pairs at or above `CANDIDATE_SIMILARITY` (start at 0.30, adjusted from the dry run), most similar first, each note
-  in at most one pair per run, older note first;
+- pairs at or above `CANDIDATE_SIMILARITY = 0.22`, most similar first, each note in at most one pair per run, older
+  note first;
+- every note of the store is read, not the 200 most recent the recall manifest shows;
 - "older" and "newer" by the note's written date: the latest `YYYY-MM-DD` in the note (body, description, `modified:`
   frontmatter, the drift line's "note from `<date>`"), the mtime only when the note has no date. Extraction's
   `Update <date>:` lines and the drift line bump the mtime, so the mtime alone says which note was touched last, not
   which holds the later decision.
 
-Measured with this exact formula on 2026-11-29:
+Measured with this formula on 2026-11-29:
 
-| Store              | Pairs >= 0.30 | Pairs >= 0.40 | Top pairs                                                                         |
-| ------------------ | ------------- | ------------- | --------------------------------------------------------------------------------- |
-| Roo-Code           | 15            | 5             | changesets reset + unified release 0.41; cli vscode mirror + settings driven 0.34 |
-| private-things     | 31            | 11            | asr_server + asr_server_trial_log 0.62                                            |
-| lids-uniform-api   | 21            | 5             | also noise: `user_notonlytv_sdr_dongle` + `user_ryczalt_income` 0.45              |
-| lab-overview-cloud | 2             | 0             |                                                                                   |
-
-The implementation also splits the file name into words and strips trailing punctuation from tokens; on copies of
-the same stores it finds 13 (Roo-Code, 200 notes scanned), 11, 9 and 1 pairs at 0.30, so 0.30 stays.
+| Store              | Pairs >= 0.22 | Top pairs                                                                                     |
+| ------------------ | ------------- | --------------------------------------------------------------------------------------------- |
+| Roo-Code           | 10            | changesets reset + unified release 0.30 (2nd); cli vscode mirror + settings driven 0.24 (9th) |
+| private-things     | about 20      | asr_server + asr_server_trial_log 0.46 (1st)                                                  |
+| lids-uniform-api   | 9             | the `user_ryczalt_income` + `user_notonlytv_sdr_dongle` noise pair falls below 0.20           |
+| lab-overview-cloud | 0             |                                                                                               |
 
 Both known contradictions and the known complementary pair surface; noise surfaces too, so the judge stays the
 filter and KEEP stays the default.
@@ -171,9 +170,14 @@ The code accepts a CONFLICT only when:
 1. OLD is a sentence of File 1 and NEW a sentence of File 2 after normalizing whitespace, case and markdown marks
    (`*`, `` ` ``, `_`); a sentence the model rephrased or invented is refused, so a quote can never be wrong;
 2. SINCE is a date that File 2 itself contains, not later than File 2's written date and not earlier than File 1's.
-   Otherwise the boundary is written as "no later than `<File 2's date>`".
+   Otherwise the boundary is written as "no later than `<File 2's date>`";
+3. a second, narrower question confirms it (`CONFLICT_CONFIRM_PROMPT`): only the two sentences, each with its note's
+   description, and "does B say that A is no longer true? If B only repeats, confirms, narrows or adds detail to A,
+   the answer is NO", one word YES or NO. Anything but YES refuses the conflict.
 
-A refused answer writes nothing, is remembered (step 2), and is counted in the run's log line.
+A refused answer writes nothing, is remembered (step 2), and is counted in the run's log line. An answer the code
+cannot read at all (empty, prose, a MERGE without its text) is not remembered: a thinking model that ran out of
+tokens answers nothing, and that must not settle the pair for 60 days.
 
 ### Step 4: what MERGE and CONFLICT write
 
@@ -210,7 +214,7 @@ History: until 2026-10-25 "changeset:version copies root CHANGELOG.md into src/,
 ```
 
 with ` (archived)` after the link for SCOPE WHOLE. The link target is the note's `name:` slug, the linking convention
-of the shared memory directory, so Claude Code reads the same notes the same way. A pair whose older note already
+of the shared memory directory, or the file name without `.md` when `name:` holds a title instead of a slug, so Claude Code reads the same notes the same way. A pair whose older note already
 carries a `> Superseded` line naming the newer one is settled and not asked again. A chain A -> B -> C is settled pair
 by pair.
 
@@ -220,7 +224,7 @@ recall and the system prompt read.
 ### Step 5: one log line per run (owner decision 4)
 
 ```text
-[memory] autoDream <memory dir>: drift N, claims N, pairs found N, asked N, keep N, drop N, merge N, conflict N (whole N), refused N
+[memory] autoDream <memory dir>: drift N, claims N, pairs found N, asked N, keep N, drop N, merge N, conflict N (whole N), refused N, unanswered N
 ```
 
 Logged at info level at the end of every run, also when nothing changed. Today such a run leaves no trace at all,
@@ -239,6 +243,9 @@ which is how this problem went unnoticed.
   archived with its first line); a rephrased OLD sentence is refused and nothing is written; SINCE absent from File 2
   gives "no later than"; MEMORY.md suffix for PART, line gone for WHOLE.
 - pair memory: KEEP not re-asked, re-asked after an edit, pruned after a delete; a settled conflict not re-asked.
+- confirmation: a CONFLICT whose narrow question answers NO writes nothing and is remembered; the question carries
+  both sentences and both descriptions; an unreadable answer is asked again next run; a note whose `name:` is a
+  title is linked by its file name.
 - log line: counts of a run with one answer of each kind.
 - Each test proved by a mutation (drop the verbatim check, compare by mtime, skip the archive copy, use the old 60%
   rule, ...) that turns it red, then restored.
@@ -256,7 +263,7 @@ about 9 wrong edits per run on real notes):
    reviews the diff. Expected: the two Roo-Code conflicts annotated (one archived as WHOLE if the model says so), no
    edit on the noise pairs. The asr pair is refused and remembered: its notes (13k and 35k characters) are longer
    than the prompt shows (`MAX_BODY_CHARS_IN_PROMPT`), so a merge would lose their tails.
-4. `CANDIDATE_SIMILARITY` adjusted from what was asked vs. what was useful.
+4. `CANDIDATE_SIMILARITY` checked against what was asked vs. what was useful.
 
 ## Branches
 

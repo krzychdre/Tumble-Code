@@ -12,7 +12,7 @@ import { type MemoryHeader } from "./memoryScan"
 import { daysBetween, isDay, readStateEntries, writeStateEntries } from "./stateFile"
 
 /** Cosine similarity at or above which two memories are asked about. */
-const CANDIDATE_SIMILARITY = 0.3
+const CANDIDATE_SIMILARITY = 0.22
 /** The pair answers, next to the memories. */
 export const PAIR_STATE_FILE = ".dream-pairs.json"
 /** A KEEP is asked again after this long, even when neither note changed. */
@@ -34,7 +34,7 @@ const STOPWORDS = new Set(
 export interface DreamNote {
 	header: MemoryHeader
 	content: string
-	/** The frontmatter `name`, the target of `[[links]]` between notes; the file name without `.md` when absent. */
+	/** The frontmatter `name`, the target of `[[links]]` between notes; the file name without `.md` when absent or not a slug. */
 	name: string
 	/** The latest day the note itself states (see {@link writtenDay}). */
 	day: string
@@ -69,7 +69,9 @@ export async function loadDreamNotes(memories: ReadonlyArray<MemoryHeader>): Pro
 	return Promise.all(
 		memories.map(async (header) => {
 			const content = await fs.readFile(header.filePath, "utf-8")
-			const name = parseFrontmatter(content).data.name || header.filename.replace(/\.md$/, "")
+			const declared = parseFrontmatter(content).data.name ?? ""
+			// Some notes carry a title as `name`; a link needs a slug.
+			const name = /^[\w.-]+$/.test(declared) ? declared : header.filename.replace(/\.md$/, "")
 			return { header, content, name, day: writtenDay(content, header.mtimeMs) }
 		}),
 	)
@@ -103,10 +105,10 @@ function tfidfVectors(notes: ReadonlyArray<DreamNote>): Array<Map<string, number
 		for (const [word, n] of tf) {
 			const docs = df.get(word) ?? 0
 			const weight = (1 + Math.log(n)) * Math.log(notes.length / docs)
-			// A word of one note cannot link two notes; a word of every note weighs nothing.
-			if (docs < 2 || weight === 0) continue
-			vector.set(word, weight)
 			norm += weight * weight
+			// A word of one note cannot link two notes, but it stays in the norm: a short note
+			// that shares one common word with another must not score as their twin.
+			if (docs >= 2 && weight > 0) vector.set(word, weight)
 		}
 		norm = Math.sqrt(norm)
 		for (const [word, weight] of vector) vector.set(word, weight / norm)
