@@ -88,7 +88,12 @@ const streamChunks = [
 				finish_reason: "tool_calls",
 			},
 		],
-		usage: { prompt_tokens: 100, completion_tokens: 12, total_tokens: 112 },
+		usage: {
+			prompt_tokens: 100,
+			completion_tokens: 12,
+			total_tokens: 112,
+			prompt_tokens_details: { cached_tokens: 64 },
+		},
 	},
 ]
 
@@ -111,7 +116,12 @@ const unaryResponse = {
 			finish_reason: "stop",
 		},
 	],
-	usage: { prompt_tokens: 50, completion_tokens: 5, total_tokens: 55 },
+	usage: {
+		prompt_tokens: 150,
+		completion_tokens: 5,
+		total_tokens: 155,
+		prompt_tokens_details: { cached_tokens: 128 },
+	},
 }
 
 let requests: RecordedRequest[]
@@ -166,6 +176,8 @@ const history: Anthropic.Messages.MessageParam[] = [
 	{
 		role: "assistant",
 		content: [
+			// Kept by ApiRequestBuilder for models with preserveReasoning.
+			{ type: "reasoning", text: "The user wants a.ts." } as unknown as Anthropic.TextBlockParam,
 			{ type: "text", text: "Opening." },
 			{ type: "tool_use", id: "call_5019f900a247", name: "read_file", input: { path: "a.ts" } },
 		],
@@ -241,16 +253,35 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 		expect(request.body).toMatchSnapshot()
 	})
 
-	// The snapshot above covers a model without effort levels: no reasoning_effort goes out.
+	// The snapshot above covers a model id outside the catalog (codestral's info, no effort levels).
+	// max_tokens is the model's output limit clamped to 20% of its context window.
 	it.each([
-		["the model's default", {}, "high"],
-		["the selected level", { reasoningEffort: "low" as const }, "low"],
-	])("sends Mistral Large 4 %s as reasoning_effort", async (_label, settings, effort) => {
-		const handler = new MistralHandler({ ...options, apiModelId: "mistral-large-latest", ...settings })
+		["Large 4 with its defaults", { apiModelId: "mistral-large-latest" }, [200_000, 1, "high"]],
+		[
+			"Large 4 with the user's effort and temperature",
+			{ apiModelId: "mistral-large-latest", reasoningEffort: "low" as const, modelTemperature: 0.3 },
+			[200_000, 0.3, "low"],
+		],
+		["Small 4 with its defaults", { apiModelId: "mistral-small-latest" }, [51_200, 0.7, "high"]],
+		[
+			"Small 4 without an effort it does not take",
+			{ apiModelId: "mistral-small-latest", reasoningEffort: "medium" as const },
+			[51_200, 0.7, undefined],
+		],
+		["GLM 5.3 with its defaults", { apiModelId: "zai-glm-5-3" }, [128_000, 1, "max"]],
+	])("sends max_tokens, temperature and reasoning_effort for %s", async (_label, settings, expected) => {
+		await collect(new MistralHandler({ ...options, ...settings }).createMessage("s", history))
 
-		await collect(handler.createMessage("s", history))
+		const { max_tokens, temperature, reasoning_effort } = requests[0].body as Record<string, unknown>
+		expect([max_tokens, temperature, reasoning_effort]).toEqual(expected)
+	})
 
-		expect(requests[0].body).toMatchObject({ model: "mistral-large-latest", reasoning_effort: effort })
+	it("sends the task's parallel tool calls choice", async () => {
+		await collect(
+			new MistralHandler(options).createMessage("s", history, { ...metadata(), parallelToolCalls: false }),
+		)
+
+		expect(requests[0].body).toMatchObject({ parallel_tool_calls: false, prompt_cache_key: "task-1" })
 	})
 
 	it("sends codestral models to the Codestral endpoint (or the configured URL)", async () => {
@@ -285,7 +316,7 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 				name: "read_file",
 				arguments: '{"path":"a.ts"}',
 			},
-			{ type: "usage", inputTokens: 100, outputTokens: 12 },
+			{ type: "usage", inputTokens: 100, outputTokens: 12, cacheReadTokens: 64 },
 		])
 	})
 
@@ -317,7 +348,7 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 
 		const result = await handler.completePromptWithUsage("Summarize")
 
-		expect(result).toEqual({ text: "Summary.", usage: { inputTokens: 50, outputTokens: 5 } })
+		expect(result).toEqual({ text: "Summary.", usage: { inputTokens: 150, outputTokens: 5, cacheReadTokens: 128 } })
 		expect(requests[0].url).toBe("https://codestral.mistral.ai/v1/chat/completions")
 		expect(requests[0].headers.accept).toBe("application/json")
 		expect(requests[0].body).toEqual({

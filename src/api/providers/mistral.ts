@@ -2,11 +2,10 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import { Mistral } from "@mistralai/mistralai"
 import OpenAI from "openai"
 
+import type { UsageInfo } from "@mistralai/mistralai/models/components/usageinfo"
+
 import {
-	type ModelInfo,
-	type MistralModelId,
 	type ReasoningEffortExtended,
-	mistralModels,
 	mistralDefaultModelId,
 	MISTRAL_DEFAULT_TEMPERATURE,
 	ApiProviderError,
@@ -15,15 +14,21 @@ import {
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
-import { type ApiHandlerOptions, shouldUseReasoningEffort } from "@tumble-code/core/browser"
+import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
 import { convertToMistralMessages } from "../transform/mistral-format"
+import { getModelParams } from "../transform/model-params"
 import { ApiStream } from "../transform/stream"
 
 import { BaseProvider } from "./base-provider"
 import { handleProviderError } from "./utils/error-handler"
-import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
-import { aiSdkCompletionUsage } from "./utils/completion-usage"
+import type {
+	CompletionResult,
+	CompletionUsage,
+	SingleCompletionHandler,
+	ApiHandlerCreateMessageMetadata,
+} from "../index"
+import { openAiCacheTokens } from "./utils/completion-usage"
 
 // Type helper to handle thinking chunks from Mistral API
 // The SDK includes ThinkChunk but TypeScript has trouble with the discriminated union
@@ -40,6 +45,17 @@ type MistralToolCall = {
 	function?: {
 		name?: string
 		arguments?: string
+	}
+}
+
+// The SDK camel-cases the usage fields it knows and passes `prompt_tokens_details`
+// (where the cached prompt tokens are) through as sent.
+function mistralUsage(usage: UsageInfo): CompletionUsage {
+	const { cacheReadTokens } = openAiCacheTokens(usage as Parameters<typeof openAiCacheTokens>[0])
+	return {
+		inputTokens: usage.promptTokens || 0,
+		outputTokens: usage.completionTokens || 0,
+		...(cacheReadTokens ? { cacheReadTokens } : {}),
 	}
 }
 
@@ -82,34 +98,31 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const { id: model, info, maxTokens, temperature } = this.getModel()
+		const { id: model, maxTokens, temperature, reasoningEffort } = this.getModel()
 
-		// Build request options
 		const requestOptions: {
 			model: string
 			messages: ReturnType<typeof convertToMistralMessages>
-			maxTokens: number
-			temperature: number
-			tools?: MistralTool[]
-			toolChoice?: "auto" | "none" | "any" | "required" | { type: "function"; function: { name: string } }
-			reasoningEffort?: ReasoningEffortExtended
+			maxTokens: number | undefined
+			temperature: number | undefined
+			tools: MistralTool[]
+			toolChoice: "any"
+			parallelToolCalls: boolean
+			reasoningEffort: ReasoningEffortExtended | undefined
+			promptCacheKey: string | undefined
 		} = {
 			model,
 			messages: [{ role: "system", content: systemPrompt }, ...convertToMistralMessages(messages)],
 			maxTokens,
 			temperature,
-		}
-
-		requestOptions.tools = this.convertToolsForMistral(metadata?.tools ?? [])
-		// Always use "any" to require tool use
-		requestOptions.toolChoice = "any"
-
-		// Only models listing their effort levels take reasoning_effort (Mistral Large 4).
-		// shouldUseReasoningEffort is false for "disable", so what is left is a level.
-		const modelInfo: ModelInfo = info
-		if (shouldUseReasoningEffort({ model: modelInfo, settings: this.options })) {
-			requestOptions.reasoningEffort = (this.options.reasoningEffort ??
-				modelInfo.reasoningEffort) as ReasoningEffortExtended
+			tools: this.convertToolsForMistral(metadata?.tools ?? []),
+			// Always use "any" to require tool use
+			toolChoice: "any",
+			parallelToolCalls: metadata?.parallelToolCalls ?? true,
+			// Set only for models that list effort levels; undefined is not sent.
+			reasoningEffort,
+			// Raises the chance that the task's shared prefix is served from the cache.
+			promptCacheKey: metadata?.taskId,
 		}
 
 		let response
@@ -129,7 +142,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		// Keep only the last usage: some servers repeat the cumulative usage
 		// in every event, and TaskStreamProcessor adds usage chunks together,
 		// so yielding each one would bill the request once per event (DEF-C12).
-		let lastUsage: { promptTokens?: number; completionTokens?: number } | undefined
+		let lastUsage: UsageInfo | undefined
 
 		for await (const event of response) {
 			const delta = event.data.choices[0]?.delta
@@ -180,11 +193,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		}
 
 		if (lastUsage) {
-			yield {
-				type: "usage",
-				inputTokens: lastUsage.promptTokens || 0,
-				outputTokens: lastUsage.completionTokens || 0,
-			}
+			yield { type: "usage", ...mistralUsage(lastUsage) }
 		}
 	}
 
@@ -207,16 +216,15 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 	}
 
 	override getModel() {
-		// Every Mistral model, the default included, declares `maxTokens`.
-		const { id, info } = resolveCatalogModel(this.options.apiModelId, providerModelDefinitions.mistral) as {
-			id: string
-			info: (typeof mistralModels)[MistralModelId]
-		}
-
-		const maxTokens = info.maxTokens
-		const temperature = this.options.modelTemperature ?? MISTRAL_DEFAULT_TEMPERATURE
-
-		return { id, info, maxTokens, temperature }
+		const { id, info } = resolveCatalogModel(this.options.apiModelId, providerModelDefinitions.mistral)
+		const params = getModelParams({
+			format: "openai",
+			modelId: id,
+			model: info,
+			settings: this.options,
+			defaultTemperature: MISTRAL_DEFAULT_TEMPERATURE,
+		})
+		return { id, info, ...params }
 	}
 
 	async completePrompt(prompt: string): Promise<string> {
@@ -235,7 +243,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 
 			// SDK 2.x types the choice's message as optional.
 			const content = response.choices?.[0]?.message?.content
-			const usage = aiSdkCompletionUsage(response.usage)
+			const usage = mistralUsage(response.usage)
 
 			if (Array.isArray(content)) {
 				// Only return text content, filter out thinking content for non-streaming

@@ -236,6 +236,23 @@ describe("convertToMistralMessages", () => {
 		expect(mistralMessages[0].content).toBe("First paragraph of information.\nSecond paragraph with more details.")
 	})
 
+	// ApiRequestBuilder keeps the reasoning block for models with preserveReasoning.
+	it.each([
+		["text", [{ type: "text", text: "Done." }], [{ type: "text", text: "Done." }]],
+		["only a tool call", [{ type: "tool_use", id: "call_1", name: "read_file", input: {} }], []],
+	])("sends stored reasoning back as a ThinkChunk before %s", (_label, blocks, textChunks) => {
+		const [message] = convertToMistralMessages([
+			{
+				role: "assistant",
+				content: [{ type: "reasoning", text: "Think first." }, ...blocks] as any,
+			},
+		])
+		expect(message.content).toEqual([
+			{ type: "thinking", thinking: [{ type: "text", text: "Think first." }] },
+			...textChunks,
+		])
+	})
+
 	it("should handle a conversation with mixed message types", () => {
 		const anthropicMessages: Anthropic.Messages.MessageParam[] = [
 			{

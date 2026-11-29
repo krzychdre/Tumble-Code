@@ -32,6 +32,15 @@ export function normalizeMistralToolCallId(id: string): string {
 	return alphanumeric.padEnd(9, "0")
 }
 
+// ApiRequestBuilder keeps a `{ type: "reasoning", text }` block in assistant content for
+// models with preserveReasoning; Anthropic's block union does not list it.
+function storedReasoningText(content: Anthropic.Messages.ContentBlockParam[]): string {
+	return (content as Array<{ type: string; text?: unknown }>)
+		.filter((block) => block.type === "reasoning" && typeof block.text === "string")
+		.map((block) => block.text)
+		.join("")
+}
+
 export type MistralMessage =
 	| (SystemMessage & { role: "system" })
 	| (UserMessage & { role: "user" })
@@ -108,9 +117,9 @@ export function convertToMistralMessages(anthropicMessages: Anthropic.Messages.M
 			} else if (anthropicMessage.role === "assistant") {
 				const { nonToolMessages, toolMessages } = splitAssistantContent(anthropicMessage.content)
 
-				let content: string | undefined
+				let text: string | undefined
 				if (nonToolMessages.length > 0) {
-					content = nonToolMessages
+					text = nonToolMessages
 						.map((part) => {
 							if (part.type === "image") {
 								return "" // impossible as the assistant cannot send images
@@ -119,6 +128,16 @@ export function convertToMistralMessages(anthropicMessages: Anthropic.Messages.M
 						})
 						.join("\n")
 				}
+
+				// Stored reasoning goes back as a ThinkChunk: Mistral asks for the full
+				// assistant message, thinking included, in later turns.
+				const reasoning = storedReasoningText(anthropicMessage.content)
+				const content: AssistantMessage["content"] = reasoning
+					? [
+							{ type: "thinking", thinking: [{ type: "text", text: reasoning }] },
+							...(text ? [{ type: "text" as const, text }] : []),
+						]
+					: text
 
 				// Convert tool_use blocks to Mistral toolCalls format
 				let toolCalls: MistralToolCallMessage[] | undefined

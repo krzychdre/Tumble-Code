@@ -241,7 +241,8 @@ describe("catalog models the write-price fallback could reprice (DEF-C39)", () =
 		//   OpenAI protocol a write at the input price costs what plain input does).
 		// - geminiModels, vertexModels (Gemini ids): Gemini usage has no write field.
 		// - moonshotModels: the handler hardcodes cacheWriteTokens 0.
-		// - bedrockModels, mistralModels: only models without prompt caching.
+		// - mistralModels: Mistral reports only cached_tokens.
+		// - bedrockModels: only models without prompt caching.
 		const neverWrites = new Set([
 			"openAiNativeModels",
 			"geminiModels",
@@ -256,11 +257,11 @@ describe("catalog models the write-price fallback could reprice (DEF-C39)", () =
 		expect(exposed.filter(({ table }) => !neverWrites.has(table)).map(({ table, id }) => `${table}/${id}`)).toEqual(
 			[],
 		)
-		for (const table of ["bedrockModels", "mistralModels"]) {
-			expect(
-				exposed.filter((entry) => entry.table === table && entry.info.supportsPromptCache).map(({ id }) => id),
-			).toEqual([])
-		}
+		expect(
+			exposed
+				.filter((entry) => entry.table === "bedrockModels" && entry.info.supportsPromptCache)
+				.map(({ id }) => id),
+		).toEqual([])
 		// Vertex Claude models all carry a write price.
 		expect(exposed.filter(({ table, id }) => table === "vertexModels" && id.startsWith("claude"))).toEqual([])
 	})

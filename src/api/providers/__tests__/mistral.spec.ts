@@ -16,8 +16,6 @@ vi.mock("@mistralai/mistralai", async () => {
 import type OpenAI from "openai"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
-import { MISTRAL_DEFAULT_TEMPERATURE, mistralDefaultModelId, mistralModels } from "@tumble-code/types"
-
 import { MistralHandler } from "../mistral"
 
 function handlerFor(options: Partial<ApiHandlerOptions> = {}) {
@@ -52,24 +50,6 @@ it("requires an API key", () => {
 })
 
 describe("request", () => {
-	// The model's max tokens goes out with includeMaxTokens off as well (`maxTokens ?? info.maxTokens`).
-	it.each([
-		[
-			"the default model with its default temperature",
-			{ apiModelId: undefined },
-			mistralDefaultModelId,
-			MISTRAL_DEFAULT_TEMPERATURE,
-		],
-		["the user's temperature", { includeMaxTokens: true, modelTemperature: 0.7 }, "mistral-large-latest", 0.7],
-	])("sends %s and the model's max tokens", async (_label, options, model, temperature) => {
-		await drain(handlerFor(options).createMessage("System", []))
-		expect(mocks.stream.mock.calls[0][0]).toMatchObject({
-			model,
-			temperature,
-			maxTokens: mistralModels[model as keyof typeof mistralModels].maxTokens,
-		})
-	})
-
 	it("converts the function tools, with empty parameters when a tool has none, and requires a tool", async () => {
 		const tools = [
 			{ type: "function", function: { name: "read_file", description: "Read", parameters: { type: "object" } } },
@@ -145,7 +125,7 @@ describe("completePrompt", () => {
 		["string content", "plain", "plain"],
 		["no content", undefined, ""],
 	])("returns the text of %s", async (_label, content, text) => {
-		mocks.complete.mockResolvedValueOnce({ choices: [{ message: { content } }] })
+		mocks.complete.mockResolvedValueOnce({ choices: [{ message: { content } }], usage: {} })
 		expect(await handlerFor().completePrompt("p")).toBe(text)
 	})
 
