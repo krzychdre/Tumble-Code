@@ -306,27 +306,3 @@ export function ollamaCompletionUsage(
 
 	return { inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 }
 }
-
-/**
- * Map a `{ promptTokens, completionTokens }`-shaped usage block, as returned by
- * the Vercel AI SDK's `generateText`.
- */
-export function aiSdkCompletionUsage(
-	usage:
-		| { promptTokens?: number; completionTokens?: number; inputTokens?: number; outputTokens?: number }
-		| null
-		| undefined,
-): CompletionUsage | undefined {
-	if (!usage) {
-		return undefined
-	}
-
-	const inputTokens = numberOrUndefined(usage.promptTokens) ?? numberOrUndefined(usage.inputTokens)
-	const outputTokens = numberOrUndefined(usage.completionTokens) ?? numberOrUndefined(usage.outputTokens)
-
-	if (inputTokens === undefined && outputTokens === undefined) {
-		return undefined
-	}
-
-	return { inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 }
-}
