@@ -14,6 +14,8 @@ const gemini38FlashInfo = {
 	contextWindow: 1_048_576,
 	supportsImages: true,
 	supportsPromptCache: true,
+	// From 3.6 Flash and 3.5 Flash-Lite on, temperature, top_p and top_k are ignored (a 400 in later generations).
+	supportsTemperature: false,
 	supportsReasoningEffort: ["low", "medium", "high"],
 	reasoningEffort: "medium",
 	inputPrice: 1.5,
@@ -29,6 +31,8 @@ const gemini36FlashInfo = {
 	contextWindow: 1_048_576,
 	supportsImages: true,
 	supportsPromptCache: true,
+	// From 3.6 Flash and 3.5 Flash-Lite on, temperature, top_p and top_k are ignored (a 400 in later generations).
+	supportsTemperature: false,
 	supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 	reasoningEffort: "medium",
 	inputPrice: 1.5,
@@ -44,6 +48,8 @@ const gemini35FlashLiteInfo = {
 	contextWindow: 1_048_576,
 	supportsImages: true,
 	supportsPromptCache: true,
+	// From 3.6 Flash and 3.5 Flash-Lite on, temperature, top_p and top_k are ignored (a 400 in later generations).
+	supportsTemperature: false,
 	supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 	reasoningEffort: "minimal",
 	inputPrice: 0.3,

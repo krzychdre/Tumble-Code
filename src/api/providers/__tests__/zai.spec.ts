@@ -99,7 +99,7 @@ describe("thinking and reasoning effort", () => {
 
 	it.each([
 		// Before GLM-5.2 only the toggle exists: the checkbox is sent, never an effort.
-		["GLM-5.1 with the toggle never set", "glm-5.1", {}, off, undefined],
+		["GLM-5.1 with the toggle never set", "glm-5.1", {}, undefined, undefined],
 		["GLM-5.1 with the toggle on", "glm-5.1", { enableReasoningEffort: true }, on, undefined],
 		[
 			"GLM-5.1 with the toggle on and a stale effort",

@@ -101,10 +101,10 @@ Today: GLM-4.7, GLM-5, GLM-5.1, GLM-5-Turbo and GLM-5V-Turbo list `["disable", "
 
 Change: these five entries carry the thinking toggle (`supportsReasoningBinary`) instead of an effort list, the
 convention Qwen Code already uses for models switched by a thinking flag alone. `ZAiHandler` sends `thinking: enabled`
-(with `clear_thinking: false` for preserved reasoning) when the toggle is on and `thinking: disabled` when it is off,
-and no `reasoning_effort`. As with Qwen Code, the checkbox is what is sent: a profile that never touched it sends
-`disabled`, while a profile that used the old select already stores `enableReasoningEffort` (`true` for Medium,
-`false` for None) and keeps its choice.
+(with `clear_thinking: false` for preserved reasoning) when the toggle is on, `thinking: disabled` when it is off, and
+no `reasoning_effort`. A profile that never set the toggle sends no `thinking`, so the documented default (`enabled`)
+applies; a profile that used the old select already stores `enableReasoningEffort` (`true` for Medium, `false` for
+None) and keeps its choice.
 
 Tests: `zai.spec.ts` cases for the toggle on, off, never set and with a stale effort on GLM-5.1; the GLM-5.2 and
 GLM-5.3 effort cases stay. The frozen mainland fixture (`zai-mainland-models.json`) carries the toggle for the same
@@ -159,11 +159,22 @@ Change:
   temperature) instead of the 2.5 Flash token budget.
 - `gemini-flash-lite-latest` drops the token budget for `thinking_level` with the levels every current Flash-Lite
   model takes (low, medium, high) and default `low` (no documented target, see above). Its prices are unchanged.
-- The Vertex catalog spreads these entries, so Vertex Gemini follows.
+- 3.5 Flash-Lite, 3.6 Flash and 3.8 Flash (and the ids that spread them: 3.7 Flash, 3.5 Flash, 2.5 Pro, 2.5 Flash)
+  get `supportsTemperature: false`, so no temperature is sent. https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.6
+  ("API changes"): "Starting with Gemini 3.6 Flash and Gemini 3.5 Flash-Lite, the following API changes apply to these
+  models and all future Gemini model releases. Sampling parameter deprecation: `temperature`, `top_p`, and `top_k` are
+  deprecated. The API ignores these parameters and returns an error in future model generations." and "**Remove these
+  parameters from all requests.**"; the changelog's 2.5 Flash entry lists "removed sampling parameters" among the
+  breaking changes of the move to 3.5 Flash-Lite; whats-new-gemini-3.8: "Remove deprecated sampling parameters
+  (`temperature`, `top_p`, `top_k`)". Gemini 3.1 Flash-Lite, 3.1 Pro preview and 3 Flash preview predate the change
+  and keep their temperature.
+- The Vertex catalog spreads these entries, so Vertex Gemini follows (its own `gemini-3.5-flash` record is unchanged).
 
 Tests: `gemini.spec.ts`: an unset level sends Google's default for each changed model and the two aliases send a
 `thinkingLevel` (no budget). The Vertex request snapshots of `gemini-wire-characterization.spec.ts` (3.1 Pro preview)
-and the Vertex stand-in for an unknown Gemini id (`vertex.spec.ts`) go from `low` to `high`.
+and the Vertex stand-in for an unknown Gemini id (`vertex.spec.ts`) go from `low` to `high`. The temperature case
+covers Gemini 4 Neon, 3.8 Flash, 3.6 Flash and 3.5 Flash-Lite; the completePrompt snapshot (a 2.5 id that spreads
+them) loses `temperature: 1`.
 
 ## Checks
 

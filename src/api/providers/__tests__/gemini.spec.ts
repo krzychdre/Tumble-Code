@@ -132,14 +132,18 @@ describe("createMessage", () => {
 		})
 	})
 
-	it("sends no temperature to a Gemini 4 model, even a configured one", async () => {
-		const { handler, models } = handlerFor({ apiModelId: "gemini-4-neon", modelTemperature: 0.4 })
-		models.generateContentStream.mockResolvedValue((async function* () {})())
-		for await (const _chunk of handler.createMessage("System", [{ role: "user", content: "Hi" }])) {
-			// drain
-		}
-		expect(models.generateContentStream.mock.calls[0][0].config.temperature).toBeUndefined()
-	})
+	// Gemini 4, and from 3.6 Flash and 3.5 Flash-Lite on, ignore temperature (whats-new-gemini-3.6).
+	it.each(["gemini-4-neon", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])(
+		"sends no temperature to %s, even a configured one",
+		async (apiModelId) => {
+			const { handler, models } = handlerFor({ apiModelId, modelTemperature: 0.4 })
+			models.generateContentStream.mockResolvedValue((async function* () {})())
+			for await (const _chunk of handler.createMessage("System", [{ role: "user", content: "Hi" }])) {
+				// drain
+			}
+			expect(models.generateContentStream.mock.calls[0][0].config.temperature).toBeUndefined()
+		},
+	)
 
 	it("reads text from a chunk without candidates and prices the last usage", async () => {
 		const { handler, models } = handlerFor()
