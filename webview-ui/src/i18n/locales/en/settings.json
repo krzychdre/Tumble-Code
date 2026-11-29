@@ -799,6 +799,10 @@
 					"description": "Off for this profile: in compact mode it never starts subtasks or parallel tasks. The global subagent settings still apply to every other profile."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Strict tools",
+			"tooltip": "Sends tools in strict mode: the provider makes every tool call follow the schema and fill in every parameter. Some weaker or local models fail with it, so leave it off unless the model needs it."
 		}
 	},
 	"experimental": {

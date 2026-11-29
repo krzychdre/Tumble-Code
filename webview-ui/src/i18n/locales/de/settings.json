@@ -683,6 +683,10 @@
 					"description": "Für dieses Profil aus: Im Kompaktmodus startet es nie Unteraufgaben oder parallele Aufgaben. Die globalen Subagenten-Einstellungen gelten weiterhin für alle anderen Profile."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Strikte Werkzeuge",
+			"tooltip": "Sendet die Werkzeuge im strikten Modus: Der Anbieter zwingt jeden Werkzeugaufruf, dem Schema zu folgen und jeden Parameter auszufüllen. Einige schwächere oder lokale Modelle scheitern daran, lass es also aus, sofern das Modell es nicht braucht."
 		}
 	},
 	"experimental": {

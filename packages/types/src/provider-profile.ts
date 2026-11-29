@@ -151,6 +151,7 @@ const sharedFieldNames = [
 	"slimToolset",
 	"slimHidesMcp",
 	"compactProfile",
+	"strictTools",
 	"reasoningEffort",
 	"modelMaxTokens",
 	"modelMaxThinkingTokens",

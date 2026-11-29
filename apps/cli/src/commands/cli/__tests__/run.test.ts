@@ -931,6 +931,7 @@ describe("run provider settings per mode", () => {
 				slimToolset: false,
 				slimHidesMcp: true,
 				compactProfile: false,
+				strictTools: false,
 			},
 			modes: {
 				architect: {
@@ -948,6 +949,7 @@ describe("run provider settings per mode", () => {
 					slimToolset: false,
 					slimHidesMcp: true,
 					compactProfile: false,
+					strictTools: false,
 				},
 			},
 		})
@@ -991,6 +993,7 @@ describe("run provider settings per mode", () => {
 			slimToolset: false,
 			slimHidesMcp: true,
 			compactProfile: false,
+			strictTools: false,
 		})
 	})
 

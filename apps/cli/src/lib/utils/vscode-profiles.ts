@@ -87,6 +87,7 @@ function modelSettingsOf(settings: ProviderSettings): CliModelSettings {
 		reasoningEffort: effort as ReasoningEffortFlagOptions | undefined,
 		modelSize: settings.compactProfile ? "compact" : settings.slimToolset ? "slim" : undefined,
 		hideMcp: settings.slimHidesMcp,
+		strictTools: settings.strictTools,
 		maxConcurrentRequests: settings.maxConcurrentRequests,
 		temperature: settings.modelTemperature ?? undefined,
 		headers: settings.apiProvider === "openai" ? settings.openAiHeaders : undefined,

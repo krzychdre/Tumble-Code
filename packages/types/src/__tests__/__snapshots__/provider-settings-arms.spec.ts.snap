@@ -591,6 +591,9 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
     "slimToolset": {
       "type": "boolean",
     },
+    "strictTools": {
+      "type": "boolean",
+    },
     "todoListEnabled": {
       "type": "boolean",
     },

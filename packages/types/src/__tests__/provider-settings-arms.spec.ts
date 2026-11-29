@@ -31,6 +31,7 @@ const LEGACY_SHARED_FIELDS = [
 	"slimToolset",
 	"slimHidesMcp",
 	"compactProfile",
+	"strictTools",
 	"enableReasoningEffort",
 	"reasoningEffort",
 	"modelMaxTokens",

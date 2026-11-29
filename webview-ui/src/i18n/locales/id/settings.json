@@ -683,6 +683,10 @@
 					"description": "Nonaktif untuk profil ini: dalam mode ringkas profil ini tidak pernah memulai subtugas atau tugas paralel. Pengaturan subagen global tetap berlaku untuk semua profil lain."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Alat ketat",
+			"tooltip": "Mengirim alat dalam mode ketat: penyedia memaksa setiap panggilan alat mengikuti skema dan mengisi semua parameter. Beberapa model yang lebih lemah atau lokal gagal dengan mode ini, jadi biarkan nonaktif kecuali model membutuhkannya."
 		}
 	},
 	"experimental": {

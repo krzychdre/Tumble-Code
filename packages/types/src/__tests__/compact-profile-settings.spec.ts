@@ -33,22 +33,28 @@ describe("compact profile provider setting", () => {
 
 	it("round-trips through the persisted profile payload the editor saves", () => {
 		// The profile editor sends a flat ProviderSettings object; it is stored as
-		// a structured profile (the flag belongs to the shared section, it is not
-		// provider-specific) and read back flat.
+		// a structured profile (the flags belong to the shared section, they are
+		// not provider-specific) and read back flat. strictTools sits beside them.
 		const profile = createKnownPersistedProviderProfile({
 			apiProvider: "openai",
 			openAiBaseUrl: "http://127.0.0.1:8080/v1",
 			compactProfile: true,
 			slimToolset: true,
+			strictTools: true,
 		})
 
 		expect("config" in profile.provider ? profile.provider.config : {}).not.toHaveProperty("compactProfile")
-		expect("shared" in profile ? profile.shared : undefined).toEqual({ compactProfile: true, slimToolset: true })
+		expect("shared" in profile ? profile.shared : undefined).toEqual({
+			compactProfile: true,
+			slimToolset: true,
+			strictTools: true,
+		})
 		expect(providerProfileToLegacySettings(profile)).toEqual({
 			apiProvider: "openai",
 			openAiBaseUrl: "http://127.0.0.1:8080/v1",
 			compactProfile: true,
 			slimToolset: true,
+			strictTools: true,
 		})
 	})
 

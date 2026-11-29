@@ -26,6 +26,7 @@ describe("readVscodeProfiles", () => {
 			maxConcurrentRequests: 4,
 			temperature: 0.6,
 			headers: { "X-Team": "qub-it" },
+			strictTools: true,
 		})
 		expect(profiles.forMode("architect")?.modelSettings).toEqual({
 			reasoningEffort: "disabled",

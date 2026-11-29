@@ -835,6 +835,17 @@ same choice as "Model size" in the VS Code profile settings:
 - A value other than these three fails at startup and names the model;
   `hideMcp` must be `true` or `false`.
 
+### Strict tools
+
+`"strictTools": true` in the model's `models` entry sends the tools in strict
+mode, the same as "Strict tools" in the VS Code profile settings: the provider
+then holds every tool call to the tool's schema, and every parameter must be
+filled in. It is off by default, because some weaker or local models fail with
+it. It applies to the providers whose requests carry a strict flag (the
+OpenAI-compatible ones, OpenAI, Codex and xAI); MCP tools are never sent
+strict. A value other than `true` or `false` fails at startup and names the
+model.
+
 ### Concurrent requests per model
 
 A server serves a limited number of requests at once: a local vLLM or

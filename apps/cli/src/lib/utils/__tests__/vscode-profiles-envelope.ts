@@ -26,6 +26,7 @@ export function vscodeProfilesEnvelope(): ProviderProfilesEnvelope {
 				maxConcurrentRequests: 4,
 				modelTemperature: 0.6,
 				openAiHeaders: { "X-Team": "qub-it" },
+				strictTools: true,
 			}),
 			opus: createKnownPersistedProviderProfile({
 				id: "opus-id",

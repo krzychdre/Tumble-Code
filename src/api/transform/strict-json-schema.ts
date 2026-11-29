@@ -1,3 +1,5 @@
+import { isMcpTool } from "../../utils/mcp-name"
+
 /**
  * Options for {@link toStrictSchema}.
  */
@@ -10,10 +12,11 @@ export interface StrictSchemaOptions {
 	 */
 	stripNull?: boolean
 	/**
-	 * MCP server schema: only add additionalProperties: false to every object
-	 * schema. The server's own required list and property types are kept,
-	 * because MCP tools are sent with strict: false and their optional
-	 * parameters must stay optional. stripNull is ignored in this mode.
+	 * Non-strict schema (an MCP tool, or any tool while the profile's
+	 * `strictTools` is off): only add additionalProperties: false to every object
+	 * schema. The tool's own required list and property types are kept, because
+	 * the tool is sent with strict: false and its optional parameters must stay
+	 * optional. stripNull is ignored in this mode.
 	 */
 	mcp?: boolean
 }
@@ -74,4 +77,15 @@ export function toStrictSchema(schema: any, options: StrictSchemaOptions = {}): 
 	}
 
 	return result
+}
+
+/**
+ * Whether a function tool goes on the wire with `strict: true` and the strict
+ * schema: only when the profile that serves the request (`this.options` in a
+ * handler) has `strictTools` set to exactly `true`, and never for an MCP tool,
+ * whose optional parameters must stay optional. Every provider that sends a
+ * `strict` flag asks this.
+ */
+export function isStrictTool(profile: { strictTools?: boolean } | null | undefined, toolName: string): boolean {
+	return profile?.strictTools === true && !isMcpTool(toolName)
 }

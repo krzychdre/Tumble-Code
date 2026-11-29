@@ -683,6 +683,10 @@
 					"description": "Tắt cho hồ sơ này: ở chế độ gọn, hồ sơ không bao giờ khởi chạy tác vụ con hay tác vụ song song. Cài đặt tác nhân con chung vẫn áp dụng cho mọi hồ sơ khác."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Công cụ nghiêm ngặt",
+			"tooltip": "Gửi công cụ ở chế độ nghiêm ngặt: nhà cung cấp buộc mỗi lệnh gọi công cụ phải tuân theo lược đồ và điền đủ mọi tham số. Một số mô hình yếu hơn hoặc chạy cục bộ sẽ lỗi với chế độ này, vì vậy hãy để tắt trừ khi mô hình cần."
 		}
 	},
 	"experimental": {

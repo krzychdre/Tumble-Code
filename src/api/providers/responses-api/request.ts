@@ -5,8 +5,7 @@ import type { ReasoningEffortExtended } from "@tumble-code/types"
 
 import { Package } from "../../../shared/package"
 import type { ApiHandlerCreateMessageMetadata } from "../../index"
-import { toStrictSchema } from "../../transform/strict-json-schema"
-import { isMcpTool } from "../../../utils/mcp-name"
+import { isStrictTool, toStrictSchema } from "../../transform/strict-json-schema"
 import { sanitizeOpenAiCallId } from "../../../utils/tool-id"
 import { imageSourceToUrl } from "../../transform/image-source"
 
@@ -29,22 +28,25 @@ export interface ResponsesApiTool {
 
 /**
  * Converts the Chat Completions tool list of the request metadata to the Responses API
- * shape. Native tools are sent strict (every property required, additionalProperties:
- * false, `null` kept in union types); MCP tools are sent non-strict so their optional
- * parameters stay optional, but still get additionalProperties: false, which the
- * Responses API requires.
+ * shape. A tool for which `isStrictTool` holds (the profile's `strictTools` is on, not
+ * an MCP tool) is sent strict: every property required, additionalProperties: false,
+ * `null` kept in union types. Every other tool is sent non-strict with its own required
+ * list, but still gets additionalProperties: false, which the Responses API requires.
  */
-export function toResponsesApiTools(tools: ApiHandlerCreateMessageMetadata["tools"]): ResponsesApiTool[] {
+export function toResponsesApiTools(
+	tools: ApiHandlerCreateMessageMetadata["tools"],
+	profile: { strictTools?: boolean },
+): ResponsesApiTool[] {
 	return (tools ?? [])
 		.filter((tool) => tool.type === "function")
 		.map((tool) => {
-			const isMcp = isMcpTool(tool.function.name)
+			const strict = isStrictTool(profile, tool.function.name)
 			return {
 				type: "function",
 				name: tool.function.name,
 				description: tool.function.description,
-				parameters: toStrictSchema(tool.function.parameters, { mcp: isMcp }),
-				strict: !isMcp,
+				parameters: toStrictSchema(tool.function.parameters, { mcp: !strict }),
+				strict,
 			}
 		})
 }
@@ -151,6 +153,8 @@ export interface ResponsesApiRequestBodyParams {
 	 */
 	settings?: Record<string, unknown>
 	metadata?: ApiHandlerCreateMessageMetadata
+	/** The handler's own settings (`this.options`), for `strictTools`. */
+	profile: { strictTools?: boolean }
 }
 
 /**
@@ -191,7 +195,7 @@ export function buildResponsesApiRequestBody(params: ResponsesApiRequestBodyPara
 		instructions: params.instructions,
 		...responsesApiReasoning(params.reasoningEffort, params.reasoningSummary),
 		...params.settings,
-		tools: toResponsesApiTools(params.metadata?.tools),
+		tools: toResponsesApiTools(params.metadata?.tools, params.profile),
 		tool_choice: params.metadata?.tool_choice,
 		parallel_tool_calls: params.metadata?.parallelToolCalls ?? true,
 	}

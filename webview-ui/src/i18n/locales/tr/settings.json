@@ -683,6 +683,10 @@
 					"description": "Bu profil için kapalı: kompakt modda hiçbir zaman alt görev veya paralel görev başlatmaz. Genel alt aracı ayarları diğer tüm profiller için geçerli olmaya devam eder."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Katı araçlar",
+			"tooltip": "Araçları katı modda gönderir: sağlayıcı her araç çağrısını şemaya uymaya ve tüm parametreleri doldurmaya zorlar. Bazı zayıf veya yerel modeller bu modda başarısız olur, bu yüzden model gerektirmedikçe kapalı bırakın."
 		}
 	},
 	"experimental": {

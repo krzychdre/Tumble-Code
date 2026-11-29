@@ -15,6 +15,7 @@ export const sharedProfileSettingsSchema = z
 		slimToolset: z.boolean().optional(),
 		slimHidesMcp: z.boolean().optional(),
 		compactProfile: z.boolean().optional(),
+		strictTools: z.boolean().optional(),
 		reasoningEffort: reasoningEffortSettingSchema.optional(),
 		modelMaxTokens: z.number().optional(),
 		modelMaxThinkingTokens: z.number().optional(),

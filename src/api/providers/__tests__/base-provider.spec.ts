@@ -30,8 +30,11 @@ class TestProvider extends BaseProvider {
 	}
 
 	// Expose protected method for testing
-	public testConvertToolsForOpenAI(tools: any[] | undefined): any[] | undefined {
-		return this.convertToolsForOpenAI(tools)
+	public testConvertToolsForOpenAI(
+		tools: any[] | undefined,
+		profile: { strictTools?: boolean; compactProfile?: boolean } | null | undefined,
+	): any[] | undefined {
+		return this.convertToolsForOpenAI(tools, profile)
 	}
 }
 
@@ -181,105 +184,59 @@ describe("BaseProvider", () => {
 	})
 
 	describe("convertToolsForOpenAI", () => {
-		it("should return undefined for undefined input", () => {
-			const result = provider.testConvertToolsForOpenAI(undefined)
-			expect(result).toBeUndefined()
+		const STRICT = { strictTools: true }
+		const findTool = (tools: any[] | undefined, name: string): any =>
+			tools?.find((tool) => tool.function?.name === name)
+		const mcpTool = () => ({
+			type: "function",
+			function: {
+				name: "mcp--github--get_me",
+				description: "Get current user",
+				parameters: { type: "object", properties: { token: { type: "string" } }, required: ["token"] },
+			},
 		})
 
-		it("should set strict: true for non-MCP tools", () => {
-			const tools = [
-				{
-					type: "function",
-					function: {
-						name: "read_file",
-						description: "Read a file",
-						parameters: { type: "object", properties: {} },
-					},
-				},
-			]
+		it("keeps undefined undefined and passes non-function tools through", () => {
+			const custom = { type: "other_type", data: "some data" }
 
-			const result = provider.testConvertToolsForOpenAI(tools)
-
-			expect(result?.[0].function.strict).toBe(true)
+			expect(provider.testConvertToolsForOpenAI(undefined, STRICT)).toBeUndefined()
+			expect(provider.testConvertToolsForOpenAI([custom], STRICT)).toEqual([custom])
+			expect(provider.testConvertToolsForOpenAI([custom], {})).toEqual([custom])
 		})
 
-		it("should set strict: false for MCP tools (mcp-- prefix)", () => {
-			const tools = [
-				{
-					type: "function",
-					function: {
-						name: "mcp--github--get_me",
-						description: "Get current user",
-						parameters: { type: "object", properties: {} },
-					},
-				},
-			]
+		it.each([undefined, null, {}, { strictTools: false }, { compactProfile: true }])(
+			"sends every native schema as defined with strict: false for profile %j",
+			(profile) => {
+				const tools = getNativeTools()
+				const converted = provider.testConvertToolsForOpenAI(tools, profile)!
 
-			const result = provider.testConvertToolsForOpenAI(tools)
+				expect(converted.map((tool) => tool.function.parameters)).toEqual(
+					tools.map((tool: any) => tool.function.parameters),
+				)
+				expect(converted.every((tool) => tool.function.strict === false)).toBe(true)
+				// read_file is defined with strict: true; off overrides it and keeps its optional parameters.
+				expect(findTool(converted, "read_file").function.parameters.required).toEqual(["path"])
+			},
+		)
 
-			expect(result?.[0].function.strict).toBe(false)
-		})
+		it.each([STRICT, { strictTools: true, compactProfile: true }])(
+			"sends native tools strict with every property required for profile %j",
+			(profile) => {
+				const readFile = findTool(provider.testConvertToolsForOpenAI(getNativeTools(), profile), "read_file")
 
-		it("should apply schema conversion to non-MCP tools", () => {
-			const tools = [
-				{
-					type: "function",
-					function: {
-						name: "read_file",
-						description: "Read a file",
-						parameters: {
-							type: "object",
-							properties: {
-								path: { type: "string" },
-							},
-						},
-					},
-				},
-			]
+				expect(readFile.function.strict).toBe(true)
+				expect(readFile.function.parameters.additionalProperties).toBe(false)
+				expect(readFile.function.parameters.required).toEqual(
+					Object.keys(readFile.function.parameters.properties),
+				)
+			},
+		)
 
-			const result = provider.testConvertToolsForOpenAI(tools)
+		it("keeps an MCP tool non-strict with its server schema while strictTools is on", () => {
+			const [converted] = provider.testConvertToolsForOpenAI([mcpTool()], STRICT)!
 
-			expect(result?.[0].function.parameters.additionalProperties).toBe(false)
-			expect(result?.[0].function.parameters.required).toEqual(["path"])
-		})
-
-		it("should not apply schema conversion to MCP tools in base-provider", () => {
-			// Note: In base-provider, MCP tools are passed through unchanged
-			// The openai-native provider has its own handling for MCP tools
-			const tools = [
-				{
-					type: "function",
-					function: {
-						name: "mcp--github--get_me",
-						description: "Get current user",
-						parameters: {
-							type: "object",
-							properties: {
-								token: { type: "string" },
-							},
-							required: ["token"],
-						},
-					},
-				},
-			]
-
-			const result = provider.testConvertToolsForOpenAI(tools)
-
-			// MCP tools pass through original parameters in base-provider
-			expect(result?.[0].function.parameters.additionalProperties).toBeUndefined()
-		})
-
-		it("should preserve non-function tools unchanged", () => {
-			const tools = [
-				{
-					type: "other_type",
-					data: "some data",
-				},
-			]
-
-			const result = provider.testConvertToolsForOpenAI(tools)
-
-			expect(result?.[0]).toEqual(tools[0])
+			expect(converted.function.strict).toBe(false)
+			expect(converted.function.parameters).toEqual(mcpTool().function.parameters)
 		})
 	})
 
@@ -287,7 +244,8 @@ describe("BaseProvider", () => {
 	// every call, so a conversion that writes into its input changes the tool
 	// definitions for every later request in the process (any provider, any
 	// mode). These tests pin that the conversion only reads its input, and that
-	// what is sent to the model keeps exactly the shape it has today.
+	// what is sent to the model keeps exactly the shape it has today. They run
+	// with strictTools on, the only setting that converts the schemas.
 	describe("does not mutate its input (DEF-C10)", () => {
 		const deepFreeze = <T>(value: T): T => {
 			if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -394,7 +352,7 @@ describe("BaseProvider", () => {
 		it("keeps the shared native tool definitions intact after a conversion", () => {
 			const before = structuredClone(getNativeTools())
 
-			provider.testConvertToolsForOpenAI(getNativeTools())
+			provider.testConvertToolsForOpenAI(getNativeTools(), { strictTools: true })
 
 			expect(getNativeTools()).toEqual(before)
 			const executeCommand = getNativeTools().find(
@@ -404,7 +362,7 @@ describe("BaseProvider", () => {
 		})
 
 		it("keeps execute_command.cwd nullable for the next provider (mode switch to an Anthropic model)", () => {
-			provider.testConvertToolsForOpenAI(getNativeTools())
+			provider.testConvertToolsForOpenAI(getNativeTools(), { strictTools: true })
 
 			const anthropicTools = convertOpenAIToolsToAnthropic(getNativeTools())
 			const executeCommand = anthropicTools.find((tool) => tool.name === "execute_command") as any
@@ -414,8 +372,8 @@ describe("BaseProvider", () => {
 		})
 
 		it("sends the native tools to OpenAI-compatible models in an unchanged shape", () => {
-			const first = provider.testConvertToolsForOpenAI(getNativeTools())
-			const second = provider.testConvertToolsForOpenAI(getNativeTools())
+			const first = provider.testConvertToolsForOpenAI(getNativeTools(), { strictTools: true })
+			const second = provider.testConvertToolsForOpenAI(getNativeTools(), { strictTools: true })
 
 			// Same output on every request, not only the first one.
 			expect(second).toEqual(first)

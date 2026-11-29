@@ -1,12 +1,11 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 
-import { type ModelInfo, isCompactProfile } from "@tumble-code/types"
+import type { ModelInfo } from "@tumble-code/types"
 
 import type { ApiHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { ApiStream } from "../transform/stream"
 import { countTokens } from "../../utils/countTokens"
-import { isMcpTool } from "../../utils/mcp-name"
-import { toStrictSchema } from "../transform/strict-json-schema"
+import { isStrictTool, toStrictSchema } from "../transform/strict-json-schema"
 import { getApiRequestTimeout } from "./utils/timeout-config"
 
 /**
@@ -24,49 +23,39 @@ export abstract class BaseProvider implements ApiHandler {
 	abstract getModel(): { id: string; info: ModelInfo }
 
 	/**
-	 * Converts an array of tools to be compatible with OpenAI's strict mode.
-	 * Filters for function tools, applies schema conversion to their parameters,
-	 * and ensures all tools have consistent strict: true values.
+	 * Prepares the function tools for a Chat Completions request.
 	 *
 	 * `profile` is the handler's own settings (`this.options`, the profile that
-	 * serves the request); BaseProvider has none of its own. For a compact
-	 * profile every function tool keeps its original schema and is sent with
-	 * `strict: false`: strict mode makes every property required, so a small model
-	 * invents values for parameters it should leave out (read_file's `limit`,
-	 * `mode`, `indentation`). Any other profile gets the strict conversion below,
-	 * unchanged.
+	 * serves the request); BaseProvider has none of its own. A tool for which
+	 * `isStrictTool` holds (the profile's `strictTools` is on and the tool is not
+	 * from MCP) gets the strict schema and `strict: true`. Every other function
+	 * tool keeps its original schema and is sent with `strict: false`: strict
+	 * mode makes every property required, so a weaker model invents values for
+	 * parameters it should leave out (read_file's `limit`, `mode`, `indentation`).
 	 */
 	protected convertToolsForOpenAI(
 		tools: any[] | undefined,
-		profile?: { compactProfile?: boolean } | null,
+		profile: { strictTools?: boolean } | null | undefined,
 	): any[] | undefined {
 		if (!tools) {
 			return undefined
 		}
-
-		const compact = isCompactProfile(profile)
 
 		return tools.map((tool) => {
 			if (tool.type !== "function") {
 				return tool
 			}
 
-			if (compact) {
+			if (!isStrictTool(profile, tool.function.name)) {
 				return { ...tool, function: { ...tool.function, strict: false } }
 			}
-
-			// MCP tools use the 'mcp--' prefix - disable strict mode for them
-			// to preserve optional parameters from the MCP server schema
-			const isMcp = isMcpTool(tool.function.name)
 
 			return {
 				...tool,
 				function: {
 					...tool.function,
-					strict: !isMcp,
-					parameters: isMcp
-						? tool.function.parameters
-						: this.convertToolSchemaForOpenAI(tool.function.parameters),
+					strict: true,
+					parameters: this.convertToolSchemaForOpenAI(tool.function.parameters),
 				},
 			}
 		})

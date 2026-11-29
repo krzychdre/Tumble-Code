@@ -278,13 +278,15 @@ function applyModelSettings(
 		settings.reasoningEffort = effort
 	}
 
-	// The model size picks the prompt and the tool set with every provider.
-	// Written always, like the openai fields below: a compact model must not
-	// leave the extension's persisted state compact for the next model or run.
-	const { modelSize, hideMcp } = config.modelSettings ?? {}
+	// The model size picks the prompt and the tool set with every provider, and
+	// strictTools how the tools are sent. Written always, like the openai fields
+	// below: a compact model must not leave the extension's persisted state
+	// compact for the next model or run.
+	const { modelSize, hideMcp, strictTools } = config.modelSettings ?? {}
 	settings.slimToolset = modelSize === "slim"
 	settings.slimHidesMcp = hideMcp !== false
 	settings.compactProfile = modelSize === "compact"
+	settings.strictTools = strictTools === true
 
 	// How many requests the provider takes for this model at once, the cap on
 	// the subagents that run on it. Written always (undefined clears it), for

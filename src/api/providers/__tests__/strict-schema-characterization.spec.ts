@@ -8,7 +8,10 @@
 // the Responses API handlers add additionalProperties: false to MCP schemas.
 // The snapshots below were recorded against those three copies before they were
 // replaced by one shared function, so they prove the models keep receiving the
-// same schema bytes (descriptions aside, see withoutDescriptions).
+// same schema bytes (descriptions aside, see withoutDescriptions). Every
+// handler here runs with `strictTools: true`, the only setting that sends the
+// strict conversion; the default (off) is covered in base-provider.spec,
+// xai.spec and responses-api-request.spec.
 
 import OpenAI from "openai"
 
@@ -31,7 +34,7 @@ class ChatCompletionsProvider extends BaseProvider {
 	}
 
 	public convertTools(tools: any[] | undefined) {
-		return this.convertToolsForOpenAI(tools)
+		return this.convertToolsForOpenAI(tools, { strictTools: true })
 	}
 }
 
@@ -168,6 +171,7 @@ async function nativeRequestTools(tools: OpenAI.Chat.ChatCompletionTool[]) {
 	const handler = new OpenAiNativeHandler({
 		openAiNativeApiKey: "test-key",
 		apiModelId: "gpt-4.1",
+		strictTools: true,
 	} as ApiHandlerOptions)
 	;(handler as any).client = {
 		responses: {
@@ -185,7 +189,7 @@ async function nativeRequestTools(tools: OpenAI.Chat.ChatCompletionTool[]) {
 
 async function codexRequestTools(tools: OpenAI.Chat.ChatCompletionTool[]) {
 	let body: any
-	const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.2-2025-12-11" })
+	const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.2-2025-12-11", strictTools: true })
 	;(handler as any).client = {
 		responses: {
 			create: vi.fn().mockImplementation(async (requestBody: any) => {
@@ -211,6 +215,7 @@ async function openAiCompatibleRequestTools(tools: OpenAI.Chat.ChatCompletionToo
 		openAiBaseUrl: "https://example.com/v1",
 		openAiModelId: "test-model",
 		openAiCustomModelInfo: { maxTokens: 4096, contextWindow: 128000 },
+		strictTools: true,
 	} as unknown as ApiHandlerOptions)
 	;(handler as any).client = { chat: { completions: { create } } }
 	for await (const _ of handler.createMessage("system", [], { taskId: "t", tools })) {

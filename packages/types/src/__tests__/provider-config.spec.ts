@@ -26,6 +26,7 @@ const SHARED_FIELD_NAMES = [
 	"slimToolset",
 	"slimHidesMcp",
 	"compactProfile",
+	"strictTools",
 	"reasoningEffort",
 	"modelMaxTokens",
 	"modelMaxThinkingTokens",
