@@ -3,7 +3,7 @@ import { ConversationRole, Message, ContentBlock } from "@aws-sdk/client-bedrock
 import { sanitizeOpenAiCallId } from "../../utils/tool-id"
 
 interface BedrockMessageContent {
-	type: "text" | "image" | "video" | "tool_use" | "tool_result"
+	type: "text" | "image" | "video" | "tool_use" | "tool_result" | "reasoning"
 	text?: string
 	source?: {
 		type: "base64"
@@ -192,6 +192,13 @@ export function convertToBedrockConverseMessages(anthropicMessages: Anthropic.Me
 						format: "mp4", // Default to mp4, adjust based on actual format if needed
 						source: videoContent,
 					},
+				} as ContentBlock
+			}
+
+			// Plain reasoning text, kept in the history only for a model with `preserveReasoning`.
+			if (messageBlock.type === "reasoning" && messageBlock.text) {
+				return {
+					reasoningContent: { reasoningText: { text: messageBlock.text } },
 				} as ContentBlock
 			}
 

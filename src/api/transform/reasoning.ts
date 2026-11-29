@@ -13,7 +13,7 @@ export type OpenRouterReasoningParams = {
 }
 
 export type AnthropicReasoningParams = BetaThinkingConfigParam
-export type AnthropicProviderReasoningParams = AnthropicReasoningParams | { type: "adaptive" }
+export type AnthropicProviderReasoningParams = AnthropicReasoningParams | { type: "adaptive"; display: "summarized" }
 
 export type OpenAiReasoningParams = { reasoning_effort: OpenAI.Chat.ChatCompletionCreateParams["reasoning_effort"] }
 
@@ -102,8 +102,9 @@ export const getAnthropicProviderReasoning = ({
 	reasoningBudget,
 	settings,
 }: GetModelReasoningOptions): AnthropicProviderReasoningParams | undefined => {
+	// `display` defaults to "omitted" (empty thinking text) on Opus 4.7 and later.
 	if (model.supportsReasoningBinary && settings.enableReasoningEffort) {
-		return { type: "adaptive" }
+		return { type: "adaptive", display: "summarized" }
 	}
 
 	return getAnthropicReasoning({ model, reasoningBudget, reasoningEffort: undefined, settings })

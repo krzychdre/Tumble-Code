@@ -425,12 +425,12 @@ describe("createMessage request", () => {
 			},
 		],
 		[
-			"a supported service tier as a top-level field",
+			"a supported service tier as the top-level serviceTier",
 			{ apiModelId: NOVA_PRO, awsBedrockServiceTier: "FLEX" },
 			{
 				modelId: NOVA_PRO,
 				inferenceConfig: { maxTokens: expect.any(Number), temperature: 0.3 },
-				service_tier: "FLEX",
+				serviceTier: { type: "flex" },
 			},
 		],
 		[

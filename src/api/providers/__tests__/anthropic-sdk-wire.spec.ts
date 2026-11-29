@@ -113,7 +113,7 @@ const CASES: WireCase[] = [
 		auth: ["x-api-key", "test-key"],
 		absentAuth: "authorization",
 		temperature: undefined,
-		betas: ["fine-grained-tool-streaming-2025-05-14", "prompt-caching-2024-07-31"],
+		betas: ["fine-grained-tool-streaming-2025-05-14"],
 	},
 	{
 		name: "Anthropic gateway with an auth token",
@@ -128,7 +128,7 @@ const CASES: WireCase[] = [
 		auth: ["authorization", "Bearer test-key"],
 		absentAuth: "x-api-key",
 		temperature: undefined,
-		betas: ["fine-grained-tool-streaming-2025-05-14", "prompt-caching-2024-07-31"],
+		betas: ["fine-grained-tool-streaming-2025-05-14"],
 	},
 	{
 		name: "MiniMax",

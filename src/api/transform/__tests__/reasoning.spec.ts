@@ -72,7 +72,12 @@ describe("getAnthropicProviderReasoning", () => {
 	const adaptive: ModelInfo = { ...optionalBudget, supportsReasoningBinary: true }
 
 	it.each([
-		["adaptive thinking for a binary model with reasoning on", adaptive, true, { type: "adaptive" }],
+		[
+			"adaptive thinking for a binary model with reasoning on",
+			adaptive,
+			true,
+			{ type: "adaptive", display: "summarized" },
+		],
 		["nothing for a binary model with reasoning off", adaptive, false, undefined],
 		["budget thinking for a budget model", optionalBudget, true, { type: "enabled", budget_tokens: 2000 }],
 	])("sends %s", (_label, model, enableReasoningEffort, expected) => {

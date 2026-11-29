@@ -85,6 +85,15 @@ describe("convertToBedrockConverseMessages", () => {
 		])
 	})
 
+	it("passes preserved reasoning text back as a reasoning content block", () => {
+		expect(
+			convertBlocks("assistant", [
+				{ type: "reasoning", text: "Check the file first.", summary: [] },
+				{ type: "text", text: "Reading it." },
+			]),
+		).toEqual([{ reasoningContent: { reasoningText: { text: "Check the file first." } } }, { text: "Reading it." }])
+	})
+
 	it("maps video from S3 or from inline source, and marks unknown blocks", () => {
 		const source = { type: "base64", data: "AAAA" }
 		expect(

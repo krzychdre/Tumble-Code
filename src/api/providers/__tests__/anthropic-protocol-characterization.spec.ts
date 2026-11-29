@@ -291,7 +291,7 @@ describe("Anthropic-protocol handlers (API-2 characterization)", () => {
 			expect(options).toMatchInlineSnapshot(`
 				{
 				  "headers": {
-				    "anthropic-beta": "fine-grained-tool-streaming-2025-05-14,prompt-caching-2024-07-31",
+				    "anthropic-beta": "fine-grained-tool-streaming-2025-05-14",
 				  },
 				  "signal": undefined,
 				}

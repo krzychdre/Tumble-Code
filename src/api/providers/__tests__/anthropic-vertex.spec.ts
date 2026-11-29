@@ -122,13 +122,13 @@ describe("createMessage request", () => {
 		[
 			"adaptive thinking on Fable 5",
 			{ apiModelId: "claude-fable-5", enableReasoningEffort: true },
-			{ type: "adaptive" },
+			{ type: "adaptive", display: "summarized" },
 			undefined,
 		],
 		[
 			"adaptive thinking with the chosen effort",
 			{ apiModelId: "claude-opus-4-8", enableReasoningEffort: true, reasoningEffort: "max" },
-			{ type: "adaptive" },
+			{ type: "adaptive", display: "summarized" },
 			{ effort: "max" },
 		],
 		[
@@ -207,7 +207,7 @@ describe("completePrompt", () => {
 			reasoningEffort: "high",
 		}).completePrompt("p")
 		expect(mocks.create.mock.calls.at(-1)![0]).toMatchObject({
-			thinking: { type: "adaptive" },
+			thinking: { type: "adaptive", display: "summarized" },
 			output_config: { effort: "high" },
 		})
 	})

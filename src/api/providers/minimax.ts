@@ -10,7 +10,7 @@ import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { mergeEnvironmentDetailsForMiniMax } from "../transform/minimax-format"
 import { addAnthropicCacheControl, processAnthropicStream } from "../transform/anthropic-stream"
-import { getAnthropicEffort, getAnthropicProviderReasoning } from "../transform/reasoning"
+import { getAnthropicEffort } from "../transform/reasoning"
 
 import { BaseProvider } from "./base-provider"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
@@ -87,15 +87,11 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const cacheControl: CacheControlEphemeral = { type: "ephemeral" }
-		const { id: modelId, info, maxTokens, reasoningBudget } = this.getModel()
-		// M3 thinks only with `thinking: { type: "adaptive" }`; M3.1-Flash always thinks and takes the depth
-		// from `output_config.effort`.
-		const thinking = getAnthropicProviderReasoning({
-			model: info,
-			reasoningBudget,
-			reasoningEffort: undefined,
-			settings: this.options,
-		}) as Anthropic.Messages.ThinkingConfigParam | undefined
+		const { id: modelId, info, maxTokens } = this.getModel()
+		// M3 thinks only with `thinking: { type: "adaptive" }` (no `display`, which MiniMax does not document);
+		// M3.1-Flash always thinks and takes the depth from `output_config.effort`.
+		const thinking: Anthropic.Messages.ThinkingConfigParam | undefined =
+			info.supportsReasoningBinary && this.options.enableReasoningEffort ? { type: "adaptive" } : undefined
 		const effort = getAnthropicEffort({ model: info, settings: this.options })
 
 		// MiniMax M2 models support prompt caching

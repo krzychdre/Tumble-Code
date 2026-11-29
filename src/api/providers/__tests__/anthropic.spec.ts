@@ -131,7 +131,7 @@ describe("createMessage request", () => {
 				{ role: "user", content: [{ type: "text", text: "Hello", cache_control: { type: "ephemeral" } }] },
 			],
 		})
-		expect(betas).toEqual(["fine-grained-tool-streaming-2025-05-14", "prompt-caching-2024-07-31"])
+		expect(betas).toEqual(["fine-grained-tool-streaming-2025-05-14"])
 		expect(requestOptions.signal).toBe(signal)
 	})
 
@@ -149,12 +149,11 @@ describe("createMessage request", () => {
 		"claude-haiku-5-5",
 		"claude-opus-4-7",
 	])("sends cache breakpoints and adaptive thinking without temperature for %s", async (apiModelId) => {
-		const { body, betas } = await requestOf(handlerFor({ apiModelId, enableReasoningEffort: true }))
+		const { body } = await requestOf(handlerFor({ apiModelId, enableReasoningEffort: true }))
 		expect(body.system[0].cache_control).toEqual({ type: "ephemeral" })
 		expect(body.messages[0].content[0].cache_control).toEqual({ type: "ephemeral" })
-		expect(body.thinking).toEqual({ type: "adaptive" })
+		expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" })
 		expect(body).not.toHaveProperty("temperature")
-		expect(betas).toContain("prompt-caching-2024-07-31")
 	})
 
 	// Sonnet 5.5 and Haiku 5.5 reject `thinking: {type: "disabled"}` and budget_tokens: with the
@@ -185,7 +184,7 @@ describe("createMessage request", () => {
 			[
 				"next to adaptive thinking",
 				{ apiModelId: "claude-opus-4-7", enableReasoningEffort: true, reasoningEffort: "low" },
-				{ type: "adaptive" },
+				{ type: "adaptive", display: "summarized" },
 				{ effort: "low" },
 			],
 			[

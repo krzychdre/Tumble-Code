@@ -63,6 +63,8 @@ export const geminiModels = {
 		contextWindow: 1_048_576,
 		supportsImages: true,
 		supportsPromptCache: true,
+		// Gemini 4 ignores temperature, top_p and top_k (out-of-range values are a 400).
+		supportsTemperature: false,
 		supportsReasoningEffort: ["low", "medium", "high"],
 		reasoningEffort: "medium",
 		inputPrice: 4.0,
@@ -77,6 +79,7 @@ export const geminiModels = {
 		contextWindow: 1_048_576,
 		supportsImages: true,
 		supportsPromptCache: true,
+		supportsTemperature: false,
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh"],
 		reasoningEffort: "high",
 		inputPrice: 3.0,
@@ -91,6 +94,7 @@ export const geminiModels = {
 		contextWindow: 1_048_576,
 		supportsImages: true,
 		supportsPromptCache: true,
+		supportsTemperature: false,
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh"],
 		reasoningEffort: "high",
 		inputPrice: 1.5,
@@ -106,6 +110,7 @@ export const geminiModels = {
 		contextWindow: 1_048_576,
 		supportsImages: true,
 		supportsPromptCache: true,
+		supportsTemperature: false,
 		supportsReasoningEffort: ["low", "medium", "high"],
 		reasoningEffort: "medium",
 		inputPrice: 4.0,
@@ -242,6 +247,8 @@ export const geminiModels = {
 	},
 	"gemini-2.5-flash": {
 		...gemini35FlashLiteInfo,
+		// 2.5 Flash takes no `minimal`; 3.5 Flash-Lite, which serves the id from 2026-12-01, takes these too.
+		supportsReasoningEffort: ["low", "medium", "high"],
 		description:
 			"Gemini 2.5 Flash. From 2026-12-01 the Gemini API routes requests to Gemini 3.5 Flash-Lite and bills them at its rates; use gemini-3.5-flash-lite.",
 		deprecated: true,
