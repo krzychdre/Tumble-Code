@@ -9,6 +9,7 @@ import {
 import { classifyProvider } from "./provider-registry.js"
 import { providerSettingsSchema, type ProviderSettings, type ProviderSettingsWithId } from "./provider-settings.js"
 import { SECRET_STATE_KEYS } from "./global-settings.js"
+import { QWEN_CODE_CHINA_BASE_URL, QWEN_CODE_INTERNATIONAL_BASE_URL } from "./providers/qwen-code.js"
 
 export const PROVIDER_PROFILES_SCHEMA_VERSION = 2 as const
 
@@ -68,6 +69,33 @@ export const REMOVED_PROVIDER_SETTINGS_KEYS = [
 ] as const
 
 /**
+ * Provider settings values that no longer exist, by settings key, each mapped to the value that
+ * replaced it. The config schemas hold some of these keys as enums, so an old value would make the
+ * stored profile unreadable.
+ *
+ * - `qwenCodeBaseUrl`: the Alibaba Coding Plan endpoints, replaced by the Token Plan endpoints of
+ *   the same region.
+ */
+const REPLACED_PROVIDER_SETTINGS_VALUES: Record<string, Record<string, string>> = {
+	qwenCodeBaseUrl: {
+		"https://coding-intl.dashscope.aliyuncs.com/v1": QWEN_CODE_INTERNATIONAL_BASE_URL,
+		"https://coding.dashscope.aliyuncs.com/v1": QWEN_CODE_CHINA_BASE_URL,
+	},
+}
+
+/** The keys of `settings` that hold a replaced value, each with its replacement. */
+const replacedProviderSettingsValues = (settings: Record<string, unknown>): Record<string, string> => {
+	const replaced: Record<string, string> = {}
+	for (const [key, values] of Object.entries(REPLACED_PROVIDER_SETTINGS_VALUES)) {
+		const replacement = values[settings[key] as string]
+		if (replacement !== undefined) {
+			replaced[key] = replacement
+		}
+	}
+	return replaced
+}
+
+/**
  * Flat provider settings with the {@link REMOVED_PROVIDER_SETTINGS_KEYS} carried over to what
  * replaced them and dropped. The config schemas are strict, so one leftover key would make every
  * stored profile unreadable.
@@ -80,14 +108,20 @@ export const REMOVED_PROVIDER_SETTINGS_KEYS = [
  * - `anthropicBeta1MContext`, `vertex1MContext` and `awsBedrock1MContext` sent the 1M context beta; no
  *   model in the Anthropic, Vertex or Bedrock table still takes it, so nothing replaces them.
  * - `qwenCodeOauthPath` pointed Qwen Code at the Qwen OAuth credentials file; the provider takes a
- *   Coding Plan API key (`qwenCodeApiKey`) instead, which the user pastes.
+ *   Token Plan API key (`qwenCodeApiKey`) instead, which the user pastes.
+ *
+ * Values in {@link REPLACED_PROVIDER_SETTINGS_VALUES} are swapped for their replacements the same way.
  */
 export const migrateRemovedProviderSettings = <T extends Record<string, unknown>>(settings: T): T => {
-	if (!REMOVED_PROVIDER_SETTINGS_KEYS.some((key) => Object.prototype.hasOwnProperty.call(settings, key))) {
+	const replaced = replacedProviderSettingsValues(settings)
+	if (
+		Object.keys(replaced).length === 0 &&
+		!REMOVED_PROVIDER_SETTINGS_KEYS.some((key) => Object.prototype.hasOwnProperty.call(settings, key))
+	) {
 		return settings
 	}
 
-	const rest: Record<string, unknown> = { ...settings }
+	const rest: Record<string, unknown> = { ...settings, ...replaced }
 	for (const key of REMOVED_PROVIDER_SETTINGS_KEYS) {
 		delete rest[key]
 	}

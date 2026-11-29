@@ -135,18 +135,15 @@ export class ContextProxy {
 
 	/**
 	 * The provider settings in global state are the live copy of the active profile, and nothing
-	 * re-reads that profile at start-up. Carry them over removed settings keys the way the stored
-	 * profiles are (see migrateRemovedProviderSettings), then drop the old keys.
+	 * re-reads that profile at start-up. Carry them over removed settings keys and replace old
+	 * values the way the stored profiles are (see migrateRemovedProviderSettings), then drop the
+	 * old keys.
 	 */
 	private async migrateRemovedProviderState() {
 		const removed: Record<string, unknown> = {}
 		for (const key of REMOVED_PROVIDER_SETTINGS_KEYS) {
 			const value = this.originalContext.globalState.get(key)
 			if (value !== undefined) removed[key] = value
-		}
-
-		if (Object.keys(removed).length === 0) {
-			return
 		}
 
 		const migrated = migrateRemovedProviderSettings({ ...this.stateCache, ...removed }) as GlobalState

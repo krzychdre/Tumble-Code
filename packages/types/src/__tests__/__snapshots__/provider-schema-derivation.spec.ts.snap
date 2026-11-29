@@ -2076,8 +2076,8 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         },
         "qwenCodeBaseUrl": {
           "enum": [
-            "https://coding-intl.dashscope.aliyuncs.com/v1",
-            "https://coding.dashscope.aliyuncs.com/v1",
+            "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
           ],
           "type": "string",
         },
@@ -2794,8 +2794,8 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
     },
     "qwenCodeBaseUrl": {
       "enum": [
-        "https://coding-intl.dashscope.aliyuncs.com/v1",
-        "https://coding.dashscope.aliyuncs.com/v1",
+        "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
       ],
       "type": "string",
     },
@@ -3940,8 +3940,8 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
             },
             "qwenCodeBaseUrl": {
               "enum": [
-                "https://coding-intl.dashscope.aliyuncs.com/v1",
-                "https://coding.dashscope.aliyuncs.com/v1",
+                "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+                "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
               ],
               "type": "string",
             },
