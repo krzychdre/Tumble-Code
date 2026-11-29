@@ -2,7 +2,7 @@
 // Stream mapping and cost: transform/anthropic-stream.spec and the protocol characterization
 // (MiniMax is one of its handlers, with the cache placement); the environment-details merge:
 // transform/__tests__/minimax-format.spec. This spec covers what MiniMaxHandler adds: the
-// endpoint, model selection, sampling, tools and tool_choice, and completePrompt.
+// endpoint, model selection, thinking and effort, tools and tool_choice, and completePrompt.
 
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
 
@@ -67,26 +67,59 @@ describe("getModel", () => {
 })
 
 describe("createMessage request", () => {
-	it("sends the capped max tokens, temperature 1 and the cache marks, with the task signal", async () => {
+	it("sends the capped max tokens and the cache marks, no temperature, with the task signal", async () => {
 		const signal = new AbortController().signal
-		const [body, requestOptions] = await requestOf({ apiModelId: "MiniMax-M3" }, { taskId: "t", signal })
+		const [body, requestOptions] = await requestOf(
+			{ apiModelId: "MiniMax-M3", modelTemperature: 0.3 },
+			{ taskId: "t", signal },
+		)
 		const info = minimaxModels["MiniMax-M3"]
 		expect(body).toMatchObject({
 			model: "MiniMax-M3",
 			max_tokens: Math.min(info.maxTokens, Math.ceil(info.contextWindow * 0.2)),
-			temperature: 1,
 			stream: true,
 			system: [{ text: "System", type: "text", cache_control: { type: "ephemeral" } }],
 			messages: [
 				{ role: "user", content: [{ type: "text", text: "Hello", cache_control: { type: "ephemeral" } }] },
 			],
 		})
+		expect(body.temperature).toBeUndefined()
 		expect(requestOptions).toEqual({ signal })
 	})
 
-	it("sends the user's temperature", async () => {
-		const [body] = await requestOf({ modelTemperature: 0.3 })
-		expect(body.temperature).toBe(0.3)
+	// M3 thinks only when asked and has no depth control; M3.1-Flash always thinks (sending "disabled" is a 400)
+	// and takes only the levels it lists, so a level left from another model is dropped (the API runs "max").
+	it.each([
+		["M3 without reasoning", { apiModelId: "MiniMax-M3" }, undefined, undefined],
+		[
+			"M3 with reasoning on",
+			{ apiModelId: "MiniMax-M3", enableReasoningEffort: true, reasoningEffort: "high" },
+			{ type: "adaptive" },
+			undefined,
+		],
+		["M3.1-Flash without a level", { apiModelId: "MiniMax-M3.1-Flash" }, undefined, undefined],
+		[
+			"M3.1-Flash at low",
+			{ apiModelId: "MiniMax-M3.1-Flash", reasoningEffort: "low" },
+			undefined,
+			{ effort: "low" },
+		],
+		[
+			"M3.1-Flash at xhigh with reasoning off",
+			{ apiModelId: "MiniMax-M3.1-Flash", enableReasoningEffort: false, reasoningEffort: "xhigh" },
+			undefined,
+			{ effort: "xhigh" },
+		],
+		[
+			"M3.1-Flash with a level it lacks",
+			{ apiModelId: "MiniMax-M3.1-Flash", reasoningEffort: "minimal" },
+			undefined,
+			undefined,
+		],
+	] as const)("sends thinking and effort for %s", async (_label, options, thinking, outputConfig) => {
+		const [body] = await requestOf(options)
+		expect(body.thinking).toEqual(thinking)
+		expect(body.output_config).toEqual(outputConfig)
 	})
 
 	it("converts the tools", async () => {
@@ -112,13 +145,17 @@ describe("createMessage request", () => {
 })
 
 describe("completePrompt", () => {
-	it("sends one user message and returns the text with usage", async () => {
-		const result = await handlerFor({ modelTemperature: 0.4 }).completePromptWithUsage("Test prompt")
+	it("sends one user message with the chosen effort and returns the text with usage", async () => {
+		const result = await handlerFor({
+			apiModelId: "MiniMax-M3.1-Flash",
+			reasoningEffort: "medium",
+			modelTemperature: 0.4,
+		}).completePromptWithUsage("Test prompt")
 		expect(result).toMatchObject({ text: "Test response", usage: { inputTokens: 10, outputTokens: 5 } })
 		expect(mocks.create.mock.calls.at(-1)![0]).toEqual({
-			model: minimaxDefaultModelId,
+			model: "MiniMax-M3.1-Flash",
 			max_tokens: 16_384,
-			temperature: 0.4,
+			output_config: { effort: "medium" },
 			messages: [{ role: "user", content: "Test prompt" }],
 			stream: false,
 		})

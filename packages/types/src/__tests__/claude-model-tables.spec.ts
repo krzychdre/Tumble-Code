@@ -174,9 +174,9 @@ describe("Claude model tables", () => {
 	})
 
 	// The Anthropic and Vertex handlers send no temperature (Anthropic API version 2026-10-21 rejects it), so
-	// the settings must hide the control for every Claude model there, also for an unknown id. Bedrock and
-	// MiniMax still send it.
-	it("take temperature from no Claude model on Anthropic and Vertex, only on Bedrock and MiniMax", () => {
+	// the settings must hide the control for every Claude model there, also for an unknown id. Bedrock still
+	// sends it; MiniMax ignores it.
+	it("take temperature from no Claude model on Anthropic and Vertex, only on Bedrock", () => {
 		const temperature = (apiProvider: ProviderName, apiModelId: string) =>
 			resolveProviderModelSelection({ apiProvider, apiModelId })!.info.supportsTemperature !== false
 		const claudeIds = (table: Record<string, ModelInfo>) => Object.keys(table).filter((id) => id.includes("claude"))
@@ -192,7 +192,7 @@ describe("Claude model tables", () => {
 			(bedrockModels as Record<string, ModelInfo>)["anthropic.claude-sonnet-4-6"]!.supportsTemperature,
 		).not.toBe(false)
 		for (const id of Object.keys(minimaxModels)) {
-			expect(temperature("minimax", id), id).toBe(true)
+			expect(temperature("minimax", id), id).toBe(false)
 		}
 	})
 

@@ -10,6 +10,7 @@ import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { mergeEnvironmentDetailsForMiniMax } from "../transform/minimax-format"
 import { addAnthropicCacheControl, processAnthropicStream } from "../transform/anthropic-stream"
+import { getAnthropicEffort, getAnthropicProviderReasoning } from "../transform/reasoning"
 
 import { BaseProvider } from "./base-provider"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
@@ -17,9 +18,6 @@ import { anthropicCompletionUsage } from "./utils/completion-usage"
 import { convertOpenAIToolsToAnthropic } from "../../core/prompts/tools/native-tools/converters"
 import { wireCaptureFetch } from "./utils/wire-capture"
 import { xApiKeyAuth } from "./utils/x-api-key-auth"
-
-// MiniMax still samples with temperature; the SDK types dropped it with Anthropic API version 2026-10-21.
-type SamplingTemperature = { temperature: number }
 
 /**
  * Converts OpenAI tool_choice to Anthropic ToolChoice format
@@ -89,7 +87,16 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const cacheControl: CacheControlEphemeral = { type: "ephemeral" }
-		const { id: modelId, info, maxTokens, temperature } = this.getModel()
+		const { id: modelId, info, maxTokens, reasoningBudget } = this.getModel()
+		// M3 thinks only with `thinking: { type: "adaptive" }`; M3.1-Flash always thinks and takes the depth
+		// from `output_config.effort`.
+		const thinking = getAnthropicProviderReasoning({
+			model: info,
+			reasoningBudget,
+			reasoningEffort: undefined,
+			settings: this.options,
+		}) as Anthropic.Messages.ThinkingConfigParam | undefined
+		const effort = getAnthropicEffort({ model: info, settings: this.options })
 
 		// MiniMax M2 models support prompt caching
 		const supportsPromptCache = info.supportsPromptCache ?? false
@@ -108,10 +115,11 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		]
 
 		// Prepare request parameters
-		const requestParams: Anthropic.Messages.MessageCreateParamsStreaming & SamplingTemperature = {
+		const requestParams: Anthropic.Messages.MessageCreateParamsStreaming = {
 			model: modelId,
 			max_tokens: maxTokens ?? 16_384,
-			temperature: temperature ?? 1.0,
+			thinking,
+			...(effort ? { output_config: { effort } } : {}),
 			system: systemBlocks,
 			messages: supportsPromptCache
 				? addAnthropicCacheControl(processedMessages, cacheControl)
@@ -150,12 +158,13 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const { id: model, temperature } = this.getModel()
+		const { id: model, info } = this.getModel()
+		const effort = getAnthropicEffort({ model: info, settings: this.options })
 
-		const params: Anthropic.Messages.MessageCreateParamsNonStreaming & SamplingTemperature = {
+		const params: Anthropic.Messages.MessageCreateParamsNonStreaming = {
 			model,
 			max_tokens: 16_384,
-			temperature: temperature ?? 1.0,
+			...(effort ? { output_config: { effort } } : {}),
 			messages: [{ role: "user", content: prompt }],
 			stream: false,
 		}
