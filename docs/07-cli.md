@@ -51,9 +51,11 @@ resumed tasks take the VS Code path. The provider flags make an override of the 
 (`buildProviderOverride`); an `--ephemeral` run sends the start profile itself as the override, because an activation
 writes `profiles.current`. `ModeProfileBinding` keeps the override in memory and applies it to every mode.
 
-`/model` (`ExtensionHost.switchProfile`) sends `loadApiConfiguration`, the profile menu's message, which binds the
-profile to the current mode in the file. In a session with an override it sends `cliSessionStart` again, with the
-chosen profile (key included) as the new override, so the choice lasts for the session only. The TUI lists the
+`/model` (`ExtensionHost.switchProfile`) first checks the profile as the start does (`findProfileProblem` in
+`provider-config.ts`; the Codex sign-in is checked only at startup), then sends `cliSwitchProfile`, which activates
+the profile and binds it to the current mode in the file as the profile menu does, and waits for `cliSessionStarted`
+like the start. In a session with an override it sends `cliSessionStart` again, with the chosen profile (key
+included) as the new override, so the choice lasts for the session only. The TUI lists the
 profiles from the extension's state (`listApiConfigMeta`, `currentApiConfigName`, `modeApiConfigs`), which the
 transcript reducer copies into the store.
 

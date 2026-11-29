@@ -125,6 +125,17 @@ describe("ClineProvider.startCliSession", () => {
 		expect(post).toHaveBeenCalledWith({ type: "cliSessionStarted", text })
 	})
 
+	it("the cliSwitchProfile message runs the profile, binds it to the current mode and then replies", async () => {
+		const provider = await providerOn("default-profile")
+		const post = vi.spyOn(provider, "postMessageToWebview")
+
+		await webviewMessageHandler(provider, { type: "cliSwitchProfile", text: "architect-profile" })
+
+		expect(provider.contextProxy.getProviderSettings()).toMatchObject(architect)
+		expect(JSON.parse(await readFile()).profiles.modes.code).toBe("architect-profile")
+		expect(post).toHaveBeenCalledWith({ type: "cliSessionStarted", text: undefined })
+	})
+
 	// The only profile has no key while the live settings carry one (a flag or env key in the CLI).
 	it.each([
 		["VS Code saves the live settings into the only profile", "", true],

@@ -5,15 +5,24 @@
  */
 
 import { profilesSectionSchema, readProfilesSection, toFlatProfile, type ProfilesSection } from "@tumble-code/core"
-import { openAiModelInfoSaneDefaults, type ProviderSettings } from "@tumble-code/types"
+import {
+	openAiModelInfoSaneDefaults,
+	providerApiKeyEnvVars,
+	withApiKeyFromEnv,
+	type ProviderSettings,
+} from "@tumble-code/types"
 
+import { getSettingsPath } from "@/lib/storage/settings.js"
 import type { FlagOptions } from "@/types/types.js"
 
 import {
+	getApiKeyField,
 	getBaseUrlField,
 	getModelField,
 	isAcceptedProvider,
 	isSupportedProvider,
+	providerRequiresApiKey,
+	providerRequiresModelId,
 	resolveProviderIdAlias,
 	supportedProviders,
 	type SupportedProvider,
@@ -58,6 +67,43 @@ export function readProfiles(section: ProfilesSection | undefined): Profiles {
 export function startProfile(profiles: Profiles, mode: string): Profile | undefined {
 	const name = profiles.modes[mode] ?? profiles.current
 	return profiles.list.find((profile) => profile.name === name)
+}
+
+/**
+ * What keeps the CLI from running `settings`, checked before a session starts
+ * on them and before /model switches to them: the lines to print (the first
+ * says what is wrong), or undefined when they can run. `label` names where the
+ * settings came from.
+ */
+export function findProfileProblem(settings: ProviderSettings, label: string): string[] | undefined {
+	const provider = settings.apiProvider
+	if (!provider || !isSupportedProvider(provider)) {
+		return [
+			`${label} runs provider ${provider ?? "(none)"}, which the CLI cannot run; it runs ${supportedProviders.join(", ")}.`,
+			`Bind another profile to the mode in profiles.modes of ${getSettingsPath()}, or pass --provider.`,
+		]
+	}
+
+	// The rule the settings UI validates profiles with. OAuth, local and
+	// SDK-credential providers and Ollama, whose key is optional, run without one.
+	if (providerRequiresApiKey(provider)) {
+		const keyField = getApiKeyField(provider)!
+		if (!(withApiKeyFromEnv(settings, process.env) as Record<string, unknown>)[keyField]) {
+			return [
+				`${label} has no API key for ${provider}.`,
+				`Set ${keyField} in the profile in ${getSettingsPath()}, or set ${providerApiKeyEnvVars[provider]}.`,
+			]
+		}
+	}
+
+	// openai, ollama and lmstudio have no default model; the settings UI requires one for them too.
+	if (providerRequiresModelId(provider) && !(settings as Record<string, unknown>)[getModelField(provider)]) {
+		return [
+			`${label} names no model for ${provider}. Set ${getModelField(provider)} in the profile, or pass --model.`,
+		]
+	}
+
+	return undefined
 }
 
 type ProviderFlags = Pick<FlagOptions, "provider" | "model" | "baseUrl" | "reasoningEffort">

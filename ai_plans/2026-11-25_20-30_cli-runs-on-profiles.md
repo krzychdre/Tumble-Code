@@ -29,8 +29,11 @@ profile binding. `/model` writes `models.<id>.modes` (`apps/cli/src/lib/storage/
 - **Override.** Flags, or `--ephemeral` (which must persist nothing), make the CLI send an override: the start
   profile with the flags applied. `ModeProfileBinding` keeps one in-memory `cliProviderSettings` for every mode,
   replacing the per-mode `cliModeProviderSettings`.
-- **`/model`.** Sends `loadApiConfiguration` (the engine's `activateProviderProfile` binds and writes); under an
-  override it sends `cliSessionStart` with the chosen profile as the new override, so it stays session-only.
+- **`/model`.** Checks the profile with the start check (`findProfileProblem`, moved from `run.ts` to
+  `provider-config.ts`; the Codex sign-in check stays in `run.ts`), then sends `cliSwitchProfile` (the engine's
+  `activateProviderProfile` binds and writes) and waits for `cliSessionStarted`, so a failed activation is reported
+  and the next task runs on the new profile; under an override it sends `cliSessionStart` with the chosen profile as
+  the new override, so it stays session-only.
 - **Env key.** In the CLI runtime `buildApiHandler` (`src/api/index.ts`) fills an empty key field from the
   provider's env var (`withApiKeyFromEnv`, next to `providerApiKeyFields` in `packages/types`).
 - **Profiles read by the CLI.** The pure section code of `src/core/config/profilesFile.ts` moves to
@@ -68,14 +71,16 @@ pending changesets of features removed before release (`cli-mirrors-vscode-profi
 - `src`: `ClineProvider.cliSessionStart.spec.ts` (new, real temp settings file): start without override for a bound
   mode, an unbound mode (the file's `current` wins over the shim state) and a binding to a deleted profile, no binding
   written; override applied to every mode, file byte-identical, a second override replaces the task handler; the
-  reply carries the error text; `webviewDidLaunch` writes the live key into the only profile in VS Code and nothing
+  reply carries the error text; `cliSwitchProfile` activates the profile, binds it to the current mode and then
+  replies; `webviewDidLaunch` writes the live key into the only profile in VS Code and nothing
   in the CLI. `ClineProvider.modeProfileBinding` and `findImageCapableModes` specs moved to the one override; a task
   resumed in the CLI runtime without override restores its own profile. `buildApiHandler` passes the env key only in
   the CLI runtime. `cliModeProviderSettings.spec.ts` deleted.
 - `apps/cli` (1786 to about 1610 tests: the `models`/`modes` resolution and its specs are gone): `startProfile` and
   `buildProviderOverride` (`it.each`), the migration (temp dir; moved and dropped keys, the `cli` profile only with a
   provider, `settings.json` wins, vscode-only file left alone, backup and file mode 600), `startSession`
-  and `switchProfile` (persisted vs session-only), fake AI as override, the reducer's `setProfiles`, `/model`, the
+  and `switchProfile` (persisted vs session-only, a profile the CLI cannot run refused before any message, the
+  extension's error rejected instead of a confirmation), fake AI as override, the reducer's `setProfiles`, `/model`, the
   start problems printed by `run.ts`, the screen kept after a migration. Specs that import `index.ts` mock the
   migration, so a run never touches the developer's `~/.roo`.
 - Every new test was proven with a mutation of the line it guards.
@@ -85,8 +90,7 @@ pending changesets of features removed before release (`cli-mirrors-vscode-profi
 - Removing a WebviewMessage member is not additive; it is safe because the CLI bundles its own extension build.
 - The start activation changes `profiles.current` in the file (as a VS Code profile switch does).
 - A VS Code edit during a CLI session reaches the CLI on its next activation or mode switch.
-- A mode bound to a profile the CLI cannot run (vscode-lm, a retired provider) fails at that mode switch; only the
-  start profile is checked up front.
-- A failed `loadApiConfiguration` after `/model` goes to `showErrorMessage`, which the shim drops; the TUI confirms
-  the switch before the engine acts.
+- A mode bound to a profile the CLI cannot run (vscode-lm, a retired provider) fails at that mode switch; the start
+  profile and a `/model` choice are checked up front.
+- `/model` to an openai-codex profile does not check the Codex sign-in; a missing sign-in fails the first request.
 - In an override session the `/model` list marks no profile as current.

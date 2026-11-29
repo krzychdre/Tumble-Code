@@ -169,6 +169,7 @@ type ExpectedWebviewMessageType =
 	| "lockModeApiConfig"
 	| "assignCurrentApiConfigToModes"
 	| "cliSessionStart"
+	| "cliSwitchProfile"
 	| "startOpenRouterSignIn"
 	| "rooCloudSignIn"
 	| "rooCloudSignOut"

@@ -7,8 +7,6 @@ import type {
 import type { ProfilesSection } from "@tumble-code/core"
 import type { OutputFormat } from "./json-events.js"
 
-export { supportedProviders } from "@/lib/utils/provider-types.js"
-
 export type ReasoningEffortFlagOptions = ReasoningEffortExtended | "unspecified" | "disabled"
 
 export type FlagOptions = {

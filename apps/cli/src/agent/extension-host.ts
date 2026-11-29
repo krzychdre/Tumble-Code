@@ -41,7 +41,7 @@ import {
 import { DebugLogger, setDebugLogEnabled } from "@tumble-code/core/cli"
 
 import { DEFAULT_FLAGS } from "@/types/index.js"
-import { readProfiles, type Profile } from "@/lib/utils/provider-config.js"
+import { findProfileProblem, readProfiles, type Profile } from "@/lib/utils/provider-config.js"
 import { loadFakeAiProviderSettings } from "@/lib/utils/fake-ai-module.js"
 import { getPermissionMode, getPermissionSettings } from "@/lib/utils/permissions.js"
 import { getCliPackageRoot } from "@/lib/utils/cli-root.js"
@@ -632,7 +632,12 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		return this.sendSessionStart(this.options.mode, this.options.providerOverride)
 	}
 
-	private async sendSessionStart(mode: string, override: ProviderSettings | undefined): Promise<void> {
+	private sendSessionStart(mode: string, override: ProviderSettings | undefined): Promise<void> {
+		return this.sendAndAwaitProvider({ type: "cliSessionStart", text: mode, apiConfiguration: override })
+	}
+
+	/** Sends `message` and waits until the extension has set the session's provider. Rejects with its error. */
+	private async sendAndAwaitProvider(message: WebviewMessage): Promise<void> {
 		let reply: { error: string | undefined } | undefined
 		const listener = (message: ExtensionMessage) => {
 			if (message.type === "cliSessionStarted") {
@@ -642,7 +647,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 
 		this.on("extensionWebviewMessage", listener)
 		try {
-			this.sendToExtension({ type: "cliSessionStart", text: mode, apiConfiguration: override })
+			this.sendToExtension(message)
 			await pWaitFor(() => reply !== undefined, { interval: 25, timeout: SESSION_START_TIMEOUT_MS })
 		} finally {
 			this.off("extensionWebviewMessage", listener)
@@ -657,12 +662,18 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	 * Run profile `name` of the settings file in `mode` (the TUI's /model).
 	 * It is bound to the mode in the file, as the VS Code profile menu binds
 	 * it, so VS Code and later sessions run it there too. A session with an
-	 * override runs it in every mode instead, for this session only.
+	 * override runs it in every mode instead, for this session only. A profile
+	 * the CLI cannot run is rejected before anything changes.
 	 */
 	public async switchProfile(mode: string, name: string): Promise<ProfileSwitch> {
 		const profile = readProfiles((await loadSettings()).profiles).list.find((entry) => entry.name === name)
 		if (!profile) {
 			throw new Error(`no profile named "${name}" in ${getSettingsPath()}`)
+		}
+
+		const problem = findProfileProblem(profile.settings, `Profile "${name}"`)
+		if (problem) {
+			throw new Error(problem.join(" "))
 		}
 
 		if (this.options.providerOverride) {
@@ -671,7 +682,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			return { profile, saved: false }
 		}
 
-		this.sendToExtension({ type: "loadApiConfiguration", text: name })
+		await this.sendAndAwaitProvider({ type: "cliSwitchProfile", text: name })
 		return { profile, saved: true }
 	}
 

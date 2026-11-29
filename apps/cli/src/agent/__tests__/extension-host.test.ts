@@ -76,13 +76,14 @@ function setPrivate(host: ExtensionHost, key: string, value: unknown): void {
 }
 
 /**
- * Answers every cliSessionStart the way the extension does, with `error` as
- * the reply's text, and returns the list the start messages are collected in.
+ * Answers every cliSessionStart and cliSwitchProfile the way the extension
+ * does, with `error` as the reply's text, and returns the list those messages
+ * are collected in.
  */
 function answerSessionStart(host: ExtensionHost, error?: string): WebviewMessage[] {
 	const starts: WebviewMessage[] = []
 	host.on("webviewMessage", (message: WebviewMessage) => {
-		if (message.type === "cliSessionStart") {
+		if (message.type === "cliSessionStart" || message.type === "cliSwitchProfile") {
 			starts.push(message)
 			host.emit("extensionWebviewMessage", { type: "cliSessionStarted", text: error })
 		}
@@ -437,12 +438,16 @@ describe("ExtensionHost", () => {
 			vi.mocked(loadSettings).mockResolvedValue({ profiles: { current: "main", list: { main: {}, local } } })
 		})
 
-		function startedHost(providerOverride?: ExtensionHostOptions["providerOverride"]) {
+		afterEach(() => {
+			vi.unstubAllEnvs()
+		})
+
+		function startedHost(providerOverride?: ExtensionHostOptions["providerOverride"], error?: string) {
 			const host = createTestHost({ providerOverride })
 			host.markWebviewReady()
 			const sent: WebviewMessage[] = []
 			host.on("webviewMessage", (message: WebviewMessage) => sent.push(message))
-			answerSessionStart(host)
+			answerSessionStart(host, error)
 			return { host, sent }
 		}
 
@@ -453,7 +458,29 @@ describe("ExtensionHost", () => {
 				profile: { name: "local", settings: local },
 				saved: true,
 			})
-			expect(sent).toEqual([{ type: "loadApiConfiguration", text: "local" }])
+			expect(sent).toEqual([{ type: "cliSwitchProfile", text: "local" }])
+		})
+
+		it("rejects with the extension's error instead of reporting the switch", async () => {
+			const { host } = startedHost(undefined, "lock failed")
+
+			await expect(host.switchProfile("code", "local")).rejects.toThrow("lock failed")
+		})
+
+		it("rejects a profile the CLI cannot run before anything changes", async () => {
+			vi.stubEnv("OPENAI_API_KEY", "")
+			vi.mocked(loadSettings).mockResolvedValue({
+				profiles: {
+					current: "main",
+					list: { main: {}, keyless: { apiProvider: "openai", openAiModelId: "m" } },
+				},
+			})
+			const { host, sent } = startedHost()
+
+			await expect(host.switchProfile("code", "keyless")).rejects.toThrow(
+				'Profile "keyless" has no API key for openai.',
+			)
+			expect(sent).toEqual([])
 		})
 
 		it("makes the profile, key included, the new override of a session that has one", async () => {

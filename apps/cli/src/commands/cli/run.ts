@@ -9,8 +9,6 @@ import {
 	MAX_PARALLEL_TASKS_MAX_CONCURRENCY,
 	PARALLEL_TASKS_NO_LIMIT,
 	SECRET_STATE_KEYS,
-	providerApiKeyEnvVars,
-	withApiKeyFromEnv,
 	type ProviderSettings,
 } from "@tumble-code/types"
 import { debugLog, getDebugLogPath } from "@tumble-code/core/cli"
@@ -18,7 +16,6 @@ import { debugLog, getDebugLogPath } from "@tumble-code/core/cli"
 import {
 	type CliSettings,
 	FlagOptions,
-	supportedProviders,
 	DEFAULT_FLAGS,
 	MAX_COMMAND_EXECUTION_TIMEOUT_SECONDS,
 	REASONING_EFFORTS,
@@ -38,14 +35,7 @@ import { cliSettingsMoved } from "@/lib/storage/migrate-cli-settings.js"
 import { cloudApiUrlSetting } from "@/lib/auth/cloud-api-url.js"
 import { applyTimeZoneSetting } from "@/lib/utils/time-zone.js"
 import { readWorkspaceTaskSessions, resolveWorkspaceResumeSessionId } from "@/lib/task-history/index.js"
-import {
-	getApiKeyField,
-	getModelField,
-	isSupportedProvider,
-	providerRequiresApiKey,
-	providerRequiresModelId,
-} from "@/lib/utils/provider-types.js"
-import { buildProviderOverride, readProfiles, startProfile } from "@/lib/utils/provider-config.js"
+import { buildProviderOverride, findProfileProblem, readProfiles, startProfile } from "@/lib/utils/provider-config.js"
 import { findCodeIndexProblems, resolveCodeIndexSettings } from "@/lib/utils/code-index-settings.js"
 import { validateTerminalShellPath } from "@/lib/utils/shell.js"
 import { getDefaultExtensionPath } from "@/lib/utils/extension.js"
@@ -83,60 +73,34 @@ function parseCommandExecutionTimeout(value: unknown): number | undefined {
 const PROFILE_EXAMPLE = `"profiles": { "current": "main", "list": { "main": { "apiProvider": "anthropic", "apiModelId": "claude-sonnet-5" } } }`
 
 /**
- * What stops the session from starting on `settings`, as the lines to print
- * (the first becomes the error line), or undefined when it can run. `label`
- * names where the settings came from.
+ * What stops the session from starting on `settings`: the profile check /model
+ * makes too, then the Codex sign-in. Returns the lines to print (the first
+ * becomes the error line), or undefined when it can run.
  */
 async function findStartProblem(
 	settings: ProviderSettings,
 	label: string,
 	{ ephemeral }: { ephemeral: boolean },
 ): Promise<string[] | undefined> {
-	const provider = settings.apiProvider
-	if (!provider || !isSupportedProvider(provider)) {
+	const problem = findProfileProblem(settings, label)
+	if (problem || settings.apiProvider !== "openai-codex") {
+		return problem
+	}
+
+	// OAuth credentials live in persistent vscode-shim SecretStorage. An
+	// ephemeral host starts with an empty store, so fail here with an
+	// actionable message instead of a generic provider auth error.
+	if (ephemeral) {
 		return [
-			`${label} runs provider ${provider ?? "(none)"}, which the CLI cannot run; it runs ${supportedProviders.join(", ")}.`,
-			`Bind another profile to the mode in profiles.modes of ${getSettingsPath()}, or pass --provider.`,
+			"--ephemeral cannot be used with the openai-codex provider.",
+			"Run `tumble auth codex login`, then retry without --ephemeral.",
 		]
 	}
 
-	if (provider === "openai-codex") {
-		// OAuth credentials live in persistent vscode-shim SecretStorage. An
-		// ephemeral host starts with an empty store, so fail here with an
-		// actionable message instead of a generic provider auth error.
-		if (ephemeral) {
-			return [
-				"--ephemeral cannot be used with the openai-codex provider.",
-				"Run `tumble auth codex login`, then retry without --ephemeral.",
-			]
-		}
-
-		const authStatus = await getOpenAiCodexAuthStatus({ quiet: true })
-		if (!authStatus.authenticated) {
-			return ["OpenAI Codex is not authenticated.", "Run `tumble auth codex login`, then retry."]
-		}
-	}
-
-	// The rule the settings UI validates profiles with. OAuth, local and
-	// SDK-credential providers and Ollama, whose key is optional, run without one.
-	if (providerRequiresApiKey(provider)) {
-		const keyField = getApiKeyField(provider)!
-		if (!(withApiKeyFromEnv(settings, process.env) as Record<string, unknown>)[keyField]) {
-			return [
-				`${label} has no API key for ${provider}.`,
-				`Set ${keyField} in the profile in ${getSettingsPath()}, or set ${providerApiKeyEnvVars[provider]}.`,
-			]
-		}
-	}
-
-	// openai, ollama and lmstudio have no default model; the settings UI requires one for them too.
-	if (providerRequiresModelId(provider) && !(settings as Record<string, unknown>)[getModelField(provider)]) {
-		return [
-			`${label} names no model for ${provider}. Set ${getModelField(provider)} in the profile, or pass --model.`,
-		]
-	}
-
-	return undefined
+	const authStatus = await getOpenAiCodexAuthStatus({ quiet: true })
+	return authStatus.authenticated
+		? undefined
+		: ["OpenAI Codex is not authenticated.", "Run `tumble auth codex login`, then retry."]
 }
 
 /** The prompt and the session flags, checked against each other. */

@@ -193,8 +193,10 @@ open. With no other profile to choose from, `/model` prints the one in use and
 where to add more instead.
 
 `/model <name>` does the same switch without the list. Either way the profile
-runs in the current mode at once: the next request goes to it, while a reply
-already streaming finishes on the old one. Like the profile menu of VS Code,
+runs in the current mode once the confirmation is shown: the next request goes
+to it, while a reply already streaming finishes on the old one. A profile the
+CLI cannot run (a provider it does not support, no key, no model where the
+provider has no default) is refused with the reason, and the current one stays. Like the profile menu of VS Code,
 the choice binds the profile to the mode in `profiles.modes` of the settings
 file, so later sessions and VS Code run it in that mode too, and the
 confirmation names the file:
@@ -534,8 +536,9 @@ bound to a mode in VS Code is the one the CLI runs, and the other way round.
 - The profile the session starts on is checked at startup: a provider the CLI
   cannot run (`vscode-lm`), a missing key, or no model for a provider without
   a default model (openai, ollama, lmstudio) stops the run with an error that
-  names the profile. The profile of another mode is checked when the session
-  switches to it.
+  names the profile. `/model` checks the profile it switches to the same way
+  and keeps the one in use when it cannot run. A mode switch into a mode bound
+  to such a profile fails at that mode's first request.
 - Without any profile the run stops and shows a short example: create a
   profile in VS Code, write one by hand, or pass `--provider` with the
   provider's key variable set.

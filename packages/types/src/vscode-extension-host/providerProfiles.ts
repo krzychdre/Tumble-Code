@@ -10,6 +10,7 @@ export type ProviderProfilesWebviewMessageType =
 	| "lockApiConfigAcrossModes"
 	| "lockModeApiConfig"
 	| "cliSessionStart"
+	| "cliSwitchProfile"
 	| "assignCurrentApiConfigToModes"
 	| "toggleApiConfigPin"
 	| "enhancementApiConfigId"
