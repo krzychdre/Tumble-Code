@@ -116,7 +116,7 @@ describe("getModel", () => {
 			reasoningBudget: 16_384,
 		})
 		const off = handlerFor(custom).getModel()
-		expect(off.maxTokens).toBe(32_000)
+		expect(off.maxTokens).toBe(20_000)
 		expect(off.reasoningBudget).toBeUndefined()
 	})
 
