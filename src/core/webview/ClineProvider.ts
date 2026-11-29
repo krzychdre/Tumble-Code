@@ -449,7 +449,7 @@ export class ClineProvider
 				minHours: this.getValue("autoDreamMinHours") ?? SETTINGS_DEFAULTS.autoDreamMinHours,
 				minSessions: this.getValue("autoDreamMinSessions") ?? SETTINGS_DEFAULTS.autoDreamMinSessions,
 			}),
-			getTaskHistory: () => this.getTaskHistory(),
+			getTaskHistory: () => this.taskHistory.readTaskHistory(),
 			postMessageToWebview: (message) => this.postMessageToWebview(message),
 		})
 		// A parent whose turn ended (idle or resumable ask) gets the subagent

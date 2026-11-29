@@ -773,6 +773,21 @@ export class TaskHistoryGateway {
 	}
 
 	/**
+	 * All history items through a short-lived handle of the shared store.
+	 * Unlike {@link getTaskHistory} it also answers while this provider is
+	 * being disposed: closing an editor tab ends its task, and that task's
+	 * memory writers read the history then.
+	 */
+	async readTaskHistory(): Promise<HistoryItem[]> {
+		const handle = await TaskHistoryStore.acquire(this.host.contextProxy.globalStorageUri.fsPath)
+		try {
+			return handle.store.getAll()
+		} finally {
+			handle.dispose()
+		}
+	}
+
+	/**
 	 * Atomically read a task's `HistoryItem`, apply `updater`, and write it
 	 * back with {@link origin}. Throws if the store is missing the task.
 	 */

@@ -108,7 +108,7 @@ export interface BackgroundTaskHost extends PostMessageHostMember {
 	getProfile(params: { id: string }): Promise<ProviderSettings & { name: string }>
 	/** The `autoDream*` settings with their defaults. */
 	getAutoDreamConfig(): AutoDreamConfig
-	/** Every task history item (all workspaces). */
+	/** Every task history item (all workspaces), also while the provider is being disposed. */
 	getTaskHistory(): Promise<HistoryItem[]>
 }
 
