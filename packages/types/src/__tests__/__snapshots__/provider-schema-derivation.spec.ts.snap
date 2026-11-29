@@ -686,6 +686,7 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                       "enum": [
                         "disabled",
                         "between_tools",
+                        "unavailable",
                       ],
                       "type": "string",
                     },
@@ -2771,6 +2772,7 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
                   "enum": [
                     "disabled",
                     "between_tools",
+                    "unavailable",
                   ],
                   "type": "string",
                 },
@@ -3556,6 +3558,7 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                           "enum": [
                             "disabled",
                             "between_tools",
+                            "unavailable",
                           ],
                           "type": "string",
                         },

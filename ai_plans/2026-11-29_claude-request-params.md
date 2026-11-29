@@ -14,12 +14,12 @@ One strategy decides the Claude `thinking` value and the effort: `getClaudeThink
 `src/api/transform/reasoning.ts`, used by all three handlers. What differs per model lives in the catalog
 (`packages/types/src/providers/claude.ts`, spread by the Anthropic, Vertex and Bedrock tables):
 
-| Catalog field             | Meaning                                                                                                  |
-| ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `supportsReasoningBinary` | thinking on is `{ type: "adaptive", display: "summarized" }`                                             |
-| `supportsReasoningBudget` | thinking on is `{ type: "enabled", budget_tokens }` (only models without adaptive thinking)              |
-| `thinkingOff` (new)       | the `thinking` value that turns thinking off, and the highest effort it accepts; absent: omit `thinking` |
-| `defaultMaxTokens` (new)  | `max_tokens` when the user sets none, clamped to `maxTokens`                                             |
+| Catalog field             | Meaning                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `supportsReasoningBinary` | thinking on is `{ type: "adaptive", display: "summarized" }`                                                              |
+| `supportsReasoningBudget` | thinking on is `{ type: "enabled", budget_tokens }` (only models without adaptive thinking)                               |
+| `thinkingOff` (new)       | the `thinking` value that turns thinking off and the highest effort it accepts, or `unavailable`; absent: omit `thinking` |
+| `defaultMaxTokens` (new)  | `max_tokens` when the user sets none, clamped to `maxTokens`                                                              |
 
 Bedrock's model-id list `isAdaptiveThinkingModel` (`opus-4-7`, `opus-5`, `sonnet-5`, ...) goes: the catalog field
 `supportsReasoningBinary` already says the same for every catalog model. Its `sonnet-4-7` and `sonnet-4-8` entries
@@ -77,13 +77,13 @@ Test: `reasoning.spec.ts` (the strategy per catalog record), `request.spec.ts` (
 
 Thinking page, Configuring thinking (same table on Bedrock):
 
-| Model                                       | Off state the docs define                                                             | We send with the toggle off                         |
-| ------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Opus 4.6, Sonnet 4.6, Opus 4.7, Opus 4.8    | "No `thinking` field: Thinking off"                                                   | no `thinking`                                       |
-| Sonnet 5                                    | "`disabled`: Thinking off"                                                            | `{ type: "disabled" }`                              |
-| Opus 5, Haiku 5.5                           | "`disabled`: Thinking off at `high` effort or below"                                  | `{ type: "disabled" }`, effort at most `high`       |
-| Sonnet 5.5                                  | "`between_tools`: Up-front thinking off at `high` effort or below"; `disabled`: 400   | `{ type: "between_tools" }`, effort at most `high`  |
-| Opus 5.5, Fable 5/5.1/5.2, Mythos 5/5.1/5.2 | "reject `thinking: {type: "disabled"}`. Thinking can't be turned off on these models" | no `thinking` (runs adaptive, thinking text hidden) |
+| Model                                       | Off state the docs define                                                             | We send with the toggle off                                                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Opus 4.6, Sonnet 4.6, Opus 4.7, Opus 4.8    | "No `thinking` field: Thinking off"                                                   | no `thinking`                                                                     |
+| Sonnet 5                                    | "`disabled`: Thinking off"                                                            | `{ type: "disabled" }`                                                            |
+| Opus 5, Haiku 5.5                           | "`disabled`: Thinking off at `high` effort or below"                                  | `{ type: "disabled" }`, effort at most `high`                                     |
+| Sonnet 5.5                                  | "`between_tools`: Up-front thinking off at `high` effort or below"; `disabled`: 400   | `{ type: "between_tools" }`, effort at most `high`                                |
+| Opus 5.5, Fable 5/5.1/5.2, Mythos 5/5.1/5.2 | "reject `thinking: {type: "disabled"}`. Thinking can't be turned off on these models" | `{ type: "adaptive", display: "summarized" }` always; the settings show no toggle |
 
 Deciding lines: "In the table, "at `high` effort or below" means the request works at `low`, `medium`, and `high`
 effort and returns a 400 error at `xhigh` or `max`." For the effort above `high` we follow Claude Code
@@ -93,6 +93,9 @@ Claude Code sends effort `high` instead of a higher level to models it knows don
 thinking page), so `display` goes only with `adaptive`.
 
 Change: catalog `thinkingOff` on `sonnet-5`, `opus-5`, `haiku-5-5`, `sonnet-5-5`; the strategy caps the effort.
+`thinkingOff: { type: "unavailable" }` on Opus 5.5, Fable and Mythos (owner decision): the settings hide the on/off
+toggle there and keep only the effort select, and the request always sends adaptive thinking with summarized text,
+whatever toggle value is stored, so a profile carried over from another model cannot hide the thinking text.
 
 Test: `reasoning.spec.ts`, one case per row; handler specs check that the value reaches the request.
 
@@ -126,14 +129,16 @@ in the request).
 ## Checks
 
 - `pnpm check-types`: 11 of 11 tasks pass. `pnpm knip`: no findings, only configuration hints.
-- vitest `--changed origin/main --maxWorkers=2`: packages/types 681 tests, packages/core 123, webview-ui 2071, all pass.
-  src: 7535 pass. The 14 failures in `extensionMap.realWasm.spec.ts` come from this worktree having no build (ENOENT
-  on `src/dist/tree-sitter-*.wasm`). `ProviderSettingsManager.spec.ts` was adjusted: Sonnet 4.6 no longer has a
-  budget, so the export drops its stored budget values.
+- vitest `--changed origin/main --maxWorkers=2` after the rebase on #1404, #1406 and #1407: packages/types 682 tests,
+  packages/core 123, webview-ui 2076, all pass; src 7563 pass, and the 14 failures in
+  `extensionMap.realWasm.spec.ts` come from this worktree having no build (ENOENT on `src/dist/tree-sitter-*.wasm`).
+  `ProviderSettingsManager.spec.ts` was adjusted: Sonnet 4.6 no longer has a budget, so the export drops its stored
+  budget values.
 - Fixture `claude-model-tables.json`: `defaultMaxTokens` added on 51 entries, `supportsReasoningBudget` removed on
   44 adaptive entries, `supportsReasoningBinary` added on 6 (Opus and Sonnet 4.6 in each of the three tables),
-  `thinkingOff` added on 12. The schema snapshots only gain the two new model info fields.
+  `thinkingOff` added on 32 (12 off values, 20 `unavailable`). The schema snapshots only gain the two new model info fields.
 - Mutations (each one restored afterwards): dropping the effort cap made 2 tests fail; dropping
   `eager_input_streaming` made 5 fail; removing `supportsReasoningBinary` from Opus 4.6 made 2 fail; dropping the
   catalog `max_tokens` default made 9 fail; sending temperature with thinking on (Bedrock) made 4 fail; dropping the
-  slider default in the settings made 1 fail.
+  slider default in the settings made 1 fail; showing the toggle again on the "unavailable" models made 3 fail;
+  letting the stored toggle decide on those models made 3 fail.

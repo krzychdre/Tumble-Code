@@ -34,6 +34,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price."
 			},
@@ -177,6 +180,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work."
 			},
@@ -194,6 +200,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research."
 			},
@@ -211,6 +220,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work."
 			},
@@ -228,6 +240,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs."
 			},
@@ -245,6 +260,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs."
 			},
@@ -262,6 +280,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5 has the same specifications and pricing as Claude Fable 5, and is available only to organizations verified through Anthropic's verification programs."
 			},
@@ -482,6 +503,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price."
 			},
@@ -561,6 +585,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work."
 			},
@@ -578,6 +605,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research."
 			},
@@ -595,6 +625,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work."
 			},
@@ -612,6 +645,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs."
 			},
@@ -629,6 +665,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs."
 			},
@@ -646,6 +685,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5 has the same specifications and pricing as Claude Fable 5, and is available only to organizations verified through Anthropic's verification programs."
 			},
@@ -807,6 +849,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "medium",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price.",
 				"minTokensPerCachePoint": 512,
@@ -898,6 +943,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work.",
 				"minTokensPerCachePoint": 512,
@@ -918,6 +966,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research.",
 				"minTokensPerCachePoint": 512,
@@ -938,6 +989,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
 				"minTokensPerCachePoint": 512,
@@ -958,6 +1012,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs.",
 				"minTokensPerCachePoint": 512,
@@ -978,6 +1035,9 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
+				"thinkingOff": {
+					"type": "unavailable"
+				},
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs.",
 				"minTokensPerCachePoint": 512,

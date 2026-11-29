@@ -137,7 +137,12 @@ describe("createMessage request", () => {
 			{ type: "between_tools" },
 			{ effort: "low" },
 		],
-		["no effort when unset", { apiModelId: "claude-opus-5-5" }, undefined, undefined],
+		[
+			"no effort when unset, with thinking that cannot be turned off",
+			{ apiModelId: "claude-opus-5-5" },
+			{ type: "adaptive", display: "summarized" },
+			undefined,
+		],
 		[
 			"no effort the model does not offer",
 			{ apiModelId: "claude-sonnet-4-6", reasoningEffort: "xhigh" },

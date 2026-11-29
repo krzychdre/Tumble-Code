@@ -492,6 +492,7 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
                   "enum": [
                     "disabled",
                     "between_tools",
+                    "unavailable",
                   ],
                   "type": "string",
                 },

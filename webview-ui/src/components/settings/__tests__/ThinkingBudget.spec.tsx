@@ -507,7 +507,7 @@ describe("ThinkingBudget", () => {
 
 	describe("Claude effort select (thinking toggle plus output_config.effort)", () => {
 		it.each([
-			["binary thinking toggle", "claude-opus-5-5", "medium"],
+			["binary thinking toggle", "claude-haiku-5-5", "medium"],
 			["budget thinking toggle", "claude-opus-4-5-20251101", "high"],
 		] as const)("shows the select next to the %s, even with thinking off", (_name, id, modelDefault) => {
 			render(
@@ -524,6 +524,23 @@ describe("ThinkingBudget", () => {
 			expect(screen.getByTestId("select")).toHaveAttribute("data-value", modelDefault)
 			expect(screen.queryByTestId("reasoning-effort")).not.toBeInTheDocument()
 		})
+
+		// The catalog's thinkingOff "unavailable": a toggle there would change nothing.
+		it.each(["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"] as const)(
+			"shows only the effort select where thinking cannot be turned off (%s)",
+			(id) => {
+				render(
+					<ThinkingBudget
+						{...defaultProps}
+						apiConfiguration={{ apiModelId: id, enableReasoningEffort: false }}
+						modelInfo={anthropicModels[id]}
+					/>,
+				)
+
+				expect(screen.queryByText("settings:providers.useReasoning")).not.toBeInTheDocument()
+				expect(screen.getByTestId("anthropic-reasoning-effort")).toBeInTheDocument()
+			},
+		)
 
 		it("offers exactly the model's levels", () => {
 			render(<ThinkingBudget {...defaultProps} modelInfo={anthropicModels["claude-opus-4-6"]} />)

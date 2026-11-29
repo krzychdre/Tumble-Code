@@ -13,8 +13,8 @@ const CLAUDE_DEFAULT_MAX_TOKENS = 32_000
  *
  * Thinking (https://platform.claude.com/docs/en/build-with-claude/thinking, Configuring thinking): models
  * with adaptive thinking set `supportsReasoningBinary`, the older ones `supportsReasoningBudget`
- * (budget_tokens). `thinkingOff` is the value that turns thinking off where omitting `thinking` does not:
- * on Opus 4.6 to 4.8 an omitted `thinking` is off, and Opus 5.5, Fable and Mythos cannot turn it off.
+ * (budget_tokens). `thinkingOff` is the value that turns thinking off where omitting `thinking` does not
+ * (on Opus 4.6 to 4.8 an omitted `thinking` is off), or "unavailable" where thinking cannot be turned off.
  */
 export const claudeModels = {
 	"opus-5-5": {
@@ -27,12 +27,12 @@ export const claudeModels = {
 		outputPrice: 20.0, // $20 per million output tokens
 		cacheWritesPrice: 5.0, // $5 per million tokens (1.25x input, 5-minute TTL)
 		cacheReadsPrice: 0.2, // $0.20 per million tokens
-		// Thinking cannot be turned off; with the toggle off it runs without returned text.
 		// Forced tool_choice (`any`/`tool`) is rejected; we only ever send `auto`.
 		thinkingBlocks: "preserved",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
 			"Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price.",
@@ -174,6 +174,7 @@ export const claudeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
 			"Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work.",
@@ -193,6 +194,7 @@ export const claudeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
 			"Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research.",
@@ -211,6 +213,7 @@ export const claudeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
 			"Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs.",
@@ -229,6 +232,7 @@ export const claudeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
 			"Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs.",
@@ -247,6 +251,7 @@ export const claudeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
 			"Claude Mythos 5 has the same specifications and pricing as Claude Fable 5, and is available only to organizations verified through Anthropic's verification programs.",
@@ -265,6 +270,7 @@ export const claudeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "high",
 		supportsReasoningBinary: true,
+		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
 			"Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",

@@ -136,10 +136,16 @@ describe("getClaudeThinking", () => {
 			{ thinking: { type: "between_tools" }, effort: "low" },
 		],
 		[
-			"no thinking where it cannot be turned off (Opus 5.5)",
+			"adaptive thinking whatever the stored toggle where it cannot be turned off (Opus 5.5)",
 			"claude-opus-5-5",
 			{ enableReasoningEffort: false, reasoningEffort: "max" },
-			{ effort: "max" },
+			{ thinking: { type: "adaptive", display: "summarized" }, effort: "max" },
+		],
+		[
+			"adaptive thinking without a stored toggle (Fable 5.2)",
+			"claude-fable-5-2",
+			{},
+			{ thinking: { type: "adaptive", display: "summarized" }, effort: undefined },
 		],
 		[
 			"a budget on a model without adaptive thinking (Opus 4.5)",

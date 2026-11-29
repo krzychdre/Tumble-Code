@@ -184,9 +184,9 @@ describe("createMessage request", () => {
 	describe("output_config.effort", () => {
 		it.each([
 			[
-				"next to the toggle off (Opus 5.5 cannot disable thinking)",
+				"with adaptive thinking whatever the stored toggle (Opus 5.5 cannot turn thinking off)",
 				{ apiModelId: "claude-opus-5-5", enableReasoningEffort: false, reasoningEffort: "xhigh" },
-				undefined,
+				{ type: "adaptive", display: "summarized" },
 				{ effort: "xhigh" },
 			],
 			[

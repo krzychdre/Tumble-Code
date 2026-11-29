@@ -30,6 +30,8 @@ Defaults (required or optional reasoning):
   reasoning is required and "disable" when it is optional.
 
 Claude models (Anthropic, Vertex, Bedrock):
+- A model whose thinking cannot be turned off (thinkingOff.type "unavailable") shows no toggle, only
+  the effort select.
 - A model with a thinking toggle (supportsReasoningBinary or supportsReasoningBudget) that also
   lists effort levels in supportsReasoningEffort gets a separate effort select next to the toggle.
 - The select only writes reasoningEffort; it never touches enableReasoningEffort, and nothing is
@@ -282,22 +284,25 @@ export const ThinkingBudget = ({ apiConfiguration, setApiConfigurationField, mod
 		</div>
 	) : null
 
-	// Models with supportsReasoningBinary (binary reasoning) show a simple on/off toggle.
+	// Models with supportsReasoningBinary (binary reasoning) show a simple on/off toggle, unless
+	// thinking cannot be turned off there (Claude `thinkingOff: unavailable`): then only the effort.
 	// A binary-reasoning model can still advertise `supportsMaxTokens`, so surface the
 	// standalone max-output slider alongside the toggle when it applies.
 	if (isReasoningSupported) {
 		return (
 			<>
 				{maxOutputTokensControl}
-				<div className="flex flex-col gap-1">
-					<LabeledCheckbox
-						checked={enableReasoningEffort}
-						onCheckedChange={(checked: boolean) =>
-							setApiConfigurationField("enableReasoningEffort", checked === true)
-						}>
-						{t("settings:providers.useReasoning")}
-					</LabeledCheckbox>
-				</div>
+				{modelInfo.thinkingOff?.type !== "unavailable" && (
+					<div className="flex flex-col gap-1">
+						<LabeledCheckbox
+							checked={enableReasoningEffort}
+							onCheckedChange={(checked: boolean) =>
+								setApiConfigurationField("enableReasoningEffort", checked === true)
+							}>
+							{t("settings:providers.useReasoning")}
+						</LabeledCheckbox>
+					</div>
+				)}
 				{anthropicEffortControl}
 			</>
 		)
