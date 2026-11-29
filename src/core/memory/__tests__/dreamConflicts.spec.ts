@@ -115,13 +115,20 @@ describe("dream MERGE and CONFLICT writes", () => {
 		expect(await archived()).toEqual([])
 	})
 
-	it("a MERGE of a note too long to show in full is refused", async () => {
-		// Longer than the prompt shows, still about the same topic.
-		const trials = { ...ASR_TRIALS, body: `${ASR_TRIALS.body}\n`.repeat(Math.ceil(3100 / ASR_TRIALS.body.length)) }
+	it("a long note reaches the model whole and can be merged", async () => {
+		// As long as the longest real note (about 35,000 characters).
+		const trials = {
+			...ASR_TRIALS,
+			body: `${ASR_TRIALS.body}\n`.repeat(Math.ceil(35_000 / ASR_TRIALS.body.length)),
+		}
 		const merged = `${ASR_SERVER.body}\n${trials.body}`
-		const originals = await dream([ASR_SERVER, trials], `MERGE\nasr-server\n${merged}`)
-		expect([await read(ASR_SERVER), await read(ASR_TRIALS)]).toEqual(originals)
-		expect(await archived()).toEqual([])
+		await writeNotes(memDir, [ASR_SERVER, trials, ...FILLERS])
+		const query = answering(`MERGE\nasr-server\n${merged}`)
+		await consolidateMemories(memDir, query, signal)
+
+		const [[, user]] = pairQuestions(query)
+		expect(user).toContain(trials.body.trimEnd())
+		expect(await read(ASR_SERVER)).toContain(merged)
 	})
 
 	it("a CONFLICT of SCOPE PART dates the old statement in both notes and keeps the older one", async () => {

@@ -136,7 +136,6 @@ export function _inFlightDreamsCount(): number {
 
 /** Upper bound on model calls per dream. */
 const MAX_DREAM_QUERIES = 5
-const MAX_BODY_CHARS_IN_PROMPT = 3000
 
 export const DREAM_SYSTEM_PROMPT = [
 	"You tidy a memory store. You get two memory files. File 1 is the older one, File 2 the newer one.",
@@ -281,7 +280,7 @@ async function decidePair(
 		[
 			`File ${n}: ${note.header.filename} (dated ${note.day})`,
 			`Summary: ${note.header.description ?? ""}`,
-			body.slice(0, MAX_BODY_CHARS_IN_PROMPT),
+			body,
 		].join("\n")
 	const answer = await query(DREAM_SYSTEM_PROMPT, `${show(1, pair[0], bodyA)}\n\n${show(2, pair[1], bodyB)}`, signal)
 	const verdict = parseDreamVerdict(answer)
@@ -296,10 +295,6 @@ async function decidePair(
 		return { outcome: "drop", changed: [dropped.filePath] }
 	}
 	if (verdict.kind === "merge") {
-		// A body cut for the prompt cannot be merged without losing its tail.
-		if (bodyA.length > MAX_BODY_CHARS_IN_PROMPT || bodyB.length > MAX_BODY_CHARS_IN_PROMPT) {
-			return refuse("a note was too long to show in full")
-		}
 		const lost = checkMerge(pair, verdict)
 		if (lost) return refuse(lost)
 		return { outcome: "merge", changed: await writeMerge(memoryDir, pair, verdict, today) }
