@@ -180,6 +180,7 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 		["gpt-6-sol", "none", "none"],
 		["gpt-6-luna", "minimal", "medium"],
 		["gpt-5.6-sol", "disable", undefined],
+		["gpt-4.1", "high", undefined],
 	])("sends a supported reasoning effort for %s when %s is configured", async (apiModelId, configured, expected) => {
 		const { body } = await requestOf(path, handlerFor({ apiModelId, reasoningEffort: configured as any }))
 		expect(body.reasoning?.effort).toBe(expected)

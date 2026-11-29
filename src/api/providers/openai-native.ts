@@ -28,6 +28,7 @@ import {
 	buildResponsesApiRequestBody,
 	responsesApiReasoning,
 	responsesApiUserAgent,
+	responsesApiVerbosity,
 	toResponsesApiInput,
 } from "./responses-api/request"
 import { wireCaptureFetch } from "./utils/wire-capture"
@@ -159,7 +160,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		model: OpenAiNativeModel,
 		formattedInput: any,
 		systemPrompt: string,
-		verbosity: any,
+		verbosity: VerbosityLevel | undefined,
 		reasoningEffort: ReasoningEffortExtended | undefined,
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): any {
@@ -195,12 +196,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 			profile: this.options,
 		})
 
-		// Include text.verbosity only when the model explicitly supports it
-		if (model.info.supportsVerbosity === true) {
-			body.text = { verbosity: (verbosity || "medium") as VerbosityLevel }
-		}
-
-		return body
+		return { ...body, ...responsesApiVerbosity(model.info, verbosity) }
 	}
 
 	private getReasoningEffort(model: OpenAiNativeModel): ReasoningEffortExtended | undefined {
@@ -213,6 +209,8 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		const fallback = model.info.reasoningEffort as ReasoningEffortExtended | undefined
 		const supported = model.info.supportsReasoningEffort
 
+		// A chat model (GPT-4.1, GPT-4o mini) takes no reasoning block.
+		if (!supported) return undefined
 		if (configured === "disable" && !model.info.requiredReasoningEffort) return undefined
 
 		const selected = configured && configured !== "disable" ? configured : fallback
@@ -328,10 +326,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 				requestBody.max_output_tokens = model.maxTokens
 			}
 
-			// Include text.verbosity only when the model explicitly supports it
-			if (model.info.supportsVerbosity === true) {
-				requestBody.text = { verbosity: (verbosity || "medium") as VerbosityLevel }
-			}
+			Object.assign(requestBody, responsesApiVerbosity(model.info, verbosity))
 
 			// Enable extended prompt cache retention for eligible models
 			const promptCacheRetention = this.getPromptCacheRetention(model)

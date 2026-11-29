@@ -1,7 +1,7 @@
 import * as os from "os"
 import { Anthropic } from "@anthropic-ai/sdk"
 
-import type { ReasoningEffortExtended } from "@tumble-code/types"
+import type { ModelInfo, ReasoningEffortExtended, VerbosityLevel } from "@tumble-code/types"
 
 import { Package } from "../../../shared/package"
 import type { ApiHandlerCreateMessageMetadata } from "../../index"
@@ -178,6 +178,14 @@ export function responsesApiReasoning(
 			...(reasoningSummary ? { summary: "auto" as const } : {}),
 		},
 	}
+}
+
+/** `text.verbosity` for a model that takes it (the chosen level, else medium); empty otherwise. */
+export function responsesApiVerbosity(
+	info: ModelInfo,
+	verbosity: VerbosityLevel | undefined,
+): { text?: { verbosity: VerbosityLevel } } {
+	return info.supportsVerbosity === true ? { text: { verbosity: verbosity || "medium" } } : {}
 }
 
 /**

@@ -19,7 +19,7 @@ import { BaseOpenAiCompatibleProvider } from "./base-openai-compatible-provider"
 // alongside the GLM-specific `thinking` toggle. Omit the OpenAI-typed `reasoning_effort` so we
 // can widen it to include provider-specific values such as "max".
 type ZAiChatCompletionParams = Omit<OpenAI.Chat.ChatCompletionCreateParamsStreaming, "reasoning_effort"> & {
-	thinking?: { type: "enabled" | "disabled" }
+	thinking?: { type: "enabled" | "disabled"; clear_thinking?: boolean }
 	reasoning_effort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
 }
 
@@ -107,8 +107,11 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 
 		return {
 			// Thinking is ON by default for these models, so we explicitly disable when the
-			// user asked for it and the model actually allows it.
-			thinking: useReasoning ? { type: "enabled" } : { type: "disabled" },
+			// user asked for it and the model actually allows it. Before GLM-5.4 the standard
+			// API line drops the reasoning_content sent back unless clear_thinking is false.
+			thinking: useReasoning
+				? { type: "enabled", ...(info.preserveReasoning && { clear_thinking: false }) }
+				: { type: "disabled" },
 			reasoning_effort: reasoningEffort as ZAiChatCompletionParams["reasoning_effort"],
 		}
 	}

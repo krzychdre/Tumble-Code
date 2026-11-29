@@ -1220,6 +1220,9 @@ exports[`Responses API handlers: request bodies > codex: gpt-5.6-sol with effort
   "parallel_tool_calls": true,
   "store": false,
   "stream": true,
+  "text": {
+    "verbosity": "medium",
+  },
   "tool_choice": undefined,
   "tools": [
     {
@@ -1363,6 +1366,9 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
   },
   "store": false,
   "stream": true,
+  "text": {
+    "verbosity": "medium",
+  },
   "tool_choice": undefined,
   "tools": [
     {
@@ -1506,6 +1512,9 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-terra with effo
   },
   "store": false,
   "stream": true,
+  "text": {
+    "verbosity": "medium",
+  },
   "tool_choice": undefined,
   "tools": [
     {

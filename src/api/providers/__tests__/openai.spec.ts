@@ -164,8 +164,10 @@ describe("createMessage request", () => {
 			undefined,
 		],
 	])("temperature is %s", async (_label, options, temperature) => {
-		const { body } = await requestOf(options as Partial<ApiHandlerOptions>)
-		expect(body.temperature).toBe(temperature)
+		for (const openAiStreamingEnabled of [true, false]) {
+			const { body } = await requestOf({ ...options, openAiStreamingEnabled } as Partial<ApiHandlerOptions>)
+			expect(body.temperature).toBe(temperature)
+		}
 	})
 
 	it.each([
@@ -189,12 +191,19 @@ describe("createMessage request", () => {
 		[true, "medium"],
 		[false, undefined],
 	])("reasoning effort enabled %s sends reasoning_effort %s", async (enableReasoningEffort, effort) => {
-		const { body } = await requestOf({
-			enableReasoningEffort,
-			reasoningEffort: "medium",
-			openAiCustomModelInfo: { contextWindow: 1000, supportsPromptCache: false, supportsReasoningEffort: true },
-		})
-		expect(body.reasoning_effort).toBe(effort)
+		for (const openAiStreamingEnabled of [true, false]) {
+			const { body } = await requestOf({
+				enableReasoningEffort,
+				reasoningEffort: "medium",
+				openAiStreamingEnabled,
+				openAiCustomModelInfo: {
+					contextWindow: 1000,
+					supportsPromptCache: false,
+					supportsReasoningEffort: true,
+				},
+			})
+			expect(body.reasoning_effort).toBe(effort)
+		}
 	})
 
 	// x.ai and its subdomains reject stream_options; a substring test once also caught box.ai.

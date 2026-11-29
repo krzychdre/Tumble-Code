@@ -10,6 +10,7 @@ export type OpenRouterReasoningParams = {
 	effort?: ReasoningEffortExtended
 	max_tokens?: number
 	exclude?: boolean
+	enabled?: boolean
 }
 
 export type AnthropicReasoningParams = BetaThinkingConfigParam
@@ -46,14 +47,23 @@ export const getOpenRouterReasoning = ({
 	reasoningBudget,
 	reasoningEffort,
 	settings,
-}: GetModelReasoningOptions): OpenRouterReasoningParams | undefined =>
-	shouldUseReasoningBudget({ model, settings })
+}: GetModelReasoningOptions): OpenRouterReasoningParams | undefined => {
+	// Adaptive-thinking Claude (the thinking toggle): OpenRouter ignores a token budget there and
+	// passes `effort` on as output_config.effort. Without a level of the model it applies the default.
+	if (model.supportsReasoningBinary) {
+		if (!settings.enableReasoningEffort) return undefined
+		const effort = getAnthropicEffort({ model, settings })
+		return effort ? { effort } : { enabled: true }
+	}
+
+	return shouldUseReasoningBudget({ model, settings })
 		? { max_tokens: reasoningBudget }
 		: shouldUseReasoningEffort({ model, settings })
 			? reasoningEffort && reasoningEffort !== "disable"
 				? { effort: reasoningEffort as ReasoningEffortExtended }
 				: undefined
 			: undefined
+}
 
 export const getAnthropicReasoning = ({
 	model,

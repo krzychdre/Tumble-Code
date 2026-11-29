@@ -257,7 +257,7 @@ export const parseOpenRouterModel = ({
 	}
 
 	// Opus 4.7, Opus 4.8 and the Claude 5 family use the adaptive-thinking contract
-	// (binary toggle, no temperature). OpenRouter ids use a dotted version, unlike
+	// (binary toggle, the Claude effort levels, no temperature). OpenRouter ids use a dotted version, unlike
 	// Anthropic's direct API; the `~...-latest` aliases map to the model they redirect to.
 	const adaptiveThinkingAnthropicIds: Record<string, keyof typeof anthropicModels> = {
 		"anthropic/claude-opus-4.7": "claude-opus-4-7",
@@ -277,7 +277,10 @@ export const parseOpenRouterModel = ({
 	}
 	const adaptiveThinkingAnthropicId = adaptiveThinkingAnthropicIds[id]
 	if (adaptiveThinkingAnthropicId) {
-		modelInfo.maxTokens = anthropicModels[adaptiveThinkingAnthropicId].maxTokens
+		const claude: ModelInfo = anthropicModels[adaptiveThinkingAnthropicId]
+		modelInfo.maxTokens = claude.maxTokens
+		modelInfo.supportsReasoningEffort = claude.supportsReasoningEffort
+		modelInfo.reasoningEffort = claude.reasoningEffort
 		modelInfo.supportsReasoningBinary = true
 		modelInfo.supportsTemperature = false
 	}

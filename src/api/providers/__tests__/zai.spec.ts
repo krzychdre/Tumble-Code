@@ -93,41 +93,45 @@ describe("request", () => {
 })
 
 describe("thinking and reasoning effort", () => {
+	// Every thinking model keeps its reasoning, which the standard API line clears unless asked not to.
+	const on = { type: "enabled", clear_thinking: false }
+	const off = { type: "disabled" }
+
 	it.each([
-		["GLM-4.7 by default", "glm-4.7", {}, "enabled", "medium"],
+		["GLM-4.7 by default", "glm-4.7", {}, on, "medium"],
 		[
 			"GLM-4.7 with an effort it does not offer",
 			"glm-4.7",
 			{ enableReasoningEffort: true, reasoningEffort: "high" },
-			"enabled",
+			on,
 			"medium",
 		],
 		[
 			"GLM-4.7 with effort disable",
 			"glm-4.7",
 			{ enableReasoningEffort: true, reasoningEffort: "disable" },
-			"disabled",
+			off,
 			undefined,
 		],
-		["GLM-4.7 with reasoning off", "glm-4.7", { enableReasoningEffort: false }, "disabled", undefined],
-		["GLM-5.2 by default", "glm-5.2", {}, "enabled", "high"],
-		["GLM-5.2 at max", "glm-5.2", { enableReasoningEffort: true, reasoningEffort: "max" }, "enabled", "max"],
+		["GLM-4.7 with reasoning off", "glm-4.7", { enableReasoningEffort: false }, off, undefined],
+		["GLM-5.2 by default", "glm-5.2", {}, on, "high"],
+		["GLM-5.2 at max", "glm-5.2", { enableReasoningEffort: true, reasoningEffort: "max" }, on, "max"],
 		[
 			"GLM-5.2 with an effort it does not offer",
 			"glm-5.2",
 			{ enableReasoningEffort: true, reasoningEffort: "medium" },
-			"enabled",
+			on,
 			"high",
 		],
 		// GLM-5.3 cannot turn reasoning off: the API rejects thinking "disabled".
-		["GLM-5.3 by default", "glm-5.3", {}, "enabled", "max"],
-		["GLM-5.3 with reasoning off", "glm-5.3", { enableReasoningEffort: false }, "enabled", "max"],
-		["GLM-5.3 with a stale disable", "glm-5.3", { reasoningEffort: "disable" }, "enabled", "max"],
-		["GLM-5.3 with an effort it does not offer", "glm-5.3", { reasoningEffort: "medium" }, "enabled", "max"],
-		["GLM-5.3 with a chosen effort", "glm-5.3", { reasoningEffort: "low" }, "enabled", "low"],
+		["GLM-5.3 by default", "glm-5.3", {}, on, "max"],
+		["GLM-5.3 with reasoning off", "glm-5.3", { enableReasoningEffort: false }, on, "max"],
+		["GLM-5.3 with a stale disable", "glm-5.3", { reasoningEffort: "disable" }, on, "max"],
+		["GLM-5.3 with an effort it does not offer", "glm-5.3", { reasoningEffort: "medium" }, on, "max"],
+		["GLM-5.3 with a chosen effort", "glm-5.3", { reasoningEffort: "low" }, on, "low"],
 	])("%s", async (_label, apiModelId, options, thinking, effort) => {
 		const body = await requestOf({ apiModelId, ...options } as Partial<ApiHandlerOptions>)
-		expect(body.thinking).toEqual({ type: thinking })
+		expect(body.thinking).toEqual(thinking)
 		expect(body.reasoning_effort).toBe(effort)
 	})
 

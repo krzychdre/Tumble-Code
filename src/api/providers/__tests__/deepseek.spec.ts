@@ -93,10 +93,11 @@ describe("thinking and reasoning effort", () => {
 				model: apiModelId,
 				thinking: { type: "enabled" },
 				reasoning_effort: "high",
-				// 20% of the 1_048_576-token context window.
-				max_completion_tokens: 209_716,
+				// 20% of the 1_048_576-token context window, in the field DeepSeek documents.
+				max_tokens: 209_716,
 			})
 			expect(body).not.toHaveProperty("temperature")
+			expect(body).not.toHaveProperty("max_completion_tokens")
 		},
 	)
 
@@ -139,7 +140,7 @@ describe("thinking and reasoning effort", () => {
 	})
 
 	it("sends the user's max tokens override", async () => {
-		expect((await requestOf({ modelMaxTokens: 32_000 })).max_completion_tokens).toBe(32_000)
+		expect((await requestOf({ modelMaxTokens: 32_000 })).max_tokens).toBe(32_000)
 	})
 })
 
