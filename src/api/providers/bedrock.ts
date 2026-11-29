@@ -41,9 +41,11 @@ import { handleProviderError } from "./utils/error-handler"
 import { createRequestAbortController } from "./utils/request-abort"
 import {
 	type BedrockCreateMessageMetadata,
+	additionalFieldsPayload,
 	buildConversationId,
 	buildConverseStreamPayload,
 	buildInferenceConfig,
+	buildThinkingFields,
 	convertToConverseMessages,
 	convertToolChoiceForBedrock,
 	convertToolsForBedrock,
@@ -328,11 +330,12 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
 		try {
 			const modelConfig = this.getModel()
+			const isAdaptiveThinkingModel = this.isAdaptiveThinkingModel(modelConfig.id)
 
 			const inferenceConfig = buildInferenceConfig(
 				modelConfig,
 				// Same temperature guard as createMessage: adaptive-thinking models reject it with a 400.
-				{ isAdaptiveThinkingModel: this.isAdaptiveThinkingModel(modelConfig.id) },
+				{ isAdaptiveThinkingModel },
 				this.options.modelTemperature as number,
 			)
 
@@ -354,6 +357,9 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 					conversationId,
 				).messages,
 				inferenceConfig,
+				...additionalFieldsPayload(
+					buildThinkingFields({ model: modelConfig, settings: this.options, isAdaptiveThinkingModel }),
+				),
 			}
 
 			const command = new ConverseCommand(payload)
@@ -366,22 +372,9 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 					}
 				: undefined
 
-			if (
-				response?.output?.message?.content &&
-				response.output.message.content.length > 0 &&
-				response.output.message.content[0].text &&
-				response.output.message.content[0].text.trim().length > 0
-			) {
-				try {
-					return { text: response.output.message.content[0].text, usage }
-				} catch (parseError) {
-					logger.error("Failed to parse Bedrock response", {
-						ctx: "bedrock",
-						error: parseError instanceof Error ? parseError : String(parseError),
-					})
-				}
-			}
-			return { text: "", usage }
+			// With thinking on, a reasoning block comes before the text.
+			const text = response.output?.message?.content?.find((block) => block.text !== undefined)?.text ?? ""
+			return { text: text.trim() ? text : "", usage }
 		} catch (error) {
 			// Capture error in telemetry
 			const model = this.getModel()

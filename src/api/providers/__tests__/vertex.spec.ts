@@ -105,16 +105,17 @@ describe("VertexHandler", () => {
 			const result = await handler.completePrompt("Test prompt")
 			expect(result).toBe("Test Gemini response")
 
-			// Verify the call to generateContent
-			expect(handler["client"].models.generateContent).toHaveBeenCalledWith(
-				expect.objectContaining({
-					model: expect.any(String),
-					contents: [{ role: "user", parts: [{ text: "Test prompt" }] }],
-					config: expect.objectContaining({
-						temperature: 1,
-					}),
-				}),
-			)
+			// The Vertex model's thinking and output settings, as createMessage sends them.
+			expect(handler["client"].models.generateContent).toHaveBeenCalledWith({
+				model: "gemini-1.5-pro-001",
+				contents: [{ role: "user", parts: [{ text: "Test prompt" }] }],
+				config: {
+					httpOptions: undefined,
+					thinkingConfig: { thinkingLevel: "low", includeThoughts: true },
+					maxOutputTokens: 65_536,
+					temperature: 1,
+				},
+			})
 		})
 
 		it("should handle API errors for Gemini", async () => {

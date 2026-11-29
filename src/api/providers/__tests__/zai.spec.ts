@@ -130,9 +130,13 @@ describe("thinking and reasoning effort", () => {
 		["GLM-5.3 with an effort it does not offer", "glm-5.3", { reasoningEffort: "medium" }, on, "max"],
 		["GLM-5.3 with a chosen effort", "glm-5.3", { reasoningEffort: "low" }, on, "low"],
 	])("%s", async (_label, apiModelId, options, thinking, effort) => {
-		const body = await requestOf({ apiModelId, ...options } as Partial<ApiHandlerOptions>)
-		expect(body.thinking).toEqual(thinking)
-		expect(body.reasoning_effort).toBe(effort)
+		const settings = { apiModelId, ...options } as Partial<ApiHandlerOptions>
+		await handlerFor(settings).completePrompt("p")
+		const oneShot = mocks.create.mock.calls.at(-1)![0]
+		for (const body of [await requestOf(settings), oneShot]) {
+			expect(body.thinking).toEqual(thinking)
+			expect(body.reasoning_effort).toBe(effort)
+		}
 	})
 
 	it("sends no thinking switch for a model without effort levels", async () => {

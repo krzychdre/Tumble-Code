@@ -98,7 +98,8 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const { id: model, maxTokens, temperature, reasoningEffort } = this.getModel()
+		const settings = this.requestSettings()
+		const { model } = settings
 
 		const requestOptions: {
 			model: string
@@ -111,16 +112,12 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			reasoningEffort: ReasoningEffortExtended | undefined
 			promptCacheKey: string | undefined
 		} = {
-			model,
+			...settings,
 			messages: [{ role: "system", content: systemPrompt }, ...convertToMistralMessages(messages)],
-			maxTokens,
-			temperature,
 			tools: this.convertToolsForMistral(metadata?.tools ?? []),
 			// Always use "any" to require tool use
 			toolChoice: "any",
 			parallelToolCalls: metadata?.parallelToolCalls ?? true,
-			// Set only for models that list effort levels; undefined is not sent.
-			reasoningEffort,
 			// Raises the chance that the task's shared prefix is served from the cache.
 			promptCacheKey: metadata?.taskId,
 		}
@@ -215,6 +212,13 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			}))
 	}
 
+	/** The profile's model, sampling and reasoning settings, the same for the streaming and the one-shot request. */
+	private requestSettings() {
+		const { id, maxTokens, temperature, reasoningEffort } = this.getModel()
+		// reasoningEffort is set only for models that list effort levels; undefined is not sent.
+		return { model: id, maxTokens, temperature, reasoningEffort }
+	}
+
 	override getModel() {
 		const { id, info } = resolveCatalogModel(this.options.apiModelId, providerModelDefinitions.mistral)
 		const params = getModelParams({
@@ -232,13 +236,13 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const { id: model, temperature } = this.getModel()
+		const settings = this.requestSettings()
+		const { model } = settings
 
 		try {
 			const response = await this.client.chat.complete({
-				model,
+				...settings,
 				messages: [{ role: "user", content: prompt }],
-				temperature,
 			})
 
 			// SDK 2.x types the choice's message as optional.

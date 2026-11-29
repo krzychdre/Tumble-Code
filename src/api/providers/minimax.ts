@@ -87,12 +87,8 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const cacheControl: CacheControlEphemeral = { type: "ephemeral" }
-		const { id: modelId, info, maxTokens } = this.getModel()
-		// M3 thinks only with `thinking: { type: "adaptive" }` (no `display`, which MiniMax does not document);
-		// M3.1-Flash always thinks and takes the depth from `output_config.effort`.
-		const thinking: Anthropic.Messages.ThinkingConfigParam | undefined =
-			info.supportsReasoningBinary && this.options.enableReasoningEffort ? { type: "adaptive" } : undefined
-		const effort = getAnthropicEffort({ model: info, settings: this.options })
+		const model = this.getModel()
+		const { info } = model
 
 		// MiniMax M2 models support prompt caching
 		const supportsPromptCache = info.supportsPromptCache ?? false
@@ -112,10 +108,7 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 
 		// Prepare request parameters
 		const requestParams: Anthropic.Messages.MessageCreateParamsStreaming = {
-			model: modelId,
-			max_tokens: maxTokens ?? 16_384,
-			thinking,
-			...(effort ? { output_config: { effort } } : {}),
+			...this.modelParams(model),
 			system: systemBlocks,
 			messages: supportsPromptCache
 				? addAnthropicCacheControl(processedMessages, cacheControl)
@@ -149,18 +142,28 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		}
 	}
 
+	/** The model, output limit, thinking and effort from the profile, the same for both request paths. */
+	private modelParams({ id, info, maxTokens }: ReturnType<MiniMaxHandler["getModel"]>) {
+		// M3 thinks only with `thinking: { type: "adaptive" }` (no `display`, which MiniMax does not document);
+		// M3.1-Flash always thinks and takes the depth from `output_config.effort`.
+		const thinking: Anthropic.Messages.ThinkingConfigParam | undefined =
+			info.supportsReasoningBinary && this.options.enableReasoningEffort ? { type: "adaptive" } : undefined
+		const effort = getAnthropicEffort({ model: info, settings: this.options })
+		return {
+			model: id,
+			max_tokens: maxTokens ?? 16_384,
+			thinking,
+			...(effort ? { output_config: { effort } } : {}),
+		}
+	}
+
 	async completePrompt(prompt: string): Promise<string> {
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const { id: model, info } = this.getModel()
-		const effort = getAnthropicEffort({ model: info, settings: this.options })
-
 		const params: Anthropic.Messages.MessageCreateParamsNonStreaming = {
-			model,
-			max_tokens: 16_384,
-			...(effort ? { output_config: { effort } } : {}),
+			...this.modelParams(this.getModel()),
 			messages: [{ role: "user", content: prompt }],
 			stream: false,
 		}

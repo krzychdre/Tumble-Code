@@ -131,7 +131,7 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		}
 	}
 
-	/** Provider-specific fields of a streamed request; the default is the binary reasoning switch. */
+	/** Provider-specific fields of a request, streamed or one-shot; the default is the binary reasoning switch. */
 	protected getExtraStreamParams(): ExtraStreamParams {
 		return this.binaryThinkingParam()
 	}
@@ -199,10 +199,10 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & ThinkingParam = {
+		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
 			model: this.getModel().id,
 			messages: [{ role: "user", content: prompt }],
-			...this.binaryThinkingParam(),
+			...this.getExtraStreamParams(),
 		}
 
 		const response = await this.sendCompletion(params)
