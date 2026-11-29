@@ -210,7 +210,7 @@ export class SearxngBackend implements WebSearchBackendClient {
 function unreachableMessage(endpoint: string, error: unknown): string {
 	const isTimeout = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")
 	const reason = isTimeout
-		? `timed out after ${WEB_TOOLS_DEFAULTS.REQUEST_TIMEOUT_MS / 1000} s`
+		? `timed out after ${WEB_TOOLS_DEFAULTS.SEARCH_TIMEOUT_MS / 1000} s`
 		: `unreachable (${error instanceof Error ? error.message : String(error)})`
 	return `web_search backend ${reason} at ${endpoint}; tell the user or continue without web data`
 }
@@ -304,7 +304,7 @@ export class WebSearchService {
 	/** Runs one query with the shared per-request timeout. */
 	private async runOne(query: string): Promise<WebSearchResult[]> {
 		const controller = new AbortController()
-		const timer = setTimeout(() => controller.abort(), WEB_TOOLS_DEFAULTS.REQUEST_TIMEOUT_MS)
+		const timer = setTimeout(() => controller.abort(), WEB_TOOLS_DEFAULTS.SEARCH_TIMEOUT_MS)
 
 		try {
 			return await this.backend.search(query, this.config.maxResults, controller.signal)

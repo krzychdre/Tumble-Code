@@ -205,10 +205,10 @@ async function readUpTo(response: Response, budget: number): Promise<BodyReadRes
 const isAbort = (error: unknown): boolean =>
 	error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")
 
-/** "timed out after 10 s" or "failed (<reason>)", for the transport error texts. */
+/** "timed out after 90 s" or "failed (<reason>)", for the transport error texts. */
 const describeFailure = (error: unknown): string =>
 	isAbort(error)
-		? `timed out after ${WEB_TOOLS_DEFAULTS.REQUEST_TIMEOUT_MS / 1000} s`
+		? `timed out after ${WEB_TOOLS_DEFAULTS.FETCH_TIMEOUT_MS / 1000} s`
 		: `failed (${error instanceof Error ? error.message : String(error)})`
 
 /**
@@ -315,7 +315,7 @@ export class WebFetchService {
 		// cleared only after the body has been read, so a server that sends
 		// headers instantly and then drips the body still hits the deadline.
 		const controller = new AbortController()
-		const timer = setTimeout(() => controller.abort(), WEB_TOOLS_DEFAULTS.REQUEST_TIMEOUT_MS)
+		const timer = setTimeout(() => controller.abort(), WEB_TOOLS_DEFAULTS.FETCH_TIMEOUT_MS)
 
 		try {
 			return this.config.fetchBackend === "crawl4ai"
