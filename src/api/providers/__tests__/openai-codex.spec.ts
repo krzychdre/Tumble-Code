@@ -177,10 +177,13 @@ describe("OpenAiCodexHandler.completePrompt", () => {
 		])
 
 		await expect(handler.completePrompt("Hello")).resolves.toBe("feat: add commit messages")
-		expect(create.mock.calls[0][0]).toMatchObject({
+		// No system prompt: neither a developer message nor `instructions`.
+		const body = create.mock.calls[0][0]
+		expect(body).toMatchObject({
 			stream: true,
 			input: [{ role: "user", content: [{ type: "input_text", text: "Hello" }] }],
 		})
+		expect(body).not.toHaveProperty("instructions")
 	})
 
 	it.each([

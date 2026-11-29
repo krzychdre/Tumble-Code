@@ -11,6 +11,9 @@ export const openAiNativeModels = {
 	// `promptCacheRetention: "24h"` only on the models the prompt caching guide lists for extended
 	// retention (developers.openai.com/api/docs/guides/prompt-caching, checked 2026-11-29); it adds
 	// no write charge there. GPT-5.6 and later take `prompt_cache_options.ttl` instead.
+	// `systemPromptAsDeveloperMessage` on the models the same guide names: "models starting with
+	// GPT-6.2 append top-level `instructions` after `input` and bill those tokens at the uncached
+	// input rate, even on a cache hit".
 	"gpt-6.2-astra": {
 		maxTokens: 128_000,
 		contextWindow: 1_050_000,
@@ -36,6 +39,7 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		systemPromptAsDeveloperMessage: true,
 		description: "GPT-6.2 Astra: OpenAI's most capable model for the hardest projects, from start to finish",
 	},
 	"gpt-6.2-sol": {
@@ -63,6 +67,7 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		systemPromptAsDeveloperMessage: true,
 		description: "GPT-6.2 Sol: OpenAI's go-to model for everyday work, from coding to agents at scale",
 	},
 	"gpt-6-astra": {

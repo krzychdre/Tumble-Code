@@ -24,7 +24,9 @@ export const openAiCodexDefaultModelId: OpenAiCodexModelId = "gpt-6.2-sol"
  * reserve leaves little usable context and condensing fires almost immediately.
  *
  * Windows, reasoning levels and verbosity (support and default) follow the Codex model catalog
- * (openai/codex `codex-rs/models-manager/models.json`, checked 2026-11-29).
+ * (openai/codex `codex-rs/models-manager/models.json`, checked 2026-11-29). The system prompt goes
+ * in as a `developer` message for every model, as the Codex CLI sends its base instructions
+ * (openai/codex `build_responses_request` in `codex-rs/core/src/client.rs`, since #51156).
  */
 const SUBSCRIPTION_272K_WINDOW = { contextWindow: 272_000, maxTokens: 54_400 }
 const SUBSCRIPTION_500K_WINDOW = { contextWindow: 500_000, maxTokens: 100_000 }
@@ -43,6 +45,7 @@ const commonSubscriptionModelInfo = {
 	supportsTemperature: false,
 	supportsVerbosity: true,
 	defaultVerbosity: "low",
+	systemPromptAsDeveloperMessage: true,
 } satisfies Partial<ModelInfo>
 
 /** Models currently documented for Codex with ChatGPT sign-in. */

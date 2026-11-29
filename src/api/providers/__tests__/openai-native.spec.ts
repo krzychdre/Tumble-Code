@@ -247,6 +247,23 @@ describe("createMessage", () => {
 		])
 	})
 
+	// GPT-6.2 and later bill top-level `instructions` uncached (OpenAI prompt caching guide).
+	it.each([
+		[
+			"gpt-6.2-sol",
+			[{ role: "developer", content: [{ type: "input_text", text: "You are a coder." }] }],
+			undefined,
+		],
+		["gpt-6.1-sol", [], "You are a coder."],
+	])("places the system prompt of %s", async (apiModelId, developerMessages, instructions) => {
+		const { body } = await requestOf("createMessage", handlerFor({ apiModelId }))
+		expect(body.input).toEqual([
+			...developerMessages,
+			{ role: "user", content: [{ type: "input_text", text: "Hi" }] },
+		])
+		expect(body.instructions).toBe(instructions)
+	})
+
 	it("prices usage with the tier the server reports, else the requested one", async () => {
 		const usage = { input_tokens: 1000, output_tokens: 200 }
 		const tokens = { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0 }

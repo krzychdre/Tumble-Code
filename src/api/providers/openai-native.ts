@@ -171,8 +171,9 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 
 		const body = buildResponsesApiRequestBody({
 			modelId: model.id,
+			info: model.info,
 			input: formattedInput,
-			instructions: systemPrompt,
+			systemPrompt,
 			reasoningEffort,
 			reasoningSummary: !!this.options.enableResponsesReasoningSummary,
 			settings: {
