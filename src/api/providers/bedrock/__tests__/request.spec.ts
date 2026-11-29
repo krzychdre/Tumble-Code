@@ -8,6 +8,7 @@ vi.mock("../../../../utils/logging", () => ({
 }))
 
 import type { Anthropic } from "@anthropic-ai/sdk"
+import { BedrockRuntimeClient, ConverseStreamCommand } from "@aws-sdk/client-bedrock-runtime"
 import type { ModelInfo, ProviderSettings } from "@tumble-code/types"
 
 import {
@@ -320,6 +321,38 @@ describe("bedrock request builders", () => {
 				anthropic_version: "bedrock-2023-05-31",
 				toolConfig: { tools: [], toolChoice: { auto: {} } },
 			})
+		})
+
+		// The real SDK serializes only the members it models, so this pins what reaches the HTTP body.
+		it.each([
+			["STANDARD", "default"],
+			["FLEX", "flex"],
+			["PRIORITY", "priority"],
+		] as const)("sends the %s service tier as serviceTier.type %s over the wire", async (tier, type) => {
+			let body: unknown
+			const client = new BedrockRuntimeClient({
+				region: "us-east-1",
+				credentials: { accessKeyId: "a", secretAccessKey: "b" },
+				requestHandler: {
+					handle: async (request: { body: Uint8Array | string }) => {
+						body = JSON.parse(
+							typeof request.body === "string" ? request.body : new TextDecoder().decode(request.body),
+						)
+						throw new Error("captured")
+					},
+				},
+			})
+			const payload = buildConverseStreamPayload({
+				model: { id: "amazon.nova-pro-v1:0", info: { ...info, supportsReasoningBudget: false } },
+				baseModelId: "amazon.nova-pro-v1:0",
+				isAdaptiveThinkingModel: false,
+				settings: { awsBedrockServiceTier: tier, modelTemperature: 0.3 },
+				formatted: { system: [{ text: "sys" }], messages: [{ role: "user", content: [{ text: "hi" }] }] },
+				toolConfig: { tools: [], toolChoice: { auto: {} } },
+			})
+
+			await expect(client.send(new ConverseStreamCommand(payload))).rejects.toThrow("captured")
+			expect(body).toMatchObject({ serviceTier: { type } })
 		})
 
 		it("sends an effort level without thinking and without anthropic_version", () => {

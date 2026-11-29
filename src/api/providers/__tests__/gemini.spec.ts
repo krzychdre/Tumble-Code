@@ -51,6 +51,15 @@ describe("getModel", () => {
 		expect(info.includedTools!.filter((tool) => tool === "edit")).toEqual(["edit"])
 	})
 
+	// The Gemini API documents low, medium and high for 2.5 Flash; a stored `minimal` falls back.
+	it("sends the model's default level instead of a level the model does not take", () => {
+		const { reasoning } = handlerFor({
+			apiModelId: "gemini-2.5-flash",
+			reasoningEffort: "minimal",
+		}).handler.getModel()
+		expect(reasoning).toEqual({ thinkingLevel: "medium", includeThoughts: true })
+	})
+
 	it("reports the same model without building a handler", () => {
 		const options = { apiModelId: "gemini-4-hydrogen" }
 		const { id, info } = handlerFor(options).handler.getModel()
@@ -86,7 +95,10 @@ describe("calculateCost", () => {
 
 describe("createMessage", () => {
 	it("sends the system instruction, the default temperature, the base URL and the task signal", async () => {
-		const { handler, models } = handlerFor({ googleGeminiBaseUrl: "https://proxy.example.com" })
+		const { handler, models } = handlerFor({
+			apiModelId: "gemini-3.1-pro-preview",
+			googleGeminiBaseUrl: "https://proxy.example.com",
+		})
 		models.generateContentStream.mockResolvedValue((async function* () {})())
 		const signal = new AbortController().signal
 		for await (const _chunk of handler.createMessage("System", [{ role: "user", content: "Hi" }], {
@@ -96,7 +108,7 @@ describe("createMessage", () => {
 			// drain
 		}
 		expect(models.generateContentStream.mock.calls[0][0]).toMatchObject({
-			model: geminiDefaultModelId,
+			model: "gemini-3.1-pro-preview",
 			config: {
 				systemInstruction: "System",
 				temperature: 1,
@@ -104,6 +116,15 @@ describe("createMessage", () => {
 				abortSignal: signal,
 			},
 		})
+	})
+
+	it("sends no temperature to a Gemini 4 model, even a configured one", async () => {
+		const { handler, models } = handlerFor({ apiModelId: "gemini-4-neon", modelTemperature: 0.4 })
+		models.generateContentStream.mockResolvedValue((async function* () {})())
+		for await (const _chunk of handler.createMessage("System", [{ role: "user", content: "Hi" }])) {
+			// drain
+		}
+		expect(models.generateContentStream.mock.calls[0][0].config.temperature).toBeUndefined()
 	})
 
 	it("reads text from a chunk without candidates and prices the last usage", async () => {
@@ -149,7 +170,7 @@ describe("createMessage", () => {
 
 describe("completePrompt", () => {
 	it("sends the prompt with the model's temperature and returns the text with usage", async () => {
-		const { handler, models } = handlerFor({ modelTemperature: 0.4 })
+		const { handler, models } = handlerFor({ apiModelId: "gemini-3.1-pro-preview", modelTemperature: 0.4 })
 		models.generateContent.mockResolvedValue({
 			text: "Test response",
 			usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2 },
@@ -159,7 +180,7 @@ describe("completePrompt", () => {
 			usage: { inputTokens: 3, outputTokens: 2 },
 		})
 		expect(models.generateContent).toHaveBeenCalledWith({
-			model: geminiDefaultModelId,
+			model: "gemini-3.1-pro-preview",
 			contents: [{ role: "user", parts: [{ text: "Test prompt" }] }],
 			config: { httpOptions: undefined, temperature: 0.4 },
 		})

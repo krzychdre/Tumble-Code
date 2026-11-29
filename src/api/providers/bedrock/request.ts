@@ -7,6 +7,8 @@
 import type {
 	ContentBlock,
 	Message,
+	ServiceTier,
+	ServiceTierType,
 	SystemContentBlock,
 	Tool,
 	ToolChoice,
@@ -68,11 +70,17 @@ interface BedrockPayload {
 	toolConfig?: ToolConfiguration
 }
 
-// AWS Bedrock service tiers (STANDARD, FLEX, PRIORITY) are a top-level parameter, NOT inside
-// additionalModelRequestFields: https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html
+// The service tier is the top-level `serviceTier: { type }` of Converse, not part of
+// additionalModelRequestFields: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ServiceTier.html
 export type BedrockPayloadWithServiceTier = BedrockPayload & {
-	service_tier?: BedrockServiceTier
+	serviceTier?: ServiceTier
 }
+
+const SERVICE_TIER_TYPES = {
+	STANDARD: "default",
+	FLEX: "flex",
+	PRIORITY: "priority",
+} as const satisfies Record<BedrockServiceTier, ServiceTierType>
 
 /** The model as AwsBedrockHandler.getModel() resolves it. */
 export interface BedrockRequestModel {
@@ -373,7 +381,6 @@ export function buildConverseStreamPayload(options: {
 		// anthropic_version at top level when using thinking features
 		...(thinkingEnabled && { anthropic_version: "bedrock-2023-05-31" }),
 		toolConfig,
-		// service_tier is a top-level parameter (not inside additionalModelRequestFields)
-		...(serviceTier && { service_tier: serviceTier }),
+		...(serviceTier && { serviceTier: { type: SERVICE_TIER_TYPES[serviceTier] } }),
 	}
 }
