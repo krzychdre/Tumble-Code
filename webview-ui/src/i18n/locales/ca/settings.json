@@ -683,6 +683,10 @@
 					"description": "Desactivats per a aquest perfil: en mode compacte mai no inicia subtasques ni tasques en paral·lel. La configuració global de subagents continua aplicant-se a tots els altres perfils."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Eines estrictes",
+			"tooltip": "Envia les eines en mode estricte: el proveïdor obliga cada crida d'eina a seguir l'esquema i a omplir tots els paràmetres. Alguns models més febles o locals fallen amb aquest mode, així que deixa'l desactivat tret que el model el necessiti."
 		}
 	},
 	"experimental": {

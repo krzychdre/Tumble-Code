@@ -133,6 +133,14 @@ export interface CliModelSettings {
 	 */
 	hideMcp?: boolean
 	/**
+	 * Send the native tools with `strict: true` and the strict schema, so the
+	 * provider holds every tool call to the schema and every parameter is
+	 * filled in, as "Strict tools" in the VS Code profile settings. Some
+	 * weaker or local models fail with it. Works with every provider that
+	 * has a strict flag. Defaults to false.
+	 */
+	strictTools?: boolean
+	/**
 	 * How many requests the provider serves for this model at once (a local
 	 * server's parallel slots, a plan's concurrency limit), a whole number of 1
 	 * or more. Every request of the run to the model counts and one over the

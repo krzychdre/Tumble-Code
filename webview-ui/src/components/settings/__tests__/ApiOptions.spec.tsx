@@ -390,6 +390,20 @@ describe("ApiOptions", () => {
 		expect(setApiConfigurationField).toHaveBeenLastCalledWith("maxConcurrentRequests", undefined)
 	})
 
+	it.each([
+		["an unset flag", {}, false, true],
+		["strictTools: true", { strictTools: true }, true, false],
+	])("shows the strict tools checkbox for %s and writes its toggle", (_name, profile, checked, written) => {
+		const setApiConfigurationField = vi.fn()
+		renderApiOptions({ apiConfiguration: profile, setApiConfigurationField })
+
+		const checkbox = screen.getByRole("checkbox", { name: "settings:advanced.strictTools.label" })
+		expect((checkbox as HTMLInputElement).checked).toBe(checked)
+
+		fireEvent.click(checkbox)
+		expect(setApiConfigurationField).toHaveBeenLastCalledWith("strictTools", written)
+	})
+
 	it("hides all controls when fromWelcomeView is true", () => {
 		renderApiOptions({ fromWelcomeView: true })
 		expect(screen.queryByTestId("temperature-control")).not.toBeInTheDocument()

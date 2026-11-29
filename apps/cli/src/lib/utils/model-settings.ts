@@ -30,7 +30,8 @@
  * `modelSize` (with `hideMcp`) works with every provider as well: it picks the
  * system prompt and the tool set for the model, the same choice as "Model
  * size" in the VS Code profile settings, and becomes the extension's
- * slimToolset, slimHidesMcp and compactProfile.
+ * slimToolset, slimHidesMcp and compactProfile. `strictTools` too: it becomes
+ * the extension's strictTools, as "Strict tools" there.
  *
  * `maxConcurrentRequests` works with every provider too: how many requests
  * the provider serves for the model at once (a local server's parallel slots,
@@ -62,13 +63,14 @@ export const MODEL_SETTINGS_PROVIDER = "openai"
 export const MODEL_PRICE_KEYS = ["inputPrice", "outputPrice", "cacheReadsPrice", "cacheWritesPrice"] as const
 
 /** The on/off settings of a model, each true or false. */
-const MODEL_SWITCH_KEYS = ["preserveReasoning", "trimOldReasoning", "hideMcp", "supportsImages"] as const
+const MODEL_SWITCH_KEYS = ["preserveReasoning", "trimOldReasoning", "hideMcp", "strictTools", "supportsImages"] as const
 
 /** The keys every provider takes, so they never count as ignored. */
 const ANY_PROVIDER_KEYS: ReadonlySet<string> = new Set([
 	"reasoningEffort",
 	"modelSize",
 	"hideMcp",
+	"strictTools",
 	"maxConcurrentRequests",
 	"temperature",
 	"provider",
@@ -91,8 +93,9 @@ export function getConfiguredModelSettings(
 /**
  * The keys an entry sets that only the openai provider takes, for the warning
  * that names what is ignored with another provider. `reasoningEffort`,
- * `modelSize`, `hideMcp`, `maxConcurrentRequests`, `temperature`, the
- * connection fields and `modes` are not among them: every provider takes them.
+ * `modelSize`, `hideMcp`, `strictTools`, `maxConcurrentRequests`,
+ * `temperature`, the connection fields and `modes` are not among them: every
+ * provider takes them.
  */
 export function listSetModelSettings(entry: CliModelSettings | undefined): string[] {
 	return Object.entries(entry ?? {})

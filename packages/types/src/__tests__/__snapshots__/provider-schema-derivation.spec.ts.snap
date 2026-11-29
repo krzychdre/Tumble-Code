@@ -78,6 +78,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -164,6 +167,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -301,6 +307,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -378,6 +387,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -741,6 +753,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -831,6 +846,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -905,6 +923,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -1013,6 +1034,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -1098,6 +1122,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -1175,6 +1202,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -1270,6 +1300,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -1355,6 +1388,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -1438,6 +1474,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -1534,6 +1573,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -1628,6 +1670,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -1703,6 +1748,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -1782,6 +1830,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -1875,6 +1926,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -1952,6 +2006,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "type": "boolean",
         },
         "slimToolset": {
+          "type": "boolean",
+        },
+        "strictTools": {
           "type": "boolean",
         },
         "todoListEnabled": {
@@ -2048,6 +2105,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
         "slimToolset": {
           "type": "boolean",
         },
+        "strictTools": {
+          "type": "boolean",
+        },
         "todoListEnabled": {
           "type": "boolean",
         },
@@ -2091,6 +2151,7 @@ exports[`generated provider settings schemas > keeps the flat schema's keys in o
   "slimToolset",
   "slimHidesMcp",
   "compactProfile",
+  "strictTools",
   "enableReasoningEffort",
   "reasoningEffort",
   "modelMaxTokens",
@@ -2763,6 +2824,9 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
     "slimToolset": {
       "type": "boolean",
     },
+    "strictTools": {
+      "type": "boolean",
+    },
     "todoListEnabled": {
       "type": "boolean",
     },
@@ -2952,6 +3016,7 @@ exports[`generated provider settings schemas > keeps the global state keys in or
   "slimToolset",
   "slimHidesMcp",
   "compactProfile",
+  "strictTools",
   "enableReasoningEffort",
   "reasoningEffort",
   "modelMaxTokens",

@@ -202,36 +202,39 @@ describe("XAIHandler", () => {
 		})
 	})
 
-	it("should include tools in Responses API format", async () => {
-		const testTools = [
-			{
-				type: "function" as const,
-				function: {
-					name: "test_tool",
-					description: "A test tool",
-					parameters: { type: "object", properties: { arg1: { type: "string" } }, required: ["arg1"] },
-				},
+	const optionalArgTool = {
+		type: "function" as const,
+		function: {
+			name: "test_tool",
+			description: "A test tool",
+			parameters: {
+				type: "object",
+				properties: { arg1: { type: "string" }, arg2: { type: "string" } },
+				required: ["arg1"],
 			},
-		]
+		},
+	}
 
+	it.each([
+		["off by default", {}, false, optionalArgTool.function.parameters],
+		[
+			"on with strictTools",
+			{ strictTools: true },
+			true,
+			{ ...optionalArgTool.function.parameters, required: ["arg1", "arg2"], additionalProperties: false },
+		],
+	])("sends tools in Responses API format, strict %s", async (_name, options, strict, parameters) => {
 		mockResponsesCreate.mockResolvedValueOnce(mockStream([]))
 
-		const stream = handler.createMessage("test prompt", [], {
+		const stream = new XAIHandler(options).createMessage("test prompt", [], {
 			taskId: "test-task-id",
-			tools: testTools,
+			tools: [optionalArgTool],
 		})
 		await stream.next()
 
 		expect(mockResponsesCreate).toHaveBeenCalledWith(
 			expect.objectContaining({
-				tools: [
-					expect.objectContaining({
-						type: "function",
-						name: "test_tool",
-						description: "A test tool",
-						strict: true,
-					}),
-				],
+				tools: [{ type: "function", name: "test_tool", description: "A test tool", parameters, strict }],
 				tool_choice: "auto",
 				parallel_tool_calls: true,
 			}),

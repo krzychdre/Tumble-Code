@@ -17,8 +17,8 @@ import type OpenAI from "openai"
  *   with the full definitions;
  * - plain JSON schemas: `required` lists only what the parser requires, there
  *   are no nullable unions, and there is no `strict` flag. The OpenAI-compatible
- *   conversion keeps them as they are under compact (`convertToolsForOpenAI`),
- *   so an optional parameter stays optional for the model.
+ *   conversion keeps them as they are unless the profile turns on `strictTools`
+ *   (`convertToolsForOpenAI`), so an optional parameter stays optional for the model.
  *
  * Order matters for the local server's prompt cache: the tools every mode has
  * come first, then the edit tools, then the command tool. The ask array is then

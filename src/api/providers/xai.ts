@@ -15,7 +15,7 @@ import { BaseProvider } from "./base-provider"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { responsesApiCompletionUsage } from "./utils/completion-usage"
 import { handleProviderError } from "./utils/error-handler"
-import { isMcpTool } from "../../utils/mcp-name"
+import { isStrictTool } from "../transform/strict-json-schema"
 import { ResponsesApiCore, type ResponsesApiErrorTexts } from "./responses-api/core"
 import { wireCaptureFetch } from "./utils/wire-capture"
 
@@ -82,9 +82,10 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 	 * Chat Completions: { type: "function", function: { name, description, parameters } }
 	 * Responses API: { type: "function", name, description, parameters }
 	 *
-	 * Native tools get the Chat Completions strict schema (convertToolSchemaForOpenAI:
+	 * A tool for which `isStrictTool` holds (the profile's `strictTools` is on, not an
+	 * MCP tool) gets the Chat Completions strict schema (convertToolSchemaForOpenAI:
 	 * additionalProperties: false, every property required, `null` removed from union
-	 * types); MCP tools keep their server schema and are sent non-strict.
+	 * types) and `strict: true`; every other tool keeps its schema and is sent non-strict.
 	 */
 	private mapResponseTools(tools?: any[]): any[] | undefined {
 		if (!tools?.length) {
@@ -93,15 +94,15 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 		return tools
 			.filter((tool) => tool?.type === "function")
 			.map((tool) => {
-				const isMcp = isMcpTool(tool.function.name)
+				const strict = isStrictTool(this.options, tool.function.name)
 				return {
 					type: "function",
 					name: tool.function.name,
 					description: tool.function.description,
-					parameters: isMcp
-						? tool.function.parameters
-						: this.convertToolSchemaForOpenAI(tool.function.parameters),
-					strict: !isMcp,
+					parameters: strict
+						? this.convertToolSchemaForOpenAI(tool.function.parameters)
+						: tool.function.parameters,
+					strict,
 				}
 			})
 	}

@@ -40,6 +40,7 @@ import { ThinkingBudget } from "./ThinkingBudget"
 import { Verbosity } from "./Verbosity"
 import { TodoListSettingsControl } from "./TodoListSettingsControl"
 import { ModelSizeControl } from "./ModelSizeControl"
+import { StrictToolsControl } from "./StrictToolsControl"
 import { TemperatureControl } from "./TemperatureControl"
 import { RateLimitSecondsControl } from "./RateLimitSecondsControl"
 import { ConsecutiveMistakeLimitControl } from "./ConsecutiveMistakeLimitControl"
@@ -375,6 +376,10 @@ const ApiOptions = ({
 									slimToolset={apiConfiguration.slimToolset}
 									slimHidesMcp={apiConfiguration.slimHidesMcp}
 									compactProfile={apiConfiguration.compactProfile}
+									onChange={(field, value) => setApiConfigurationField(field, value)}
+								/>
+								<StrictToolsControl
+									strictTools={apiConfiguration.strictTools}
 									onChange={(field, value) => setApiConfigurationField(field, value)}
 								/>
 								{selectedModelInfo?.supportsTemperature !== false && (

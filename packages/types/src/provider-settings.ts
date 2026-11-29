@@ -140,6 +140,13 @@ const baseProviderSettingsSchema = z.object({
 	// Supersedes `slimToolset` when both are on. Plain optional boolean (never
 	// nullish), like the slim flags above.
 	compactProfile: z.boolean().optional(),
+	// Strict tools: send native function tools with `strict: true` and the
+	// strict schema (every property required, no extra properties). Only an
+	// explicit `true` turns it on (`isStrictTool()` in
+	// src/api/transform/strict-json-schema.ts): weaker and local models fill in
+	// parameters they should leave out under strict mode. Plain optional
+	// boolean, like the flags above.
+	strictTools: z.boolean().optional(),
 
 	// Model reasoning.
 	enableReasoningEffort: z.boolean().optional(),

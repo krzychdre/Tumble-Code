@@ -137,6 +137,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 			reasoningEffort: this.getReasoningEffort(model),
 			reasoningSummary: true,
 			metadata,
+			profile: this.options,
 		})
 
 		// Make the request with retry on auth failure

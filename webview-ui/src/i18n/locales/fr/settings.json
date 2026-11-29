@@ -683,6 +683,10 @@
 					"description": "Désactivés pour ce profil : en mode compact, il ne lance jamais de sous-tâches ni de tâches parallèles. Les paramètres globaux des sous-agents s'appliquent toujours à tous les autres profils."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Outils stricts",
+			"tooltip": "Envoie les outils en mode strict : le fournisseur oblige chaque appel d'outil à respecter le schéma et à renseigner tous les paramètres. Certains modèles plus faibles ou locaux échouent avec ce mode, laissez-le donc désactivé sauf si le modèle en a besoin."
 		}
 	},
 	"experimental": {

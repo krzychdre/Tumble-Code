@@ -683,6 +683,10 @@
 					"description": "Desactivados para este perfil: en modo compacto nunca inicia subtareas ni tareas en paralelo. La configuración global de subagentes sigue aplicándose a todos los demás perfiles."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Herramientas estrictas",
+			"tooltip": "Envía las herramientas en modo estricto: el proveedor obliga a que cada llamada a una herramienta siga el esquema y rellene todos los parámetros. Algunos modelos más débiles o locales fallan con él, así que déjalo desactivado salvo que el modelo lo necesite."
 		}
 	},
 	"experimental": {

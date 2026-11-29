@@ -70,6 +70,7 @@ and the mode entry; only the flags override them.
 | `reasoningEffort`       | all       | Thinking level: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `unspecified` (model default) or `disabled`; the model must accept it.             |
 | `modelSize`             | all       | `standard`, `slim` or `compact`: how much system prompt and how many tools the model gets ([Model size](../README.md#model-size)).                             |
 | `hideMcp`               | all       | With `slim`, `false` keeps the MCP tools (default `true`).                                                                                                     |
+| `strictTools`           | all       | `true` sends the tools in strict mode ([Strict tools](../README.md#strict-tools)); default `false`.                                                            |
 | `maxConcurrentRequests` | all       | Requests the server takes for this model at once; caps the subagents on it ([Concurrent requests per model](../README.md#concurrent-requests-per-model)).      |
 | `temperature`           | all       | Sampling temperature, 0 to 2 ([Temperature and headers per model](../README.md#temperature-and-headers-per-model)).                                            |
 | `headers`               | `openai`  | HTTP headers sent with every request to the model's server, e.g. a gateway's routing header.                                                                   |

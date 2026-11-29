@@ -33,7 +33,9 @@ describe("listSetModelSettings", () => {
 		expect(listSetModelSettings({ supportsImages: false })).toEqual(["supportsImages"])
 		expect(listSetModelSettings({ headers: { "X-Team": "qub-it" } })).toEqual(["headers"])
 		// Every provider takes these, so they are never reported as ignored.
-		expect(listSetModelSettings({ reasoningEffort: "high", modelSize: "compact", hideMcp: false })).toEqual([])
+		expect(
+			listSetModelSettings({ reasoningEffort: "high", modelSize: "compact", hideMcp: false, strictTools: true }),
+		).toEqual([])
 		expect(listSetModelSettings({ maxConcurrentRequests: 4, temperature: 0.6 })).toEqual([])
 		expect(listSetModelSettings({ provider: "zai", baseUrl: "x", apiKey: "k", apiKeyEnv: "K" })).toEqual([])
 		expect(listSetModelSettings({ modes: ["code"] })).toEqual([])
@@ -110,7 +112,7 @@ describe("findModelSettingsProblems", () => {
 		},
 	)
 
-	it.each(["preserveReasoning", "trimOldReasoning", "hideMcp", "supportsImages"])(
+	it.each(["preserveReasoning", "trimOldReasoning", "hideMcp", "strictTools", "supportsImages"])(
 		"accepts %s true or false and rejects anything else",
 		(key) => {
 			expect(findModelSettingsProblems({ m: { [key]: true }, n: { [key]: false } })).toEqual([])

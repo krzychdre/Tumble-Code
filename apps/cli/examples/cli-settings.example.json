@@ -46,6 +46,7 @@
 			"supportsImages": false,
 			"modelSize": "slim",
 			"hideMcp": false,
+			"strictTools": true,
 			"maxConcurrentRequests": 2
 		},
 		"Qwen3.8-4B": {

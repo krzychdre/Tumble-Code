@@ -192,6 +192,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 				...(promptCacheRetention ? { prompt_cache_retention: promptCacheRetention } : {}),
 			},
 			metadata,
+			profile: this.options,
 		})
 
 		// Include text.verbosity only when the model explicitly supports it

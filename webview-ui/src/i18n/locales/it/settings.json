@@ -683,6 +683,10 @@
 					"description": "Disattivati per questo profilo: in modalità compatta non avvia mai sottoattività né attività parallele. Le impostazioni globali dei subagenti continuano a valere per tutti gli altri profili."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Strumenti rigorosi",
+			"tooltip": "Invia gli strumenti in modalità rigorosa: il provider obbliga ogni chiamata a uno strumento a seguire lo schema e a compilare tutti i parametri. Alcuni modelli più deboli o locali falliscono con questa modalità, quindi lasciala disattivata a meno che il modello non ne abbia bisogno."
 		}
 	},
 	"experimental": {

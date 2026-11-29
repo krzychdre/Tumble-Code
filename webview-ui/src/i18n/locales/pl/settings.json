@@ -683,6 +683,10 @@
 					"description": "Wyłączeni dla tego profilu: w trybie kompaktowym nie uruchamia podzadań ani zadań równoległych. Globalne ustawienia subagentów nadal dotyczą wszystkich pozostałych profili."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Tryb ścisły narzędzi",
+			"tooltip": "Wysyła narzędzia w trybie ścisłym: dostawca wymusza, by każde wywołanie narzędzia trzymało się schematu i podawało wszystkie parametry. Niektóre słabsze lub lokalne modele sobie z tym nie radzą, więc zostaw to wyłączone, chyba że model tego wymaga."
 		}
 	},
 	"experimental": {

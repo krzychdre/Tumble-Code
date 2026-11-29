@@ -683,6 +683,10 @@
 					"description": "Uit voor dit profiel: in de compacte modus start het nooit subtaken of parallelle taken. De globale instellingen voor subagenten blijven gelden voor alle andere profielen."
 				}
 			}
+		},
+		"strictTools": {
+			"label": "Strikte tools",
+			"tooltip": "Verstuurt de tools in strikte modus: de provider dwingt elke toolaanroep het schema te volgen en elke parameter in te vullen. Sommige zwakkere of lokale modellen lopen daarop vast, dus laat dit uit tenzij het model het nodig heeft."
 		}
 	},
 	"experimental": {

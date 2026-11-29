@@ -13,7 +13,8 @@
 //       buildNativeToolsArrayWithRestrictions);
 //   (c) for code and ask mode, the tools array and the other request parameters
 //       as the OpenAI-compatible handler hands them to the SDK, after
-//       convertToolsForOpenAI.
+//       convertToolsForOpenAI with the profile's `strictTools` on (off sends the
+//       array of (b) with `strict: false`, see base-provider.spec).
 //
 // The snapshots were generated on the unmodified code. Later commits must pass
 // this file WITHOUT `-u`. A diff here means the compact work leaked into the
@@ -387,8 +388,9 @@ describe("compact profile off: golden bytes", () => {
 			)
 		})
 
+		// With `strictTools` on, the one setting that sends the strict conversion pinned here.
 		it.each(["code", "ask"])("(c) tools and parameters after OpenAI conversion, %s mode", async (mode) => {
-			const { tools, params } = await sendThroughOpenAiHandler(shape, mode)
+			const { tools, params } = await sendThroughOpenAiHandler({ ...shape, strictTools: true }, mode)
 
 			await expect(json(tools)).toMatchFileSnapshot(`${SNAPSHOT_DIR}/openai-tools.${snapshot}.${mode}.json.snap`)
 			// The same parameters for every mode and profile.

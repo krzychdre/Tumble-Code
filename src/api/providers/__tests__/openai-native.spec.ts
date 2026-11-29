@@ -187,6 +187,44 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 })
 
 describe("createMessage", () => {
+	const optionalArgTool = {
+		type: "function" as const,
+		function: {
+			name: "test_tool",
+			description: "A test tool",
+			parameters: {
+				type: "object",
+				properties: { arg1: { type: "string" }, arg2: { type: ["string", "null"] } },
+				required: ["arg1"],
+			},
+		},
+	}
+
+	// The Responses API wants additionalProperties: false either way; only strict forces every property required.
+	it.each([
+		["off by default", {}, false, ["arg1"]],
+		["on with strictTools", { strictTools: true }, true, ["arg1", "arg2"]],
+	])("sends tools strict %s", async (_name, options, strict, required) => {
+		mocks.create.mockResolvedValueOnce(sdkStream([]))
+		await drain(
+			handlerFor(options).createMessage("You are a coder.", [{ role: "user", content: "Hi" }], {
+				taskId: "task-1",
+				tools: [optionalArgTool],
+			}),
+		)
+
+		const [body] = mocks.create.mock.calls.at(-1)!
+		expect(body.tools).toEqual([
+			{
+				type: "function",
+				name: "test_tool",
+				description: "A test tool",
+				parameters: { ...optionalArgTool.function.parameters, required, additionalProperties: false },
+				strict,
+			},
+		])
+	})
+
 	it("prices usage with the tier the server reports, else the requested one", async () => {
 		const usage = { input_tokens: 1000, output_tokens: 200 }
 		const tokens = { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0 }

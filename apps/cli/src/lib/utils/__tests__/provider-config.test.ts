@@ -333,6 +333,7 @@ describe("toProviderSettings", () => {
 			slimToolset: false,
 			slimHidesMcp: true,
 			compactProfile: false,
+			strictTools: false,
 		})
 	})
 
@@ -512,6 +513,14 @@ describe("toProviderSettings", () => {
 		expect(
 			toProviderSettings({ ...connection, modelSettings: { modelSize: "slim", hideMcp: false } }),
 		).toMatchObject({ slimToolset: true, slimHidesMcp: false })
+	})
+
+	it("sends strict tools only for a model whose entry turns them on, with any provider", () => {
+		const anthropic = { provider: "anthropic" as const, model: "claude-x" }
+		expect(toProviderSettings({ ...anthropic, modelSettings: { strictTools: true } }).strictTools).toBe(true)
+		// Written as false otherwise, so an earlier run's value does not stay in the extension state.
+		expect(toProviderSettings({ ...anthropic, modelSettings: { strictTools: false } }).strictTools).toBe(false)
+		expect(toProviderSettings({ ...anthropic, modelSettings: undefined }).strictTools).toBe(false)
 	})
 
 	it("clears a model size an earlier run left in the extension state", () => {

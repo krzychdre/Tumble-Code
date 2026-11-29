@@ -202,19 +202,9 @@ describe("MoonshotHandler on the wire (API-4)", () => {
 
 			const body = calls[0].body
 			expect(body.tools).toHaveLength(1)
-			expect(body.tools[0]).toMatchObject({
+			expect(body.tools[0]).toEqual({
 				type: "function",
-				function: {
-					name: "read_file",
-					description: "Read a file",
-					// The shared strict-schema conversion (additionalProperties: false) applies.
-					parameters: {
-						type: "object",
-						properties: { path: { type: "string" } },
-						required: ["path"],
-						additionalProperties: false,
-					},
-				},
+				function: { ...readFileTool.function, strict: false },
 			})
 			expect(body.tool_choice).toEqual({ type: "function", function: { name: "read_file" } })
 		})

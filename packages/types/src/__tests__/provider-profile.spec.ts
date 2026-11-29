@@ -164,6 +164,7 @@ describe("vertex JSON credentials survive a profile save", () => {
 			"slimToolset",
 			"slimHidesMcp",
 			"compactProfile",
+			"strictTools",
 			"reasoningEffort",
 			"modelMaxTokens",
 			"modelMaxThinkingTokens",
