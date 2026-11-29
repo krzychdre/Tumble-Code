@@ -11,12 +11,12 @@ Touched (planned): `src/core/memory/autoDream.ts`, a new `src/core/memory/dreamC
 The dream runs, finishes without an error and changes almost nothing. Measured on 2026-11-29 on the real shared
 memory directories (`~/.claude/projects/<slug>/memory`):
 
-| Store | Notes | Pairs the current finder asks about (Jaccard >= 0.35) | Most similar pair |
-| --- | --- | --- | --- |
-| private-things | 154 | 0 | 0.26 |
-| lids-uniform-api | 111 | 0 | 0.26 |
-| lab-overview-cloud | 43 | 0 | 0.17 |
-| Roo-Code | 220 | 1 | 0.48 |
+| Store              | Notes | Pairs the current finder asks about (Jaccard >= 0.35) | Most similar pair |
+| ------------------ | ----- | ----------------------------------------------------- | ----------------- |
+| private-things     | 154   | 0                                                     | 0.26              |
+| lids-uniform-api   | 111   | 0                                                     | 0.26              |
+| lab-overview-cloud | 43    | 0                                                     | 0.17              |
+| Roo-Code           | 220   | 1                                                     | 0.48              |
 
 The same stores hold real duplicates and real contradictions that the finder never shows to the model:
 
@@ -103,12 +103,15 @@ TF-IDF cosine over name + description + body, pure code:
 
 Measured with this exact formula on 2026-11-29:
 
-| Store | Pairs >= 0.30 | Pairs >= 0.40 | Top pairs |
-| --- | --- | --- | --- |
-| Roo-Code | 15 | 5 | changesets reset + unified release 0.41; cli vscode mirror + settings driven 0.34 |
-| private-things | 31 | 11 | asr_server + asr_server_trial_log 0.62 |
-| lids-uniform-api | 21 | 5 | also noise: `user_notonlytv_sdr_dongle` + `user_ryczalt_income` 0.45 |
-| lab-overview-cloud | 2 | 0 | |
+| Store              | Pairs >= 0.30 | Pairs >= 0.40 | Top pairs                                                                         |
+| ------------------ | ------------- | ------------- | --------------------------------------------------------------------------------- |
+| Roo-Code           | 15            | 5             | changesets reset + unified release 0.41; cli vscode mirror + settings driven 0.34 |
+| private-things     | 31            | 11            | asr_server + asr_server_trial_log 0.62                                            |
+| lids-uniform-api   | 21            | 5             | also noise: `user_notonlytv_sdr_dongle` + `user_ryczalt_income` 0.45              |
+| lab-overview-cloud | 2             | 0             |                                                                                   |
+
+The implementation also splits the file name into words and strips trailing punctuation from tokens; on copies of
+the same stores it finds 13 (Roo-Code, 200 notes scanned), 11, 9 and 1 pairs at 0.30, so 0.30 stays.
 
 Both known contradictions and the known complementary pair surface; noise surfaces too, so the judge stays the
 filter and KEEP stays the default.

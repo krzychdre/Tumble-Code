@@ -27,7 +27,8 @@
  *    clauses ("VSIX rebuild owed") that git or a newer memory shows finished:
  *    one-word DONE/STILL answers, at most `MAX_CLAIM_QUERIES` per dream;
  * 3. the code picks at most {@link MAX_DREAM_QUERIES} pairs of memories that
- *    look like the same topic (same type, overlapping name + description words);
+ *    look like the same topic (same type, similar whole text, see
+ *    dreamCandidates.ts) and not answered before;
  * 4. for each pair ONE small completion answers KEEP, DROP 1/2 or MERGE with
  *    the merged text; a merge that loses too much text is refused;
  * 5. the code repairs the MEMORY.md index (dead links out, unindexed files in).
@@ -35,19 +36,27 @@
  * file the drift check, the claim check or a merge edits is copied there first.
  */
 
-import fs from "fs/promises"
-
 import { listClaudeSessions, samePath } from "@tumble-code/agent-interchange"
 
 import { logger } from "../../utils/logging"
 import { getAutoMemPath, isAutoMemoryEnabled, sharesMemoryWithClaudeCode } from "./paths"
 import { readLastConsolidatedAt, tryAcquireConsolidationLock, rollbackConsolidationLock } from "./consolidationLock"
 import { drainInFlight } from "./extractMemories"
-import { type MemoryHeader, scanMemoryFiles } from "./memoryScan"
+import { scanMemoryFiles } from "./memoryScan"
 import { archiveMemory, copyToArchive, rewriteMemoryBody, setIndexHook, syncMemoryIndex } from "./memoryFiles"
 import { type SideQuery } from "./relevance"
 import { verifyTimeBoundClaims } from "./claimCheck"
 import { checkSnapshotDrift } from "./snapshotDrift"
+import {
+	type DreamNote,
+	type PairVerdict,
+	findDreamCandidates,
+	isAnswered,
+	loadDreamNotes,
+	readPairState,
+	rememberPair,
+	writePairState,
+} from "./dreamCandidates"
 import { type ClaimEvidenceLookup, createGitClaimEvidenceLookup } from "./claimEvidence"
 
 /** Scan throttle: don't re-check the session gate more often than this. */
@@ -114,72 +123,10 @@ export function _inFlightDreamsCount(): number {
 }
 
 /** Upper bound on model calls per dream. */
-export const MAX_DREAM_QUERIES = 3
-/** Word-overlap (Jaccard) at or above which two memories are a merge candidate. */
-export const MERGE_CANDIDATE_SIMILARITY = 0.35
+const MAX_DREAM_QUERIES = 5
 /** A merge must keep at least this share of the longer original's text. */
 const MIN_MERGED_SHARE = 0.6
 const MAX_BODY_CHARS_IN_PROMPT = 3000
-
-// Filler plus the status vocabulary project memories share ("MERGED to main
-// via squash", "branch pushed"): on a real 77-memory store these words alone
-// paired unrelated topics.
-const STOPWORDS = new Set(
-	(
-		"the and for with that this from into not are was but its use user feedback project reference " +
-		"when what how why all one new now has have via per any can never always " +
-		"merged main branch branches pushed stack stacked squash live deployed copy after before still see " +
-		"fixed open done local"
-	).split(" "),
-)
-
-/** Topic words of a memory: name + description, minus filler, status words and anything with a digit (dates, PR and branch numbers). */
-function topicWords(memory: MemoryHeader): Set<string> {
-	const text = `${memory.filename.replace(/\.md$/, "")} ${memory.description ?? ""}`.toLowerCase()
-	return new Set(text.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !STOPWORDS.has(w) && !/\d/.test(w)))
-}
-
-function jaccard(a: Set<string>, b: Set<string>): number {
-	if (a.size === 0 || b.size === 0) return 0
-	let shared = 0
-	for (const w of a) if (b.has(w)) shared++
-	return shared / (a.size + b.size - shared)
-}
-
-/**
- * Pairs of memories that probably cover one topic, most similar first, each
- * memory in at most one pair. Pure code, no model call.
- */
-export function findMergeCandidates(
-	memories: ReadonlyArray<MemoryHeader>,
-	limit: number = MAX_DREAM_QUERIES,
-): Array<[MemoryHeader, MemoryHeader]> {
-	const words = memories.map(topicWords)
-	const scored: Array<{ i: number; j: number; score: number }> = []
-	for (let i = 0; i < memories.length; i++) {
-		for (let j = i + 1; j < memories.length; j++) {
-			const ti = memories[i].type
-			const tj = memories[j].type
-			if (ti && tj && ti !== tj) continue
-			const score = jaccard(words[i], words[j])
-			if (score >= MERGE_CANDIDATE_SIMILARITY) scored.push({ i, j, score })
-		}
-	}
-	scored.sort((a, b) => b.score - a.score)
-	const used = new Set<number>()
-	const pairs: Array<[MemoryHeader, MemoryHeader]> = []
-	for (const { i, j } of scored) {
-		if (pairs.length >= limit) break
-		if (used.has(i) || used.has(j)) continue
-		used.add(i)
-		used.add(j)
-		// Older first: a merge keeps the older file, whose name other notes link to.
-		const [a, b] =
-			memories[i].mtimeMs <= memories[j].mtimeMs ? [memories[i], memories[j]] : [memories[j], memories[i]]
-		pairs.push([a, b])
-	}
-	return pairs
-}
 
 export const DREAM_SYSTEM_PROMPT = [
 	"You tidy a memory store. You get two memory files that may cover the same topic.",
@@ -228,43 +175,43 @@ export function parseDreamVerdict(answer: string): DreamVerdict {
 	return { kind: "keep" }
 }
 
+type PairOutcome = "drop" | "merge" | PairVerdict
+
 async function decidePair(
 	memoryDir: string,
-	pair: [MemoryHeader, MemoryHeader],
+	pair: [DreamNote, DreamNote],
 	query: SideQuery,
 	signal: AbortSignal,
-): Promise<string[]> {
-	const [a, b] = pair
-	const [bodyA, bodyB] = await Promise.all(
-		pair.map(async (m) => stripFrontmatter(await fs.readFile(m.filePath, "utf-8"))),
-	)
+): Promise<{ outcome: PairOutcome; changed: string[] }> {
+	const [a, b] = pair.map((n) => n.header)
+	const [bodyA, bodyB] = pair.map((n) => stripFrontmatter(n.content))
 	// A body cut for the prompt cannot be merged without losing its tail.
 	const truncated = bodyA.length > MAX_BODY_CHARS_IN_PROMPT || bodyB.length > MAX_BODY_CHARS_IN_PROMPT
-	const show = (n: number, m: MemoryHeader, body: string) =>
+	const show = (n: number, note: DreamNote, body: string) =>
 		[
-			`File ${n}: ${m.filename} (last changed ${new Date(m.mtimeMs).toISOString().slice(0, 10)})`,
-			`Summary: ${m.description ?? ""}`,
+			`File ${n}: ${note.header.filename} (dated ${note.day})`,
+			`Summary: ${note.header.description ?? ""}`,
 			body.slice(0, MAX_BODY_CHARS_IN_PROMPT),
 		].join("\n")
-	const answer = await query(DREAM_SYSTEM_PROMPT, `${show(1, a, bodyA)}\n\n${show(2, b, bodyB)}`, signal)
+	const answer = await query(DREAM_SYSTEM_PROMPT, `${show(1, pair[0], bodyA)}\n\n${show(2, pair[1], bodyB)}`, signal)
 	const verdict = parseDreamVerdict(answer)
 	if (verdict.kind === "drop") {
 		const dropped = verdict.which === 1 ? a : b
 		await archiveMemory(memoryDir, dropped)
-		return [dropped.filePath]
+		return { outcome: "drop", changed: [dropped.filePath] }
 	}
 	if (verdict.kind === "merge") {
 		if (truncated || verdict.body.length < MIN_MERGED_SHARE * Math.max(bodyA.length, bodyB.length)) {
 			logger.info(`[memory] autoDream refused a lossy merge of ${a.filename} and ${b.filename}`)
-			return []
+			return { outcome: "refused", changed: [] }
 		}
 		await copyToArchive(memoryDir, a.filePath)
 		await rewriteMemoryBody(a, verdict.body, verdict.description)
 		await setIndexHook(memoryDir, a.filename, verdict.description)
 		await archiveMemory(memoryDir, b)
-		return [a.filePath, b.filePath]
+		return { outcome: "merge", changed: [a.filePath, b.filePath] }
 	}
-	return []
+	return { outcome: "keep", changed: [] }
 }
 
 /**
@@ -291,11 +238,20 @@ export async function consolidateMemories(
 			signal,
 		})),
 	)
-	for (const pair of findMergeCandidates(await scanMemoryFiles(memoryDir, signal))) {
+	const today = new Date().toISOString().slice(0, 10)
+	const answers = await readPairState(memoryDir)
+	const answersRead = JSON.stringify(answers)
+	const notes = await loadDreamNotes(await scanMemoryFiles(memoryDir, signal))
+	const pairs = findDreamCandidates(notes, (older, newer) => isAnswered(answers, older, newer, today))
+	for (const pair of pairs.slice(0, MAX_DREAM_QUERIES)) {
 		if (signal.aborted) throw new Error("aborted")
-		changed.push(...(await decidePair(memoryDir, pair, query, signal)))
+		const { outcome, changed: edited } = await decidePair(memoryDir, pair, query, signal)
+		changed.push(...edited)
+		if (outcome === "keep" || outcome === "refused") rememberPair(answers, ...pair, outcome, today)
 	}
-	await syncMemoryIndex(memoryDir, await scanMemoryFiles(memoryDir, signal))
+	const memories = await scanMemoryFiles(memoryDir, signal)
+	await writePairState(memoryDir, answers, await loadDreamNotes(memories), answersRead)
+	await syncMemoryIndex(memoryDir, memories)
 	return [...new Set(changed)]
 }
 

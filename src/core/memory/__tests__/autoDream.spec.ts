@@ -12,17 +12,12 @@ import {
 import { CLAIM_CHECK_SYSTEM_PROMPT } from "../claimCheck"
 import { getAutoMemPath, initMemoryPaths, resetMemoryPaths } from "../paths"
 import * as lock from "../consolidationLock"
+import { PAIR_STATE_FILE } from "../dreamCandidates"
+import { ONE_PAIR_STORE, writeNotes } from "./dreamFixtures"
 
 /** Two memories the candidate finder pairs up, so a dream asks the model once. */
-async function seedSimilarPair(memDir: string) {
-	await fs.writeFile(
-		path.join(memDir, "feedback_pnpm_only.md"),
-		"---\ndescription: Use pnpm, never npm, in this repo\ntype: feedback\n---\n\nUse pnpm.\n",
-	)
-	await fs.writeFile(
-		path.join(memDir, "feedback_pnpm_not_npm.md"),
-		"---\ndescription: Use pnpm not npm in this repo\ntype: feedback\n---\n\nnpm breaks the lockfile.\n",
-	)
+function seedSimilarPair(memDir: string) {
+	return writeNotes(memDir, ONE_PAIR_STORE)
 }
 
 /** `count` Tumble task-history entries in `workspace`, last active at `ts`. */
@@ -314,7 +309,7 @@ describe("autoDream double-fire guard (MEM-3)", () => {
 	it("releases the guard so a later call runs again after the first dream settles", async () => {
 		const now = Date.now()
 		vi.setSystemTime(now)
-		await setup(now - 48 * 3_600_000)
+		const memDir = await setup(now - 48 * 3_600_000)
 		resetAutoDreamState()
 
 		const acquireSpy = vi.spyOn(lock, "tryAcquireConsolidationLock").mockResolvedValue(0)
@@ -338,8 +333,9 @@ describe("autoDream double-fire guard (MEM-3)", () => {
 		expect(runner).toHaveBeenCalledTimes(1)
 
 		// Reset scan throttle so the second call can pass the gates.
-		// (lastSessionScanAt was set by the first call.)
+		// (lastSessionScanAt was set by the first call.) Forget the KEEP so the pair is asked again.
 		resetAutoDreamState()
+		await fs.rm(path.join(memDir, PAIR_STATE_FILE))
 
 		// Second dream — should run now that the guard released.
 		await executeAutoDream(ctx)
