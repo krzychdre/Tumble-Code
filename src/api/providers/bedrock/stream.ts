@@ -43,9 +43,11 @@ interface ContentBlockDeltaEvent {
 		text?: string
 		thinking?: string
 		type?: string
-		// AWS SDK structure for reasoning content deltas
+		// AWS SDK structure for reasoning content deltas: a union of text, signature and redactedContent
 		reasoningContent?: {
 			text?: string
+			signature?: string
+			redactedContent?: Uint8Array
 		}
 		// Tool use input delta
 		toolUse?: {
@@ -76,6 +78,9 @@ export interface StreamEvent {
 	}
 	contentBlockStart?: ContentBlockStartEvent
 	contentBlockDelta?: ContentBlockDeltaEvent
+	contentBlockStop?: {
+		contentBlockIndex?: number
+	}
 	metadata?: {
 		usage?: {
 			inputTokens: number
@@ -222,7 +227,49 @@ export function chunksFromContentBlockDelta(cbDelta: ContentBlockDeltaEvent): Ap
 	return []
 }
 
+/**
+ * Collects Claude's signed reasoning from the Converse stream: the text and the signature of a
+ * reasoning block arrive as separate deltas, the block is complete at its contentBlockStop. A
+ * redactedContent delta is a whole redacted block; its bytes are kept base64-encoded, the form
+ * the Converse JSON carries them in. Reasoning without a signature (models other than Claude)
+ * yields no block.
+ */
+class BedrockThinkingBlocks {
+	private readonly open = new Map<number, { text: string; signature?: string }>()
+
+	onDelta(delta: ContentBlockDeltaEvent): ApiStreamChunk[] {
+		const reasoning = delta.delta?.reasoningContent
+		if (!reasoning) {
+			return []
+		}
+		if (reasoning.redactedContent) {
+			const data = Buffer.from(reasoning.redactedContent).toString("base64")
+			return [{ type: "thinking_block", block: { type: "redacted_thinking", data } }]
+		}
+		const index = delta.contentBlockIndex ?? 0
+		const block = this.open.get(index) ?? { text: "" }
+		block.text += reasoning.text ?? ""
+		block.signature = reasoning.signature ?? block.signature
+		this.open.set(index, block)
+		return []
+	}
+
+	onStop(index: number): ApiStreamChunk[] {
+		const block = this.open.get(index)
+		this.open.delete(index)
+		return block?.signature
+			? [
+					{
+						type: "thinking_block",
+						block: { type: "thinking", thinking: block.text, signature: block.signature },
+					},
+				]
+			: []
+	}
+}
+
 export async function* processBedrockStream(stream: AsyncIterable<unknown>, hooks: BedrockStreamHooks): ApiStream {
+	const thinkingBlocks = new BedrockThinkingBlocks()
 	for await (const chunk of stream) {
 		const parsed = parseBedrockStreamEvent(chunk)
 		if (!parsed) {
@@ -266,6 +313,12 @@ export async function* processBedrockStream(stream: AsyncIterable<unknown>, hook
 
 		if (streamEvent.contentBlockDelta) {
 			yield* chunksFromContentBlockDelta(streamEvent.contentBlockDelta)
+			yield* thinkingBlocks.onDelta(streamEvent.contentBlockDelta)
+			continue
+		}
+
+		if (streamEvent.contentBlockStop) {
+			yield* thinkingBlocks.onStop(streamEvent.contentBlockStop.contentBlockIndex ?? 0)
 			continue
 		}
 

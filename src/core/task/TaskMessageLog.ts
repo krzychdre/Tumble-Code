@@ -19,9 +19,6 @@ import {
 	type ProviderSettings,
 	type TokenUsage,
 	type ToolUsage,
-	getModelId,
-	getApiProtocol,
-	isRetiredProvider,
 } from "@tumble-code/types"
 
 import { CloudService } from "@tumble-code/cloud"
@@ -53,7 +50,6 @@ import type { TaskHistoryLineage } from "./Task"
 
 import {
 	type MessageContent,
-	buildThinkingBlock,
 	buildReasoningBlock,
 	buildEncryptedReasoningBlock,
 	buildThoughtSignatureBlock,
@@ -62,6 +58,7 @@ import {
 	convertOrphanedToolResultsToText,
 } from "./TaskMessageLog.helpers"
 import { logger } from "../../utils/logging"
+import { type ResponseThinking, placeThinkingBlocks } from "./thinkingHistory"
 
 export interface TaskMessageLogAccess
 	extends
@@ -147,10 +144,10 @@ export class TaskMessageLog {
 		return readApiMessages({ taskId: this.access.taskId, globalStoragePath: this.access.globalStoragePath })
 	}
 
-	async addToApiConversationHistory(message: ConversationMessage, reasoning?: string) {
+	async addToApiConversationHistory(message: ConversationMessage, reasoning?: string, thinking?: ResponseThinking) {
 		const messageWithTs: ApiMessage =
 			message.role === "assistant"
-				? this.processAssistantMessage(message, reasoning)
+				? this.processAssistantMessage(message, reasoning, thinking)
 				: this.processUserMessage(message)
 
 		this.access.apiConversationHistory.push(messageWithTs)
@@ -161,7 +158,11 @@ export class TaskMessageLog {
 	 * Build the assistant message with reasoning/thinking/encrypted blocks
 	 * and thought signature blocks inserted into the content array.
 	 */
-	private processAssistantMessage(message: Anthropic.AssistantMessageParam, reasoning?: string): ApiMessage {
+	private processAssistantMessage(
+		message: Anthropic.AssistantMessageParam,
+		reasoning?: string,
+		thinking?: ResponseThinking,
+	): ApiMessage {
 		// Capture the encrypted_content / thought signatures from the provider
 		// (e.g., OpenAI Responses API, Google GenAI) if present.
 		const handler = this.access.api as ApiHandler & {
@@ -178,17 +179,6 @@ export class TaskMessageLog {
 		const reasoningSummary = handler.getSummary?.()
 		const reasoningDetails = handler.getReasoningDetails?.()
 
-		// Only Anthropic's API expects/validates the special `thinking` content block signature.
-		// Other providers use different signature semantics and require round-tripping
-		// the signature in their own format.
-		const modelId = getModelId(this.access.apiConfiguration)
-		const apiProvider = this.access.apiConfiguration.apiProvider
-		const apiProtocol = getApiProtocol(
-			apiProvider && !isRetiredProvider(apiProvider) ? apiProvider : undefined,
-			modelId,
-		)
-		const isAnthropicProtocol = apiProtocol === "anthropic"
-
 		// Start from the original assistant message. `content` is widened to
 		// MessageContent while the reasoning blocks are inserted: stored
 		// reasoning/thought-signature blocks are not in Anthropic's
@@ -204,18 +194,16 @@ export class TaskMessageLog {
 			messageWithTs.reasoning_details = reasoningDetails
 		}
 
-		// Store reasoning: Anthropic thinking (with signature), plain text (most providers),
-		// or encrypted (OpenAI Native). Skip if reasoning_details already contains the reasoning
-		// (to avoid duplication).
+		// Store reasoning: Claude's signed thinking blocks (when the model's are kept, see
+		// thinkingHistory.ts), plain text (most providers), or encrypted (OpenAI Native).
+		// Skip if reasoning_details already contains the reasoning (to avoid duplication).
 		let content: MessageContent = messageWithTs.content
 
-		if (isAnthropicProtocol && reasoning && thoughtSignature && !reasoningDetails) {
-			// Anthropic provider with extended thinking: Store as proper `thinking` block.
-			// This format passes through anthropic-filter.ts and is properly round-tripped
-			// for interleaved thinking with tool use (required by Anthropic API).
-			content = insertBlockBeforeContent(buildThinkingBlock(reasoning, thoughtSignature), content)
+		if (thinking) {
+			// The assembler, the only caller with thinking blocks, builds an array.
+			content = placeThinkingBlocks(message.content as Anthropic.Messages.ContentBlockParam[], thinking.blocks)
+			messageWithTs.thinkingPrefix = thinking.prefix
 		} else if (reasoning && !reasoningDetails) {
-			// Other providers (non-Anthropic): Store as generic reasoning block.
 			content = insertBlockBeforeContent(buildReasoningBlock(reasoning, reasoningSummary ?? []), content)
 		} else if (reasoningData?.encrypted_content) {
 			// OpenAI Native encrypted reasoning
@@ -225,10 +213,9 @@ export class TaskMessageLog {
 			)
 		}
 
-		// For non-Anthropic providers (e.g., Gemini 3), persist the thought signature as its own
-		// content block so converters can attach it back to the correct provider-specific fields.
-		// Note: For Anthropic extended thinking, the signature is already included in the thinking block above.
-		if (thoughtSignature && !isAnthropicProtocol) {
+		// Gemini 3 (the only handler with getThoughtSignature): persist the thought signature as
+		// its own content block so its converter can attach it back to the provider's field.
+		if (thoughtSignature) {
 			content = insertBlockAfterContent(buildThoughtSignatureBlock(thoughtSignature), content)
 		}
 

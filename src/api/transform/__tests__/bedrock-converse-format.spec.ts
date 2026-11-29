@@ -94,6 +94,20 @@ describe("convertToBedrockConverseMessages", () => {
 		).toEqual([{ reasoningContent: { reasoningText: { text: "Check the file first." } } }, { text: "Reading it." }])
 	})
 
+	it("passes Claude's thinking blocks back unchanged, redacted bytes decoded from base64", () => {
+		expect(
+			convertBlocks("assistant", [
+				{ type: "thinking", thinking: "Plan it.", signature: "sig" },
+				{ type: "redacted_thinking", data: Buffer.from([1, 2, 250]).toString("base64") },
+				{ type: "text", text: "Reading it." },
+			]),
+		).toEqual([
+			{ reasoningContent: { reasoningText: { text: "Plan it.", signature: "sig" } } },
+			{ reasoningContent: { redactedContent: Buffer.from([1, 2, 250]) } },
+			{ text: "Reading it." },
+		])
+	})
+
 	it("maps video from S3 or from inline source, and marks unknown blocks", () => {
 		const source = { type: "base64", data: "AAAA" }
 		expect(

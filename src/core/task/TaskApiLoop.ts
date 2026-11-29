@@ -129,6 +129,7 @@ export interface TaskApiLoopAccess
 	isInitialized: boolean
 	isPaused: boolean
 	currentRequestAbortController?: AbortController
+	requestThinkingPrefix?: string
 	didFinishAbortingStream: boolean
 	isStreaming: boolean
 	isWaitingForFirstChunk: boolean
@@ -1636,8 +1637,6 @@ export class TaskApiLoop {
 			})
 		}
 
-		const cleanConversationHistory = this.apiRequestBuilder.buildRequestMessages()
-
 		// Check auto-approval limits
 		const approvalResult = await this.access.autoApprovalHandler.checkAutoApprovalLimits(
 			state,
@@ -1661,6 +1660,14 @@ export class TaskApiLoop {
 		this.lastRequestToolsMode = mode
 		this.lastRequestToolNames =
 			allowedFunctionNames ?? allTools.flatMap((tool) => ("function" in tool ? [tool.function.name] : []))
+
+		// Built after the tools: Claude's stored thinking blocks are bound to the system prompt
+		// and the tools as well as to the earlier messages (thinkingHistory.ts).
+		const { messages: cleanConversationHistory, thinkingPrefix } = this.apiRequestBuilder.buildRequestMessages({
+			systemPrompt,
+			tools: allTools,
+		})
+		this.access.requestThinkingPrefix = thinkingPrefix
 
 		// One abort controller per request. Stop (TaskLifecycle.cancelCurrentRequest) aborts it;
 		// its signal goes to the provider in the metadata, so the abort closes the HTTP request

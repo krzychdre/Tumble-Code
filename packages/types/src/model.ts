@@ -98,6 +98,11 @@ export const modelInfoSchema = z.object({
 		.optional(),
 	requiredReasoningEffort: z.boolean().optional(),
 	preserveReasoning: z.boolean().optional(),
+	// Claude models only. "signed": the model returns thinking and redacted_thinking blocks
+	// with signatures, which a tool-use turn must pass back unchanged. "preserved": the same,
+	// and the API also checks each block against the system prompt, the tools and every
+	// earlier message (preserved thinking), so an edited history can fail with a 400.
+	thinkingBlocks: z.enum(["signed", "preserved"]).optional(),
 	supportedParameters: z.array(modelParametersSchema).optional(),
 	inputPrice: z.number().optional(),
 	outputPrice: z.number().optional(),

@@ -41,6 +41,7 @@ import { getEffectiveApiHistory, getMessagesSinceLastSummary } from "../condense
 import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
 import { mergeConsecutiveApiMessages } from "./mergeConsecutiveApiMessages"
 import { resolveParallelToolCalls } from "./parallelToolCalls"
+import { type RequestPrefix, thinkingHistoryFor } from "./thinkingHistory"
 import { type TaskContextManager, MAX_CONTEXT_WINDOW_RETRIES } from "./TaskContextManager"
 import { getModelMaxOutputTokens } from "@tumble-code/core/browser"
 import { type ClineProvider } from "../webview/ClineProvider"
@@ -306,18 +307,25 @@ export class ApiRequestBuilder {
 
 	/**
 	 * The conversation this request sends: the effective history since the last summary,
-	 * consecutive user messages merged, images removed for a model that takes none, then
-	 * cleaned by {@link buildCleanConversationHistory}.
+	 * consecutive user messages merged, images removed for a model that takes none, cleaned
+	 * by {@link buildCleanConversationHistory}, then with the stored thinking blocks this
+	 * model gets (thinkingHistory.ts). `thinkingPrefix` is what the response's thinking
+	 * blocks are stored with; undefined when the model's are not kept.
 	 */
-	buildRequestMessages(): ReturnType<ApiRequestBuilder["buildCleanConversationHistory"]> {
+	buildRequestMessages(prefix: RequestPrefix): {
+		messages: ReturnType<ApiRequestBuilder["buildCleanConversationHistory"]>
+		thinkingPrefix?: string
+	} {
 		const effectiveHistory = getEffectiveApiHistory(this.access.apiConversationHistory)
 		const messagesSinceLastSummary = getMessagesSinceLastSummary(effectiveHistory)
 		const mergedForApi = mergeConsecutiveApiMessages(messagesSinceLastSummary, { roles: ["user"] })
 		const messagesWithoutImages = maybeRemoveImageBlocks(mergedForApi, this.access.api)
-		return this.buildCleanConversationHistory(
+		const { info } = this.access.api.getModel()
+		const cleanMessages = this.buildCleanConversationHistory(
 			messagesWithoutImages as ApiMessage[],
-			this.access.api.getModel().info.preserveReasoning === true,
+			info.preserveReasoning === true,
 		)
+		return thinkingHistoryFor(info).prepare(cleanMessages, prefix)
 	}
 
 	/** The metadata the provider handler gets with the request. */
@@ -380,7 +388,7 @@ export class ApiRequestBuilder {
 		messages: ApiMessage[],
 		preserveReasoning: boolean = false,
 	): Array<
-		| Anthropic.Messages.MessageParam
+		| (Anthropic.Messages.MessageParam & Pick<ApiMessage, "thinkingPrefix">)
 		| { type: "reasoning"; encrypted_content: string; id?: string; summary?: unknown[] }
 	> {
 		type ReasoningItemForRequest = {
@@ -390,7 +398,9 @@ export class ApiRequestBuilder {
 			summary?: unknown[]
 		}
 
-		const cleanConversationHistory: (Anthropic.Messages.MessageParam | ReasoningItemForRequest)[] = []
+		const cleanConversationHistory: (
+			(Anthropic.Messages.MessageParam & Pick<ApiMessage, "thinkingPrefix">) | ReasoningItemForRequest
+		)[] = []
 
 		// Non-destructive microcompaction (send-time): clear the content of old
 		// tool results and trim the reasoning of old turns, as selected by the
@@ -526,11 +536,13 @@ export class ApiRequestBuilder {
 				}
 			}
 
-			// Default path for regular messages
+			// Default path for regular messages. The fingerprint of stored thinking blocks
+			// travels along for buildRequestMessages, which removes it.
 			if (msg.role) {
 				cleanConversationHistory.push({
 					role: msg.role,
 					content: msg.content as Anthropic.Messages.ContentBlockParam[] | string,
+					...(msg.thinkingPrefix ? { thinkingPrefix: msg.thinkingPrefix } : {}),
 				})
 			}
 		}

@@ -477,10 +477,20 @@ describe("tool blocks as text", () => {
 		expect(toolResultToText({ type: "tool_result", tool_use_id: "t", ...fields })).toBe(expected)
 	})
 
-	it("transformMessagesForCondensing turns tool blocks into text blocks without touching the input", () => {
+	it("transformMessagesForCondensing turns tool blocks into text blocks, leaves thinking out, input untouched", () => {
 		const messages: ApiMessage[] = [
 			{ role: "user", content: "Hello", ts: 1 },
-			{ role: "assistant", content: [text("Let me look"), toolUse("t1")], ts: 2 },
+			{
+				role: "assistant",
+				// Claude's signed thinking belongs to the task's own conversation, not to the summary request.
+				content: [
+					{ type: "thinking", thinking: "Plan", signature: "sig" },
+					{ type: "redacted_thinking", data: "opaque" },
+					text("Let me look"),
+					toolUse("t1"),
+				],
+				ts: 2,
+			},
 			{ role: "user", content: [toolResult("t1", "file contents")], ts: 3 },
 		]
 		const snapshot = structuredClone(messages)

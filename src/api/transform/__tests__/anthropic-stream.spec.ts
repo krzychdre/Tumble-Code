@@ -48,10 +48,21 @@ describe("processAnthropicStream", () => {
 							},
 						},
 					},
-					{ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "a" } },
+					{
+						type: "content_block_start",
+						index: 0,
+						content_block: { type: "thinking", thinking: "a", signature: "" },
+					},
 					{ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "b" } },
+					{ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig-0" } },
 					{ type: "content_block_stop", index: 0 },
-					{ type: "content_block_start", index: 1, content_block: { type: "thinking", thinking: "c" } },
+					{
+						type: "content_block_start",
+						index: 1,
+						content_block: { type: "thinking", thinking: "c", signature: "" },
+					},
+					{ type: "content_block_delta", index: 1, delta: { type: "signature_delta", signature: "sig-1" } },
+					{ type: "content_block_stop", index: 1 },
 					{ type: "content_block_start", index: 2, content_block: { type: "text", text: "x" } },
 					{ type: "content_block_delta", index: 2, delta: { type: "text_delta", text: "y" } },
 					{
@@ -77,8 +88,10 @@ describe("processAnthropicStream", () => {
 			{ type: "usage", inputTokens: 1000, outputTokens: 1, cacheWriteTokens: 200, cacheReadTokens: 300 },
 			{ type: "reasoning", text: "a" },
 			{ type: "reasoning", text: "b" },
+			{ type: "thinking_block", block: { type: "thinking", thinking: "ab", signature: "sig-0" } },
 			{ type: "reasoning", text: "\n" },
 			{ type: "reasoning", text: "c" },
+			{ type: "thinking_block", block: { type: "thinking", thinking: "c", signature: "sig-1" } },
 			{ type: "text", text: "\n" },
 			{ type: "text", text: "x" },
 			{ type: "text", text: "y" },
@@ -132,19 +145,19 @@ describe("processAnthropicStream", () => {
 		])
 	})
 
-	it("ignores signature deltas, redacted thinking and unknown events", async () => {
+	it("passes a redacted thinking block on whole and ignores unknown events", async () => {
 		const chunks = await collect(
 			processAnthropicStream(
 				events([
 					{ type: "content_block_start", index: 0, content_block: { type: "redacted_thinking", data: "x" } },
-					{ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "s" } },
+					{ type: "content_block_stop", index: 0 },
 					{ type: "ping" },
 				]),
 				MODEL_INFO,
 			),
 		)
 
-		expect(chunks).toEqual([])
+		expect(chunks).toEqual([{ type: "thinking_block", block: { type: "redacted_thinking", data: "x" } }])
 	})
 })
 

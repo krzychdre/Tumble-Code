@@ -10,6 +10,7 @@ import { sanitizeToolUseId } from "../../utils/tool-id"
 import { type AssistantMessageContent } from "../assistant-message"
 import { type TaskAskSay } from "./TaskAskSay"
 import { type TaskMessageLog } from "./TaskMessageLog"
+import { type ResponseThinking } from "./thinkingHistory"
 import { logger } from "../../utils/logging"
 import { TaskClineMessagesAccess, TaskIdAccess } from "./access-groups"
 
@@ -32,6 +33,8 @@ export interface AssistantMessageDraft {
 	text: string
 	reasoning: string
 	groundingSources: GroundingSource[]
+	/** Claude's signed thinking blocks, when this model's are kept (thinkingHistory.ts). */
+	thinking?: ResponseThinking
 }
 
 /**
@@ -49,7 +52,12 @@ export class AssistantMessageAssembler {
 	 * and new_task isolation.
 	 */
 	async assembleAndSave(draft: AssistantMessageDraft): Promise<void> {
-		const { text: assistantText, reasoning: reasoningMessage, groundingSources: pendingGroundingSources } = draft
+		const {
+			text: assistantText,
+			reasoning: reasoningMessage,
+			groundingSources: pendingGroundingSources,
+			thinking,
+		} = draft
 
 		// Check if we have any content to process (text or tool uses)
 		const hasTextContent = assistantText.length > 0
@@ -190,6 +198,7 @@ export class AssistantMessageAssembler {
 			await this.access.history.addToApiConversationHistory(
 				{ role: "assistant", content: assistantContent },
 				reasoningMessage || undefined,
+				thinking,
 			)
 			this.access.assistantMessageSavedToHistory = true
 

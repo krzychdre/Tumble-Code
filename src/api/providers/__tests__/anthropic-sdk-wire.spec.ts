@@ -72,6 +72,8 @@ const TOKEN_CHUNKS: ApiStreamChunk[] = [
 	{ type: "reasoning", text: "" },
 	{ type: "reasoning", text: "Let me " },
 	{ type: "reasoning", text: "think." },
+	{ type: "thinking_block", block: { type: "thinking", thinking: "Let me think.", signature: "sig-abc" } },
+	{ type: "thinking_block", block: { type: "redacted_thinking", data: "opaque" } },
 	{ type: "text", text: "\n" },
 	{ type: "text", text: "" },
 	{ type: "text", text: "Reading the file." },

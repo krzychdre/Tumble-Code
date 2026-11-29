@@ -124,6 +124,48 @@ describe("bedrock stream processing", () => {
 		])
 	})
 
+	it("yields Claude's signed reasoning as whole thinking blocks, in stream order", async () => {
+		const redacted = new Uint8Array([1, 2, 250])
+		const chunks = await collect(
+			processBedrockStream(
+				from([
+					{ contentBlockDelta: { contentBlockIndex: 0, delta: { reasoningContent: { text: "Plan " } } } },
+					{ contentBlockDelta: { contentBlockIndex: 0, delta: { reasoningContent: { text: "it." } } } },
+					{ contentBlockDelta: { contentBlockIndex: 0, delta: { reasoningContent: { signature: "sig" } } } },
+					{ contentBlockStop: { contentBlockIndex: 0 } },
+					{
+						contentBlockDelta: {
+							contentBlockIndex: 1,
+							delta: { reasoningContent: { redactedContent: redacted } },
+						},
+					},
+					{ contentBlockStop: { contentBlockIndex: 1 } },
+					// Reasoning without a signature (a model other than Claude) yields no block.
+					{ contentBlockDelta: { contentBlockIndex: 2, delta: { reasoningContent: { text: "plain" } } } },
+					{ contentBlockStop: { contentBlockIndex: 2 } },
+					{
+						contentBlockStart: {
+							contentBlockIndex: 3,
+							start: { toolUse: { toolUseId: "t1", name: "read" } },
+						},
+					},
+				]),
+				{ onInvokedModelId: vi.fn() },
+			),
+		)
+		expect(chunks).toEqual([
+			{ type: "reasoning", text: "Plan " },
+			{ type: "reasoning", text: "it." },
+			{ type: "thinking_block", block: { type: "thinking", thinking: "Plan it.", signature: "sig" } },
+			{
+				type: "thinking_block",
+				block: { type: "redacted_thinking", data: Buffer.from(redacted).toString("base64") },
+			},
+			{ type: "reasoning", text: "plain" },
+			{ type: "tool_call_partial", index: 3, id: "t1", name: "read", arguments: undefined },
+		])
+	})
+
 	it("keeps going when the invoked-model hook throws", async () => {
 		const chunks = await collect(
 			processBedrockStream(
