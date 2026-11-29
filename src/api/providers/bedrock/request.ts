@@ -257,6 +257,16 @@ export function buildThinkingFields(options: {
 	return fields
 }
 
+/** The additionalModelRequestFields entry, plus the top-level anthropic_version that thinking needs. */
+export function additionalFieldsPayload(
+	fields: BedrockAdditionalModelFields | undefined,
+): Pick<BedrockPayload, "additionalModelRequestFields" | "anthropic_version"> {
+	return {
+		...(fields && { additionalModelRequestFields: fields }),
+		...(fields?.thinking && { anthropic_version: "bedrock-2023-05-31" }),
+	}
+}
+
 /** anthropic_beta values for the model (base id, without cross-region prefix). */
 export function buildAnthropicBetas(baseModelId: string): string[] {
 	const betas: string[] = []
@@ -346,8 +356,7 @@ export function buildConverseStreamPayload(options: {
 }): BedrockPayloadWithServiceTier {
 	const { model, baseModelId, isAdaptiveThinkingModel, settings, formatted, thinking, toolConfig } = options
 
-	let additionalModelRequestFields = buildThinkingFields({ model, settings, thinking, isAdaptiveThinkingModel })
-	const thinkingEnabled = additionalModelRequestFields?.thinking !== undefined
+	const thinkingFields = buildThinkingFields({ model, settings, thinking, isAdaptiveThinkingModel })
 
 	const inferenceConfig = buildInferenceConfig(
 		model,
@@ -365,21 +374,15 @@ export function buildConverseStreamPayload(options: {
 	}
 
 	const anthropicBetas = buildAnthropicBetas(baseModelId)
-	if (anthropicBetas.length > 0) {
-		if (!additionalModelRequestFields) {
-			additionalModelRequestFields = {} as BedrockAdditionalModelFields
-		}
-		additionalModelRequestFields.anthropic_beta = anthropicBetas
-	}
 
 	return {
 		modelId: model.id,
 		messages: formatted.messages,
 		system: formatted.system,
 		inferenceConfig,
-		...(additionalModelRequestFields && { additionalModelRequestFields }),
-		// anthropic_version at top level when using thinking features
-		...(thinkingEnabled && { anthropic_version: "bedrock-2023-05-31" }),
+		...additionalFieldsPayload(
+			anthropicBetas.length > 0 ? { ...thinkingFields, anthropic_beta: anthropicBetas } : thinkingFields,
+		),
 		toolConfig,
 		...(serviceTier && { serviceTier: { type: SERVICE_TIER_TYPES[serviceTier] } }),
 	}

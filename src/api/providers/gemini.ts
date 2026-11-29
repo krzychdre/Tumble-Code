@@ -215,24 +215,16 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const { id: model, info, reasoning: thinkingConfig, maxTokens } = this.getModel()
+		const { id: model, info } = this.getModel()
+		const generationConfig = this.generationConfig()
 		// Reset per-request metadata that we persist into apiConversationHistory.
 		this.lastThoughtSignature = undefined
 		this.lastResponseId = undefined
 
-		// For hybrid/budget reasoning models (e.g. Gemini 2.5 Pro), respect user-configured
-		// modelMaxTokens so the ThinkingBudget slider can control the cap. For effort-only or
-		// standard models (like gemini-3.1-pro-preview), ignore any stale modelMaxTokens and
-		// default to the model's computed maxTokens from getModelMaxOutputTokens.
-		const isHybridReasoningModel = info.supportsReasoningBudget || info.requiredReasoningBudget
-		const maxOutputTokens = isHybridReasoningModel
-			? (this.options.modelMaxTokens ?? maxTokens ?? undefined)
-			: (maxTokens ?? undefined)
-
 		// Gemini 3 validates thought signatures for tool/function calling steps.
 		// We must round-trip the signature when tools are in use, even if the user chose
 		// a minimal thinking level (or thinkingConfig is otherwise absent).
-		const includeThoughtSignatures = Boolean(thinkingConfig) || Boolean(metadata?.tools?.length)
+		const includeThoughtSignatures = Boolean(generationConfig.thinkingConfig) || Boolean(metadata?.tools?.length)
 
 		// The message list can include provider-specific meta entries such as
 		// `{ type: "reasoning", ... }` that are intended only for providers like
@@ -288,24 +280,9 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			},
 		]
 
-		// Determine temperature respecting model capabilities and defaults:
-		// - If supportsTemperature is explicitly false, ignore user overrides
-		//   and pin to the model's defaultTemperature (or omit if undefined).
-		// - Otherwise, allow the user setting to override, falling back to model default,
-		//   then to 1 for Gemini provider default.
-		const supportsTemperature = info.supportsTemperature !== false
-		const temperatureConfig: number | undefined = supportsTemperature
-			? (this.options.modelTemperature ?? info.defaultTemperature ?? 1)
-			: info.defaultTemperature
-
 		const config: GenerateContentConfig = {
 			systemInstruction,
-			httpOptions: this.options.googleGeminiBaseUrl ? { baseUrl: this.options.googleGeminiBaseUrl } : undefined,
-			// The lowercase thinking level goes on the wire as before; the SDK's
-			// enum type is the only difference (see GeminiReasoningParams).
-			thinkingConfig: thinkingConfig as GenerateContentConfig["thinkingConfig"],
-			maxOutputTokens,
-			temperature: temperatureConfig,
+			...generationConfig,
 			...(tools.length > 0 ? { tools } : {}),
 		}
 
@@ -502,6 +479,39 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		return { ...finishGeminiModel({ id, info }), ...params }
 	}
 
+	/** The profile's sampling and thinking settings, the same for the streaming and the one-shot request. */
+	private generationConfig(): GenerateContentConfig {
+		const { info, reasoning, maxTokens } = this.getModel()
+
+		// For hybrid/budget reasoning models (e.g. Gemini 2.5 Pro), respect user-configured
+		// modelMaxTokens so the ThinkingBudget slider can control the cap. For effort-only or
+		// standard models (like gemini-3.1-pro-preview), ignore any stale modelMaxTokens and
+		// default to the model's computed maxTokens from getModelMaxOutputTokens.
+		const isHybridReasoningModel = info.supportsReasoningBudget || info.requiredReasoningBudget
+		const maxOutputTokens = isHybridReasoningModel
+			? (this.options.modelMaxTokens ?? maxTokens ?? undefined)
+			: (maxTokens ?? undefined)
+
+		// Determine temperature respecting model capabilities and defaults:
+		// - If supportsTemperature is explicitly false, ignore user overrides
+		//   and pin to the model's defaultTemperature (or omit if undefined).
+		// - Otherwise, allow the user setting to override, falling back to model default,
+		//   then to 1 for Gemini provider default.
+		const supportsTemperature = info.supportsTemperature !== false
+		const temperature: number | undefined = supportsTemperature
+			? (this.options.modelTemperature ?? info.defaultTemperature ?? 1)
+			: info.defaultTemperature
+
+		return {
+			httpOptions: this.options.googleGeminiBaseUrl ? { baseUrl: this.options.googleGeminiBaseUrl } : undefined,
+			// The lowercase thinking level goes on the wire as before; the SDK's
+			// enum type is the only difference (see GeminiReasoningParams).
+			thinkingConfig: reasoning as GenerateContentConfig["thinkingConfig"],
+			maxOutputTokens,
+			temperature,
+		}
+	}
+
 	private extractGroundingSources(groundingMetadata?: GroundingMetadata): GroundingSource[] {
 		const chunks = groundingMetadata?.groundingChunks
 
@@ -541,29 +551,18 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const { id: model, info } = this.getModel()
+		const { id: model } = this.getModel()
 
 		try {
-			const supportsTemperature = info.supportsTemperature !== false
-			const temperatureConfig: number | undefined = supportsTemperature
-				? (this.options.modelTemperature ?? info.defaultTemperature ?? 1)
-				: info.defaultTemperature
-
-			const promptConfig: GenerateContentConfig = {
-				httpOptions: this.options.googleGeminiBaseUrl
-					? { baseUrl: this.options.googleGeminiBaseUrl }
-					: undefined,
-				temperature: temperatureConfig,
-			}
-
 			const request = {
 				model,
 				contents: [{ role: "user", parts: [{ text: prompt }] }],
-				config: promptConfig,
+				config: this.generationConfig(),
 			}
 
 			const result = await this.client.models.generateContent(request)
 
+			// The SDK leaves thought parts out of `text`.
 			let text = result.text ?? ""
 
 			const candidate = result.candidates?.[0]

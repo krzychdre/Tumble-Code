@@ -54,18 +54,10 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 	): ApiStream {
 		let stream: AnthropicStream<Anthropic.Messages.RawMessageStreamEvent>
 		const cacheControl: CacheControlEphemeral = { type: "ephemeral" }
-		const { id: modelId, maxTokens, info, reasoningBudget } = this.getModel()
+		const model = this.getModel()
+		const { id: modelId, info } = model
 		const betas = ["fine-grained-tool-streaming-2025-05-14"]
-		const thinking = getAnthropicProviderReasoning({
-			model: info,
-			reasoningBudget,
-			reasoningEffort: undefined,
-			settings: this.options,
-		})
-		// The chosen effort level, sent apart from the thinking toggle. Omitted when unset or not
-		// offered by this model, so the API runs the model's default.
-		const effort = getAnthropicEffort({ model: info, settings: this.options })
-		const outputConfig = effort ? { output_config: { effort } } : {}
+		const modelParams = this.modelParams(model)
 
 		// Filter out non-Anthropic blocks (reasoning, thoughtSignature, etc.) before sending to the API
 		const sanitizedMessages = filterNonAnthropicBlocks(messages)
@@ -81,10 +73,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		if (info.supportsPromptCache) {
 			try {
 				const requestParams = {
-					model: modelId,
-					max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
-					thinking,
-					...outputConfig,
+					...modelParams,
 					// Setting cache breakpoint for system prompt so new tasks can reuse it.
 					system: [{ text: systemPrompt, type: "text", cache_control: cacheControl }],
 					// Cache breakpoints on the last two user messages: the latest
@@ -116,10 +105,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		} else {
 			try {
 				const requestParams = {
-					model: modelId,
-					max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
-					thinking,
-					...outputConfig,
+					...modelParams,
 					system: [{ text: systemPrompt, type: "text" }],
 					messages: sanitizedMessages,
 					stream: true,
@@ -159,30 +145,45 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		return { id, info, ...params }
 	}
 
+	/** The model, output limit, thinking and effort from the profile, the same for both request paths. */
+	private modelParams({ id, maxTokens, info, reasoningBudget }: ReturnType<AnthropicHandler["getModel"]>) {
+		const thinking = getAnthropicProviderReasoning({
+			model: info,
+			reasoningBudget,
+			reasoningEffort: undefined,
+			settings: this.options,
+		})
+		// The chosen effort level, sent apart from the thinking toggle. Omitted when unset or not
+		// offered by this model, so the API runs the model's default.
+		const effort = getAnthropicEffort({ model: info, settings: this.options })
+		return {
+			model: id,
+			max_tokens: maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
+			thinking,
+			...(effort ? { output_config: { effort } } : {}),
+		}
+	}
+
 	async completePrompt(prompt: string): Promise<string> {
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const { id: model, info } = this.getModel()
-		const effort = getAnthropicEffort({ model: info, settings: this.options })
+		const modelParams = this.modelParams(this.getModel())
 
 		let message
 		try {
 			message = await this.client.messages.create({
-				model,
-				max_tokens: ANTHROPIC_DEFAULT_MAX_TOKENS,
-				thinking: undefined,
-				...(effort ? { output_config: { effort } } : {}),
+				...modelParams,
 				messages: [{ role: "user", content: prompt }],
 				stream: false,
-			})
+			} as Anthropic.Messages.MessageCreateParamsNonStreaming)
 		} catch (error) {
 			TelemetryService.instance.captureException(
 				new ApiProviderError(
 					error instanceof Error ? error.message : String(error),
 					this.providerName,
-					model,
+					modelParams.model,
 					"completePrompt",
 				),
 			)

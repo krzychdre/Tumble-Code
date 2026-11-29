@@ -97,21 +97,33 @@ export class DeepSeekHandler extends OpenAiHandler {
 		return { id, info, ...params }
 	}
 
-	override async *createMessage(
-		systemPrompt: string,
-		messages: Anthropic.Messages.MessageParam[],
-		metadata?: ApiHandlerCreateMessageMetadata,
-	): ApiStream {
+	/** `thinking` and DeepSeek's `reasoning_effort` scale, for both request paths. */
+	private thinkingParams(): Pick<DeepSeekChatCompletionParams, "thinking" | "reasoning_effort"> {
 		const modelId = this.options.apiModelId ?? deepSeekDefaultModelId
-		const { info: modelInfo, temperature, reasoningEffort } = this.getModel()
-
 		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
 		const thinking = supportsDeepSeekThinkingToggle(modelId)
 			? ({ type: isThinkingModel ? "enabled" : "disabled" } as const)
 			: isThinkingModel
 				? ({ type: "enabled" } as const)
 				: undefined
-		const deepSeekReasoningEffort = isThinkingModel ? normalizeDeepSeekReasoningEffort(reasoningEffort) : undefined
+		const effort = isThinkingModel ? normalizeDeepSeekReasoningEffort(this.getModel().reasoningEffort) : undefined
+		return { ...(thinking && { thinking }), ...(effort && { reasoning_effort: effort }) }
+	}
+
+	protected override addOneShotReasoning(
+		requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+	): void {
+		Object.assign(requestOptions, this.thinkingParams())
+	}
+
+	override async *createMessage(
+		systemPrompt: string,
+		messages: Anthropic.Messages.MessageParam[],
+		metadata?: ApiHandlerCreateMessageMetadata,
+	): ApiStream {
+		const modelId = this.options.apiModelId ?? deepSeekDefaultModelId
+		const { info: modelInfo, temperature } = this.getModel()
+		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
 
 		// Convert messages to R1 format (merges consecutive same-role messages)
 		// This is required for DeepSeek which does not support successive messages with the same role
@@ -129,8 +141,7 @@ export class DeepSeekHandler extends OpenAiHandler {
 			messages: convertedMessages,
 			stream: true as const,
 			stream_options: { include_usage: true },
-			...(thinking && { thinking }),
-			...(deepSeekReasoningEffort && { reasoning_effort: deepSeekReasoningEffort }),
+			...this.thinkingParams(),
 			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 			tool_choice: metadata?.tool_choice,
 			parallel_tool_calls: metadata?.parallelToolCalls ?? true,

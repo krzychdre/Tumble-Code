@@ -242,14 +242,30 @@ describe("XAIHandler", () => {
 		)
 	})
 
-	it("completePrompt should return text from Responses API", async () => {
-		const expectedResponse = "This is a test response"
-		mockResponsesCreate.mockResolvedValueOnce({
-			output_text: expectedResponse,
-		})
+	// The same reasoning field as createMessage.
+	it.each([
+		[
+			"with the selected effort",
+			{ apiModelId: "grok-4.7", reasoningEffort: "xhigh" as const },
+			{ effort: "xhigh" },
+		],
+		[
+			"without reasoning for a model without effort",
+			{ apiModelId: "grok-3", reasoningEffort: "high" as const },
+			undefined,
+		],
+	])("completePrompt sends the prompt %s and returns the text", async (_label, options, reasoning) => {
+		mockResponsesCreate.mockResolvedValueOnce({ output_text: "This is a test response" })
 
-		const result = await handler.completePrompt("test prompt")
-		expect(result).toBe(expectedResponse)
+		const result = await new XAIHandler(options).completePrompt("test prompt")
+
+		expect(result).toBe("This is a test response")
+		expect(mockResponsesCreate).toHaveBeenCalledWith({
+			model: options.apiModelId,
+			input: [{ role: "user", content: [{ type: "input_text", text: "test prompt" }] }],
+			store: false,
+			...(reasoning ? { reasoning } : {}),
+		})
 	})
 
 	it("should handle errors in completePrompt", async () => {

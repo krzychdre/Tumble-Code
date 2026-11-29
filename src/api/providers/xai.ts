@@ -77,6 +77,11 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 		return { id, info, ...params }
 	}
 
+	// getModelParams returns the Chat Completions field; the Responses API takes reasoning.effort.
+	private reasoningField({ reasoning }: ReturnType<XAIHandler["getModel"]>) {
+		return reasoning ? { reasoning: { effort: reasoning.reasoning_effort } } : {}
+	}
+
 	/**
 	 * Convert tools from OpenAI Chat Completions format to Responses API format.
 	 * Chat Completions: { type: "function", function: { name, description, parameters } }
@@ -127,6 +132,7 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			stream: true,
 			store: false, // Don't store responses server-side for privacy
 			include: ["reasoning.encrypted_content"],
+			...this.reasoningField(model),
 		}
 
 		if (model.maxTokens) {
@@ -142,11 +148,6 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			// Chat Completions' tool_choice shape, sent as is: requestBody is an untyped record.
 			requestBody.tool_choice = metadata?.tool_choice ?? "auto"
 			requestBody.parallel_tool_calls = metadata?.parallelToolCalls ?? true
-		}
-
-		// getModelParams returns the Chat Completions field; the Responses API takes reasoning.effort.
-		if (model.reasoning) {
-			requestBody.reasoning = { effort: model.reasoning.reasoning_effort }
 		}
 
 		let stream: AsyncIterable<any>
@@ -183,6 +184,7 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 				model: model.id,
 				input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
 				store: false,
+				...this.reasoningField(model),
 			})
 
 			// output_text is a convenience field on the Responses API response

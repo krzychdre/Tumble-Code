@@ -343,21 +343,41 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 		}
 	})
 
-	it("sends the same non-streaming request for completePrompt and keeps only the text parts", async () => {
-		const handler = new MistralHandler({ mistralApiKey: "test-key", apiModelId: "codestral-latest" })
+	// max_tokens, temperature and reasoning_effort match the streaming request's.
+	it.each([
+		[
+			"codestral without effort levels",
+			{ apiModelId: "codestral-latest" },
+			"https://codestral.mistral.ai/v1/chat/completions",
+			{ max_tokens: 25_600, temperature: 1 },
+		],
+		[
+			"Large 4 with the user's effort",
+			{ apiModelId: "mistral-large-latest", reasoningEffort: "low" as const },
+			"https://api.mistral.ai/v1/chat/completions",
+			{ max_tokens: 200_000, temperature: 1, reasoning_effort: "low" },
+		],
+	])(
+		"sends the same non-streaming request for completePrompt (%s) and keeps only the text parts",
+		async (_label, settings, url, sent) => {
+			const handler = new MistralHandler({ mistralApiKey: "test-key", ...settings })
 
-		const result = await handler.completePromptWithUsage("Summarize")
+			const result = await handler.completePromptWithUsage("Summarize")
 
-		expect(result).toEqual({ text: "Summary.", usage: { inputTokens: 150, outputTokens: 5, cacheReadTokens: 128 } })
-		expect(requests[0].url).toBe("https://codestral.mistral.ai/v1/chat/completions")
-		expect(requests[0].headers.accept).toBe("application/json")
-		expect(requests[0].body).toEqual({
-			model: "codestral-latest",
-			messages: [{ role: "user", content: "Summarize" }],
-			temperature: 1,
-			stream: false,
-		})
-	})
+			expect(result).toEqual({
+				text: "Summary.",
+				usage: { inputTokens: 150, outputTokens: 5, cacheReadTokens: 128 },
+			})
+			expect(requests[0].url).toBe(url)
+			expect(requests[0].headers.accept).toBe("application/json")
+			expect(requests[0].body).toEqual({
+				model: settings.apiModelId,
+				messages: [{ role: "user", content: "Summarize" }],
+				...sent,
+				stream: false,
+			})
+		},
+	)
 
 	it("surfaces an HTTP 429 with its status and does not retry (error contract)", async () => {
 		respondWith = 429

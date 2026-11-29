@@ -330,6 +330,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 
 			// Add max_tokens if needed
 			this.addMaxTokensIfNeeded(requestOptions, modelInfo)
+			this.addOneShotReasoning(requestOptions)
 
 			this.abortController = new AbortController()
 			let response
@@ -352,6 +353,15 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			// error: ..."), and the outer wrap dropped the HTTP status.
 			throw handleProviderError(error, this.providerName)
 		}
+	}
+
+	/** The reasoning fields createMessage sends, for a one-shot completion. */
+	protected addOneShotReasoning(
+		requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+	): void {
+		const { id, info, reasoning } = this.getModel()
+		Object.assign(requestOptions, reasoning)
+		this.addGLMThinkingIfNeeded(requestOptions as unknown as GLMChatCompletionParams, id, info)
 	}
 
 	private async *handleO3FamilyMessage(

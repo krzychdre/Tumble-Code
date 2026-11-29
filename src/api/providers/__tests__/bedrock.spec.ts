@@ -648,30 +648,66 @@ describe("createMessage errors", () => {
 })
 
 describe("completePrompt", () => {
-	function respond(text: string | undefined, usage?: { inputTokens?: number; outputTokens?: number }) {
-		mocks.send.mockResolvedValueOnce({
-			output: { message: { content: text === undefined ? [] : [{ text }] } },
-			usage,
-		})
+	function respond(content: unknown[], usage?: { inputTokens?: number; outputTokens?: number }) {
+		mocks.send.mockResolvedValueOnce({ output: { message: { content } }, usage })
 	}
 
-	it("sends the prompt as one user message and returns the text with usage", async () => {
-		respond("answer", { inputTokens: 5 })
-		const result = await handlerFor().completePromptWithUsage("Summarize this")
+	// The same thinking and effort fields as createMessage, without the streaming beta.
+	it.each([
+		["no thinking with reasoning off", {}, { inferenceConfig: { maxTokens: 8192, temperature: 0.3 } }],
+		[
+			"budget thinking from the settings",
+			{ enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
+			{
+				inferenceConfig: { maxTokens: 8192, temperature: 1 },
+				additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: 4096 } },
+				anthropic_version: "bedrock-2023-05-31",
+			},
+		],
+		[
+			"adaptive thinking with the chosen effort",
+			{ apiModelId: "anthropic.claude-opus-4-8", enableReasoningEffort: true, reasoningEffort: "max" },
+			{
+				modelId: "anthropic.claude-opus-4-8",
+				inferenceConfig: { maxTokens: expect.any(Number) },
+				additionalModelRequestFields: {
+					thinking: { type: "adaptive", display: "summarized" },
+					output_config: { effort: "max" },
+				},
+				anthropic_version: "bedrock-2023-05-31",
+			},
+		],
+		[
+			"the chosen effort without thinking or anthropic_version",
+			{ apiModelId: "anthropic.claude-opus-4-8", enableReasoningEffort: false, reasoningEffort: "low" },
+			{
+				modelId: "anthropic.claude-opus-4-8",
+				inferenceConfig: { maxTokens: expect.any(Number) },
+				additionalModelRequestFields: { output_config: { effort: "low" } },
+			},
+		],
+	])("sends the prompt as one user message with %s", async (_label, settings, expected) => {
+		respond([{ text: "answer" }], { inputTokens: 5 })
+		const result = await handlerFor(settings as Partial<ProviderSettings>).completePromptWithUsage("Summarize this")
 		expect(lastCommandInput()).toEqual({
 			modelId: SONNET_46,
 			messages: [{ role: "user", content: [{ text: "Summarize this" }] }],
-			inferenceConfig: { maxTokens: 8192, temperature: 0.3 },
+			...expected,
 		})
 		expect(result).toEqual({ text: "answer", usage: { inputTokens: 5, outputTokens: 0 } })
 	})
 
 	it.each([
-		["blank text", "  "],
-		["no content", undefined],
-	])("returns empty text for %s", async (_label, text) => {
-		respond(text)
-		expect(await handlerFor().completePromptWithUsage("p")).toEqual({ text: "", usage: undefined })
+		["empty text for blank text", [{ text: "  " }], ""],
+		["empty text for no content", [], ""],
+		[
+			"the text after a reasoning block",
+			[{ reasoningContent: { reasoningText: { text: "thinking" } } }, { text: "answer" }],
+			"answer",
+		],
+	])("returns %s", async (_label, content, text) => {
+		respond(content)
+		expect(await handlerFor().completePromptWithUsage("p")).toEqual({ text, usage: undefined })
 	})
 
 	// Claude 4.7+ and the Claude 5 family reject sampling parameters with a 400.
@@ -689,7 +725,7 @@ describe("completePrompt", () => {
 		[HAIKU_45, {}, true],
 		[NOVA_PRO, {}, true],
 	])("%s %o sends temperature: %s", async (apiModelId, settings, sendsTemperature) => {
-		respond("ok")
+		respond([{ text: "ok" }])
 		await handlerFor({ apiModelId, ...settings }).completePrompt("p")
 		expect("temperature" in lastCommandInput().inferenceConfig).toBe(sendsTemperature)
 	})

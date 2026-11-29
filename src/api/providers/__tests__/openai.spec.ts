@@ -64,6 +64,17 @@ async function requestOf(
 	return { body, requestOptions }
 }
 
+/** Request bodies of every path: createMessage streamed and not, and completePrompt. */
+async function bodiesOf(options: Partial<ApiHandlerOptions>) {
+	const bodies = []
+	for (const openAiStreamingEnabled of [true, false]) {
+		bodies.push((await requestOf({ ...options, openAiStreamingEnabled })).body)
+	}
+	await handlerFor(options).completePrompt("p")
+	bodies.push(mocks.create.mock.calls.at(-1)![0])
+	return bodies
+}
+
 beforeEach(() => {
 	vi.clearAllMocks()
 	mocks.create.mockImplementation(defaultOpenAiCreate)
@@ -191,19 +202,16 @@ describe("createMessage request", () => {
 		[true, "medium"],
 		[false, undefined],
 	])("reasoning effort enabled %s sends reasoning_effort %s", async (enableReasoningEffort, effort) => {
-		for (const openAiStreamingEnabled of [true, false]) {
-			const { body } = await requestOf({
-				enableReasoningEffort,
-				reasoningEffort: "medium",
-				openAiStreamingEnabled,
-				openAiCustomModelInfo: {
-					contextWindow: 1000,
-					supportsPromptCache: false,
-					supportsReasoningEffort: true,
-				},
-			})
-			expect(body.reasoning_effort).toBe(effort)
-		}
+		const bodies = await bodiesOf({
+			enableReasoningEffort,
+			reasoningEffort: "medium",
+			openAiCustomModelInfo: {
+				contextWindow: 1000,
+				supportsPromptCache: false,
+				supportsReasoningEffort: true,
+			},
+		})
+		expect(bodies.map((body) => body.reasoning_effort)).toEqual([effort, effort, effort])
 	})
 
 	// x.ai and its subdomains reject stream_options; a substring test once also caught box.ai.
@@ -424,15 +432,12 @@ describe("GLM thinking", () => {
 		],
 		["a non-GLM model", "gpt-4-turbo", { enableReasoningEffort: true }, undefined],
 	])("%s (%s)", async (_label, openAiModelId, options, thinking) => {
-		for (const openAiStreamingEnabled of [true, false]) {
-			const { body } = await requestOf({
-				openAiModelId,
-				openAiCustomModelInfo: glmInfo,
-				openAiStreamingEnabled,
-				...options,
-			} as Partial<ApiHandlerOptions>)
-			expect(body.thinking).toEqual(thinking)
-		}
+		const bodies = await bodiesOf({
+			openAiModelId,
+			openAiCustomModelInfo: glmInfo,
+			...options,
+		} as Partial<ApiHandlerOptions>)
+		expect(bodies.map((body) => body.thinking)).toEqual([thinking, thinking, thinking])
 	})
 
 	it.each(["glm-4.5-air", "GLM-4.5-Flash", "glm-4.6", "GLM-4.6-Pro", "GLM-5-Pro"])(

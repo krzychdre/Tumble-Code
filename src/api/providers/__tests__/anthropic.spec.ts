@@ -259,21 +259,42 @@ describe("createMessage request", () => {
 })
 
 describe("completePrompt", () => {
-	it("sends one non-streaming user message and returns the text with usage", async () => {
-		const result = await handlerFor().completePromptWithUsage("Test prompt")
+	// The same thinking, effort and max_tokens as createMessage: the budget is capped against max_tokens.
+	it.each([
+		["no thinking with reasoning off", {}, { model: "claude-sonnet-4-6", max_tokens: 8192 }],
+		[
+			"the chosen effort with the toggle off",
+			{ apiModelId: "claude-sonnet-5-5", reasoningEffort: "medium" },
+			{ model: "claude-sonnet-5-5", max_tokens: 8192, output_config: { effort: "medium" } },
+		],
+		[
+			"budget thinking within the custom max tokens",
+			{
+				apiModelId: "claude-opus-4-6",
+				enableReasoningEffort: true,
+				modelMaxTokens: 32_768,
+				modelMaxThinkingTokens: 16_384,
+			},
+			{ model: "claude-opus-4-6", max_tokens: 32_768, thinking: { type: "enabled", budget_tokens: 16_384 } },
+		],
+		[
+			"adaptive thinking with the chosen effort",
+			{ apiModelId: "claude-opus-4-7", enableReasoningEffort: true, reasoningEffort: "low" },
+			{
+				model: "claude-opus-4-7",
+				max_tokens: 16_384,
+				thinking: { type: "adaptive", display: "summarized" },
+				output_config: { effort: "low" },
+			},
+		],
+	])("sends one non-streaming user message with %s", async (_label, options, expected) => {
+		const result = await handlerFor(options as Partial<ApiHandlerOptions>).completePromptWithUsage("Test prompt")
 		expect(result).toMatchObject({ text: "Test response", usage: { inputTokens: 10, outputTokens: 5 } })
 		expect(mocks.create).toHaveBeenCalledWith({
-			model: "claude-sonnet-4-6",
+			...expected,
 			messages: [{ role: "user", content: "Test prompt" }],
-			max_tokens: 8192,
-			thinking: undefined,
 			stream: false,
 		})
-	})
-
-	it("sends the chosen effort level", async () => {
-		await handlerFor({ apiModelId: "claude-sonnet-5-5", reasoningEffort: "medium" }).completePrompt("p")
-		expect(mocks.create.mock.calls.at(-1)![0].output_config).toEqual({ effort: "medium" })
 	})
 
 	it.each([

@@ -38,6 +38,11 @@ async function requestOf(
 	return mocks.create.mock.calls.at(-1)!
 }
 
+function cappedMaxTokens(modelId: keyof typeof minimaxModels) {
+	const info = minimaxModels[modelId]
+	return Math.min(info.maxTokens, Math.ceil(info.contextWindow * 0.2))
+}
+
 beforeEach(() => {
 	vi.clearAllMocks()
 	mocks.create.mockImplementation(defaultAnthropicCreate)
@@ -73,10 +78,9 @@ describe("createMessage request", () => {
 			{ apiModelId: "MiniMax-M3", modelTemperature: 0.3 },
 			{ taskId: "t", signal },
 		)
-		const info = minimaxModels["MiniMax-M3"]
 		expect(body).toMatchObject({
 			model: "MiniMax-M3",
-			max_tokens: Math.min(info.maxTokens, Math.ceil(info.contextWindow * 0.2)),
+			max_tokens: cappedMaxTokens("MiniMax-M3"),
 			stream: true,
 			system: [{ text: "System", type: "text", cache_control: { type: "ephemeral" } }],
 			messages: [
@@ -145,17 +149,30 @@ describe("createMessage request", () => {
 })
 
 describe("completePrompt", () => {
-	it("sends one user message with the chosen effort and returns the text with usage", async () => {
+	// The same thinking, effort and capped max tokens as createMessage.
+	it.each([
+		[
+			"M3.1-Flash with the chosen effort",
+			{ apiModelId: "MiniMax-M3.1-Flash", reasoningEffort: "medium" },
+			{
+				model: "MiniMax-M3.1-Flash",
+				max_tokens: cappedMaxTokens("MiniMax-M3.1-Flash"),
+				output_config: { effort: "medium" },
+			},
+		],
+		[
+			"M3 with reasoning on",
+			{ apiModelId: "MiniMax-M3", enableReasoningEffort: true },
+			{ model: "MiniMax-M3", max_tokens: cappedMaxTokens("MiniMax-M3"), thinking: { type: "adaptive" } },
+		],
+	])("sends one user message for %s and returns the text with usage", async (_label, options, expected) => {
 		const result = await handlerFor({
-			apiModelId: "MiniMax-M3.1-Flash",
-			reasoningEffort: "medium",
+			...(options as Partial<ApiHandlerOptions>),
 			modelTemperature: 0.4,
 		}).completePromptWithUsage("Test prompt")
 		expect(result).toMatchObject({ text: "Test response", usage: { inputTokens: 10, outputTokens: 5 } })
 		expect(mocks.create.mock.calls.at(-1)![0]).toEqual({
-			model: "MiniMax-M3.1-Flash",
-			max_tokens: 16_384,
-			output_config: { effort: "medium" },
+			...expected,
 			messages: [{ role: "user", content: "Test prompt" }],
 			stream: false,
 		})

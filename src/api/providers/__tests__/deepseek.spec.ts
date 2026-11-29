@@ -124,6 +124,17 @@ describe("thinking and reasoning effort", () => {
 		expect((await requestOf({ reasoningEffort })).reasoning_effort).toBe(sent)
 	})
 
+	it.each([
+		["by default", {}],
+		["with reasoning off", { enableReasoningEffort: false }],
+		["at xhigh", { reasoningEffort: "xhigh" }],
+	])("a one-shot completion sends the same thinking fields %s", async (_label, options) => {
+		const fields = ({ thinking, reasoning_effort }: Record<string, unknown>) => ({ thinking, reasoning_effort })
+		const streamed = fields(await requestOf(options as Partial<ApiHandlerOptions>))
+		await handlerFor(options as Partial<ApiHandlerOptions>).completePrompt("p")
+		expect(fields(mocks.create.mock.calls.at(-1)![0])).toEqual(streamed)
+	})
+
 	// The retired names: deepseek-reasoner was the thinking mode and keeps thinking on (a
 	// compatible endpoint may still serve it); deepseek-chat and custom ids get no thinking fields.
 	it("keeps thinking on for the retired deepseek-reasoner name", async () => {

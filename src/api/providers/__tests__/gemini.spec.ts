@@ -169,8 +169,21 @@ describe("createMessage", () => {
 })
 
 describe("completePrompt", () => {
-	it("sends the prompt with the model's temperature and returns the text with usage", async () => {
-		const { handler, models } = handlerFor({ apiModelId: "gemini-3.1-pro-preview", modelTemperature: 0.4 })
+	// The same thinking and output settings as createMessage: a budget model takes modelMaxTokens,
+	// an effort model keeps its own output limit.
+	it.each([
+		[
+			"an effort model with a thinking level",
+			{ apiModelId: "gemini-3.1-pro-preview", reasoningEffort: "high" as const, modelMaxTokens: 1000 },
+			{ thinkingConfig: { thinkingLevel: "high", includeThoughts: true }, maxOutputTokens: 65_536 },
+		],
+		[
+			"a budget model with thinking off",
+			{ apiModelId: "gemini-flash-lite-latest", enableReasoningEffort: false, modelMaxTokens: 10_000 },
+			{ thinkingConfig: undefined, maxOutputTokens: 10_000 },
+		],
+	])("sends the profile's settings for %s and returns the text with usage", async (_label, options, sent) => {
+		const { handler, models } = handlerFor({ ...options, modelTemperature: 0.4 })
 		models.generateContent.mockResolvedValue({
 			text: "Test response",
 			usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2 },
@@ -180,9 +193,9 @@ describe("completePrompt", () => {
 			usage: { inputTokens: 3, outputTokens: 2 },
 		})
 		expect(models.generateContent).toHaveBeenCalledWith({
-			model: "gemini-3.1-pro-preview",
+			model: options.apiModelId,
 			contents: [{ role: "user", parts: [{ text: "Test prompt" }] }],
-			config: { httpOptions: undefined, temperature: 0.4 },
+			config: { httpOptions: undefined, temperature: 0.4, ...sent },
 		})
 	})
 
