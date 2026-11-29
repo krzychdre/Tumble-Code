@@ -7,6 +7,7 @@ import {
 	OPEN_ROUTER_REASONING_BUDGET_MODELS,
 	OPEN_ROUTER_REQUIRED_REASONING_BUDGET_MODELS,
 	anthropicModels,
+	openAiNativeModels,
 } from "@tumble-code/types"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
@@ -220,12 +221,15 @@ export const parseOpenRouterModel = ({
 		supportedParameters: supportedParameters ? supportedParameters.filter(isModelParameter) : undefined,
 	}
 
-	// GPT-6 Astra rejects the `none` effort with a 400, so it must always reason.
-	// The `-pro` id is the same model run with reasoning.mode "pro".
-	if (id === "openai/gpt-6-astra" || id === "openai/gpt-6-astra-pro") {
-		modelInfo.supportsReasoningEffort = ["low", "medium", "high", "xhigh", "max"]
+	// An OpenAI model that rejects the `none` effort with a 400 must always reason; the OpenAI
+	// table says which ones do. The `-pro` id is the same model run with reasoning.mode "pro".
+	const openAiNative = (openAiNativeModels as Record<string, ModelInfo>)[
+		id.replace(/^openai\//, "").replace(/-pro$/, "")
+	]
+	if (id.startsWith("openai/") && openAiNative?.requiredReasoningEffort) {
+		modelInfo.supportsReasoningEffort = openAiNative.supportsReasoningEffort
 		modelInfo.requiredReasoningEffort = true
-		modelInfo.reasoningEffort = "medium"
+		modelInfo.reasoningEffort = openAiNative.reasoningEffort
 		modelInfo.supportsTemperature = false
 	}
 
@@ -252,9 +256,12 @@ export const parseOpenRouterModel = ({
 		modelInfo.maxTokens = anthropicModels["claude-opus-4-6"].maxTokens
 	}
 
-	// The Claude 5 family uses the adaptive-thinking contract (binary toggle, no
-	// temperature). OpenRouter ids use a dotted version, unlike Anthropic's direct API.
-	const claude5AnthropicIds: Record<string, keyof typeof anthropicModels> = {
+	// Opus 4.7, Opus 4.8 and the Claude 5 family use the adaptive-thinking contract
+	// (binary toggle, no temperature). OpenRouter ids use a dotted version, unlike
+	// Anthropic's direct API; the `~...-latest` aliases map to the model they redirect to.
+	const adaptiveThinkingAnthropicIds: Record<string, keyof typeof anthropicModels> = {
+		"anthropic/claude-opus-4.7": "claude-opus-4-7",
+		"anthropic/claude-opus-4.8": "claude-opus-4-8",
 		"anthropic/claude-sonnet-5.5": "claude-sonnet-5-5",
 		"anthropic/claude-sonnet-5": "claude-sonnet-5",
 		"anthropic/claude-opus-5": "claude-opus-5",
@@ -263,10 +270,14 @@ export const parseOpenRouterModel = ({
 		"anthropic/claude-fable-5.1": "claude-fable-5-1",
 		"anthropic/claude-fable-5.2": "claude-fable-5-2",
 		"anthropic/claude-haiku-5.5": "claude-haiku-5-5",
+		"~anthropic/claude-opus-latest": "claude-opus-5-5",
+		"~anthropic/claude-sonnet-latest": "claude-sonnet-5-5",
+		"~anthropic/claude-fable-latest": "claude-fable-5-2",
+		"~anthropic/claude-haiku-latest": "claude-haiku-5-5",
 	}
-	const claude5AnthropicId = claude5AnthropicIds[id]
-	if (claude5AnthropicId) {
-		modelInfo.maxTokens = anthropicModels[claude5AnthropicId].maxTokens
+	const adaptiveThinkingAnthropicId = adaptiveThinkingAnthropicIds[id]
+	if (adaptiveThinkingAnthropicId) {
+		modelInfo.maxTokens = anthropicModels[adaptiveThinkingAnthropicId].maxTokens
 		modelInfo.supportsReasoningBinary = true
 		modelInfo.supportsTemperature = false
 	}

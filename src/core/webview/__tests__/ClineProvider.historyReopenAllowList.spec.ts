@@ -83,7 +83,7 @@ const ALLOW_ONLY_ANTHROPIC: OrganizationAllowList = {
 
 const ALLOWED_PROFILE: ProviderSettings = {
 	apiProvider: "anthropic",
-	apiModelId: "claude-sonnet-4-5",
+	apiModelId: "claude-sonnet-4-6",
 	consecutiveMistakeLimit: 7,
 }
 

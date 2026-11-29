@@ -177,7 +177,7 @@ describe("resolveModel matches the handler's getModel()", () => {
 	})
 
 	it("vertex routes Claude ids to the Anthropic Vertex resolution", () => {
-		const settings = { apiModelId: "claude-sonnet-4-5@20250929" }
+		const settings = { apiModelId: "claude-haiku-4-5@20251001" }
 		const entry = runtimeProviderRegistry.vertex
 
 		expect(outcome(() => entry.resolveModel(settings))).toEqual(outcome(() => entry.factory(settings).getModel()))

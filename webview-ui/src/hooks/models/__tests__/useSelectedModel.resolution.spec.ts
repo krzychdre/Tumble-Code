@@ -50,19 +50,6 @@ const endpointInfo: ModelInfo = { maxTokens: 99, contextWindow: 7_000, supportsP
 
 const models = <T>(record: T) => record as unknown as Record<string, ModelInfo>
 
-/** The info of a model's first (1M context) pricing tier. */
-const firstTier = (info: ModelInfo): ModelInfo => {
-	const tier = info.tiers![0]!
-	return {
-		...info,
-		contextWindow: tier.contextWindow,
-		inputPrice: tier.inputPrice,
-		outputPrice: tier.outputPrice,
-		cacheWritesPrice: tier.cacheWritesPrice,
-		cacheReadsPrice: tier.cacheReadsPrice,
-	}
-}
-
 const xaiListed = Object.keys(xaiModels).find((id) => id !== xaiDefaultModelId)!
 const vertexGemini = Object.keys(vertexModels).find((id) => id.startsWith("gemini"))!
 const bedrockListed = Object.keys(bedrockModels)[0]!
@@ -88,7 +75,7 @@ const cases: [string, ProviderSettings, Expected][] = [
 	],
 	["xai empty", { apiProvider: "xai", apiModelId: "" }, { id: "", info: undefined, isUnknownModel: false }],
 
-	// A static list with the honor-custom policy on the host, and the 1M tier.
+	// A static list with the honor-custom policy on the host.
 	[
 		"anthropic unset",
 		{ apiProvider: "anthropic" },
@@ -96,13 +83,8 @@ const cases: [string, ProviderSettings, Expected][] = [
 	],
 	[
 		"anthropic known",
-		{ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5" },
-		{ id: "claude-sonnet-4-5", info: anthropicModels["claude-sonnet-4-5"], isUnknownModel: false },
-	],
-	[
-		"anthropic known with 1M",
-		{ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5", anthropicBeta1MContext: true },
-		{ id: "claude-sonnet-4-5", info: firstTier(anthropicModels["claude-sonnet-4-5"]), isUnknownModel: false },
+		{ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6" },
+		{ id: "claude-sonnet-4-6", info: anthropicModels["claude-sonnet-4-6"], isUnknownModel: false },
 	],
 	[
 		"anthropic unknown",
@@ -111,8 +93,8 @@ const cases: [string, ProviderSettings, Expected][] = [
 	],
 	[
 		"anthropic unknown naming a known model",
-		{ apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-5-x" },
-		{ id: "proxy/claude-sonnet-4-5-x", info: undefined, isUnknownModel: true },
+		{ apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-6-x" },
+		{ id: "proxy/claude-sonnet-4-6-x", info: undefined, isUnknownModel: true },
 	],
 	[
 		"anthropic empty",
@@ -137,26 +119,21 @@ const cases: [string, ProviderSettings, Expected][] = [
 		{ id: geminiDefaultModelId, info: models(geminiModels)[geminiDefaultModelId], isUnknownModel: false },
 	],
 
-	// Vertex: Claude ids with the 1M tier, Gemini ids plain.
+	// Vertex: listed Claude and Gemini ids get their own info.
 	[
-		"vertex claude with 1M",
-		{ apiProvider: "vertex", apiModelId: "claude-sonnet-4-5@20250929", vertex1MContext: true },
-		{
-			id: "claude-sonnet-4-5@20250929",
-			info: firstTier(models(vertexModels)["claude-sonnet-4-5@20250929"]!),
-			isUnknownModel: false,
-		},
+		"vertex claude",
+		{ apiProvider: "vertex", apiModelId: "claude-sonnet-5-5" },
+		{ id: "claude-sonnet-5-5", info: models(vertexModels)["claude-sonnet-5-5"]!, isUnknownModel: false },
 	],
 	[
 		"vertex gemini",
-		{ apiProvider: "vertex", apiModelId: vertexGemini, vertex1MContext: true },
+		{ apiProvider: "vertex", apiModelId: vertexGemini },
 		{ id: vertexGemini, info: models(vertexModels)[vertexGemini], isUnknownModel: false },
 	],
-	// The settings show the default Claude model (Opus 5). It serves 1M natively and has no 1M tier, so the
-	// toggle changes nothing (the host routes by the configured id and does not apply it either).
+	// The settings show the default Claude model.
 	[
-		"vertex unset with 1M",
-		{ apiProvider: "vertex", vertex1MContext: true },
+		"vertex unset",
+		{ apiProvider: "vertex" },
 		{
 			id: vertexDefaultModelId,
 			info: models(vertexModels)[vertexDefaultModelId]!,
@@ -371,10 +348,10 @@ describe("useSelectedModel model resolution (characterization)", () => {
 	// The settings side of the shared resolver's policies (owner decisions, S4 slice d); the request side is
 	// pinned in packages/types provider-model-resolution.spec.ts.
 	it("an unknown id: the shared resolver keeps stand-in info, the settings show none and warn", () => {
-		const settings: ProviderSettings = { apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-5-x" }
+		const settings: ProviderSettings = { apiProvider: "anthropic", apiModelId: "proxy/claude-sonnet-4-6-x" }
 		expect(resolveProviderModelSelection(settings)).toMatchObject({
 			known: false,
-			info: anthropicModels["claude-sonnet-4-5"],
+			info: anthropicModels["claude-sonnet-4-6"],
 		})
 
 		const { result } = renderHook(() => useSelectedModel(settings), { wrapper: createWrapper() })

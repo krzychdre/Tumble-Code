@@ -33,7 +33,7 @@ function makeAccess(overrides: Partial<TaskStreamProcessorAccess> = {}): TaskStr
 		abort: false,
 		abandoned: false,
 		apiConfiguration: { apiProvider: "anthropic" } as any,
-		api: { getModel: () => ({ id: "claude-sonnet-4-5", info: {} }) } as any,
+		api: { getModel: () => ({ id: "claude-sonnet-4-6", info: {} }) } as any,
 		_taskMode: "code",
 		clineMessages: [apiReqMessage],
 		assistantMessageContent: [],
@@ -254,7 +254,7 @@ describe("TaskStreamProcessor usage drain - LLM Completion labels", () => {
 		const properties = await drainCapture(makeAccess({ _taskMode: undefined }))
 
 		expect(properties).not.toHaveProperty("mode")
-		expect(properties).toMatchObject({ modelId: "claude-sonnet-4-5", apiProvider: "anthropic" })
+		expect(properties).toMatchObject({ modelId: "claude-sonnet-4-6", apiProvider: "anthropic" })
 	})
 })
 

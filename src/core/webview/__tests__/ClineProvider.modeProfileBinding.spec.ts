@@ -253,7 +253,7 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 		// starts bound to the store's built-in "default" profile.
 		defaultId = await manager().saveConfig("default-profile", {
 			apiProvider: "anthropic",
-			apiModelId: "claude-sonnet-4-5",
+			apiModelId: "claude-sonnet-4-6",
 		})
 		architectId = await manager().saveConfig("architect-profile", {
 			apiProvider: "openai",
@@ -261,7 +261,7 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 		})
 		await manager().setModeConfig("architect", architectId)
 		await provider.contextProxy.setValue("currentApiConfigName", "default-profile")
-		await provider.contextProxy.setProviderSettings({ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5" })
+		await provider.contextProxy.setProviderSettings({ apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6" })
 	})
 
 	afterEach(() => {

@@ -20,18 +20,24 @@ export const openAiCodexDefaultModelId: OpenAiCodexModelId = "gpt-6.2-sol"
  * auto-condense/truncation threshold (`contextWindow * 0.9 - reservedTokens`).
  *
  * GPT-5 model IDs bypass the usual 20%-of-context clamp in `getModelMaxOutputTokens`,
- * so on the 200k subscription window the reserve must be kept at 20% by hand —
- * otherwise a 128k reserve leaves only ~52k of usable context and condensing fires
- * almost immediately.
+ * so the reserve is kept at 20% of the subscription window by hand; otherwise a 128k
+ * reserve leaves little usable context and condensing fires almost immediately.
+ *
+ * Windows and reasoning levels follow the Codex model catalog
+ * (openai/codex `codex-rs/models-manager/models.json`, checked 2026-11-29).
  */
-const SUBSCRIPTION_200K_MAX_OUTPUT_TOKENS = 40_000
-const SUBSCRIPTION_272K_MAX_OUTPUT_TOKENS = 54_400
-const SUBSCRIPTION_500K_MAX_OUTPUT_TOKENS = 100_000
+const SUBSCRIPTION_272K_WINDOW = { contextWindow: 272_000, maxTokens: 54_400 }
+const SUBSCRIPTION_500K_WINDOW = { contextWindow: 500_000, maxTokens: 100_000 }
 
 const commonSubscriptionModelInfo = {
 	includedTools: ["apply_patch"],
 	excludedTools: ["apply_diff", "write_to_file"],
+	supportsImages: true,
 	supportsPromptCache: true,
+	// Codex offers no `none` level, and this provider omits `none` from the request.
+	supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
+	requiredReasoningEffort: true,
+	reasoningEffort: "medium",
 	inputPrice: 0,
 	outputPrice: 0,
 	supportsTemperature: false,
@@ -41,98 +47,58 @@ const commonSubscriptionModelInfo = {
 export const openAiCodexModels = {
 	"gpt-6.2-sol": {
 		...commonSubscriptionModelInfo,
-		// Codex runs Sol on a 500k subscription window, not the usual 200k.
-		maxTokens: SUBSCRIPTION_500K_MAX_OUTPUT_TOKENS,
-		contextWindow: 500_000,
-		supportsImages: true,
-		// Sol rejects `none` with HTTP 400, so reasoning cannot be switched off.
-		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-		requiredReasoningEffort: true,
-		reasoningEffort: "medium",
+		...SUBSCRIPTION_500K_WINDOW,
 		description:
 			"GPT-6.2 Sol: Recommended model for everyday coding, writing, and work across several sources via ChatGPT subscription",
 	},
 	"gpt-6.2-astra": {
 		...commonSubscriptionModelInfo,
-		// Codex runs Astra on a 272k default subscription window.
-		maxTokens: SUBSCRIPTION_272K_MAX_OUTPUT_TOKENS,
-		contextWindow: 272_000,
-		supportsImages: true,
-		// Astra rejects `none` with HTTP 400, so reasoning cannot be switched off.
-		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-		requiredReasoningEffort: true,
-		reasoningEffort: "medium",
+		...SUBSCRIPTION_272K_WINDOW,
 		description: "GPT-6.2 Astra: Most capable model for the hardest end-to-end work via ChatGPT subscription",
 	},
 	"gpt-6.1-sol": {
 		...commonSubscriptionModelInfo,
-		// Codex runs Sol on a 500k subscription window, not the usual 200k.
-		maxTokens: SUBSCRIPTION_500K_MAX_OUTPUT_TOKENS,
-		contextWindow: 500_000,
-		supportsImages: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "medium",
-		description:
-			"GPT-6.1 Sol: Flagship model for complex coding, computer use, research, and cybersecurity via ChatGPT subscription",
+		...SUBSCRIPTION_500K_WINDOW,
+		description: "GPT-6.1 Sol: Previous generation model for coding and everyday work via ChatGPT subscription",
 	},
 	"gpt-6.1-terra": {
 		...commonSubscriptionModelInfo,
-		maxTokens: SUBSCRIPTION_200K_MAX_OUTPUT_TOKENS,
-		contextWindow: 200_000,
-		supportsImages: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "medium",
-		description: "GPT-6.1 Terra: Balanced model for everyday coding and knowledge work via ChatGPT subscription",
+		...SUBSCRIPTION_500K_WINDOW,
+		description:
+			"GPT-6.1 Terra: Efficient model for writing, visual understanding, and computer use via ChatGPT subscription",
 	},
 	"gpt-6-astra": {
 		...commonSubscriptionModelInfo,
-		maxTokens: SUBSCRIPTION_200K_MAX_OUTPUT_TOKENS,
-		contextWindow: 200_000,
-		supportsImages: true,
-		// Astra rejects `none` with HTTP 400, so reasoning cannot be switched off.
-		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-		requiredReasoningEffort: true,
-		reasoningEffort: "medium",
-		description: "GPT-6 Astra: OpenAI's flagship model for demanding end-to-end work via ChatGPT subscription",
+		...SUBSCRIPTION_272K_WINDOW,
+		description:
+			"GPT-6 Astra: Previous generation model for complex coding and professional work via ChatGPT subscription",
+	},
+	"gpt-6-sol": {
+		...commonSubscriptionModelInfo,
+		...SUBSCRIPTION_272K_WINDOW,
+		description: "GPT-6 Sol: Legacy model for coding and everyday work via ChatGPT subscription",
 	},
 	"gpt-6-luna": {
 		...commonSubscriptionModelInfo,
-		maxTokens: SUBSCRIPTION_200K_MAX_OUTPUT_TOKENS,
-		contextWindow: 200_000,
-		supportsImages: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "medium",
+		...SUBSCRIPTION_272K_WINDOW,
 		description: "GPT-6 Luna: Fast model for clear, repeatable, high-volume work via ChatGPT subscription",
 	},
 	"gpt-5.6-sol": {
 		...commonSubscriptionModelInfo,
-		maxTokens: SUBSCRIPTION_200K_MAX_OUTPUT_TOKENS,
-		contextWindow: 200_000,
-		supportsImages: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "medium",
+		...SUBSCRIPTION_272K_WINDOW,
 		supportsVerbosity: true,
-		description:
-			"GPT-5.6 Sol: Flagship model for complex coding, computer use, research, and cybersecurity via ChatGPT subscription",
+		description: "GPT-5.6 Sol: Legacy model for coding and everyday work via ChatGPT subscription",
 	},
 	"gpt-5.6-terra": {
 		...commonSubscriptionModelInfo,
-		maxTokens: SUBSCRIPTION_200K_MAX_OUTPUT_TOKENS,
-		contextWindow: 200_000,
-		supportsImages: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "medium",
+		...SUBSCRIPTION_272K_WINDOW,
 		supportsVerbosity: true,
-		description: "GPT-5.6 Terra: Balanced model for everyday coding and knowledge work via ChatGPT subscription",
+		description: "GPT-5.6 Terra: Legacy balanced model for agentic coding via ChatGPT subscription",
 	},
 	"gpt-5.6-luna": {
 		...commonSubscriptionModelInfo,
-		maxTokens: SUBSCRIPTION_200K_MAX_OUTPUT_TOKENS,
-		contextWindow: 200_000,
-		supportsImages: true,
-		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
-		reasoningEffort: "medium",
+		...SUBSCRIPTION_272K_WINDOW,
 		supportsVerbosity: true,
-		description: "GPT-5.6 Luna: Fast model for clear, repeatable, high-volume work via ChatGPT subscription",
+		description: "GPT-5.6 Luna: Legacy fast model for simpler tasks via ChatGPT subscription",
 	},
 } as const satisfies Record<string, ModelInfo>

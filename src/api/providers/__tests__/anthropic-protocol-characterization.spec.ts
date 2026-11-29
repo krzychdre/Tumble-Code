@@ -133,7 +133,7 @@ type HandlerCase = {
 const HANDLERS: HandlerCase[] = [
 	{
 		name: "Anthropic",
-		build: () => new AnthropicHandler({ apiKey: "test-key", apiModelId: "claude-sonnet-4-5" }),
+		build: () => new AnthropicHandler({ apiKey: "test-key", apiModelId: "claude-sonnet-4-6" }),
 	},
 	{
 		name: "MiniMax",
@@ -143,7 +143,7 @@ const HANDLERS: HandlerCase[] = [
 		name: "Anthropic Vertex",
 		build: () =>
 			new AnthropicVertexHandler({
-				apiModelId: "claude-sonnet-4-5@20250929",
+				apiModelId: "claude-haiku-4-5@20251001",
 				vertexProjectId: "test-project",
 				vertexRegion: "us-east5",
 			}),

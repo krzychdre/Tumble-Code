@@ -323,7 +323,7 @@ const cases: HandlerCase[] = [
 	{
 		name: "Anthropic",
 		build: (sdk) => {
-			const handler = new AnthropicHandler({ apiKey: "k", apiModelId: "claude-sonnet-4-5" })
+			const handler = new AnthropicHandler({ apiKey: "k", apiModelId: "claude-sonnet-4-6" })
 			Reflect.set(handler, "client", anthropicClient(sdk))
 			return handler
 		},
@@ -342,7 +342,7 @@ const cases: HandlerCase[] = [
 			const handler = new AnthropicVertexHandler({
 				vertexProjectId: "p",
 				vertexRegion: "us-east5",
-				apiModelId: "claude-sonnet-4-5@20250929",
+				apiModelId: "claude-haiku-4-5@20251001",
 			})
 			Reflect.set(handler, "client", anthropicClient(sdk))
 			return handler
@@ -384,7 +384,7 @@ const cases: HandlerCase[] = [
 		name: "Amazon Bedrock",
 		build: (sdk) => {
 			const handler = new AwsBedrockHandler({
-				apiModelId: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+				apiModelId: "anthropic.claude-sonnet-4-6",
 				awsAccessKey: "a",
 				awsSecretKey: "s",
 				awsRegion: "us-east-1",

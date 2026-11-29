@@ -57,7 +57,14 @@ const typedProfileOfRetiredProviderAsOpaque = (value: unknown): unknown => {
  * Provider settings keys that no longer exist. A stored or exported profile, or the live settings
  * copy in global state, may still hold them.
  */
-export const REMOVED_PROVIDER_SETTINGS_KEYS = ["openAiR1FormatEnabled", "openAiUseAzure", "azureApiVersion"] as const
+export const REMOVED_PROVIDER_SETTINGS_KEYS = [
+	"openAiR1FormatEnabled",
+	"openAiUseAzure",
+	"azureApiVersion",
+	"anthropicBeta1MContext",
+	"vertex1MContext",
+	"awsBedrock1MContext",
+] as const
 
 /**
  * Flat provider settings with the {@link REMOVED_PROVIDER_SETTINGS_KEYS} carried over to what
@@ -69,6 +76,8 @@ export const REMOVED_PROVIDER_SETTINGS_KEYS = ["openAiR1FormatEnabled", "openAiU
  * - `openAiUseAzure` ("Use Azure") and `azureApiVersion` ("Set Azure API version") configured the
  *   Azure OpenAI client. Azure's v1 endpoint (`.../openai/v1`) takes the plain OpenAI client, so
  *   nothing replaces them.
+ * - `anthropicBeta1MContext`, `vertex1MContext` and `awsBedrock1MContext` sent the 1M context beta; no
+ *   model in the Anthropic, Vertex or Bedrock table still takes it, so nothing replaces them.
  */
 export const migrateRemovedProviderSettings = <T extends Record<string, unknown>>(settings: T): T => {
 	if (!REMOVED_PROVIDER_SETTINGS_KEYS.some((key) => Object.prototype.hasOwnProperty.call(settings, key))) {

@@ -33,7 +33,7 @@ describe("AnthropicVertexHandler Google credential lookup", () => {
 	it("does not leak an unhandled rejection when the credentials cannot be loaded", async () => {
 		const rejections = await collectUnhandledRejections(async () => {
 			new AnthropicVertexHandler({
-				apiModelId: "claude-sonnet-4@20250514",
+				apiModelId: "claude-haiku-4-5@20251001",
 				vertexProjectId: "test-project",
 				vertexRegion: "us-east5",
 				vertexKeyFile: missingKeyFile,
@@ -45,7 +45,7 @@ describe("AnthropicVertexHandler Google credential lookup", () => {
 
 	it("still reports the credential error on the first request", async () => {
 		const handler = new AnthropicVertexHandler({
-			apiModelId: "claude-sonnet-4@20250514",
+			apiModelId: "claude-haiku-4-5@20251001",
 			vertexProjectId: "test-project",
 			vertexRegion: "us-east5",
 			vertexKeyFile: missingKeyFile,

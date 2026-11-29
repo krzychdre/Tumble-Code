@@ -1,6 +1,6 @@
 // The parts of useSelectedModel the resolution table (useSelectedModel.resolution.spec.ts) does not
 // pin: which fetches the selected provider waits for, the OpenRouter endpoint without a list entry,
-// Bedrock's 1M tier, the unknown-model warning and the Z.ai line's model list.
+// the unknown-model warning and the Z.ai line's model list.
 
 import React from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -10,7 +10,6 @@ import type { Mock } from "vitest"
 import {
 	type ModelInfo,
 	type ProviderSettings,
-	BEDROCK_1M_CONTEXT_MODEL_IDS,
 	anthropicDefaultModelId,
 	internationalZAiModels,
 	mainlandZAiModels,
@@ -115,27 +114,6 @@ describe("useSelectedModel", () => {
 				openRouterSpecificProvider: "endpoint",
 			}),
 		).toMatchObject({ id: "test-model", info: endpoint, isUnknownModel: true })
-	})
-
-	describe("Bedrock 1M context", () => {
-		const [oneMillionModel] = BEDROCK_1M_CONTEXT_MODEL_IDS
-
-		it.each([
-			{ name: "a 1M model with the beta", id: oneMillionModel, beta: true, window: 1_000_000, input: 6.0 },
-			{ name: "a 1M model without the beta", id: oneMillionModel, beta: false, window: 200_000, input: 3.0 },
-			{
-				name: "another model with the beta",
-				id: "anthropic.claude-opus-4-20250514-v1:0",
-				beta: true,
-				window: 200_000,
-				input: 15.0,
-			},
-		])("$name: window $window", ({ id, beta, window, input }) => {
-			const { info } = select({ apiProvider: "bedrock", apiModelId: id, awsBedrock1MContext: beta })
-
-			expect(info?.contextWindow).toBe(window)
-			expect(info?.inputPrice).toBe(input)
-		})
 	})
 
 	describe("unknown model ids (owner decision 5)", () => {

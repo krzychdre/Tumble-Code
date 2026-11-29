@@ -6,7 +6,6 @@
 			"claude-sonnet-5-5",
 			"claude-sonnet-5",
 			"claude-sonnet-4-6",
-			"claude-sonnet-4-5",
 			"claude-opus-4-6",
 			"claude-opus-4-7",
 			"claude-opus-4-8",
@@ -98,28 +97,6 @@
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
 				"supportsTemperature": false
-			},
-			"claude-sonnet-4-5": {
-				"maxTokens": 64000,
-				"contextWindow": 200000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 3,
-				"outputPrice": 15,
-				"cacheWritesPrice": 3.75,
-				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
-				"tiers": [
-					{
-						"contextWindow": 1000000,
-						"inputPrice": 6,
-						"outputPrice": 22.5,
-						"cacheWritesPrice": 7.5,
-						"cacheReadsPrice": 0.6
-					}
-				],
-				"supportsTemperature": false,
-				"deprecated": true
 			},
 			"claude-opus-4-6": {
 				"maxTokens": 128000,
@@ -273,7 +250,9 @@
 				"supportsReasoningBudget": true,
 				"supportsReasoningEffort": ["low", "medium", "high"],
 				"reasoningEffort": "high",
-				"supportsTemperature": false
+				"supportsTemperature": false,
+				"deprecated": true,
+				"description": "Claude Opus 4.5 is deprecated and retires on the Claude API on January 22, 2027. Recommended replacement: Claude Opus 5.5."
 			},
 			"claude-haiku-5-5": {
 				"maxTokens": 128000,
@@ -316,18 +295,18 @@
 	"vertex": {
 		"order": [
 			"gemini-4-carbon",
+			"gemini-4-neon",
 			"gemini-4-hydrogen",
 			"gemini-4-argon",
 			"gemini-3.8-flash",
 			"gemini-3.7-flash",
+			"gemini-3.6-flash",
 			"gemini-3.5-flash",
 			"gemini-3.5-flash-lite",
 			"gemini-3.1-flash-lite",
 			"gemini-3.1-pro-preview",
 			"gemini-3.1-pro-preview-customtools",
 			"gemini-3-flash-preview",
-			"claude-sonnet-4@20250514",
-			"claude-sonnet-4-5@20250929",
 			"claude-sonnet-4-6",
 			"claude-haiku-5-5",
 			"claude-haiku-4-5@20251001",
@@ -344,53 +323,9 @@
 			"claude-mythos-5-2",
 			"claude-mythos-5-1",
 			"claude-mythos-5",
-			"claude-opus-4-5@20251101",
-			"claude-opus-4-1@20250805",
-			"claude-opus-4@20250514"
+			"claude-opus-4-5@20251101"
 		],
 		"models": {
-			"claude-sonnet-4@20250514": {
-				"maxTokens": 64000,
-				"contextWindow": 200000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 3,
-				"outputPrice": 15,
-				"cacheWritesPrice": 3.75,
-				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
-				"tiers": [
-					{
-						"contextWindow": 1000000,
-						"inputPrice": 6,
-						"outputPrice": 22.5,
-						"cacheWritesPrice": 7.5,
-						"cacheReadsPrice": 0.6
-					}
-				],
-				"supportsTemperature": false
-			},
-			"claude-sonnet-4-5@20250929": {
-				"maxTokens": 64000,
-				"contextWindow": 200000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 3,
-				"outputPrice": 15,
-				"cacheWritesPrice": 3.75,
-				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
-				"tiers": [
-					{
-						"contextWindow": 1000000,
-						"inputPrice": 6,
-						"outputPrice": 22.5,
-						"cacheWritesPrice": 7.5,
-						"cacheReadsPrice": 0.6
-					}
-				],
-				"supportsTemperature": false
-			},
 			"claude-sonnet-4-6": {
 				"maxTokens": 128000,
 				"contextWindow": 1000000,
@@ -656,42 +591,20 @@
 				"supportsReasoningBudget": true,
 				"supportsReasoningEffort": ["low", "medium", "high"],
 				"reasoningEffort": "high",
-				"supportsTemperature": false
-			},
-			"claude-opus-4-1@20250805": {
-				"maxTokens": 32000,
-				"contextWindow": 200000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 15,
-				"outputPrice": 75,
-				"cacheWritesPrice": 18.75,
-				"cacheReadsPrice": 1.5,
-				"supportsTemperature": false
-			},
-			"claude-opus-4@20250514": {
-				"maxTokens": 32000,
-				"contextWindow": 200000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 15,
-				"outputPrice": 75,
-				"cacheWritesPrice": 18.75,
-				"cacheReadsPrice": 1.5,
+				"description": "Claude Opus 4.5. Vertex AI shuts it down on 2027-01-22; use claude-opus-5-5.",
+				"deprecated": true,
 				"supportsTemperature": false
 			}
 		}
 	},
 	"bedrock": {
 		"order": [
-			"anthropic.claude-sonnet-4-5-20250929-v1:0",
 			"anthropic.claude-sonnet-4-6",
 			"amazon.nova-pro-v1:0",
 			"amazon.nova-pro-latency-optimized-v1:0",
 			"amazon.nova-lite-v1:0",
 			"amazon.nova-2-lite-v1:0",
 			"amazon.nova-micro-v1:0",
-			"anthropic.claude-sonnet-4-20250514-v1:0",
 			"anthropic.claude-opus-4-6-v1",
 			"anthropic.claude-opus-4-7",
 			"anthropic.claude-opus-4-8",
@@ -704,15 +617,19 @@
 			"anthropic.claude-fable-5",
 			"anthropic.claude-mythos-5-2",
 			"anthropic.claude-mythos-5-1",
-			"anthropic.claude-mythos-5",
 			"anthropic.claude-opus-4-5-20251101-v1:0",
 			"anthropic.claude-opus-4-20250514-v1:0",
 			"anthropic.claude-haiku-5-5",
 			"anthropic.claude-haiku-4-5-20251001-v1:0",
+			"openai.gpt-6.2-sol",
+			"openai.gpt-6.2-astra",
+			"xai.grok-4.7",
 			"deepseek.r1-v1:0",
 			"deepseek.v3.2",
 			"openai.gpt-oss-20b-1:0",
 			"openai.gpt-oss-120b-1:0",
+			"mistral.mistral-large-3-675b-instruct",
+			"nvidia.nemotron-super-3-120b",
 			"meta.llama3-3-70b-instruct-v1:0",
 			"meta.llama3-1-70b-instruct-v1:0",
 			"meta.llama3-1-70b-instruct-latency-optimized-v1:0",
@@ -724,36 +641,14 @@
 			"moonshot.kimi-k2-thinking",
 			"minimax.minimax-m2",
 			"minimax.minimax-m2.5",
+			"qwen.qwen3-235b-a22b-2507-v1:0",
 			"qwen.qwen3-next-80b-a3b",
 			"qwen.qwen3-coder-next",
 			"qwen.qwen3-coder-480b-a35b-v1:0"
 		],
 		"models": {
-			"anthropic.claude-sonnet-4-5-20250929-v1:0": {
-				"maxTokens": 64000,
-				"contextWindow": 200000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 3,
-				"outputPrice": 15,
-				"cacheWritesPrice": 3.75,
-				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
-				"tiers": [
-					{
-						"contextWindow": 1000000,
-						"inputPrice": 6,
-						"outputPrice": 22.5,
-						"cacheWritesPrice": 7.5,
-						"cacheReadsPrice": 0.6
-					}
-				],
-				"minTokensPerCachePoint": 1024,
-				"maxCachePoints": 4,
-				"cachableFields": ["system", "messages", "tools"]
-			},
 			"anthropic.claude-sonnet-4-6": {
-				"maxTokens": 128000,
+				"maxTokens": 64000,
 				"contextWindow": 1000000,
 				"supportsImages": true,
 				"supportsPromptCache": true,
@@ -764,29 +659,6 @@
 				"supportsReasoningBudget": true,
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
-				"minTokensPerCachePoint": 1024,
-				"maxCachePoints": 4,
-				"cachableFields": ["system", "messages", "tools"]
-			},
-			"anthropic.claude-sonnet-4-20250514-v1:0": {
-				"maxTokens": 64000,
-				"contextWindow": 200000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 3,
-				"outputPrice": 15,
-				"cacheWritesPrice": 3.75,
-				"cacheReadsPrice": 0.3,
-				"supportsReasoningBudget": true,
-				"tiers": [
-					{
-						"contextWindow": 1000000,
-						"inputPrice": 6,
-						"outputPrice": 22.5,
-						"cacheWritesPrice": 7.5,
-						"cacheReadsPrice": 0.6
-					}
-				],
 				"minTokensPerCachePoint": 1024,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
@@ -803,7 +675,7 @@
 				"supportsReasoningBudget": true,
 				"supportsReasoningEffort": ["low", "medium", "high", "max"],
 				"reasoningEffort": "high",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 4096,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -821,7 +693,7 @@
 				"reasoningEffort": "high",
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 4096,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -858,7 +730,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -877,7 +749,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Opus 5 is Anthropic's model for complex agentic coding and enterprise work, strongest on deep reasoning and long-horizon tasks.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -896,7 +768,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Sonnet 5.5 succeeds Sonnet 5 as the best combination of speed and intelligence, for everyday coding, agentic and enterprise work.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -934,7 +806,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.2 is Anthropic's most capable model, for demanding reasoning and long-horizon agentic work.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -953,7 +825,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -972,7 +844,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -991,7 +863,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.2 has the same specifications and pricing as Claude Fable 5.2, and is available only to organizations verified through Anthropic's verification programs.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -1010,26 +882,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Mythos 5.1 has the same specifications and pricing as Claude Fable 5.1, and is available only to organizations verified through Anthropic's verification programs.",
-				"minTokensPerCachePoint": 1024,
-				"maxCachePoints": 4,
-				"cachableFields": ["system", "messages", "tools"]
-			},
-			"anthropic.claude-mythos-5": {
-				"maxTokens": 128000,
-				"contextWindow": 1000000,
-				"supportsImages": true,
-				"supportsPromptCache": true,
-				"inputPrice": 10,
-				"outputPrice": 50,
-				"cacheWritesPrice": 12.5,
-				"cacheReadsPrice": 1,
-				"supportsReasoningBudget": true,
-				"supportsReasoningEffort": ["low", "medium", "high", "xhigh", "max"],
-				"reasoningEffort": "high",
-				"supportsReasoningBinary": true,
-				"supportsTemperature": false,
-				"description": "Claude Mythos 5 has the same specifications and pricing as Claude Fable 5, and is available only to organizations verified through Anthropic's verification programs.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -1045,9 +898,11 @@
 				"supportsReasoningBudget": true,
 				"supportsReasoningEffort": ["low", "medium", "high"],
 				"reasoningEffort": "high",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 4096,
 				"maxCachePoints": 4,
-				"cachableFields": ["system", "messages", "tools"]
+				"cachableFields": ["system", "messages", "tools"],
+				"description": "Claude Opus 4.5. Legacy: EOL on 2027-05-23; use Claude Opus 5.5 instead.",
+				"deprecated": true
 			},
 			"anthropic.claude-opus-4-20250514-v1:0": {
 				"maxTokens": 32000,
@@ -1085,7 +940,7 @@
 				"supportsReasoningBinary": true,
 				"supportsTemperature": false,
 				"description": "Claude Haiku 5.5 is Anthropic's fastest and cheapest model, for high-volume, latency-sensitive work such as classification, extraction, routing and subagent tasks.",
-				"minTokensPerCachePoint": 1024,
+				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			},
@@ -1099,15 +954,10 @@
 				"cacheWritesPrice": 1.25,
 				"cacheReadsPrice": 0.1,
 				"supportsReasoningBudget": true,
-				"minTokensPerCachePoint": 2048,
+				"minTokensPerCachePoint": 4096,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
 			}
 		}
-	},
-	"oneMillionContextIds": {
-		"anthropic": ["claude-sonnet-4-5"],
-		"vertex": ["claude-sonnet-4@20250514", "claude-sonnet-4-5@20250929"],
-		"bedrock": ["anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic.claude-sonnet-4-20250514-v1:0"]
 	}
 }

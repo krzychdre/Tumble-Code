@@ -46,7 +46,7 @@ async function main() {
 		mode: "code",
 		provider: "anthropic",
 		apiKey: "unused-by-the-scripted-model",
-		model: "claude-sonnet-4-5",
+		model: "claude-sonnet-4-6",
 		workspacePath: workspace,
 		extensionPath: path.resolve(cliRoot, "../../src/dist"),
 		ephemeral: false,

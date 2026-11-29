@@ -120,7 +120,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const { id, info, maxTokens, reasoning: thinking, effort, betas } = this.getModel()
+		const { id, info, maxTokens, reasoning: thinking, effort } = this.getModel()
 
 		const { supportsPromptCache } = info
 
@@ -159,11 +159,8 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 			...nativeToolParams,
 		} as Anthropic.Messages.MessageCreateParamsStreaming
 
-		// and prompt caching. The task's signal: Stop closes the HTTP request.
-		const requestOptions = {
-			...(betas?.length ? { headers: { "anthropic-beta": betas.join(",") } } : {}),
-			signal: metadata?.signal,
-		}
+		// The task's signal: Stop closes the HTTP request.
+		const requestOptions = { signal: metadata?.signal }
 
 		const stream = await this.client.messages.create(params, requestOptions).catch((error: unknown) => {
 			throw withGoogleCredentialCause(error)
@@ -173,7 +170,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 	}
 
 	getModel() {
-		const { id, info, enable1MContext } = selectAnthropicVertexModel(this.options)
+		const { id, info } = selectAnthropicVertexModel(this.options)
 
 		const params = getModelParams({
 			format: "anthropic",
@@ -194,18 +191,9 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 			settings: this.options,
 		})
 
-		// Build betas array for request headers
-		const betas: string[] = []
-
-		// Add 1M context beta flag if enabled for supported models
-		if (enable1MContext) {
-			betas.push("context-1m-2025-08-07")
-		}
-
 		return {
 			id,
 			info,
-			betas: betas.length > 0 ? betas : undefined,
 			...params,
 			reasoning: thinking,
 			// Sent as `output_config.effort`, apart from the thinking toggle (see getAnthropicEffort).

@@ -23,7 +23,7 @@ import { AnthropicHandler } from "../anthropic"
 import { defaultAnthropicCreate } from "./provider-test-helpers"
 
 function handlerFor(options: Partial<ApiHandlerOptions> = {}) {
-	return new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "claude-sonnet-4-5", ...options })
+	return new AnthropicHandler({ apiKey: "test-api-key", apiModelId: "claude-sonnet-4-6", ...options })
 }
 
 async function requestOf(
@@ -69,12 +69,12 @@ describe("client auth", () => {
 describe("getModel", () => {
 	it.each([
 		["the default model without an id", undefined, anthropicDefaultModelId, anthropicDefaultModelId],
-		["a known id", "claude-sonnet-4-5", "claude-sonnet-4-5", "claude-sonnet-4-5"],
+		["a known id", "claude-sonnet-4-6", "claude-sonnet-4-6", "claude-sonnet-4-6"],
 		[
 			"a custom id that contains a known id",
-			"Anthropic/Claude-Sonnet-4-5-20250929",
-			"Anthropic/Claude-Sonnet-4-5-20250929",
-			"claude-sonnet-4-5",
+			"Anthropic/Claude-Sonnet-4-6-20990101",
+			"Anthropic/Claude-Sonnet-4-6-20990101",
+			"claude-sonnet-4-6",
 		],
 		["an undated alias of a dated model", "claude-haiku-4-5", "claude-haiku-4-5", "claude-haiku-4-5-20251001"],
 		["the longest known id of several", "claude-opus-5-5-20261001", "claude-opus-5-5-20261001", "claude-opus-5-5"],
@@ -115,14 +115,6 @@ describe("getModel", () => {
 		expect(off.maxTokens).toBe(8192)
 		expect(off.reasoningBudget).toBeUndefined()
 	})
-
-	it.each([
-		["claude-sonnet-4-5", true, { contextWindow: 1_000_000, inputPrice: 6.0, outputPrice: 22.5 }],
-		["claude-sonnet-4-6", true, { contextWindow: 1_000_000, inputPrice: 3.0, outputPrice: 15.0 }],
-		["claude-sonnet-4-5", false, { contextWindow: 200_000, inputPrice: 3.0 }],
-	])("prices %s with the 1M flag %s", (apiModelId, anthropicBeta1MContext, expected) => {
-		expect(handlerFor({ apiModelId, anthropicBeta1MContext }).getModel().info).toMatchObject(expected)
-	})
 })
 
 describe("createMessage request", () => {
@@ -131,7 +123,7 @@ describe("createMessage request", () => {
 		const { body, betas, requestOptions } = await requestOf(handlerFor(), undefined, { taskId: "t", signal })
 
 		expect(body).toMatchObject({
-			model: "claude-sonnet-4-5",
+			model: "claude-sonnet-4-6",
 			max_tokens: 8192,
 			stream: true,
 			system: [{ text: "System", type: "text", cache_control: { type: "ephemeral" } }],
@@ -141,16 +133,6 @@ describe("createMessage request", () => {
 		})
 		expect(betas).toEqual(["fine-grained-tool-streaming-2025-05-14", "prompt-caching-2024-07-31"])
 		expect(requestOptions.signal).toBe(signal)
-	})
-
-	it.each([
-		["claude-sonnet-4-5", true, true],
-		["claude-sonnet-4-5", false, false],
-		["claude-opus-4-7", true, false],
-		["claude-opus-4-8", true, false],
-	])("%s with the 1M flag %s sends the 1M beta: %s", async (apiModelId, anthropicBeta1MContext, sendsBeta) => {
-		const { betas } = await requestOf(handlerFor({ apiModelId, anthropicBeta1MContext }))
-		expect(betas.includes("context-1m-2025-08-07")).toBe(sendsBeta)
 	})
 
 	// Opus 5 and Sonnet 5 were missing from a hardcoded caching switch once, so their
@@ -229,7 +211,6 @@ describe("createMessage request", () => {
 			["claude-opus-5-5", "none"],
 			["claude-opus-4-6", "xhigh"],
 			["claude-opus-4-5-20251101", "max"],
-			["claude-sonnet-4-5", "high"],
 			["claude-haiku-4-5-20251001", "high"],
 		] as const)("is omitted for %s with level %s (unset or not offered)", async (apiModelId, reasoningEffort) => {
 			const { body } = await requestOf(handlerFor({ apiModelId, enableReasoningEffort: true, reasoningEffort }))
@@ -272,7 +253,7 @@ describe("createMessage request", () => {
 		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
 			message: "overloaded",
 			provider: "Anthropic",
-			modelId: "claude-sonnet-4-5",
+			modelId: "claude-sonnet-4-6",
 			operation: "createMessage",
 		})
 	})
@@ -283,7 +264,7 @@ describe("completePrompt", () => {
 		const result = await handlerFor().completePromptWithUsage("Test prompt")
 		expect(result).toMatchObject({ text: "Test response", usage: { inputTokens: 10, outputTokens: 5 } })
 		expect(mocks.create).toHaveBeenCalledWith({
-			model: "claude-sonnet-4-5",
+			model: "claude-sonnet-4-6",
 			messages: [{ role: "user", content: "Test prompt" }],
 			max_tokens: 8192,
 			thinking: undefined,

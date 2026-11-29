@@ -109,7 +109,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS || !hasApiKey)("CLI Integration Tests", (
 
 	it("should complete end-to-end task execution via CLI", async () => {
 		const result = await runCli(
-			["--no-tui", "-m", "anthropic/claude-sonnet-4.5", "-M", "ask", "-r", "disabled", "-P", "1+1=?"],
+			["--no-tui", "-m", "anthropic/claude-sonnet-4.6", "-M", "ask", "-r", "disabled", "-P", "1+1=?"],
 			{ timeout: 30_000 },
 		)
 

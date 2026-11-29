@@ -186,7 +186,7 @@ describe("ProviderSettingsManager", () => {
 		it("an unversioned stored value is rejected with a readable error and never overwritten", async () => {
 			const unversioned = JSON.stringify({
 				currentApiConfigName: "default",
-				apiConfigs: { default: { id: "default", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5" } },
+				apiConfigs: { default: { id: "default", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6" } },
 			})
 			const store = setupKeyAwareSecrets(unversioned)
 			providerSettingsManager = new ProviderSettingsManager(mockContext)
@@ -779,7 +779,7 @@ describe("ProviderSettingsManager", () => {
 				storedProfiles({
 					currentApiConfigName: "glm",
 					apiConfigs: {
-						reasoning: { id: "r-id", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5", ...tokens },
+						reasoning: { id: "r-id", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6", ...tokens },
 						glm: { id: "glm-id", apiProvider: "zai", apiModelId: "glm-5.1", ...tokens },
 						bedrock: { id: "b-id", apiProvider: "bedrock", apiModelId: "amazon.nova-pro-v1:0", ...tokens },
 						router: { id: "router-id", apiProvider: "openrouter", openRouterModelId: "a/b" },
@@ -1321,7 +1321,7 @@ describe("ProviderSettingsManager", () => {
 		)
 
 		const result = await providerSettingsManager.syncCloudProfiles(
-			{ taken: { id: "cloud-id", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-5" } },
+			{ taken: { id: "cloud-id", apiProvider: "anthropic", apiModelId: "claude-sonnet-4-6" } },
 			"old-name",
 		)
 

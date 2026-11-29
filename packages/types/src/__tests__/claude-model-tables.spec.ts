@@ -3,12 +3,12 @@ import { join } from "node:path"
 
 import type { ModelInfo } from "../model.js"
 
-import { ANTHROPIC_1M_CONTEXT_MODEL_IDS, anthropicModels } from "../providers/anthropic.js"
-import { BEDROCK_1M_CONTEXT_MODEL_IDS, bedrockModels } from "../providers/bedrock.js"
+import { anthropicModels } from "../providers/anthropic.js"
+import { bedrockModels } from "../providers/bedrock.js"
 import { claudeModels } from "../providers/claude.js"
 import { litellmDefaultModelId } from "../providers/lite-llm.js"
 import { OPEN_ROUTER_PROMPT_CACHING_MODELS, OPEN_ROUTER_REASONING_BUDGET_MODELS } from "../providers/openrouter.js"
-import { VERTEX_1M_CONTEXT_MODEL_IDS, vertexModels } from "../providers/vertex.js"
+import { vertexModels } from "../providers/vertex.js"
 import { minimaxModels } from "../providers/minimax.js"
 import { resolveProviderModelSelection } from "../provider-model-selection.js"
 import type { ProviderName } from "../provider-settings.js"
@@ -17,8 +17,8 @@ import type { ProviderName } from "../provider-settings.js"
 // so no model table should offer them (Anthropic model list, 2026-11-13).
 const RETIRED_CLAUDE_ID = /claude-3[-.]/
 
-// Retired on the Claude API (Anthropic model deprecations page, 2026-11-13). Bedrock and Vertex set their
-// own retirement schedules — Vertex still serves Opus 4.1 — so only the Anthropic table drops them.
+// Retired on the Claude API (Anthropic model deprecations page, 2026-11-13). Bedrock sets its own
+// retirement schedule, so only the Anthropic table drops them (Vertex no longer offers them either).
 const RETIRED_ON_CLAUDE_API = ["claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-opus-4-1-20250805"]
 
 // One row per Claude model: its id on each platform (null where the platform no longer offers it) and the
@@ -29,14 +29,17 @@ const CLAUDE_MODEL_LIMITS = [
 	["claude-fable-5-2", "claude-fable-5-2", "anthropic.claude-fable-5-2", 128_000, 1_000_000],
 	["claude-mythos-5-2", "claude-mythos-5-2", "anthropic.claude-mythos-5-2", 128_000, 1_000_000],
 	["claude-mythos-5-1", "claude-mythos-5-1", "anthropic.claude-mythos-5-1", 128_000, 1_000_000],
-	["claude-mythos-5", "claude-mythos-5", "anthropic.claude-mythos-5", 128_000, 1_000_000],
+	// Bedrock serves Mythos 5 on bedrock-mantle only, which the Bedrock handler does not call.
+	["claude-mythos-5", "claude-mythos-5", null, 128_000, 1_000_000],
 	["claude-opus-5", "claude-opus-5", "anthropic.claude-opus-5", 128_000, 1_000_000],
 	["claude-sonnet-5-5", "claude-sonnet-5-5", "anthropic.claude-sonnet-5-5", 128_000, 1_000_000],
 	["claude-sonnet-5", "claude-sonnet-5", "anthropic.claude-sonnet-5", 128_000, 1_000_000],
 	["claude-opus-4-8", "claude-opus-4-8", "anthropic.claude-opus-4-8", 128_000, 1_000_000],
 	["claude-opus-4-7", "claude-opus-4-7", "anthropic.claude-opus-4-7", 128_000, 1_000_000],
 	["claude-opus-4-6", "claude-opus-4-6", "anthropic.claude-opus-4-6-v1", 128_000, 1_000_000],
-	["claude-sonnet-4-6", "claude-sonnet-4-6", "anthropic.claude-sonnet-4-6", 128_000, 1_000_000],
+	["claude-sonnet-4-6", "claude-sonnet-4-6", null, 128_000, 1_000_000],
+	// The Bedrock model card gives Sonnet 4.6 a 64K max output.
+	[null, null, "anthropic.claude-sonnet-4-6", 64_000, 1_000_000],
 	["claude-fable-5-1", "claude-fable-5-1", "anthropic.claude-fable-5-1", 128_000, 1_000_000],
 	["claude-fable-5", "claude-fable-5", "anthropic.claude-fable-5", 128_000, 1_000_000],
 	["claude-haiku-5-5", "claude-haiku-5-5", "anthropic.claude-haiku-5-5", 128_000, 1_000_000],
@@ -54,16 +57,7 @@ const CLAUDE_MODEL_LIMITS = [
 		64_000,
 		200_000,
 	],
-	["claude-sonnet-4-5", "claude-sonnet-4-5@20250929", "anthropic.claude-sonnet-4-5-20250929-v1:0", 64_000, 200_000],
-	[null, "claude-sonnet-4@20250514", "anthropic.claude-sonnet-4-20250514-v1:0", 64_000, 200_000],
-	[null, "claude-opus-4-1@20250805", null, 32_000, 200_000],
-	[null, "claude-opus-4@20250514", "anthropic.claude-opus-4-20250514-v1:0", 32_000, 200_000],
-] as const
-
-const tables = [
-	["anthropic", anthropicModels as Record<string, ModelInfo>, ANTHROPIC_1M_CONTEXT_MODEL_IDS],
-	["vertex", vertexModels as Record<string, ModelInfo>, VERTEX_1M_CONTEXT_MODEL_IDS],
-	["bedrock", bedrockModels as Record<string, ModelInfo>, BEDROCK_1M_CONTEXT_MODEL_IDS],
+	[null, null, "anthropic.claude-opus-4-20250514-v1:0", 32_000, 200_000],
 ] as const
 
 describe("Claude model tables", () => {
@@ -100,22 +94,18 @@ describe("Claude model tables", () => {
 
 	it("drop the models retired on the Claude API from the Anthropic table only", () => {
 		expect(Object.keys(anthropicModels).filter((id) => RETIRED_ON_CLAUDE_API.includes(id))).toEqual([])
-		expect(vertexModels["claude-sonnet-4@20250514"]).toBeDefined()
-		expect(vertexModels["claude-opus-4-1@20250805"]).toBeDefined()
 		expect(bedrockModels["anthropic.claude-opus-4-20250514-v1:0"]).toBeDefined()
 	})
 
-	// Claude Sonnet 4.5 is deprecated on the Claude API (2026-09-30, retirement 2026-11-30). Bedrock and Vertex
-	// keep their own schedules and default to it, so only the Anthropic entry is marked.
+	// Claude Opus 4.5 is deprecated on the Claude API (2026-11-23, retirement 2027-01-22). Bedrock and Vertex
+	// keep their own schedules, so the shared record is not marked.
 	it("mark the models deprecated on the Claude API in the Anthropic table only", () => {
 		expect(
 			Object.entries(anthropicModels as Record<string, ModelInfo>)
 				.filter(([, info]) => info.deprecated)
 				.map(([id]) => id),
-		).toEqual(["claude-sonnet-4-5"])
-		expect(claudeModels["sonnet-4-5"]).not.toHaveProperty("deprecated")
-		expect(vertexModels["claude-sonnet-4-5@20250929"]).not.toHaveProperty("deprecated")
-		expect(bedrockModels["anthropic.claude-sonnet-4-5-20250929-v1:0"]).not.toHaveProperty("deprecated")
+		).toEqual(["claude-opus-4-5-20251101"])
+		expect(claudeModels["opus-4-5"]).not.toHaveProperty("deprecated")
 	})
 
 	// Haiku 5.5 is priced by prompt length: over 100K prompt tokens every price is five times higher
@@ -151,7 +141,7 @@ describe("Claude model tables", () => {
 		(anthropicId, vertexId, bedrockId, maxTokens, contextWindow) => {
 			const entries = [
 				...(anthropicId === null ? [] : [(anthropicModels as Record<string, ModelInfo>)[anthropicId]]),
-				(vertexModels as Record<string, ModelInfo>)[vertexId],
+				...(vertexId === null ? [] : [(vertexModels as Record<string, ModelInfo>)[vertexId]]),
 				...(bedrockId === null ? [] : [(bedrockModels as Record<string, ModelInfo>)[bedrockId]]),
 			]
 
@@ -164,43 +154,23 @@ describe("Claude model tables", () => {
 	it("covers every Claude entry of the three tables", () => {
 		const covered = new Set<string | null>(CLAUDE_MODEL_LIMITS.flatMap(([a, v, b]) => [a, v, b]))
 
-		for (const [, table] of tables) {
+		for (const table of [anthropicModels, vertexModels, bedrockModels]) {
 			expect(Object.keys(table).filter((id) => id.includes("claude") && !covered.has(id))).toEqual([])
 		}
 	})
 
-	// A model in a platform's 1M list is switched to its first tier when the beta is enabled, so it must
-	// carry the long-context prices; without a tier it would be billed at the 200K prices above 200K.
-	// Models with a native 1M window (Claude 4.6 and later) have no long-context premium and no beta.
-	it.each(tables)(
-		"%s: every 1M beta model prices the long context, native 1M models have no tier",
-		(_p, table, ids) => {
-			expect(ids.length).toBeGreaterThan(0)
-			for (const id of ids) {
-				const info = table[id]!
-				const tier = info.tiers?.[0]
-
-				expect(info.contextWindow).toBe(200_000)
-				expect(tier?.contextWindow).toBe(1_000_000)
-				expect(tier!.inputPrice!).toBeGreaterThan(info.inputPrice!)
-				expect(tier!.outputPrice!).toBeGreaterThan(info.outputPrice!)
-			}
-			for (const [id, info] of Object.entries(table)) {
-				if (id.includes("claude") && info.contextWindow === 1_000_000) {
-					expect(info.tiers).toBeUndefined()
-				}
-			}
-		},
-	)
-
-	it("price the same 1M tier for a model on every platform that offers the beta", () => {
-		expect(vertexModels["claude-sonnet-4-5@20250929"].tiers).toEqual(anthropicModels["claude-sonnet-4-5"].tiers)
-		expect(bedrockModels["anthropic.claude-sonnet-4-5-20250929-v1:0"].tiers).toEqual(
-			anthropicModels["claude-sonnet-4-5"].tiers,
+	// No platform serves a Claude model with the 1M beta any more (Bedrock's last one, Sonnet 4, reached end of
+	// life on 2026-10-14), so no entry may carry its tier.
+	it.each([
+		["anthropic", anthropicModels],
+		["vertex", vertexModels],
+		["bedrock", bedrockModels],
+	] as const)("%s: no Claude entry prices a 1M beta tier", (_platform, table) => {
+		const claudeWithTiers = Object.entries(table as Record<string, ModelInfo>).filter(
+			([id, info]) => id.includes("claude") && info.tiers,
 		)
-		expect(bedrockModels["anthropic.claude-sonnet-4-20250514-v1:0"].tiers).toEqual(
-			vertexModels["claude-sonnet-4@20250514"].tiers,
-		)
+
+		expect(claudeWithTiers).toEqual([])
 	})
 
 	// The Anthropic and Vertex handlers send no temperature (Anthropic API version 2026-10-21 rejects it), so
@@ -211,7 +181,7 @@ describe("Claude model tables", () => {
 			resolveProviderModelSelection({ apiProvider, apiModelId })!.info.supportsTemperature !== false
 		const claudeIds = (table: Record<string, ModelInfo>) => Object.keys(table).filter((id) => id.includes("claude"))
 
-		for (const id of [...Object.keys(anthropicModels), "claude-next-preview", "proxy/claude-sonnet-4-5-x"]) {
+		for (const id of [...Object.keys(anthropicModels), "claude-next-preview", "proxy/claude-sonnet-4-6-x"]) {
 			expect(temperature("anthropic", id), id).toBe(false)
 		}
 		for (const id of [...claudeIds(vertexModels), "claude-next-preview"]) {
@@ -219,8 +189,7 @@ describe("Claude model tables", () => {
 		}
 		expect(temperature("vertex", "gemini-2.5-pro")).toBe(true)
 		expect(
-			(bedrockModels as Record<string, ModelInfo>)["anthropic.claude-sonnet-4-5-20250929-v1:0"]!
-				.supportsTemperature,
+			(bedrockModels as Record<string, ModelInfo>)["anthropic.claude-sonnet-4-6"]!.supportsTemperature,
 		).not.toBe(false)
 		for (const id of Object.keys(minimaxModels)) {
 			expect(temperature("minimax", id), id).toBe(true)
@@ -250,9 +219,7 @@ describe("Claude model tables", () => {
 	describe("derived from the shared Claude records", () => {
 		const fixture = JSON.parse(
 			readFileSync(join(__dirname, "__fixtures__", "claude-model-tables.json"), "utf8"),
-		) as Record<"anthropic" | "vertex" | "bedrock", { order: string[]; models: Record<string, unknown> }> & {
-			oneMillionContextIds: Record<"anthropic" | "vertex" | "bedrock", string[]>
-		}
+		) as Record<"anthropic" | "vertex" | "bedrock", { order: string[]; models: Record<string, unknown> }>
 		const claudeEntries = (table: Record<string, unknown>) =>
 			Object.fromEntries(Object.entries(table).filter(([id]) => id.includes("claude")))
 
@@ -263,14 +230,6 @@ describe("Claude model tables", () => {
 		] as const)("%s entries are deep-equal to the frozen table, in the same order", (platform, table) => {
 			expect(claudeEntries(table)).toStrictEqual(fixture[platform].models)
 			expect(Object.keys(table)).toEqual(fixture[platform].order)
-		})
-
-		it("lists the same 1M context models", () => {
-			expect([...ANTHROPIC_1M_CONTEXT_MODEL_IDS].sort()).toEqual(
-				[...fixture.oneMillionContextIds.anthropic].sort(),
-			)
-			expect([...VERTEX_1M_CONTEXT_MODEL_IDS]).toEqual(fixture.oneMillionContextIds.vertex)
-			expect([...BEDROCK_1M_CONTEXT_MODEL_IDS]).toEqual(fixture.oneMillionContextIds.bedrock)
 		})
 
 		it("gives each table its own entry objects", () => {

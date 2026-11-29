@@ -20,8 +20,8 @@ describe("vertexModelFamily", () => {
 	it.each([
 		["no id (the default model)", undefined, "claude"],
 		["an empty id (the default model)", "", "claude"],
-		["a listed Claude id", "claude-sonnet-4-5@20250929", "claude"],
-		["a listed Gemini id", "gemini-2.5-pro", "gemini"],
+		["a listed Claude id", "claude-sonnet-5-5", "claude"],
+		["a listed Gemini id", "gemini-4-carbon", "gemini"],
 		["a saved open model id (no longer listed)", "deepseek-r1-0528-maas", "open"],
 		["an unknown Claude id", "claude-next-preview", "claude"],
 		["an unknown Gemini id", "gemini-9-ultra", "gemini"],
@@ -38,18 +38,6 @@ describe("vertexModelFamily", () => {
 	it("the default model is a listed Claude model", () => {
 		expect(Object.hasOwn(table, vertexDefaultModelId)).toBe(true)
 		expect(vertexModelFamily({ apiModelId: vertexDefaultModelId })).toBe("claude")
-	})
-
-	// A Gemini model that Google retires on both platforms must be hidden by the picker on both.
-	it("a Gemini id both tables list is deprecated on Vertex exactly when it is in the Gemini table", () => {
-		const shared = Object.entries(geminiModels as Record<string, ModelInfo>).filter(([id]) =>
-			Object.hasOwn(table, id),
-		)
-
-		expect(shared.length).toBeGreaterThan(0)
-		for (const [id, info] of shared) {
-			expect(table[id]!.deprecated, id).toBe(info.deprecated)
-		}
 	})
 })
 
@@ -116,7 +104,6 @@ describe("Vertex unknown-id stand-ins", () => {
 			id: apiModelId,
 			info: table[standInId],
 			known: false,
-			...(standInId === vertexUnknownClaudeModelStandInId ? { enable1MContext: false } : {}),
 		})
 	})
 

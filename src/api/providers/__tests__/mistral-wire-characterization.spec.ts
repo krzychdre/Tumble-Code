@@ -241,6 +241,18 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 		expect(request.body).toMatchSnapshot()
 	})
 
+	// The snapshot above covers a model without effort levels: no reasoning_effort goes out.
+	it.each([
+		["the model's default", {}, "high"],
+		["the selected level", { reasoningEffort: "low" as const }, "low"],
+	])("sends Mistral Large 4 %s as reasoning_effort", async (_label, settings, effort) => {
+		const handler = new MistralHandler({ ...options, apiModelId: "mistral-large-latest", ...settings })
+
+		await collect(handler.createMessage("s", history))
+
+		expect(requests[0].body).toMatchObject({ model: "mistral-large-latest", reasoning_effort: effort })
+	})
+
 	it("sends codestral models to the Codestral endpoint (or the configured URL)", async () => {
 		await collect(new MistralHandler({ ...options, apiModelId: "codestral-latest" }).createMessage("s", history))
 		await collect(

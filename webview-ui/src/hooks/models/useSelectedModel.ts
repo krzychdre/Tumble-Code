@@ -10,7 +10,6 @@ import {
 	openAiModelInfoSaneDefaults,
 	vscodeLlmDefaultModelId,
 	lMStudioDefaultModelInfo,
-	BEDROCK_1M_CONTEXT_MODEL_IDS,
 	isRetiredProvider,
 	getProviderDefaultModelId,
 	providerModelDefinitions,
@@ -209,21 +208,6 @@ function getSelectedModel({
 				}
 			}
 
-			// Apply the 1M context tier (window and long-context prices) when the beta is enabled, as the
-			// Bedrock handler does
-			if (BEDROCK_1M_CONTEXT_MODEL_IDS.includes(id) && apiConfiguration.awsBedrock1MContext && baseInfo) {
-				const tier = baseInfo.tiers?.[0]
-				const info: ModelInfo = {
-					...baseInfo,
-					contextWindow: tier?.contextWindow ?? 1_000_000,
-					inputPrice: tier?.inputPrice ?? baseInfo.inputPrice,
-					outputPrice: tier?.outputPrice ?? baseInfo.outputPrice,
-					cacheWritesPrice: tier?.cacheWritesPrice ?? baseInfo.cacheWritesPrice,
-					cacheReadsPrice: tier?.cacheReadsPrice ?? baseInfo.cacheReadsPrice,
-				}
-				return { id, info }
-			}
-
 			return { id, info: baseInfo }
 		}
 		case "ollama": {
@@ -279,10 +263,10 @@ function getSelectedModel({
 /**
  * The profile the shared resolver sees for the settings, where the settings resolve a provider unlike
  * its request (kept on purpose, S4 slice d; see ai_plans/2026-09-28_s4-model-resolution.md): fake-ai
- * shows the plain Anthropic list, without the 1M tier.
+ * shows the plain Anthropic list.
  */
 function settingsForSharedResolver(provider: ProviderName, apiConfiguration: ProviderSettings): ProviderSettings {
 	return provider === "fake-ai"
-		? { ...apiConfiguration, apiProvider: "anthropic", anthropicBeta1MContext: undefined }
+		? { ...apiConfiguration, apiProvider: "anthropic" }
 		: { ...apiConfiguration, apiProvider: provider }
 }

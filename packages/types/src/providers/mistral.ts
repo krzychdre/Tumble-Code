@@ -23,6 +23,22 @@ export const mistralDefaultModelId: MistralModelId = "codestral-latest"
 // The platform prices cached input for some models, but the handler reports no
 // cache usage, so no cache fields are recorded here (supportsPromptCache stays
 // false for the same reason).
+
+// `mistral-large-latest` and `mistral-large-4` both resolve to Mistral Large 4
+// (v26.10). It always reasons; without reasoning_effort the API uses high.
+// https://docs.mistral.ai/inference/conversations/reasoning
+const mistralLarge4Info = {
+	maxTokens: 8192,
+	contextWindow: 1_000_000,
+	supportsImages: true,
+	supportsPromptCache: false,
+	supportsReasoningEffort: ["low", "medium", "high"],
+	reasoningEffort: "high",
+	inputPrice: 0.7,
+	outputPrice: 2.1,
+	description: "Mistral Large 4 (v26.10), Mistral's multimodal flagship with a 1M context window.",
+} as const satisfies ModelInfo
+
 export const mistralModels = {
 	// Deprecated on 2026-10-31, retires on 2027-04-30 (model lifecycle page).
 	"mistral-medium-latest": {
@@ -36,15 +52,7 @@ export const mistralModels = {
 			"Mistral Medium 3.5 (v26.04), Mistral's multimodal mid-tier model. Deprecated on 2026-10-31, retiring on 2027-04-30.",
 		deprecated: true,
 	},
-	"mistral-large-4": {
-		maxTokens: 8192,
-		contextWindow: 1_000_000,
-		supportsImages: true,
-		supportsPromptCache: false,
-		inputPrice: 0.7,
-		outputPrice: 2.1,
-		description: "Mistral Large 4, Mistral's multimodal flagship with a 1M context window.",
-	},
+	"mistral-large-4": mistralLarge4Info,
 	"mistral-small-latest": {
 		maxTokens: 8192,
 		contextWindow: 256_000,
@@ -55,18 +63,7 @@ export const mistralModels = {
 		description:
 			"Mistral Small 4 (v26.03), a hybrid model combining instruct, reasoning and coding, and the successor to the retired Devstral and Magistral families.",
 	},
-	// Deprecated on 2026-10-31, retires on 2027-04-30 (model lifecycle page).
-	"mistral-large-latest": {
-		maxTokens: 8192,
-		contextWindow: 256_000,
-		supportsImages: true,
-		supportsPromptCache: false,
-		inputPrice: 0.5,
-		outputPrice: 1.5,
-		description:
-			"Mistral Large 3 (v25.12), Mistral's multimodal flagship. Deprecated on 2026-10-31, retiring on 2027-04-30.",
-		deprecated: true,
-	},
+	"mistral-large-latest": mistralLarge4Info,
 	"ministral-14b-latest": {
 		maxTokens: 8192,
 		contextWindow: 256_000,

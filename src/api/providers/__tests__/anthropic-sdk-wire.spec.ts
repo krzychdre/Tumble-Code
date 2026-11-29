@@ -108,7 +108,7 @@ type WireCase = {
 const CASES: WireCase[] = [
 	{
 		name: "Anthropic",
-		build: () => new AnthropicHandler({ apiKey: "test-key", apiModelId: "claude-sonnet-4-5" }),
+		build: () => new AnthropicHandler({ apiKey: "test-key", apiModelId: "claude-sonnet-4-6" }),
 		url: "https://api.anthropic.com/v1/messages",
 		auth: ["x-api-key", "test-key"],
 		absentAuth: "authorization",
@@ -120,7 +120,7 @@ const CASES: WireCase[] = [
 		build: () =>
 			new AnthropicHandler({
 				apiKey: "test-key",
-				apiModelId: "claude-sonnet-4-5",
+				apiModelId: "claude-sonnet-4-6",
 				anthropicBaseUrl: "https://gateway.example",
 				anthropicUseAuthToken: true,
 			}),
@@ -143,11 +143,11 @@ const CASES: WireCase[] = [
 		name: "Anthropic Vertex",
 		build: () =>
 			new AnthropicVertexHandler({
-				apiModelId: "claude-sonnet-4-5@20250929",
+				apiModelId: "claude-haiku-4-5@20251001",
 				vertexProjectId: "test-project",
 				vertexRegion: "us-east5",
 			}),
-		url: "https://us-east5-aiplatform.googleapis.com/v1/projects/test-project/locations/us-east5/publishers/anthropic/models/claude-sonnet-4-5@20250929:streamRawPredict",
+		url: "https://us-east5-aiplatform.googleapis.com/v1/projects/test-project/locations/us-east5/publishers/anthropic/models/claude-haiku-4-5@20251001:streamRawPredict",
 		auth: ["authorization", "Bearer test-access-token"],
 		absentAuth: "x-api-key",
 		temperature: undefined,

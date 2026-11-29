@@ -59,7 +59,7 @@ const modelIdsFor = (provider: string): (string | undefined)[] => {
 		undefined,
 		"",
 		"cli5-unknown-model",
-		"claude-sonnet-4-5-20990101-proxy",
+		"claude-sonnet-4-6-20990101-proxy",
 		...listed,
 		...extra,
 		...aliases,
@@ -76,7 +76,6 @@ const settingsFor = (provider: string, modelId: string | undefined): ProviderSet
 
 	return [
 		base,
-		{ ...base, anthropicBeta1MContext: true, vertex1MContext: true },
 		...zaiApiLineSchema.options.map((zaiApiLine) => ({ ...base, zaiApiLine })),
 		{ ...base, openAiCustomModelInfo: { contextWindow: 77_777, supportsPromptCache: false } },
 	]

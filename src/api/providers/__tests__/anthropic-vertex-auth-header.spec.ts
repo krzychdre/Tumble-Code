@@ -32,7 +32,7 @@ describe("AnthropicVertexHandler request authorization", () => {
 						id: "msg_1",
 						type: "message",
 						role: "assistant",
-						model: "claude-sonnet-4@20250514",
+						model: "claude-haiku-4-5@20251001",
 						content: [{ type: "text", text: "pong" }],
 						stop_reason: "end_turn",
 						stop_sequence: null,
@@ -50,7 +50,7 @@ describe("AnthropicVertexHandler request authorization", () => {
 
 	it("sends the Google access token as a Bearer Authorization header to the Vertex endpoint", async () => {
 		const handler = new AnthropicVertexHandler({
-			apiModelId: "claude-sonnet-4@20250514",
+			apiModelId: "claude-haiku-4-5@20251001",
 			vertexProjectId: "test-project",
 			vertexRegion: "us-east5",
 		})
@@ -65,7 +65,7 @@ describe("AnthropicVertexHandler request authorization", () => {
 		// No first-party Anthropic key may reach Google.
 		expect(request.headers.get("x-api-key")).toBeNull()
 		expect(new URL(request.url).pathname).toBe(
-			"/v1/projects/test-project/locations/us-east5/publishers/anthropic/models/claude-sonnet-4@20250514:rawPredict",
+			"/v1/projects/test-project/locations/us-east5/publishers/anthropic/models/claude-haiku-4-5@20251001:rawPredict",
 		)
 		const body = JSON.parse(await request.text())
 		expect(body.model).toBeUndefined()

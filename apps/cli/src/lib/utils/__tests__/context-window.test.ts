@@ -12,7 +12,6 @@ import {
 	mistralDefaultModelId,
 	mistralModels,
 	openAiModelInfoSaneDefaults,
-	vertexModels,
 } from "@tumble-code/types"
 
 import { DEFAULT_CONTEXT_WINDOW, getContextWindow } from "../context-window.js"
@@ -108,25 +107,6 @@ describe("getContextWindow", () => {
 		expect(getContextWindow(null, { apiProvider: "deepseek", apiModelId: alias })).toBe(
 			deepSeekModels[target as keyof typeof deepSeekModels].contextWindow,
 		)
-	})
-
-	it("applies the 1M context tier when the profile enables it", () => {
-		const sonnetTier = anthropicModels["claude-sonnet-4-5"].tiers![0]!.contextWindow
-		expect(sonnetTier).toBe(1_000_000)
-		expect(
-			getContextWindow(null, {
-				apiProvider: "anthropic",
-				apiModelId: "claude-sonnet-4-5",
-				anthropicBeta1MContext: true,
-			}),
-		).toBe(sonnetTier)
-		expect(
-			getContextWindow(null, {
-				apiProvider: "vertex",
-				apiModelId: "claude-sonnet-4-5@20250929",
-				vertex1MContext: true,
-			}),
-		).toBe(vertexModels["claude-sonnet-4-5@20250929"].tiers![0]!.contextWindow)
 	})
 
 	it("reads fetched models only for providers whose handler reads them", () => {

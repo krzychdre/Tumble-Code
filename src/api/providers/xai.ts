@@ -144,9 +144,9 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			requestBody.parallel_tool_calls = metadata?.parallelToolCalls ?? true
 		}
 
-		// Pass reasoning effort for models that support it (e.g., mini models)
+		// getModelParams returns the Chat Completions field; the Responses API takes reasoning.effort.
 		if (model.reasoning) {
-			requestBody.reasoning = model.reasoning
+			requestBody.reasoning = { effort: model.reasoning.reasoning_effort }
 		}
 
 		let stream: AsyncIterable<any>

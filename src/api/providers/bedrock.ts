@@ -24,7 +24,6 @@ import {
 	BEDROCK_MAX_TOKENS,
 	BEDROCK_DEFAULT_CONTEXT,
 	AWS_INFERENCE_PROFILE_MAPPING,
-	BEDROCK_1M_CONTEXT_MODEL_IDS,
 	BEDROCK_GLOBAL_INFERENCE_MODEL_IDS,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
 	BEDROCK_SERVICE_TIER_PRICING,
@@ -627,25 +626,6 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 				if (prefix) {
 					modelConfig.id = `${prefix}${modelConfig.id}`
 				}
-			}
-		}
-
-		// Check if 1M context is enabled for supported Claude 4 models
-		// Use parseBaseModelId to handle cross-region inference prefixes
-		const baseModelId = this.parseBaseModelId(modelConfig.id)
-		if (
-			(BEDROCK_1M_CONTEXT_MODEL_IDS as readonly string[]).includes(baseModelId) &&
-			this.options.awsBedrock1MContext
-		) {
-			// Update context window and pricing to 1M tier when 1M context beta is enabled
-			const tier = modelConfig.info.tiers?.[0]
-			modelConfig.info = {
-				...modelConfig.info,
-				contextWindow: tier?.contextWindow ?? 1_000_000,
-				inputPrice: tier?.inputPrice ?? modelConfig.info.inputPrice,
-				outputPrice: tier?.outputPrice ?? modelConfig.info.outputPrice,
-				cacheWritesPrice: tier?.cacheWritesPrice ?? modelConfig.info.cacheWritesPrice,
-				cacheReadsPrice: tier?.cacheReadsPrice ?? modelConfig.info.cacheReadsPrice,
 			}
 		}
 

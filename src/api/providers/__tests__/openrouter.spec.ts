@@ -32,7 +32,7 @@ vitest.mock("@tumble-code/telemetry", () => ({
 vitest.mock("../fetchers/modelCache", () => ({
 	getModels: vitest.fn().mockImplementation(() => {
 		return Promise.resolve({
-			"anthropic/claude-sonnet-4": {
+			"anthropic/claude-sonnet-4.6": {
 				maxTokens: 8192,
 				contextWindow: 200000,
 				supportsImages: true,
@@ -41,19 +41,7 @@ vitest.mock("../fetchers/modelCache", () => ({
 				outputPrice: 15,
 				cacheWritesPrice: 3.75,
 				cacheReadsPrice: 0.3,
-				description: "Claude 3.7 Sonnet",
-				thinking: false,
-			},
-			"anthropic/claude-sonnet-4.5": {
-				maxTokens: 8192,
-				contextWindow: 200000,
-				supportsImages: true,
-				supportsPromptCache: true,
-				inputPrice: 3,
-				outputPrice: 15,
-				cacheWritesPrice: 3.75,
-				cacheReadsPrice: 0.3,
-				description: "Claude 4.5 Sonnet",
+				description: "Claude Sonnet 4.6",
 				thinking: false,
 			},
 			"anthropic/claude-3.7-sonnet:thinking": {
@@ -103,7 +91,7 @@ vitest.mock("../fetchers/modelCache", () => ({
 describe("OpenRouterHandler", () => {
 	const mockOptions: ApiHandlerOptions = {
 		openRouterApiKey: "test-key",
-		openRouterModelId: "anthropic/claude-sonnet-4",
+		openRouterModelId: "anthropic/claude-sonnet-4.6",
 	}
 
 	beforeEach(() => vitest.clearAllMocks())
@@ -223,11 +211,11 @@ describe("OpenRouterHandler", () => {
 		it("does not add excludedTools or includedTools for non-OpenAI models", async () => {
 			const handler = new OpenRouterHandler({
 				openRouterApiKey: "test-key",
-				openRouterModelId: "anthropic/claude-sonnet-4",
+				openRouterModelId: "anthropic/claude-sonnet-4.6",
 			})
 
 			const result = await handler.fetchModel()
-			expect(result.id).toBe("anthropic/claude-sonnet-4")
+			expect(result.id).toBe("anthropic/claude-sonnet-4.6")
 			// Should NOT have the tool exclusions/inclusions
 			expect(result.info.excludedTools).toBeUndefined()
 			expect(result.info.includedTools).toBeUndefined()
@@ -290,7 +278,7 @@ describe("OpenRouterHandler", () => {
 							role: "user",
 						},
 					],
-					model: "anthropic/claude-sonnet-4",
+					model: "anthropic/claude-sonnet-4.6",
 					stream: true,
 					stream_options: { include_usage: true },
 					temperature: 0,
@@ -349,7 +337,7 @@ describe("OpenRouterHandler", () => {
 		it("adds cache control for supported models", async () => {
 			const handler = new OpenRouterHandler({
 				...mockOptions,
-				openRouterModelId: "anthropic/claude-sonnet-4.5",
+				openRouterModelId: "anthropic/claude-sonnet-4.6",
 			})
 
 			const mockStream = {

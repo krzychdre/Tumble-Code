@@ -5,7 +5,6 @@ import {
 	type ModelInfo,
 	type BedrockServiceTier,
 	BEDROCK_REGIONS,
-	BEDROCK_1M_CONTEXT_MODEL_IDS,
 	BEDROCK_GLOBAL_INFERENCE_MODEL_IDS,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
 } from "@tumble-code/types"
@@ -34,10 +33,6 @@ type BedrockProps = ProviderFormProps & {
 export const Bedrock = ({ apiConfiguration, setApiConfigurationField, selectedModelInfo }: BedrockProps) => {
 	const { t } = useAppTranslation()
 	const [awsEndpointSelected, setAwsEndpointSelected] = useState(!!apiConfiguration?.awsBedrockEndpointEnabled)
-
-	// Check if the selected model takes the 1M context beta (Claude Sonnet 4 and 4.5)
-	const supports1MContextBeta =
-		!!apiConfiguration?.apiModelId && BEDROCK_1M_CONTEXT_MODEL_IDS.includes(apiConfiguration.apiModelId)
 
 	// Check if the selected model supports Global Inference profile routing
 	const supportsGlobalInference =
@@ -218,20 +213,6 @@ export const Bedrock = ({ apiConfiguration, setApiConfigurationField, selectedMo
 					</LabeledCheckbox>
 					<div className={checkboxDescription}>{t("settings:providers.cacheUsageNote")}</div>
 				</>
-			)}
-			{supports1MContextBeta && (
-				<div>
-					<LabeledCheckbox
-						checked={apiConfiguration?.awsBedrock1MContext ?? false}
-						onCheckedChange={(checked: boolean) => {
-							setApiConfigurationField("awsBedrock1MContext", checked)
-						}}>
-						{t("settings:providers.awsBedrock1MContextBetaLabel")}
-					</LabeledCheckbox>
-					<div className={checkboxDescription}>
-						{t("settings:providers.awsBedrock1MContextBetaDescription")}
-					</div>
-				</div>
 			)}
 			<LabeledCheckbox
 				checked={awsEndpointSelected}

@@ -8,9 +8,6 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
     "anthropicBaseUrl": {
       "type": "string",
     },
-    "anthropicBeta1MContext": {
-      "type": "boolean",
-    },
     "anthropicUseAuthToken": {
       "type": "boolean",
     },
@@ -75,9 +72,6 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
     },
     "awsApiKey": {
       "type": "string",
-    },
-    "awsBedrock1MContext": {
-      "type": "boolean",
     },
     "awsBedrockEndpoint": {
       "type": "string",
@@ -598,9 +592,6 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
         "high",
       ],
       "type": "string",
-    },
-    "vertex1MContext": {
-      "type": "boolean",
     },
     "vertexJsonCredentials": {
       "type": "string",

@@ -293,7 +293,7 @@ describe("sanitizeGeminiMessages", () => {
 
 	it("leaves the messages of a non-Gemini model alone", () => {
 		const messages = [{ role: "assistant", content: "", tool_calls: [call("a")] }] as any
-		expect(sanitizeGeminiMessages(messages, "claude-sonnet-4-5")).toBe(messages)
+		expect(sanitizeGeminiMessages(messages, "claude-sonnet-4-6")).toBe(messages)
 	})
 
 	it("drops tool calls without matching reasoning details, and their tool results", () => {
