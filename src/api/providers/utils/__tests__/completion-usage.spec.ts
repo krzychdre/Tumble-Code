@@ -1,7 +1,6 @@
 // npx vitest run api/providers/utils/__tests__/completion-usage.spec.ts
 
 import {
-	aiSdkCompletionUsage,
 	anthropicCompletionUsage,
 	geminiCompletionUsage,
 	ollamaCompletionUsage,
@@ -109,19 +108,6 @@ describe("completion usage mappers", () => {
 			expect(ollamaCompletionUsage({ prompt_eval_count: 55, eval_count: 5 })).toEqual({
 				inputTokens: 55,
 				outputTokens: 5,
-			})
-		})
-	})
-
-	describe("aiSdkCompletionUsage", () => {
-		it("accepts either naming the SDK has used", () => {
-			expect(aiSdkCompletionUsage({ promptTokens: 10, completionTokens: 2 })).toEqual({
-				inputTokens: 10,
-				outputTokens: 2,
-			})
-			expect(aiSdkCompletionUsage({ inputTokens: 10, outputTokens: 2 })).toEqual({
-				inputTokens: 10,
-				outputTokens: 2,
 			})
 		})
 	})
