@@ -60,6 +60,20 @@ describe("getModel", () => {
 		expect(reasoning).toEqual({ thinkingLevel: "medium", includeThoughts: true })
 	})
 
+	// The "Controlling thinking" table of ai.google.dev/gemini-api/docs/thinking; the alias
+	// gemini-flash-latest points to gemini-3-flash-preview (changelog, 2026-01-21).
+	it.each([
+		["gemini-3.5-flash-lite", "minimal"],
+		["gemini-3.1-flash-lite", "minimal"],
+		["gemini-3.1-pro-preview", "high"],
+		["gemini-3-flash-preview", "high"],
+		["gemini-flash-latest", "high"],
+		["gemini-flash-lite-latest", "low"],
+	])("sends %s's default thinking level %s when none is chosen", (apiModelId, thinkingLevel) => {
+		const { reasoning } = handlerFor({ apiModelId }).handler.getModel()
+		expect(reasoning).toEqual({ thinkingLevel, includeThoughts: true })
+	})
+
 	it("reports the same model without building a handler", () => {
 		const options = { apiModelId: "gemini-4-hydrogen" }
 		const { id, info } = handlerFor(options).handler.getModel()

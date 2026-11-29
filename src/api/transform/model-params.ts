@@ -31,7 +31,8 @@ type GetModelParamsOptions<T extends Format> = {
 	modelId: string
 	model: ModelInfo
 	settings: ProviderSettings
-	defaultTemperature: number
+	/** Undefined sends no temperature unless the user or the model info sets one. */
+	defaultTemperature: number | undefined
 }
 
 type BaseModelParams = {

@@ -115,6 +115,39 @@ describe("Ollama Fetcher", () => {
 			expect(parsedModel!.supportsImages).toBe(true)
 			expect(parsedModel!.contextWindow).toBeGreaterThan(0)
 		})
+
+		// https://docs.ollama.com/capabilities/thinking.md: `/api/show` returns `thinking: { values, default }`.
+		it.each([
+			{
+				name: "named levels with their default",
+				thinking: { values: ["low", "medium", "high"], default: "medium" },
+				reasoning: { supportsReasoningEffort: ["low", "medium", "high"], reasoningEffort: "medium" },
+			},
+			{
+				name: "levels that can be turned off, without names outside our set",
+				thinking: { values: [false, "low", "turbo", "max"], default: false },
+				reasoning: { supportsReasoningEffort: ["disable", "low", "max"] },
+			},
+			{
+				name: "an on/off control as the thinking toggle",
+				thinking: { values: [false, true], default: true },
+				reasoning: { supportsReasoningBinary: true },
+			},
+			{
+				name: "no control for a model without thinking",
+				thinking: { values: [false], default: false },
+				reasoning: {},
+			},
+			{ name: "no control without thinking metadata", thinking: undefined, reasoning: {} },
+		])("maps $name", ({ thinking, reasoning }) => {
+			const parsedModel = parseOllamaModel({ ...ollamaModelsData["qwen3-2to16:latest"], thinking })
+
+			expect({
+				supportsReasoningEffort: parsedModel!.supportsReasoningEffort,
+				reasoningEffort: parsedModel!.reasoningEffort,
+				supportsReasoningBinary: parsedModel!.supportsReasoningBinary,
+			}).toEqual(reasoning)
+		})
 	})
 
 	describe("getOllamaModels", () => {

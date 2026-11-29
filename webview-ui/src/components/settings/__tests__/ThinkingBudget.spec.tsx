@@ -600,17 +600,17 @@ describe("ThinkingBudget", () => {
 	})
 
 	describe("configurable max output tokens (supportsMaxTokens)", () => {
-		// Mirrors Z.ai GLM models: max output budget plus a reasoning-effort dropdown,
+		// Mirrors Z.ai GLM-5.2: max output budget plus a reasoning-effort dropdown,
 		// but no reasoning-budget control.
 		const glmModelInfo: ModelInfo = {
 			supportsMaxTokens: true,
-			supportsReasoningEffort: ["disable", "medium"],
+			supportsReasoningEffort: ["disable", "high", "max"],
 			maxTokens: 131072,
 			contextWindow: 200000,
 			supportsPromptCache: true,
 		}
 
-		const glmApiConfiguration = { apiProvider: "zai", apiModelId: "glm-5.1" } as const
+		const glmApiConfiguration = { apiProvider: "zai", apiModelId: "glm-5.2" } as const
 
 		it("should render the max output tokens slider alongside the reasoning effort dropdown", () => {
 			render(<ThinkingBudget {...defaultProps} apiConfiguration={glmApiConfiguration} modelInfo={glmModelInfo} />)
@@ -685,7 +685,7 @@ describe("ThinkingBudget", () => {
 					{...defaultProps}
 					apiConfiguration={glmApiConfiguration}
 					modelInfo={{
-						supportsReasoningEffort: ["disable", "medium"],
+						supportsReasoningEffort: ["disable", "high", "max"],
 						maxTokens: 131072,
 						contextWindow: 200000,
 						supportsPromptCache: true,

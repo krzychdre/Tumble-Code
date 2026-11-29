@@ -1,6 +1,8 @@
 import type { ModelInfo } from "../model.js"
 
 // https://ai.google.dev/gemini-api/docs/models/gemini
+// Thinking levels and their defaults (`reasoningEffort`) follow the "Controlling thinking" table of
+// https://ai.google.dev/gemini-api/docs/thinking, which documents only `thinking_level`.
 export type GeminiModelId = keyof typeof geminiModels
 
 export const geminiDefaultModelId: GeminiModelId = "gemini-4-carbon"
@@ -43,12 +45,26 @@ const gemini35FlashLiteInfo = {
 	supportsImages: true,
 	supportsPromptCache: true,
 	supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-	reasoningEffort: "medium",
+	reasoningEffort: "minimal",
 	inputPrice: 0.3,
 	outputPrice: 2.5,
 	cacheReadsPrice: 0.03,
 	supportsReasoningBudget: false,
 	description: "Gemini 3.5 Flash-Lite, a cost-efficient model in the stable Gemini 3 line.",
+} as const satisfies ModelInfo
+
+const gemini3FlashPreviewInfo = {
+	maxTokens: 65_536,
+	contextWindow: 1_048_576,
+	supportsImages: true,
+	supportsPromptCache: true,
+	supportsReasoningEffort: ["minimal", "low", "medium", "high"],
+	reasoningEffort: "high",
+	supportsTemperature: true,
+	defaultTemperature: 1,
+	inputPrice: 0.5,
+	outputPrice: 3.0,
+	cacheReadsPrice: 0.05,
 } as const satisfies ModelInfo
 
 export const geminiModels = {
@@ -146,7 +162,7 @@ export const geminiModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
+		reasoningEffort: "minimal",
 		inputPrice: 0.25,
 		outputPrice: 1.5,
 		cacheReadsPrice: 0.025,
@@ -159,7 +175,7 @@ export const geminiModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["low", "medium", "high"],
-		reasoningEffort: "low",
+		reasoningEffort: "high",
 
 		supportsTemperature: true,
 		defaultTemperature: 1,
@@ -187,7 +203,7 @@ export const geminiModels = {
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["low", "medium", "high"],
-		reasoningEffort: "low",
+		reasoningEffort: "high",
 
 		supportsTemperature: true,
 		defaultTemperature: 1,
@@ -209,20 +225,7 @@ export const geminiModels = {
 			},
 		],
 	},
-	"gemini-3-flash-preview": {
-		maxTokens: 65_536,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
-
-		supportsTemperature: true,
-		defaultTemperature: 1,
-		inputPrice: 0.5,
-		outputPrice: 3.0,
-		cacheReadsPrice: 0.05,
-	},
+	"gemini-3-flash-preview": gemini3FlashPreviewInfo,
 	// From 2026-12-01 the Gemini API routes the deprecated 2.5 Pro and 2.5 Flash
 	// to 3.8 Flash and 3.5 Flash-Lite, which serve and bill the requests.
 	"gemini-2.5-pro": {
@@ -232,39 +235,34 @@ export const geminiModels = {
 		deprecated: true,
 	},
 
-	// 2.5 Flash models
+	// The last switch of the alias the changelog documents (2026-01-21) is to gemini-3-flash-preview.
 	"gemini-flash-latest": {
-		maxTokens: 65_536,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-
-		inputPrice: 0.3,
-		outputPrice: 2.5,
-		cacheReadsPrice: 0.075,
-		maxThinkingTokens: 24_576,
-		supportsReasoningBudget: true,
+		...gemini3FlashPreviewInfo,
+		description: "Alias of the latest Gemini Flash release, currently gemini-3-flash-preview.",
 	},
 	"gemini-2.5-flash": {
 		...gemini35FlashLiteInfo,
 		// 2.5 Flash takes no `minimal`; 3.5 Flash-Lite, which serves the id from 2026-12-01, takes these too.
+		// Google names no default level for 2.5 Flash ("On"), so the middle one is chosen.
 		supportsReasoningEffort: ["low", "medium", "high"],
+		reasoningEffort: "medium",
 		description:
 			"Gemini 2.5 Flash. From 2026-12-01 the Gemini API routes requests to Gemini 3.5 Flash-Lite and bills them at its rates; use gemini-3.5-flash-lite.",
 		deprecated: true,
 	},
 
-	// 2.5 Flash Lite models
+	// Google documents no current target for this alias. The levels are the ones every current
+	// Flash-Lite model (2.5, 3.1, 3.5) takes; the prices are 2.5 Flash-Lite's.
 	"gemini-flash-lite-latest": {
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
 		supportsPromptCache: true,
-
+		supportsReasoningEffort: ["low", "medium", "high"],
+		reasoningEffort: "low",
 		inputPrice: 0.1,
 		outputPrice: 0.4,
 		cacheReadsPrice: 0.025,
-		supportsReasoningBudget: true,
-		maxThinkingTokens: 24_576,
+		supportsReasoningBudget: false,
 	},
 } as const satisfies Record<string, ModelInfo>

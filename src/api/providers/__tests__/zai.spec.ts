@@ -98,22 +98,17 @@ describe("thinking and reasoning effort", () => {
 	const off = { type: "disabled" }
 
 	it.each([
-		["GLM-4.7 by default", "glm-4.7", {}, on, "medium"],
+		// Before GLM-5.2 only the toggle exists: the checkbox is sent, never an effort.
+		["GLM-5.1 with the toggle never set", "glm-5.1", {}, off, undefined],
+		["GLM-5.1 with the toggle on", "glm-5.1", { enableReasoningEffort: true }, on, undefined],
 		[
-			"GLM-4.7 with an effort it does not offer",
-			"glm-4.7",
-			{ enableReasoningEffort: true, reasoningEffort: "high" },
+			"GLM-5.1 with the toggle on and a stale effort",
+			"glm-5.1",
+			{ enableReasoningEffort: true, reasoningEffort: "medium" },
 			on,
-			"medium",
-		],
-		[
-			"GLM-4.7 with effort disable",
-			"glm-4.7",
-			{ enableReasoningEffort: true, reasoningEffort: "disable" },
-			off,
 			undefined,
 		],
-		["GLM-4.7 with reasoning off", "glm-4.7", { enableReasoningEffort: false }, off, undefined],
+		["GLM-5.1 with the toggle off", "glm-5.1", { enableReasoningEffort: false }, off, undefined],
 		["GLM-5.2 by default", "glm-5.2", {}, on, "high"],
 		["GLM-5.2 at max", "glm-5.2", { enableReasoningEffort: true, reasoningEffort: "max" }, on, "max"],
 		[

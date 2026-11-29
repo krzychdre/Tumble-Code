@@ -187,7 +187,7 @@ exports[`Gemini handlers against the real @google/genai client (wire characteriz
     "temperature": 1,
     "thinkingConfig": {
       "includeThoughts": true,
-      "thinkingLevel": "low",
+      "thinkingLevel": "high",
     },
   },
   "systemInstruction": {
@@ -292,7 +292,7 @@ exports[`Gemini handlers against the real @google/genai client (wire characteriz
     "temperature": 1,
     "thinkingConfig": {
       "includeThoughts": true,
-      "thinkingLevel": "low",
+      "thinkingLevel": "high",
     },
   },
   "systemInstruction": {
@@ -397,7 +397,7 @@ exports[`Gemini handlers against the real @google/genai client (wire characteriz
     "temperature": 1,
     "thinkingConfig": {
       "includeThoughts": true,
-      "thinkingLevel": "low",
+      "thinkingLevel": "high",
     },
   },
   "systemInstruction": {

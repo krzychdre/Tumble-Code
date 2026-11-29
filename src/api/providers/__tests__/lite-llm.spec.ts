@@ -1,7 +1,7 @@
 // cd src && ./node_modules/.bin/vitest run api/providers/__tests__/lite-llm.spec.ts
 // Stream reading is pinned for the LiteLLM loop by chat-completions-characterization and the
 // usage field names by the completion-usage spec. This spec covers what LiteLLMHandler adds:
-// prompt cache marks, the max tokens field per model, temperature, the Gemini thought
+// prompt cache marks, the max tokens field per model, temperature, the reasoning effort, the Gemini thought
 // signature, tool id normalization, the price with the fetched model info and its errors.
 
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
@@ -24,6 +24,9 @@ vi.mock("../fetchers/modelCache", async () => {
 			outputPrice: 1.1,
 			cacheReadsPrice: 0.07,
 		},
+		// What the fetcher builds for `supports_reasoning` with and without `reasoning_effort_levels`.
+		"glm-levels": { ...litellmDefaultModelInfo, supportsReasoningEffort: ["low", "high", "max"] },
+		"qwen-reasoning": { ...litellmDefaultModelInfo, supportsReasoningEffort: true },
 	}
 	// An id containing "no-max" has no max tokens in its info.
 	const models = new Proxy(special, {
@@ -253,6 +256,35 @@ describe("createMessage request", () => {
 				injected ? [signature, signature] : [undefined, undefined],
 			)
 		})
+	})
+})
+
+describe("reasoning effort", () => {
+	it.each([
+		["a declared level", "glm-levels", { enableReasoningEffort: true, reasoningEffort: "max" }, "max"],
+		[
+			"no level for a level the deployment does not declare",
+			"glm-levels",
+			{ reasoningEffort: "medium" },
+			undefined,
+		],
+		["no level when none is chosen", "glm-levels", {}, undefined],
+		["a standard level", "qwen-reasoning", { enableReasoningEffort: true, reasoningEffort: "low" }, "low"],
+		[
+			"no level for None",
+			"qwen-reasoning",
+			{ enableReasoningEffort: false, reasoningEffort: "disable" },
+			undefined,
+		],
+		["no level for a model without reasoning", litellmDefaultModelId, { reasoningEffort: "high" }, undefined],
+	] as const)("sends %s on both request paths", async (_label, litellmModelId, settings, effort) => {
+		const options = { litellmModelId, ...settings } as Partial<ApiHandlerOptions>
+		const { body } = await requestOf(options)
+		await handlerFor(options).completePrompt("p")
+		const oneShot = mocks.create.mock.calls.at(-1)![0]
+
+		expect(body.reasoning_effort).toBe(effort)
+		expect(oneShot.reasoning_effort).toBe(effort)
 	})
 })
 

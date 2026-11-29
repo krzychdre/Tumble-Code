@@ -149,12 +149,14 @@ describe("MoonshotHandler on the wire (API-4)", () => {
 			expect(calls[0].url).toBe("https://api.moonshot.cn/v1/chat/completions")
 		})
 
-		it("sends model, max_tokens, a streaming flag and the system prompt first", async () => {
+		it("sends model, max_completion_tokens, a streaming flag and the system prompt first", async () => {
 			await drain(makeHandler())
 
 			const body = calls[0].body
 			expect(body.model).toBe("kimi-k2.6")
-			expect(body.max_tokens).toBe(32_768)
+			// Kimi documents max_tokens as deprecated in favour of max_completion_tokens.
+			expect(body.max_completion_tokens).toBe(32_768)
+			expect(body).not.toHaveProperty("max_tokens")
 			// The Kimi models fix temperature server-side and reject any value.
 			expect(body).not.toHaveProperty("temperature")
 			expect(body).not.toHaveProperty("reasoning_effort")
@@ -245,7 +247,7 @@ describe("MoonshotHandler on the wire (API-4)", () => {
 		})
 	})
 
-	describe("max_tokens after a model switch (DEF-C22)", () => {
+	describe("max_completion_tokens after a model switch (DEF-C22)", () => {
 		// Moonshot models have no max-output slider, so modelMaxTokens can only be a
 		// leftover from another model; the shared rule caps it.
 		const cases = [
@@ -257,7 +259,7 @@ describe("MoonshotHandler on the wire (API-4)", () => {
 			it(`caps a stale ${stale} to ${expected} for ${modelId} when streaming`, async () => {
 				await drain(makeHandler({ apiModelId: modelId, modelMaxTokens: stale }))
 
-				expect(calls[0].body.max_tokens).toBe(expected)
+				expect(calls[0].body.max_completion_tokens).toBe(expected)
 			})
 
 			it(`caps a stale ${stale} to ${expected} for ${modelId} in completePrompt`, async () => {
@@ -267,7 +269,8 @@ describe("MoonshotHandler on the wire (API-4)", () => {
 
 				await makeHandler({ apiModelId: modelId, modelMaxTokens: stale }).completePrompt("prompt")
 
-				expect(calls[0].body.max_tokens).toBe(expected)
+				expect(calls[0].body.max_completion_tokens).toBe(expected)
+				expect(calls[0].body).not.toHaveProperty("max_tokens")
 			})
 		}
 	})

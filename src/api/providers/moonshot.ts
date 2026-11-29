@@ -92,11 +92,12 @@ export class MoonshotHandler extends BaseOpenAiCompatibleProvider<string> {
 		return [{ role: "system", content: systemPrompt }, ...convertToR1Format(messages)]
 	}
 
-	// The Kimi models that fix temperature server-side reject any value, so none is sent.
+	// Kimi documents `max_tokens` as deprecated in favour of `max_completion_tokens`. The Kimi
+	// models that fix temperature server-side reject any value, so none is sent.
 	protected override getSamplingParams() {
 		const { info, maxTokens, temperature } = this.getModel()
 		return {
-			max_tokens: maxTokens ?? undefined,
+			max_completion_tokens: maxTokens ?? undefined,
 			temperature: info.supportsTemperature === false ? undefined : temperature,
 		}
 	}
@@ -172,7 +173,7 @@ export class MoonshotHandler extends BaseOpenAiCompatibleProvider<string> {
 
 	/**
 	 * One-shot completion (condensing, prompt enhancement). Like the AI SDK path it
-	 * replaced: max_tokens always, temperature only when the user set one and the
+	 * replaced: the output limit always, temperature only when the user set one and the
 	 * model takes one.
 	 */
 	override async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
@@ -181,7 +182,7 @@ export class MoonshotHandler extends BaseOpenAiCompatibleProvider<string> {
 		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
 			model,
 			messages: [{ role: "user", content: prompt }],
-			max_tokens: maxTokens ?? undefined,
+			max_completion_tokens: maxTokens ?? undefined,
 			...(this.options.modelTemperature != null &&
 				info.supportsTemperature !== false && { temperature: this.options.modelTemperature }),
 			...(reasoningEffort && { reasoning_effort: reasoningEffort }),

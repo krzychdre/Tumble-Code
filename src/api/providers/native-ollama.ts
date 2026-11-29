@@ -1,10 +1,10 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
-import { Message, Ollama, Tool as OllamaTool, type Config as OllamaOptions } from "ollama"
+import { Message, Ollama, Tool as OllamaTool, type ChatRequest, type Config as OllamaOptions } from "ollama"
 import { ModelInfo, openAiModelInfoSaneDefaults, DEEP_SEEK_DEFAULT_TEMPERATURE } from "@tumble-code/types"
 import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
-import type { ApiHandlerOptions } from "@tumble-code/core/browser"
+import { shouldUseReasoningEffort, type ApiHandlerOptions } from "@tumble-code/core/browser"
 import { getOllamaModels } from "./fetchers/ollama"
 import { handleProviderError } from "./utils/error-handler"
 import { getApiErrorStatus } from "../apiErrors"
@@ -277,8 +277,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const client = this.ensureClient()
-		const { id: modelId } = await this.fetchModel()
-		const useR1Format = modelId.toLowerCase().includes("deepseek-r1")
+		const { id: modelId, info } = await this.fetchModel()
 
 		const ollamaMessages: Message[] = [
 			{ role: "system", content: systemPrompt },
@@ -295,25 +294,13 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		)
 
 		try {
-			// Build options object conditionally
-			const chatOptions: OllamaChatOptions = {}
-
-			// Set temperature - use user-provided value, or default for deepseek-r1
-			const temperature = this.options.modelTemperature ?? (useR1Format ? DEEP_SEEK_DEFAULT_TEMPERATURE : 0)
-			chatOptions.temperature = temperature
-
-			// Only include num_ctx if explicitly set via ollamaNumCtx
-			if (this.options.ollamaNumCtx !== undefined) {
-				chatOptions.num_ctx = this.options.ollamaNumCtx
-			}
-
 			// Create the actual API request promise, tied to the task's signal (Stop)
 			const { stream, unlink } = await openAbortableStream(
 				client.chat({
 					model: modelId,
 					messages: ollamaMessages,
 					stream: true,
-					options: chatOptions,
+					...this.requestSettings(modelId, info),
 					tools: this.convertToolsToOllama(metadata?.tools),
 				}),
 				metadata?.signal,
@@ -331,6 +318,10 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 
 			try {
 				for await (const chunk of stream) {
+					if (chunk.message.thinking) {
+						yield { type: "reasoning", text: chunk.message.thinking }
+					}
+
 					if (typeof chunk.message.content === "string" && chunk.message.content.length > 0) {
 						// Process content through matcher for reasoning detection
 						for (const matcherChunk of matcher.update(chunk.message.content)) {
@@ -419,6 +410,43 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		}
 	}
 
+	/** `options` and `think` of a chat request, the same on the streamed and the one-shot path. */
+	private requestSettings(modelId: string, info: ModelInfo): Pick<ChatRequest, "options" | "think"> {
+		const options: OllamaChatOptions = {
+			// The user's temperature, else the DeepSeek R1 default for deepseek-r1 and 0 otherwise.
+			temperature:
+				this.options.modelTemperature ??
+				(modelId.toLowerCase().includes("deepseek-r1") ? DEEP_SEEK_DEFAULT_TEMPERATURE : 0),
+		}
+		if (this.options.ollamaNumCtx !== undefined) {
+			options.num_ctx = this.options.ollamaNumCtx
+		}
+
+		return { options, think: this.think(info) }
+	}
+
+	/**
+	 * The `think` value for the profile's reasoning settings: the chosen level, `false` when reasoning
+	 * is off and the model can turn it off, the checkbox of an on/off model, else nothing (the model
+	 * default). The levels are the model's own names from `/api/show`, which the SDK types narrower.
+	 */
+	private think(info: ModelInfo): ChatRequest["think"] {
+		if (info.supportsReasoningBinary) {
+			return this.options.enableReasoningEffort
+		}
+
+		const levels = info.supportsReasoningEffort
+		if (!Array.isArray(levels)) {
+			return undefined
+		}
+		if (shouldUseReasoningEffort({ model: info, settings: this.options })) {
+			return (this.options.reasoningEffort ?? info.reasoningEffort) as ChatRequest["think"]
+		}
+
+		const off = this.options.enableReasoningEffort === false || this.options.reasoningEffort === "disable"
+		return off && levels.includes("disable") ? false : undefined
+	}
+
 	async fetchModel() {
 		this.models = await getOllamaModels(this.options.ollamaBaseUrl, this.options.ollamaApiKey)
 		return this.getModel()
@@ -435,26 +463,13 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
 		try {
 			const client = this.ensureClient()
-			const { id: modelId } = await this.fetchModel()
-			const useR1Format = modelId.toLowerCase().includes("deepseek-r1")
-
-			// Build options object conditionally
-			const chatOptions: OllamaChatOptions = {}
-
-			// Set temperature - use user-provided value, or default for deepseek-r1
-			const temperature = this.options.modelTemperature ?? (useR1Format ? DEEP_SEEK_DEFAULT_TEMPERATURE : 0)
-			chatOptions.temperature = temperature
-
-			// Only include num_ctx if explicitly set via ollamaNumCtx
-			if (this.options.ollamaNumCtx !== undefined) {
-				chatOptions.num_ctx = this.options.ollamaNumCtx
-			}
+			const { id: modelId, info } = await this.fetchModel()
 
 			const response = await client.chat({
 				model: modelId,
 				messages: [{ role: "user", content: prompt }],
 				stream: false,
-				options: chatOptions,
+				...this.requestSettings(modelId, info),
 			})
 
 			return {

@@ -1,11 +1,12 @@
 import OpenAI from "openai"
 import { Anthropic } from "@anthropic-ai/sdk" // Keep for type usage only
 
-import { litellmDefaultModelId, litellmDefaultModelInfo } from "@tumble-code/types"
+import { litellmDefaultModelId, litellmDefaultModelInfo, type ModelInfo } from "@tumble-code/types"
 
 import { ApiHandlerOptions } from "@tumble-code/core/browser"
 
 import { ApiStream } from "../transform/stream"
+import { getModelParams } from "../transform/model-params"
 import { streamChatCompletion } from "../transform/chat-completions-stream"
 import { convertToOpenAiMessages } from "../transform/openai-format"
 import { sanitizeOpenAiCallId } from "../../utils/tool-id"
@@ -116,6 +117,12 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 		})
 	}
 
+	/** `reasoning_effort` for the profile's chosen level, when the model info has the capability. */
+	private reasoningParams(modelId: string, info: ModelInfo) {
+		return getModelParams({ format: "openai", modelId, model: info, settings: this.options, defaultTemperature: 0 })
+			.reasoning
+	}
+
 	override async *createMessage(
 		systemPrompt: string,
 		messages: Anthropic.Messages.MessageParam[],
@@ -199,6 +206,7 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 			},
 			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 			tool_choice: metadata?.tool_choice,
+			...this.reasoningParams(modelId, info),
 		}
 
 		// GPT-5 models require max_completion_tokens instead of the deprecated max_tokens parameter
@@ -245,6 +253,7 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
 				model: modelId,
 				messages: [{ role: "user", content: prompt }],
+				...this.reasoningParams(modelId, info),
 			}
 
 			if (this.supportsTemperature(modelId)) {

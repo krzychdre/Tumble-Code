@@ -114,8 +114,8 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		return [{ role: "system", content: systemPrompt }, ...convertToOpenAiMessages(messages)]
 	}
 
-	/** `max_tokens` and `temperature` of a streamed request. */
-	protected getSamplingParams(): { max_tokens?: number; temperature?: number } {
+	/** The output limit and `temperature` of a streamed request. */
+	protected getSamplingParams(): { max_tokens?: number; max_completion_tokens?: number; temperature?: number } {
 		const { id: model, info } = this.getModel()
 
 		return {

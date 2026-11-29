@@ -1931,7 +1931,6 @@ part two",
   },
   "store": false,
   "stream": true,
-  "temperature": 0,
   "tool_choice": "auto",
   "tools": [
     {
@@ -2080,7 +2079,6 @@ part two",
   },
   "store": false,
   "stream": true,
-  "temperature": 0,
   "tool_choice": "auto",
   "tools": [
     {
@@ -2374,6 +2372,5 @@ part two",
   },
   "store": false,
   "stream": true,
-  "temperature": 0,
 }
 `;

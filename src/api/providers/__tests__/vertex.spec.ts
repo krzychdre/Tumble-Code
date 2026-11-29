@@ -173,7 +173,8 @@ describe("VertexHandler", () => {
 			expect(model.id).toBe("gemini-9-ultra")
 			expect(model.maxTokens).toBe(65_536)
 			expect(model.temperature).toBe(1)
-			expect(model.reasoning).toEqual({ thinkingLevel: "low", includeThoughts: true })
+			// Google's default level for 3.1 Pro preview.
+			expect(model.reasoning).toEqual({ thinkingLevel: "high", includeThoughts: true })
 			expect(model.reasoningBudget).toBeUndefined()
 			expect(model.info.contextWindow).toBe(1_048_576)
 			expect(model.info.supportsTemperature).not.toBe(false)
