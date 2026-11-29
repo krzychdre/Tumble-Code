@@ -40,8 +40,9 @@ profile binding. `/model` writes `models.<id>.modes` (`apps/cli/src/lib/storage/
 - **Migration** (`apps/cli/src/lib/storage/migrate-cli-settings.ts`, run first in `index.ts` under the file lock):
   when `cli-settings.json` has keys besides `vscode`, copy its CLI keys to the top level of `settings.json` (keys
   already there win), copy `vscode.settings`/`codeIndexSecrets` when `settings.json` has no `vscode`, and only when
-  `settings.json` has no `profiles` and the old file sets a provider or a model, turn the old top-level connection into
-  one profile `cli` (a key alone leaned on an older extension's profiles and makes none). Then rename the old file to
+  `settings.json` has no `profiles` and the old file sets `provider`, turn the old top-level connection into one profile
+  `cli`. Without `provider` the old CLI took the provider from its own extension state, so a model or key alone makes
+  none: a guessed provider (the old `openrouter` default) could send an Anthropic key to openrouter.ai. Then rename the old file to
   `cli-settings.json.bak` (mode 600, it may hold a key) and print what was dropped (`models` ids, `modes` slugs, `apiKeyEnv`,
   `reasoningEffort`). VS Code's own profiles join the file later through branch 1's once-per-machine merge.
 - **Mirror.** `cliSettingsMirror.ts` writes only `vscode.settings` and the code-index keys, into `settings.json`.
@@ -73,7 +74,7 @@ pending changesets of features removed before release (`cli-mirrors-vscode-profi
   the CLI runtime. `cliModeProviderSettings.spec.ts` deleted.
 - `apps/cli` (1786 to about 1610 tests: the `models`/`modes` resolution and its specs are gone): `startProfile` and
   `buildProviderOverride` (`it.each`), the migration (temp dir; moved and dropped keys, the `cli` profile only with a
-  provider or model, `settings.json` wins, vscode-only file left alone, backup and file mode 600), `startSession`
+  provider, `settings.json` wins, vscode-only file left alone, backup and file mode 600), `startSession`
   and `switchProfile` (persisted vs session-only), fake AI as override, the reducer's `setProfiles`, `/model`, the
   start problems printed by `run.ts`, the screen kept after a migration. Specs that import `index.ts` mock the
   migration, so a run never touches the developer's `~/.roo`.

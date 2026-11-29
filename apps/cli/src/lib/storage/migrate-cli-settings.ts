@@ -43,7 +43,7 @@ async function readJson(filePath: string): Promise<Record<string, unknown> | und
 }
 
 /** The profile the old connection makes, or the reason it makes none. */
-function profileOf({ provider = "openrouter", apiKey, model, baseUrl }: OldOnlyKeys) {
+function profileOf({ provider, apiKey, model, baseUrl }: OldOnlyKeys & { provider: string }) {
 	const id = resolveProviderIdAlias(provider)
 	if (!isSupportedProvider(id)) {
 		return { problem: `the CLI does not know provider "${provider}"` }
@@ -88,17 +88,17 @@ export async function migrateCliSettings(): Promise<string[]> {
 			next.vscode = { settings: vscode.settings, codeIndexSecrets: vscode.codeIndexSecrets }
 		}
 
-		// A provider or a model names a profile; a key or base URL alone leaned on another source (an older
-		// extension's profiles), so it makes none.
-		const namesProfile = provider !== undefined || model !== undefined
-		const hasConnection = namesProfile || baseUrl !== undefined || apiKey !== undefined
+		// Without `provider` the old CLI took the provider from its own extension state, which the profiles
+		// replace: a profile guessed from it could send the key to another provider's server.
+		const hasConnection =
+			provider !== undefined || model !== undefined || baseUrl !== undefined || apiKey !== undefined
 		if (hasConnection && file.profiles) {
 			notices.push(
 				"Its provider, model, baseUrl and apiKey were not moved: the provider profiles in the settings file stay as they are.",
 			)
-		} else if (hasConnection && !namesProfile) {
-			notices.push("Its baseUrl and apiKey were not moved: without a provider or model they name no profile.")
-		} else if (hasConnection) {
+		} else if (hasConnection && provider === undefined) {
+			notices.push("Its model, baseUrl and apiKey were not moved: without a provider they name no profile.")
+		} else if (provider !== undefined) {
 			const { profile, problem } = profileOf({ provider, model, baseUrl, apiKey })
 			if (problem) {
 				notices.push(`Its provider, model, baseUrl and apiKey were not moved: ${problem}.`)

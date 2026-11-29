@@ -467,7 +467,7 @@ its terminal integration, custom modes, view settings and the profile choices
 A `~/.roo/cli-settings.json` from an earlier CLI is moved into this file once,
 when the CLI starts: its keys join the top level (a key the file has already
 stays), its `provider`, `model`, `baseUrl` and `apiKey` become the profile
-`cli` when the file has no profiles yet and a provider or model is set, and
+`cli` when the file has no profiles yet and `provider` is set, and
 the old file is kept, readable only by you, as
 `~/.roo/cli-settings.json.bak`. Its `models`, `modes`, `apiKeyEnv` and
 `reasoningEffort` have no place next to the profiles; the CLI names what it

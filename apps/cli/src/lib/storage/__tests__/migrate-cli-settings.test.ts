@@ -90,19 +90,12 @@ describe("migrateCliSettings", () => {
 		)
 	})
 
-	it.each([
-		[
-			"a model without a provider runs on openrouter, the old default",
-			{ model: "m", apiKey: "k" },
-			{ apiProvider: "openrouter", openRouterModelId: "m", openRouterApiKey: "k" },
-		],
-		["the tumble alias is openrouter", { provider: "tumble" }, { apiProvider: "openrouter" }],
-	])("%s", async (_case, connection, profile) => {
-		write(oldPath(), connection)
+	it("turns the tumble alias into openrouter", async () => {
+		write(oldPath(), { provider: "tumble" })
 
 		await migrateCliSettings()
 
-		expect(readSettings().profiles.list.cli).toEqual(profile)
+		expect(readSettings().profiles.list.cli).toEqual({ apiProvider: "openrouter" })
 	})
 
 	it.each([
@@ -117,9 +110,9 @@ describe("migrateCliSettings", () => {
 			"Its provider, model, baseUrl and apiKey were not moved: Provider 'xai' does not support a base URL.",
 		],
 		[
-			"a key without a provider or model",
-			{ apiKey: "k" },
-			"Its baseUrl and apiKey were not moved: without a provider or model they name no profile.",
+			"a model and key without a provider",
+			{ model: "claude-x", apiKey: "sk-ant-k" },
+			"Its model, baseUrl and apiKey were not moved: without a provider they name no profile.",
 		],
 	])("moves no profile for %s and says why", async (_case, connection, notice) => {
 		write(oldPath(), connection)
