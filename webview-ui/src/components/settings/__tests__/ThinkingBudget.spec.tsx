@@ -525,6 +525,23 @@ describe("ThinkingBudget", () => {
 			expect(screen.queryByTestId("reasoning-effort")).not.toBeInTheDocument()
 		})
 
+		// An unset toggle sends no `thinking`, which runs the model's default: on for Claude 5, off for Opus 4.8.
+		it.each([
+			["claude-sonnet-5", undefined, true],
+			["claude-sonnet-5", false, false],
+			["claude-opus-4-8", undefined, false],
+		] as const)("shows %s with the toggle %s as checked: %s", (id, enableReasoningEffort, checked) => {
+			render(
+				<ThinkingBudget
+					{...defaultProps}
+					apiConfiguration={{ apiModelId: id, enableReasoningEffort }}
+					modelInfo={anthropicModels[id]}
+				/>,
+			)
+
+			expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(checked)
+		})
+
 		// The catalog's thinkingOff "unavailable": a toggle there would change nothing.
 		it.each(["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"] as const)(
 			"shows only the effort select where thinking cannot be turned off (%s)",

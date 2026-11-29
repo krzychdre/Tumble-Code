@@ -284,6 +284,10 @@ export const ThinkingBudget = ({ apiConfiguration, setApiConfigurationField, mod
 		</div>
 	) : null
 
+	// An unset toggle sends no `thinking`: a Claude model with an explicit off value (thinkingOff
+	// disabled or between_tools) thinks by default then, the others do not.
+	const thinksWhenUnset = modelInfo.thinkingOff !== undefined && modelInfo.thinkingOff.type !== "unavailable"
+
 	// Models with supportsReasoningBinary (binary reasoning) show a simple on/off toggle, unless
 	// thinking cannot be turned off there (Claude `thinkingOff: unavailable`): then only the effort.
 	// A binary-reasoning model can still advertise `supportsMaxTokens`, so surface the
@@ -295,7 +299,7 @@ export const ThinkingBudget = ({ apiConfiguration, setApiConfigurationField, mod
 				{modelInfo.thinkingOff?.type !== "unavailable" && (
 					<div className="flex flex-col gap-1">
 						<LabeledCheckbox
-							checked={enableReasoningEffort}
+							checked={enableReasoningEffort ?? thinksWhenUnset}
 							onCheckedChange={(checked: boolean) =>
 								setApiConfigurationField("enableReasoningEffort", checked === true)
 							}>

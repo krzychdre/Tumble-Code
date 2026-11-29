@@ -106,6 +106,12 @@ describe("getClaudeThinking", () => {
 			{ effort: "low" },
 		],
 		[
+			"no thinking with the toggle unset, the model's default (Sonnet 5 thinks by default)",
+			"claude-sonnet-5",
+			{ reasoningEffort: "xhigh" },
+			{ effort: "xhigh" },
+		],
+		[
 			"disabled at any effort (Sonnet 5)",
 			"claude-sonnet-5",
 			{ enableReasoningEffort: false, reasoningEffort: "xhigh" },

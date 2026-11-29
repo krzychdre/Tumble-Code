@@ -97,7 +97,15 @@ Change: catalog `thinkingOff` on `sonnet-5`, `opus-5`, `haiku-5-5`, `sonnet-5-5`
 toggle there and keep only the effort select, and the request always sends adaptive thinking with summarized text,
 whatever toggle value is stored, so a profile carried over from another model cannot hide the thinking text.
 
-Test: `reasoning.spec.ts`, one case per row; handler specs check that the value reaches the request.
+An unset toggle (a profile that never touched it) is not "off": the request omits `thinking`, which the docs allow and
+which runs the model's default. The same table, column "No `thinking` field": "Adaptive thinking" on Sonnet 5.5, Haiku
+5.5, Opus 5 and Sonnet 5 (and on Opus 5.5, Fable and Mythos), "Thinking off" on Opus 4.8, 4.7, 4.6 and Sonnet 4.6; and
+"On Claude 5 and later models and Claude Mythos Preview, thinking is already on and needs no configuration." Only an
+explicit off sends the `thinkingOff` value. The settings show an unset toggle checked exactly where the catalog has a
+`thinkingOff` of `disabled` or `between_tools`: those are the four models whose omitted `thinking` runs adaptive.
+
+Test: `reasoning.spec.ts`, one case per row and unset against off on Sonnet 5; `ThinkingBudget.spec.tsx`, the unset
+toggle shown checked on Sonnet 5 and unchecked on Opus 4.8; handler specs check that the value reaches the request.
 
 ## 12. max_tokens
 
@@ -141,4 +149,5 @@ in the request).
   `eager_input_streaming` made 5 fail; removing `supportsReasoningBinary` from Opus 4.6 made 2 fail; dropping the
   catalog `max_tokens` default made 9 fail; sending temperature with thinking on (Bedrock) made 4 fail; dropping the
   slider default in the settings made 1 fail; showing the toggle again on the "unavailable" models made 3 fail;
-  letting the stored toggle decide on those models made 3 fail.
+  letting the stored toggle decide on those models made 3 fail; sending the off value for an unset toggle made 1 fail;
+  showing an unset toggle unchecked on Sonnet 5 made 1 fail.

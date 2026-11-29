@@ -279,7 +279,7 @@ describe("completePrompt", () => {
 		["no thinking with reasoning off", {}, { model: "claude-sonnet-4-6", max_tokens: 32_000 }],
 		[
 			"the off state and the chosen effort with the toggle off",
-			{ apiModelId: "claude-sonnet-5-5", reasoningEffort: "medium" },
+			{ apiModelId: "claude-sonnet-5-5", enableReasoningEffort: false, reasoningEffort: "medium" },
 			{
 				model: "claude-sonnet-5-5",
 				max_tokens: 32_000,

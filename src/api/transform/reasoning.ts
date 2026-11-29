@@ -116,8 +116,10 @@ export type ClaudeThinking = {
  * Claude's thinking and effort from the catalog fields (see `claudeModels`). The thinking toggle on
  * sends adaptive thinking with summarized text (`display` defaults to "omitted" on Claude 5 and Opus
  * 4.7 and later), or a budget on models without adaptive thinking; models whose `thinkingOff` is
- * "unavailable" always get adaptive thinking. Off sends the model's `thinkingOff` value, else no `thinking`. With thinking off the effort is capped at the `maxEffort` the API accepts,
- * as Claude Code does, because a higher level is a 400 there.
+ * "unavailable" always get adaptive thinking. An unset toggle omits `thinking`, so the model runs its
+ * documented default. Off (an explicit false) sends the model's `thinkingOff` value, else no
+ * `thinking`; the effort is then capped at the `maxEffort` the API accepts, as Claude Code does,
+ * because a higher level is a 400 there.
  */
 export const getClaudeThinking = ({
 	model,
@@ -143,7 +145,7 @@ export const getClaudeThinking = ({
 		return { thinking: { type: "adaptive", display: "summarized" }, effort }
 	}
 
-	if (!off) {
+	if (settings.enableReasoningEffort === undefined || !off) {
 		return { effort }
 	}
 
