@@ -33,6 +33,8 @@ import { type DiffViewProvider } from "../../integrations/editor/DiffViewProvide
 
 import { type UpdateApiReqMsgFn, type AbortStreamFn, type TokenSnapshot } from "./StreamProcessorTypes"
 import { IncrementalReasoningFormatter } from "./reasoningFormatter"
+import { type CapturedThinkingBlock, type SignedThinkingBlock } from "./thinkingHistory"
+import { sanitizeToolUseId } from "../../utils/tool-id"
 import { logger } from "../../utils/logging"
 import { captureFinishReason, captureStreamedToolCall } from "../diagnostics/ErrorReporter"
 import {
@@ -86,6 +88,8 @@ export interface TaskStreamProcessorAccess
 	isStreaming: boolean
 	isWaitingForFirstChunk: boolean
 	cachedStreamingModel?: { id: string; info: ModelInfo }
+	/** Set by the API loop per request (Task#requestThinkingPrefix). */
+	readonly requestThinkingPrefix?: string
 
 	// Abort stream flag
 	didFinishAbortingStream: boolean
@@ -132,6 +136,10 @@ export class TaskStreamProcessor {
 	private _cacheReadTokens: number = 0
 	private _totalCost: number | undefined = undefined
 	private _pendingGroundingSources: GroundingSource[] = []
+	/** The response's thinking blocks, placed before the text or before a tool call. */
+	private thinkingBlocks: CapturedThinkingBlock[] = []
+	/** Thinking blocks whose next block (text or a tool call) has not arrived yet. */
+	private openThinkingBlocks: SignedThinkingBlock[] = []
 
 	get reasoningMessage(): string {
 		return this._reasoningMessage
@@ -212,6 +220,15 @@ export class TaskStreamProcessor {
 		this._totalCost = undefined
 		this._pendingGroundingSources = []
 		this._partialBlocks = []
+		this.thinkingBlocks = []
+		this.openThinkingBlocks = []
+	}
+
+	/** The open thinking blocks came right before `toolUseId`'s call (undefined: before the text). */
+	private placeOpenThinkingBlocks(toolUseId: string | undefined): void {
+		const beforeToolUseId = toolUseId === undefined ? undefined : sanitizeToolUseId(toolUseId)
+		this.thinkingBlocks.push(...this.openThinkingBlocks.map((block) => ({ block, beforeToolUseId })))
+		this.openThinkingBlocks = []
 	}
 
 	/**
@@ -254,6 +271,12 @@ export class TaskStreamProcessor {
 				this._cacheReadTokens += chunk.cacheReadTokens ?? 0
 				this._totalCost = chunk.totalCost
 				break
+			case "thinking_block":
+				// Kept only when the request's model keeps them (the API loop set a fingerprint).
+				if (this.access.requestThinkingPrefix !== undefined) {
+					this.openThinkingBlocks.push(chunk.block)
+				}
+				break
 			case "grounding":
 				// Handle grounding sources separately from regular content
 				// to prevent state persistence issues - store them separately
@@ -262,6 +285,10 @@ export class TaskStreamProcessor {
 				}
 				break
 			case "tool_call_partial": {
+				// The first partial of a call carries its id.
+				if (chunk.id) {
+					this.placeOpenThinkingBlocks(chunk.id)
+				}
 				// Process raw tool call chunk through the per-task parser instance
 				// which handles tracking, buffering, and emits events
 				this.toolCallHandler.processRawChunk({
@@ -313,6 +340,7 @@ export class TaskStreamProcessor {
 			}
 			case "text": {
 				this._assistantMessage += chunk.text
+				this.placeOpenThinkingBlocks(undefined)
 
 				// Native tool calling: text chunks are plain text.
 				// Create or update a text content block directly
@@ -475,10 +503,15 @@ export class TaskStreamProcessor {
 	 * and new_task isolation.
 	 */
 	async assembleAndSaveAssistantMessage(): Promise<void> {
+		this.placeOpenThinkingBlocks(undefined)
 		await this.assistantMessageAssembler.assembleAndSave({
 			text: this._assistantMessage,
 			reasoning: this._reasoningMessage,
 			groundingSources: this._pendingGroundingSources,
+			thinking:
+				this.access.requestThinkingPrefix !== undefined && this.thinkingBlocks.length > 0
+					? { blocks: this.thinkingBlocks, prefix: this.access.requestThinkingPrefix }
+					: undefined,
 		})
 	}
 

@@ -457,6 +457,13 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
             "supportsVerbosity": {
               "type": "boolean",
             },
+            "thinkingBlocks": {
+              "enum": [
+                "signed",
+                "preserved",
+              ],
+              "type": "string",
+            },
             "tiers": {
               "items": {
                 "additionalProperties": false,

@@ -360,6 +360,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	readonly globalStoragePath: string
 	abort: boolean = false
 	currentRequestAbortController?: AbortController
+	/**
+	 * The fingerprint the current request's Claude thinking blocks are stored with, set by the
+	 * API loop per request; undefined when the model's blocks are not kept (thinkingHistory.ts).
+	 */
+	requestThinkingPrefix?: string
 	skipPrevResponseIdOnce: boolean = false
 
 	// TaskStatus

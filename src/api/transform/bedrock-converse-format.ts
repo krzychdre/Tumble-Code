@@ -3,8 +3,12 @@ import { ConversationRole, Message, ContentBlock } from "@aws-sdk/client-bedrock
 import { sanitizeOpenAiCallId } from "../../utils/tool-id"
 
 interface BedrockMessageContent {
-	type: "text" | "image" | "video" | "tool_use" | "tool_result" | "reasoning"
+	type: "text" | "image" | "video" | "tool_use" | "tool_result" | "reasoning" | "thinking" | "redacted_thinking"
 	text?: string
+	// Claude thinking blocks (Anthropic shape, as the task stores them)
+	thinking?: string
+	signature?: string
+	data?: string
 	source?: {
 		type: "base64"
 		data: string | Uint8Array // string for Anthropic, Uint8Array for Bedrock
@@ -199,6 +203,21 @@ export function convertToBedrockConverseMessages(anthropicMessages: Anthropic.Me
 			if (messageBlock.type === "reasoning" && messageBlock.text) {
 				return {
 					reasoningContent: { reasoningText: { text: messageBlock.text } },
+				} as ContentBlock
+			}
+
+			// Claude's signed reasoning goes back unchanged. A redacted block's bytes are stored
+			// base64-encoded (see BedrockThinkingBlocks).
+			if (messageBlock.type === "thinking") {
+				return {
+					reasoningContent: {
+						reasoningText: { text: messageBlock.thinking, signature: messageBlock.signature },
+					},
+				} as ContentBlock
+			}
+			if (messageBlock.type === "redacted_thinking") {
+				return {
+					reasoningContent: { redactedContent: Buffer.from(messageBlock.data!, "base64") },
 				} as ContentBlock
 			}
 

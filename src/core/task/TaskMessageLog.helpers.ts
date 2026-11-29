@@ -22,19 +22,6 @@ export type MessageContent = string | ContentBlock[] | undefined
 // ─── Block Builders ────────────────────────────────────────────────────────────
 
 /**
- * Builds an Anthropic thinking block for extended thinking.
- * This format passes through anthropic-filter.ts and is properly round-tripped
- * for interleaved thinking with tool use (required by Anthropic API).
- */
-export function buildThinkingBlock(reasoning: string, signature: string): ContentBlock {
-	return {
-		type: "thinking",
-		thinking: reasoning,
-		signature: signature,
-	}
-}
-
-/**
  * Builds a generic reasoning block for non-Anthropic providers.
  * Stores reasoning content with optional summary.
  */

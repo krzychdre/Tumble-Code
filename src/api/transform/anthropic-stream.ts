@@ -18,8 +18,11 @@ import type { ApiStream } from "./stream"
  * it replaces the running total instead of adding to it; Math.max keeps a
  * missing or zero value from lowering the count.
  *
- * Not mapped today: thinking signatures (signature_delta), redacted_thinking
- * blocks, and the stop reason. Tool call completion is left to
+ * Each thinking block also goes out whole as a `thinking_block` chunk when it
+ * ends (its text and the signature from signature_delta), and each
+ * redacted_thinking block when it starts, so the task can pass them back.
+ *
+ * Not mapped today: the stop reason. Tool call completion is left to
  * NativeToolCallParser, which receives the raw tool_call_partial chunks.
  */
 export async function* processAnthropicStream(
@@ -30,6 +33,8 @@ export async function* processAnthropicStream(
 	let outputTokens = 0
 	let cacheWriteTokens = 0
 	let cacheReadTokens = 0
+	// The thinking blocks still streaming, by content block index.
+	const thinkingBlocks = new Map<number, Anthropic.Messages.ThinkingBlockParam>()
 
 	for await (const chunk of stream) {
 		switch (chunk.type) {
@@ -68,6 +73,17 @@ export async function* processAnthropicStream(
 							yield { type: "reasoning", text: "\n" }
 						}
 						yield { type: "reasoning", text: chunk.content_block.thinking }
+						thinkingBlocks.set(chunk.index, {
+							type: "thinking",
+							thinking: chunk.content_block.thinking,
+							signature: chunk.content_block.signature,
+						})
+						break
+					case "redacted_thinking":
+						yield {
+							type: "thinking_block",
+							block: { type: "redacted_thinking", data: chunk.content_block.data },
+						}
 						break
 					case "text":
 						if (chunk.index > 0) {
@@ -89,8 +105,14 @@ export async function* processAnthropicStream(
 				break
 			case "content_block_delta":
 				switch (chunk.delta.type) {
-					case "thinking_delta":
+					case "thinking_delta": {
 						yield { type: "reasoning", text: chunk.delta.thinking }
+						const block = thinkingBlocks.get(chunk.index)!
+						block.thinking += chunk.delta.thinking
+						break
+					}
+					case "signature_delta":
+						thinkingBlocks.get(chunk.index)!.signature += chunk.delta.signature
 						break
 					case "text_delta":
 						yield { type: "text", text: chunk.delta.text }
@@ -107,6 +129,14 @@ export async function* processAnthropicStream(
 						break
 				}
 				break
+			case "content_block_stop": {
+				const block = thinkingBlocks.get(chunk.index)
+				if (block) {
+					thinkingBlocks.delete(chunk.index)
+					yield { type: "thinking_block", block }
+				}
+				break
+			}
 		}
 	}
 
