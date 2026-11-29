@@ -29,11 +29,14 @@
  * 3. the code picks at most {@link MAX_DREAM_QUERIES} pairs of memories that
  *    look like the same topic (same type, similar whole text, see
  *    dreamCandidates.ts) and not answered before;
- * 4. for each pair ONE small completion answers KEEP, DROP 1/2 or MERGE with
- *    the merged text; a merge that loses too much text is refused;
+ * 4. for each pair ONE small completion answers KEEP, DROP 1/2, MERGE with
+ *    the merged text, or CONFLICT with the old and the new sentence; the code
+ *    checks the answer and writes it (dreamConflicts.ts): a merge that loses
+ *    facts is refused, a conflict is never merged away but written as a dated
+ *    note in both files;
  * 5. the code repairs the MEMORY.md index (dead links out, unindexed files in).
- * A folded or dropped memory moves to `.archive/`, it is never deleted, and a
- * file the drift check, the claim check or a merge edits is copied there first.
+ * A folded, dropped or wholly outdated memory moves to `.archive/`, it is
+ * never deleted, and a file the dream edits in place is copied there first.
  */
 
 import { listClaudeSessions, samePath } from "@tumble-code/agent-interchange"
@@ -43,7 +46,16 @@ import { getAutoMemPath, isAutoMemoryEnabled, sharesMemoryWithClaudeCode } from 
 import { readLastConsolidatedAt, tryAcquireConsolidationLock, rollbackConsolidationLock } from "./consolidationLock"
 import { drainInFlight } from "./extractMemories"
 import { scanMemoryFiles } from "./memoryScan"
-import { archiveMemory, copyToArchive, rewriteMemoryBody, setIndexHook, syncMemoryIndex } from "./memoryFiles"
+import { archiveMemory, syncMemoryIndex } from "./memoryFiles"
+import {
+	type ConflictAnswer,
+	type MergeAnswer,
+	checkConflict,
+	checkMerge,
+	isSettledConflict,
+	writeConflict,
+	writeMerge,
+} from "./dreamConflicts"
 import { type SideQuery } from "./relevance"
 import { verifyTimeBoundClaims } from "./claimCheck"
 import { checkSnapshotDrift } from "./snapshotDrift"
@@ -124,26 +136,51 @@ export function _inFlightDreamsCount(): number {
 
 /** Upper bound on model calls per dream. */
 const MAX_DREAM_QUERIES = 5
-/** A merge must keep at least this share of the longer original's text. */
-const MIN_MERGED_SHARE = 0.6
 const MAX_BODY_CHARS_IN_PROMPT = 3000
 
 export const DREAM_SYSTEM_PROMPT = [
-	"You tidy a memory store. You get two memory files that may cover the same topic.",
-	"Answer with exactly one of these:",
+	"You tidy a memory store. You get two memory files. File 1 is the older one, File 2 the newer one.",
+	"Go through the steps in order and answer with the block of the first step that fits.",
 	"",
+	"STEP 1. Different topics, or you are not sure? Answer:",
 	"KEEP",
-	"(they are about different things, they disagree, or you are not sure)",
 	"",
+	"STEP 2. File 2 changes or contradicts something File 1 says (a decision, rule or fact that is no longer true)? Answer:",
+	"CONFLICT",
+	"SCOPE: WHOLE (nothing in File 1 is still true) or PART (some of File 1 is still true)",
+	"OLD: <one sentence from File 1 that is no longer true, copied word for word>",
+	"NEW: <one sentence from File 2 that replaced it, copied word for word>",
+	"SINCE: <the YYYY-MM-DD date written in File 2 when it changed, or UNKNOWN>",
+	"",
+	"STEP 3. One file says nothing the other one does not? Answer DROP 1 or DROP 2 (the file that adds nothing):",
 	"DROP 1",
-	"or",
-	"DROP 2",
-	"(that file says nothing the other one does not, or the other, newer file replaces it)",
 	"",
+	"STEP 4. Same topic and no contradiction: duplicates, or one file completes the other? Answer:",
 	"MERGE",
 	"<one-line summary>",
-	"<merged text: every fact from both files>",
+	"<merged text: every fact from both files, nothing left out>",
 	"",
+	'Example 1. File 1: "The npm script `changeset:version` copies `CHANGELOG.md` into `src/`, runs `changeset version`, then copies back. Versioning was reset to 1.0.0 on 2026-08-26." File 2: "Since 2026-10-25 `pnpm changeset:version` runs `changeset version`, then `scripts/format-changelog.mjs`." Answer:',
+	"CONFLICT",
+	"SCOPE: PART",
+	"OLD: The npm script `changeset:version` copies `CHANGELOG.md` into `src/`, runs `changeset version`, then copies back.",
+	"NEW: Since 2026-10-25 `pnpm changeset:version` runs `changeset version`, then `scripts/format-changelog.mjs`.",
+	"SINCE: 2026-10-25",
+	"",
+	'Example 2. File 1: "VS Code writes ONE section, `vscode`, of `cli-settings.json`." File 2: "On 2026-11-25 the owner decided on one config: provider profiles live in `settings.json`, the `vscode` section is gone." Answer:',
+	"CONFLICT",
+	"SCOPE: WHOLE",
+	"OLD: VS Code writes ONE section, `vscode`, of `cli-settings.json`.",
+	"NEW: On 2026-11-25 the owner decided on one config: provider profiles live in `settings.json`, the `vscode` section is gone.",
+	"SINCE: 2026-11-25",
+	"",
+	'Example 3. File 1: "`asr-server/`: `supervisor.py` starts the gateways; they share one port through `SO_REUSEPORT`." File 2: "Load tests of `asr-server/` on epyc: 120 streams under 300 ms with four decode workers." Answer:',
+	"MERGE",
+	"asr-server design and its load test results",
+	"`asr-server/`: `supervisor.py` starts the gateways; they share one port through `SO_REUSEPORT`.",
+	"Load tests on epyc: 120 streams under 300 ms with four decode workers.",
+	"",
+	"Copy OLD and NEW exactly as they are written, never translate or shorten them.",
 	"Write the summary and the merged text in English. Translate quoted user words into English by meaning and tone; keep names, paths and code unchanged.",
 	"Write nothing else.",
 ].join("\n")
@@ -153,7 +190,37 @@ function stripFrontmatter(content: string): string {
 }
 
 export type DreamVerdict =
-	{ kind: "keep" } | { kind: "drop"; which: 1 | 2 } | { kind: "merge"; description: string; body: string }
+	| { kind: "keep" }
+	| { kind: "drop"; which: 1 | 2 }
+	| ({ kind: "merge" } & MergeAnswer)
+	| ({ kind: "conflict" } & ConflictAnswer)
+	| { kind: "refused"; reason: string }
+
+/** The value of a `LABEL: value` line, without bullets, bold marks and surrounding quotes. */
+function labelled(lines: ReadonlyArray<string>, label: string): string | undefined {
+	for (const line of lines) {
+		const m = new RegExp(`^[\\s>*-]*${label}\\s*\\**\\s*:\\s*\\**\\s*(.*)$`, "i").exec(line)
+		if (m) return m[1].replace(/\*+$/, "").trim()
+	}
+	return undefined
+}
+
+function parseConflict(rest: ReadonlyArray<string>): DreamVerdict {
+	const scope = labelled(rest, "SCOPE")?.split(/\s/)[0]?.toUpperCase()
+	const old = labelled(rest, "OLD")
+	const newer = labelled(rest, "NEW")
+	const since = labelled(rest, "SINCE")
+	if ((scope !== "PART" && scope !== "WHOLE") || !old || !newer || since === undefined) {
+		return { kind: "refused", reason: "CONFLICT without SCOPE, OLD, NEW or SINCE" }
+	}
+	return {
+		kind: "conflict",
+		scope: scope === "WHOLE" ? "whole" : "part",
+		old,
+		new: newer,
+		since: /\d{4}-\d{2}-\d{2}/.exec(since)?.[0],
+	}
+}
 
 /** Parse a dream answer; anything unrecognised is KEEP (the safe default). */
 export function parseDreamVerdict(answer: string): DreamVerdict {
@@ -165,6 +232,7 @@ export function parseDreamVerdict(answer: string): DreamVerdict {
 	const first = (lines[0] ?? "").replace(/[*#`]/g, "").trim().toUpperCase()
 	const drop = /^DROP\s*(?:FILE\s*)?([12])\b/.exec(first)
 	if (drop) return { kind: "drop", which: drop[1] === "1" ? 1 : 2 }
+	if (/^CONFLICT\b/.test(first)) return parseConflict(lines.slice(1))
 	if (/^MERGE\b/.test(first)) {
 		const rest = lines.slice(1).map((l) => l.trimEnd())
 		while (rest.length > 0 && !rest[0].trim()) rest.shift()
@@ -175,18 +243,18 @@ export function parseDreamVerdict(answer: string): DreamVerdict {
 	return { kind: "keep" }
 }
 
-type PairOutcome = "drop" | "merge" | PairVerdict
+/** `outdated` is a CONFLICT of SCOPE WHOLE: the older note moved to the archive. */
+type PairOutcome = "drop" | "merge" | "conflict" | "outdated" | PairVerdict
 
 async function decidePair(
 	memoryDir: string,
 	pair: [DreamNote, DreamNote],
 	query: SideQuery,
 	signal: AbortSignal,
+	today: string,
 ): Promise<{ outcome: PairOutcome; changed: string[] }> {
 	const [a, b] = pair.map((n) => n.header)
 	const [bodyA, bodyB] = pair.map((n) => stripFrontmatter(n.content))
-	// A body cut for the prompt cannot be merged without losing its tail.
-	const truncated = bodyA.length > MAX_BODY_CHARS_IN_PROMPT || bodyB.length > MAX_BODY_CHARS_IN_PROMPT
 	const show = (n: number, note: DreamNote, body: string) =>
 		[
 			`File ${n}: ${note.header.filename} (dated ${note.day})`,
@@ -195,21 +263,30 @@ async function decidePair(
 		].join("\n")
 	const answer = await query(DREAM_SYSTEM_PROMPT, `${show(1, pair[0], bodyA)}\n\n${show(2, pair[1], bodyB)}`, signal)
 	const verdict = parseDreamVerdict(answer)
+	const refuse = (reason: string) => {
+		logger.info(`[memory] autoDream refused an answer about ${a.filename} and ${b.filename}: ${reason}`)
+		return { outcome: "refused" as const, changed: [] }
+	}
+	if (verdict.kind === "refused") return refuse(verdict.reason)
 	if (verdict.kind === "drop") {
 		const dropped = verdict.which === 1 ? a : b
 		await archiveMemory(memoryDir, dropped)
 		return { outcome: "drop", changed: [dropped.filePath] }
 	}
 	if (verdict.kind === "merge") {
-		if (truncated || verdict.body.length < MIN_MERGED_SHARE * Math.max(bodyA.length, bodyB.length)) {
-			logger.info(`[memory] autoDream refused a lossy merge of ${a.filename} and ${b.filename}`)
-			return { outcome: "refused", changed: [] }
+		// A body cut for the prompt cannot be merged without losing its tail.
+		if (bodyA.length > MAX_BODY_CHARS_IN_PROMPT || bodyB.length > MAX_BODY_CHARS_IN_PROMPT) {
+			return refuse("a note was too long to show in full")
 		}
-		await copyToArchive(memoryDir, a.filePath)
-		await rewriteMemoryBody(a, verdict.body, verdict.description)
-		await setIndexHook(memoryDir, a.filename, verdict.description)
-		await archiveMemory(memoryDir, b)
-		return { outcome: "merge", changed: [a.filePath, b.filePath] }
+		const lost = checkMerge(pair, verdict)
+		if (lost) return refuse(lost)
+		return { outcome: "merge", changed: await writeMerge(memoryDir, pair, verdict, today) }
+	}
+	if (verdict.kind === "conflict") {
+		const checked = checkConflict(pair, verdict)
+		if ("refusal" in checked) return refuse(checked.refusal)
+		const changed = await writeConflict(memoryDir, pair, verdict, checked.boundary)
+		return { outcome: verdict.scope === "whole" ? "outdated" : "conflict", changed }
 	}
 	return { outcome: "keep", changed: [] }
 }
@@ -242,10 +319,13 @@ export async function consolidateMemories(
 	const answers = await readPairState(memoryDir)
 	const answersRead = JSON.stringify(answers)
 	const notes = await loadDreamNotes(await scanMemoryFiles(memoryDir, signal))
-	const pairs = findDreamCandidates(notes, (older, newer) => isAnswered(answers, older, newer, today))
+	const pairs = findDreamCandidates(
+		notes,
+		(older, newer) => isAnswered(answers, older, newer, today) || isSettledConflict(older, newer),
+	)
 	for (const pair of pairs.slice(0, MAX_DREAM_QUERIES)) {
 		if (signal.aborted) throw new Error("aborted")
-		const { outcome, changed: edited } = await decidePair(memoryDir, pair, query, signal)
+		const { outcome, changed: edited } = await decidePair(memoryDir, pair, query, signal, today)
 		changed.push(...edited)
 		if (outcome === "keep" || outcome === "refused") rememberPair(answers, ...pair, outcome, today)
 	}

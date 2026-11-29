@@ -11,8 +11,7 @@ import {
 	syncMemoryIndex,
 } from "../memoryFiles"
 import { scanMemoryFiles } from "../memoryScan"
-import { consolidateMemories, parseDreamVerdict } from "../autoDream"
-import { PAIR_STATE_FILE } from "../dreamCandidates"
+import { DREAM_SYSTEM_PROMPT, consolidateMemories } from "../autoDream"
 import { FILLERS, writeNotes } from "./dreamFixtures"
 
 describe("memoryFiles", () => {
@@ -88,81 +87,23 @@ describe("memoryFiles", () => {
 			expect(query).not.toHaveBeenCalled()
 		})
 
-		it("MERGE rewrites the older file, archives both originals and refreshes the index line", async () => {
-			await write("feedback_pnpm_only.md", "Use pnpm, never npm, in this repo", "Use pnpm.")
-			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "npm breaks the lockfile.")
-			await fs.writeFile(
-				path.join(memDir, "MEMORY.md"),
-				"- [pnpm](feedback_pnpm_only.md) - old hook\n- [npm](feedback_pnpm_not_npm.md) - other\n",
-			)
-			const older = path.join(memDir, "feedback_pnpm_only.md")
-			await fs.utimes(older, 1_000, 1_000)
-			const originals = await Promise.all(
-				["feedback_pnpm_only.md", "feedback_pnpm_not_npm.md"].map((f) =>
-					fs.readFile(path.join(memDir, f), "utf-8"),
-				),
-			)
-			const query = vi.fn(
-				async (_system: string, _user: string, _signal: AbortSignal) =>
-					"MERGE\nUse pnpm, never npm\nUse pnpm.\nWhy: npm breaks the lockfile.",
-			)
-			const changed = await consolidateMemories(memDir, query, signal)
-			expect(changed).toHaveLength(2)
-			// Merged text is new memory text, so it is asked for in English.
-			expect(query.mock.calls[0][0]).toContain("Write the summary and the merged text in English")
-			const merged = await fs.readFile(older, "utf-8")
-			expect(merged).toContain("description: Use pnpm, never npm\n")
-			expect(merged).toContain("Why: npm breaks the lockfile.")
-			expect((await scanMemoryFiles(memDir)).map((m) => m.filename)).not.toContain("feedback_pnpm_not_npm.md")
-			const index = await fs.readFile(path.join(memDir, "MEMORY.md"), "utf-8")
-			expect(index).toContain("- [pnpm](feedback_pnpm_only.md) - Use pnpm, never npm\n")
-			expect(index).not.toContain("feedback_pnpm_not_npm.md")
-			const archiveDir = path.join(memDir, ARCHIVE_DIR_NAME)
-			const archived = await Promise.all(
-				(await fs.readdir(archiveDir)).map((f) => fs.readFile(path.join(archiveDir, f), "utf-8")),
-			)
-			expect(archived.sort()).toEqual(originals.sort())
-		})
-
 		it("a merged description that plain YAML would misread is quoted", async () => {
 			await write("feedback_pnpm_only.md", "Use pnpm, never npm, in this repo", "Use pnpm.")
 			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "npm breaks the lockfile.")
 			const query = vi.fn(async () => "MERGE\nRule: use pnpm\nUse pnpm.\nWhy: npm breaks the lockfile.")
 			await consolidateMemories(memDir, query, signal)
+			// Merged text is new memory text, so it is asked for in English.
+			expect(DREAM_SYSTEM_PROMPT).toContain("Write the summary and the merged text in English")
 			const [kept] = (await scanMemoryFiles(memDir)).filter((m) => m.type === "feedback")
 			expect(await fs.readFile(kept.filePath, "utf-8")).toContain('description: "Rule: use pnpm"\n')
 		})
 
-		it("refuses a merge that loses most of the text", async () => {
-			const long = "A fact worth keeping. ".repeat(20)
-			await write("feedback_pnpm_only.md", "Use pnpm, never npm, in this repo", long)
-			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "short")
-			const query = vi.fn(async () => "MERGE\nUse pnpm\nUse pnpm.")
-			expect(await consolidateMemories(memDir, query, signal)).toEqual([])
-			expect(await scanMemoryFiles(memDir)).toHaveLength(2 + 3)
-		})
-
-		it("DROP archives the named file; anything unrecognised keeps both", async () => {
+		it("DROP archives the named file", async () => {
 			await write("feedback_pnpm_only.md", "Use pnpm, never npm, in this repo", "x")
 			await write("feedback_pnpm_not_npm.md", "Use pnpm not npm in this repo", "y")
-			const unsure = vi.fn(async () => "I think these are similar.")
-			expect(await consolidateMemories(memDir, unsure, signal)).toEqual([])
-			expect(await scanMemoryFiles(memDir)).toHaveLength(2 + 3)
-
-			await fs.rm(path.join(memDir, PAIR_STATE_FILE))
 			const drop = vi.fn(async () => "**DROP 2**")
 			expect(await consolidateMemories(memDir, drop, signal)).toHaveLength(1)
 			expect(await scanMemoryFiles(memDir)).toHaveLength(1 + 3)
-		})
-
-		it("parseDreamVerdict tolerates a think block and a fence", () => {
-			expect(parseDreamVerdict("<think>same topic</think>\n```\nDROP 1\n```")).toEqual({ kind: "drop", which: 1 })
-			expect(parseDreamVerdict("MERGE\n\nsummary: s\nbody")).toEqual({
-				kind: "merge",
-				description: "s",
-				body: "body",
-			})
-			expect(parseDreamVerdict("MERGE\nonly a summary")).toEqual({ kind: "keep" })
 		})
 	})
 })

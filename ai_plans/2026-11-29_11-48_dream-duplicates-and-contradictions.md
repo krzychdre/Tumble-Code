@@ -162,9 +162,9 @@ The code accepts a MERGE only when:
 
 1. neither body was cut for the prompt (`MAX_BODY_CHARS_IN_PROMPT`, as today);
 2. the merged text keeps at least 90% of the distinctive facts of EACH original: backticked spans, paths, file
-   names, identifiers containing `_`, `.`, `/` or `-`, dates, numbers of 2+ digits, `[[links]]`. This replaces
-   today's "60% of the longer body" rule, which lets a merge silently drop most of the shorter note, exactly the risk
-   of merging notes that complete each other.
+   names, identifiers containing `_`, `.`, `/` or `-` (link names and dates included), numbers of 2+ digits; a note
+   without any of these counts its words of 5+ letters. This replaces today's "60% of the longer body" rule, which
+   lets a merge silently drop most of the shorter note, exactly the risk of merging notes that complete each other.
 
 The code accepts a CONFLICT only when:
 
@@ -177,7 +177,8 @@ A refused answer writes nothing, is remembered (step 2), and is counted in the r
 
 ### Step 4: what MERGE and CONFLICT write
 
-Every touched original is copied to `.archive/` first.
+Every note edited in place is copied to `.archive/` first; a note outdated as a whole moves there itself. Notes
+annotated for a conflict keep their mtime, because the drift check reads the note's day from it.
 
 **MERGE.** The older file keeps its name (other notes link to it) and its frontmatter, gets the merged body and the
 new description, and ends with `Merged from <newer note name> on <today>.`, so a search for the archived note's name
@@ -252,8 +253,9 @@ about 9 wrong edits per run on real notes):
    with invented sentences (100% refused); a stub that answers MERGE with a lossy text (100% refused); a stub that
    answers each pair's expected verdict with exact quotes (the edits are read one by one).
 3. Live run with `Qwen3.8-27B` when the owner says epyc is free: three runs on the copies, every edit read, the owner
-   reviews the diff. Expected: the two Roo-Code conflicts annotated (one archived as WHOLE if the model says so), the
-   asr pair merged, no edit on the noise pairs.
+   reviews the diff. Expected: the two Roo-Code conflicts annotated (one archived as WHOLE if the model says so), no
+   edit on the noise pairs. The asr pair is refused and remembered: its notes (13k and 35k characters) are longer
+   than the prompt shows (`MAX_BODY_CHARS_IN_PROMPT`), so a merge would lose their tails.
 4. `CANDIDATE_SIMILARITY` adjusted from what was asked vs. what was useful.
 
 ## Branches

@@ -285,19 +285,28 @@ export function findIndexEntry(lines: ReadonlyArray<string>, filename: string): 
 }
 
 /**
- * Give a memory's MEMORY.md line a new hook (the text after the link).
- * Returns whether the index changed; a memory without a line is left to {@link syncMemoryIndex}.
+ * Rewrite a memory's MEMORY.md hook (the text after the link). Returns whether
+ * the index changed; a memory without a line is left to {@link syncMemoryIndex}.
  */
-export async function setIndexHook(memoryDir: string, filename: string, hook: string): Promise<boolean> {
+export async function editIndexHook(
+	memoryDir: string,
+	filename: string,
+	edit: (hook: string) => string,
+): Promise<boolean> {
 	const index = await readIndex(memoryDir)
 	const lines = index.split("\n")
 	const entry = findIndexEntry(lines, filename)
 	if (!entry) return false
-	const line = entry.lead + entry.title + entry.link + (entry.sep || " - ") + oneLine(hook, 150)
+	const line = entry.lead + entry.title + entry.link + (entry.sep || " - ") + edit(entry.hook)
 	if (line === lines[entry.lineNo]) return false
 	lines[entry.lineNo] = line
 	await fs.writeFile(join(memoryDir, ENTRYPOINT_NAME), lines.join("\n"), "utf-8")
 	return true
+}
+
+/** Give a memory's MEMORY.md line a new one-line hook. */
+export function setIndexHook(memoryDir: string, filename: string, hook: string): Promise<boolean> {
+	return editIndexHook(memoryDir, filename, () => oneLine(hook, 150))
 }
 
 /** Overwrite a memory's body, keeping its frontmatter unless a new description is given. */
