@@ -71,7 +71,7 @@ function resolveFromCatalog(
 /**
  * Model info for an id that is not in `anthropicModels`: the closest known
  * model when the id contains one (custom base URL proxies, dated snapshots,
- * cli-settings.json model ids), otherwise the default model's limits and
+ * hand-written profile model ids), otherwise the default model's limits and
  * capabilities without its pricing, so cost is not billed at the rates of a
  * model we are not talking to.
  */

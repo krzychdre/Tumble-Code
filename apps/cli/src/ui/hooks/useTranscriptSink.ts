@@ -79,6 +79,9 @@ function applyTranscriptEffects(effects: readonly TranscriptEffect[]): void {
 			case "setCodeIndexStatus":
 				store.setCodeIndexStatus(effect.status)
 				break
+			case "setProfiles":
+				store.setProfiles(effect.profiles)
+				break
 		}
 	}
 }

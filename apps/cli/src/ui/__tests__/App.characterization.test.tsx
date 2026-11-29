@@ -72,6 +72,7 @@ class FakeHost extends EventEmitter {
 	sent: WebviewMessage[] = []
 	runs: string[] = []
 	activate = vi.fn(async () => {})
+	startSession = vi.fn(async () => {})
 	runTask = vi.fn(async (prompt: string) => {
 		this.runs.push(prompt)
 	})
@@ -155,8 +156,7 @@ async function start(options: { nonInteractive?: boolean; prompt?: string } = {}
 		initialPrompt: options.prompt ?? "Say hi",
 		version: "0.0.0-test",
 		mode: "code",
-		provider: "anthropic",
-		model: "claude-test",
+		startProviderSettings: { apiProvider: "anthropic", apiModelId: "claude-test" },
 		workspacePath: WORKSPACE,
 		extensionPath: path.resolve("/tmp/cli-app-characterization-ext"),
 		nonInteractive: options.nonInteractive ?? false,

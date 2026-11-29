@@ -1,13 +1,14 @@
 import { Box, Text, useApp, useInput } from "ink"
 import { useState, useCallback, useEffect, useRef, useMemo } from "react"
 
-import type { UsableSuggestion } from "@tumble-code/types"
+import type { ProviderSettings, UsableSuggestion } from "@tumble-code/types"
 
 import { ExtensionHostInterface, ExtensionHostOptions } from "@/agent/index.js"
 
 import { getPermissionMode, type PermissionMode } from "@/lib/utils/permissions.js"
 import { getContextWindow } from "@/lib/utils/context-window.js"
 import { summarizeProviderSettings } from "@/lib/utils/provider-config.js"
+import { profileForMode } from "@/lib/utils/model-command.js"
 
 import * as theme from "./theme.js"
 import { figures } from "./figures.js"
@@ -55,10 +56,12 @@ export interface TUIAppProps extends ExtensionHostOptions {
 	initialPrompt?: string
 	initialTaskId?: string
 	initialSessionId?: string
-	/** --oneshot (or oneshot in cli-settings.json): end the session when the task completes. */
+	/** --oneshot (or oneshot in the settings file): end the session when the task completes. */
 	exitOnComplete: boolean
 	/** Start with the task history picker open (`tumble --resume`). */
 	openResumePicker?: boolean
+	/** What the banner and the footer show until the extension reports the provider settings it runs. */
+	startProviderSettings: ProviderSettings
 	version: string
 	// Create extension host factory for dependency injection.
 	createExtensionHost: (options: ExtensionHostOptions) => ExtensionHostInterface
@@ -82,10 +85,11 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		initialSessionId,
 		exitOnComplete,
 		openResumePicker,
+		startProviderSettings,
 		version,
 		...hostOptions
 	} = extensionHostOptions
-	const { workspacePath, provider, model, mode, nonInteractive = false, reasoningEffort } = hostOptions
+	const { workspacePath, mode, nonInteractive = false, providerOverride } = hostOptions
 
 	const { exit } = useApp()
 	const [permissionMode, setPermissionMode] = useState<PermissionMode>(() => getPermissionMode(nonInteractive))
@@ -108,6 +112,7 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		mcpServers,
 		cloudStatus,
 		codeIndexStatus,
+		profiles,
 		turnStartedAt,
 		stepStartedAt,
 		stepCountedAt,
@@ -129,20 +134,26 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		transcriptClearEpoch,
 	} = useUIStateStore()
 
-	// Compute context window from router models and API configuration
-	const contextWindow = useMemo(() => {
-		return getContextWindow(routerModels, apiConfiguration)
-	}, [routerModels, apiConfiguration])
-
-	// A mode switch can change provider, model and reasoning effort (per-mode
-	// entries in cli-settings.json), so show what the extension holds now and
-	// fall back to the startup options until its first state arrives.
-	const liveProviderSettings = useMemo(() => summarizeProviderSettings(apiConfiguration), [apiConfiguration])
-	const activeProvider = liveProviderSettings?.provider ?? provider
-	const activeModel = liveProviderSettings?.model ?? model
-	const activeReasoningEffort = liveProviderSettings ? liveProviderSettings.reasoningEffort : reasoningEffort
+	// A mode switch can change provider, model and reasoning effort (each mode
+	// runs its own profile), so show what the extension holds now and the
+	// start settings until its first state arrives.
+	const providerSettings = apiConfiguration ?? startProviderSettings
+	const contextWindow = useMemo(
+		() => getContextWindow(routerModels, providerSettings),
+		[routerModels, providerSettings],
+	)
+	const liveProviderSettings = useMemo(() => summarizeProviderSettings(providerSettings), [providerSettings])
+	const activeProvider = liveProviderSettings?.provider
+	const activeModel = liveProviderSettings?.model
+	const activeReasoningEffort = liveProviderSettings?.reasoningEffort
 	// The mode the extension reports, else the one the session started in.
 	const activeMode = currentMode || mode
+	// An override runs in every mode, whatever profile the file names.
+	const runningProfile = providerOverride ? undefined : profiles?.currentApiConfigName
+	const getModelForMode = useCallback(
+		(slug: string) => (providerOverride || !profiles ? undefined : profileForMode(profiles, slug)?.modelId),
+		[providerOverride, profiles],
+	)
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	const autocompleteRef = useRef<AutocompleteInputHandle<any>>(null)
@@ -170,19 +181,18 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		nonInteractive: permissionMode === "allow",
 	})
 
-	const { sendToExtension, runTask, cleanup, resetTranscript, cloudAuthChannel, switchModel, getModelForMode } =
-		useExtensionHost({
-			...hostOptions,
-			initialPrompt,
-			initialTaskId,
-			initialSessionId,
-			exitOnComplete,
-			transcript,
-			createExtensionHost,
-		})
+	const { sendToExtension, runTask, cleanup, resetTranscript, cloudAuthChannel, switchProfile } = useExtensionHost({
+		...hostOptions,
+		initialPrompt,
+		initialTaskId,
+		initialSessionId,
+		exitOnComplete,
+		transcript,
+		createExtensionHost,
+	})
 
 	// Initialize task submit hook
-	const { handleSubmit, handleSuggestion, handleApprove, handleReject, pickModel } = useTaskSubmit({
+	const { handleSubmit, handleSuggestion, handleApprove, handleReject, pickProfile } = useTaskSubmit({
 		sendToExtension,
 		runTask,
 		resetTranscript,
@@ -191,8 +201,8 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		workspacePath,
 		model: activeModel,
 		mode: activeMode,
-		configuredModels: hostOptions.models,
-		switchModel,
+		runningProfile,
+		switchProfile,
 		cloudAuth: cloudAuthChannel,
 	})
 
@@ -487,13 +497,13 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 					/>
 				)}
 
-				{/* Model list (/model); a dialog that comes up meanwhile takes the keys */}
+				{/* Profile list (/model); a dialog that comes up meanwhile takes the keys */}
 				{showModelPicker && (
 					<ModelPicker
 						mode={activeMode}
-						currentModel={activeModel}
-						models={hostOptions.models}
-						onSelect={pickModel}
+						profiles={profiles}
+						runningProfile={runningProfile}
+						onSelect={pickProfile}
 						onClose={closeModelPicker}
 						isActive={!showApprovalDialog && !showFollowupDialog && !secretPrompt}
 					/>

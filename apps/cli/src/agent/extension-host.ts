@@ -18,11 +18,9 @@ import pWaitFor from "p-wait-for"
 
 import type {
 	ClineMessage,
-	CliModeProviderSettings,
 	ExtensionMessage,
 	GlobalSettings,
 	ProviderSettings,
-	ReasoningEffortExtended,
 	TumbleCodeSettings,
 	WebviewMessage,
 } from "@tumble-code/types"
@@ -42,8 +40,8 @@ import {
 } from "@tumble-code/vscode-shim"
 import { DebugLogger, setDebugLogEnabled } from "@tumble-code/core/cli"
 
-import { DEFAULT_FLAGS, type CliModelSettings, type SupportedProvider } from "@/types/index.js"
-import { summarizeProviderSettings, toProviderSettings } from "@/lib/utils/provider-config.js"
+import { DEFAULT_FLAGS } from "@/types/index.js"
+import { findProfileProblem, readProfiles, type Profile } from "@/lib/utils/provider-config.js"
 import { loadFakeAiProviderSettings } from "@/lib/utils/fake-ai-module.js"
 import { getPermissionMode, getPermissionSettings } from "@/lib/utils/permissions.js"
 import { getCliPackageRoot } from "@/lib/utils/cli-root.js"
@@ -54,8 +52,7 @@ import {
 	createEphemeralStorageDir,
 	getDefaultMcpSettingsPath,
 	getSettingsPath,
-	type ModelChoiceSave,
-	type SaveModelChoice,
+	loadSettings,
 } from "@/lib/storage/index.js"
 import { restoreCloudPort } from "@/lib/auth/cloud-api-url.js"
 import type { CodeIndexSettings } from "@/lib/utils/code-index-settings.js"
@@ -80,45 +77,22 @@ const CLI_PACKAGE_ROOT = getCliPackageRoot(__dirname)
 
 export interface ExtensionHostOptions {
 	mode: string
-	reasoningEffort?: ReasoningEffortExtended | "unspecified" | "disabled"
 	consecutiveMistakeLimit?: number
 	/** Seconds a shell command may run before the extension stops it; 0 means no limit. */
 	commandExecutionTimeout?: number
-	/** `maxParallelSubagents` of cli-settings.json, the extension's parallelTasksMaxConcurrency. */
+	/** `maxParallelSubagents` of the settings file, the extension's parallelTasksMaxConcurrency. */
 	maxParallelSubagents?: number
-	provider: SupportedProvider
-	apiKey?: string
-	model: string
-	/** Base URL override for the selected provider (applied to its base-url settings field). */
-	baseUrl?: string
-	/** The model's entry in `models` of cli-settings.json: context window and prices (used by the openai provider). */
-	modelSettings?: CliModelSettings
 	/**
-	 * Provider settings per mode from cli-settings.json. Sent to the extension
-	 * at startup so a mode switch applies them instead of the provider profile
-	 * the extension's own store binds to that mode.
+	 * The provider settings of every mode for this session (the provider
+	 * flags, or the start profile of an --ephemeral run), kept in memory
+	 * only. Without it each mode runs its provider profile from the settings
+	 * file, as in VS Code.
 	 */
-	modeProviderSettings?: CliModeProviderSettings
-	/** `models` of cli-settings.json: what comes with a model that /model switches to. */
-	models?: Record<string, CliModelSettings>
-	/** The editor's settings (`vscode.settings` of cli-settings.json), applied under every other setting. */
+	providerOverride?: ProviderSettings
+	/** The editor's settings (`vscode.settings` of the settings file), applied under every other setting. */
 	vscodeSettings?: Partial<GlobalSettings>
 	/** The code index of the run (lib/utils/code-index-settings.ts), sent after the settings. */
 	codeIndexSettings?: CodeIndexSettings
-	/**
-	 * The provider settings /model gives `model` in `mode`, resolved from the
-	 * settings file: on the model's own provider and base URL when its
-	 * `models` entry sets them, else on the mode's. Throws with the message
-	 * to show when that connection cannot run. Without it (or without
-	 * `modeProviderSettings`) the session cannot switch models.
-	 */
-	resolveModelProviderSettings?: (mode: string, model: string) => ProviderSettings
-	/**
-	 * Keeps a /model choice for later sessions (run.ts: in cli-settings.json,
-	 * unless the run's flags rule that out). Called once per switch, after
-	 * the switch; without it a switch lasts for the session only.
-	 */
-	saveModelChoice?: SaveModelChoice
 	workspacePath: string
 	extensionPath: string
 	/**
@@ -134,7 +108,7 @@ export interface ExtensionHostOptions {
 	 */
 	display?: CliDisplay
 	/**
-	 * Tumble Code Cloud API (`cloudApiUrl` in cli-settings.json), applied as the
+	 * Tumble Code Cloud API (`cloudApiUrl` in the settings file), applied as the
 	 * `tumble-code.cloudApiUrl` setting before activation: the extension reads
 	 * it once, early in `activate()`, and keys the stored sign-in by it.
 	 */
@@ -195,21 +169,23 @@ export interface ExtensionHostInterface extends IExtensionHost<CliExtensionHostE
 	): this
 	client: ExtensionClient
 	activate(): Promise<void>
+	startSession(): Promise<void>
 	runTask(prompt: string, taskId?: string): Promise<void>
 	resumeTask(taskId: string): Promise<void>
 	sendToExtension(message: WebviewMessage): void
-	switchModel(mode: string, model: string): ModelSwitch
-	getModelForMode(mode: string): string | undefined
+	switchProfile(mode: string, name: string): Promise<ProfileSwitch>
 	dispose(): Promise<void>
 }
 
-/** A /model switch: in effect at once, and the save of the choice, which follows it. */
-export interface ModelSwitch {
-	/** The provider settings the mode now runs with. */
-	settings: ProviderSettings
-	/** Never rejects: a failed save is reported in the result and the switch stands. */
-	saved: Promise<ModelChoiceSave>
+/** A /model switch, in effect when it resolves. */
+export interface ProfileSwitch {
+	profile: Profile
+	/** Bound to the mode in the settings file; false: the session's override, for this session only. */
+	saved: boolean
 }
+
+/** How long the extension may take to start a session: it reads the settings file and activates a profile. */
+const SESSION_START_TIMEOUT_MS = 10_000
 
 export class ExtensionHost extends EventEmitter implements ExtensionHostInterface {
 	// Extension lifecycle.
@@ -366,7 +342,6 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 				...this.options.vscodeSettings?.experiments,
 				customTools: true,
 			},
-			...toProviderSettings(this.options),
 		}
 
 		this.initialSettings = {
@@ -492,17 +467,12 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			throw new Error(`Extension bundle not found at: ${bundlePath}`)
 		}
 
-		// The integration suite's scripted model (see fake-ai-module.ts). It
-		// must be in the settings before the extension loads, because
-		// markWebviewReady sends them during activation. The per-mode settings
-		// are replaced too: a resumed task (after a cancel or --session-id)
-		// and a mode switch take their provider from those, not from the
-		// startup settings.
+		// The integration suite's scripted model (see fake-ai-module.ts), the
+		// session's override in place of whatever the flags and the profiles say.
 		const fakeAiSettings = await loadFakeAiProviderSettings()
 
 		if (fakeAiSettings) {
-			this.initialSettings = { ...this.initialSettings, ...fakeAiSettings }
-			this.options.modeProviderSettings = { base: fakeAiSettings, modes: {} }
+			this.options.providerOverride = fakeAiSettings
 		}
 
 		let storageDir: string | undefined
@@ -635,18 +605,9 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		this.isReady = true
 
 		// Apply CLI settings to the runtime config and context proxy BEFORE
-		// sending webviewDidLaunch. This prevents a race condition where the
-		// webviewDidLaunch handler's first-time init sync reads default state
-		// (apiProvider: "anthropic") instead of the CLI-provided settings.
+		// sending webviewDidLaunch, so its handler reads them.
 		setRuntimeConfigValues("tumble-code", this.initialSettings as Record<string, unknown>)
 		this.sendToExtension({ type: "updateSettings", updatedSettings: this.initialSettings })
-
-		if (this.options.modeProviderSettings) {
-			this.sendToExtension({
-				type: "cliModeProviderSettings",
-				cliModeProviderSettings: this.options.modeProviderSettings,
-			})
-		}
 
 		// Saved as the VS Code code index settings save it, so the extension starts or stops indexing.
 		if (this.options.codeIndexSettings) {
@@ -662,54 +623,67 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	}
 
 	/**
-	 * Run `model` in `mode` for the rest of the session (the TUI's /model):
-	 * the mode's provider settings with the new model and what its `models`
-	 * entry says about it (reasoning effort, size, prices, and its own
-	 * provider, base URL and key), applied at once.
-	 * Other modes keep theirs, and switching back to `mode` brings the new
-	 * model back. The switch is done when this returns; then the choice is
-	 * handed to saveModelChoice, which keeps it in cli-settings.json for later
-	 * sessions where the run allows that. Returns the settings the mode now
-	 * runs with and the pending save.
+	 * Start the session in its mode, before its first task: the extension runs
+	 * the mode's profile, or the override for every mode. Webview messages run
+	 * concurrently in the extension, so a task sent earlier could start on
+	 * another provider. Rejects with the extension's error.
 	 */
-	public switchModel(mode: string, model: string): ModelSwitch {
-		const perMode = this.options.modeProviderSettings
-		const resolve = this.options.resolveModelProviderSettings
-		if (!perMode || !resolve) {
-			throw new Error("This session has no provider settings per mode to change")
+	public startSession(): Promise<void> {
+		return this.sendSessionStart(this.options.mode, this.options.providerOverride)
+	}
+
+	private sendSessionStart(mode: string, override: ProviderSettings | undefined): Promise<void> {
+		return this.sendAndAwaitProvider({ type: "cliSessionStart", text: mode, apiConfiguration: override })
+	}
+
+	/** Sends `message` and waits until the extension has set the session's provider. Rejects with its error. */
+	private async sendAndAwaitProvider(message: WebviewMessage): Promise<void> {
+		let reply: { error: string | undefined } | undefined
+		const listener = (message: ExtensionMessage) => {
+			if (message.type === "cliSessionStarted") {
+				reply = { error: message.text }
+			}
 		}
 
-		const settings = resolve(mode, model)
+		this.on("extensionWebviewMessage", listener)
+		try {
+			this.sendToExtension(message)
+			await pWaitFor(() => reply !== undefined, { interval: 25, timeout: SESSION_START_TIMEOUT_MS })
+		} finally {
+			this.off("extensionWebviewMessage", listener)
+		}
 
-		this.options.modeProviderSettings = { ...perMode, modes: { ...perMode.modes, [mode]: settings } }
-		this.sendToExtension({
-			type: "cliModeProviderSettings",
-			cliModeProviderSettings: this.options.modeProviderSettings,
-			bool: true,
-		})
-
-		const save = this.options.saveModelChoice
-		// The async wrapper turns a saver that throws into a failed save.
-		const saved: Promise<ModelChoiceSave> = save
-			? (async () => save(mode, model))().catch((error: unknown) => ({
-					outcome: "failed" as const,
-					settingsPath: getSettingsPath(),
-					error: error instanceof Error ? error.message : String(error),
-				}))
-			: Promise.resolve({ outcome: "session-only" as const, reason: "this session has nowhere to save it" })
-
-		return { settings, saved }
+		if (reply!.error) {
+			throw new Error(reply!.error)
+		}
 	}
 
 	/**
-	 * The model `mode` runs with in this session, as the extension will apply
-	 * it on a switch to that mode (`modes[mode] ?? base`, /model changes
-	 * included), so the TUI can name it next to the mode. Undefined without
-	 * per-mode settings or when they carry no model.
+	 * Run profile `name` of the settings file in `mode` (the TUI's /model).
+	 * It is bound to the mode in the file, as the VS Code profile menu binds
+	 * it, so VS Code and later sessions run it there too. A session with an
+	 * override runs it in every mode instead, for this session only. A profile
+	 * the CLI cannot run is rejected before anything changes.
 	 */
-	public getModelForMode(mode: string): string | undefined {
-		const perMode = this.options.modeProviderSettings
-		return perMode ? summarizeProviderSettings(perMode.modes[mode] ?? perMode.base)?.model : undefined
+	public async switchProfile(mode: string, name: string): Promise<ProfileSwitch> {
+		const profile = readProfiles((await loadSettings()).profiles).list.find((entry) => entry.name === name)
+		if (!profile) {
+			throw new Error(`no profile named "${name}" in ${getSettingsPath()}`)
+		}
+
+		const problem = findProfileProblem(profile.settings, `Profile "${name}"`)
+		if (problem) {
+			throw new Error(problem.join(" "))
+		}
+
+		if (this.options.providerOverride) {
+			this.options.providerOverride = profile.settings
+			await this.sendSessionStart(mode, profile.settings)
+			return { profile, saved: false }
+		}
+
+		await this.sendAndAwaitProvider({ type: "cliSwitchProfile", text: name })
+		return { profile, saved: true }
 	}
 
 	public isInInitialSetup(): boolean {

@@ -507,10 +507,10 @@ print_success() {
     echo ""
     echo "  ${BOLD}Example:${NC}"
     echo "    export OPENROUTER_API_KEY=sk-or-v1-..."
-    echo "    cd ~/my-project && tumble \"What is this project?\""
+    echo "    cd ~/my-project && tumble --provider openrouter \"What is this project?\""
     echo ""
-    echo "  ${BOLD}Settings:${NC} ~/.roo/cli-settings.json, example with every option:"
-    echo "    https://github.com/$REPO/blob/main/apps/cli/examples/cli-settings.example.json"
+    echo "  ${BOLD}Settings:${NC} ~/.roo/settings.json (shared with VS Code), example with every option:"
+    echo "    https://github.com/$REPO/blob/main/apps/cli/examples/settings.example.json"
     echo ""
 }
 

@@ -16,6 +16,8 @@ import {
 import { DEFAULT_FLAGS } from "@/types/index.js"
 import { getPermissionSettings } from "@/lib/utils/permissions.js"
 import { VERSION } from "@/lib/utils/version.js"
+import { loadSettings } from "@/lib/storage/index.js"
+import { loadFakeAiProviderSettings } from "@/lib/utils/fake-ai-module.js"
 
 import { type ExtensionHostOptions, ExtensionHost } from "../extension-host.js"
 import { ExtensionClient } from "../extension-client.js"
@@ -37,21 +39,17 @@ vi.mock("@tumble-code/types", async (importOriginal) => {
 vi.mock("@/lib/storage/index.js", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/storage/index.js")>()),
 	createEphemeralStorageDir: vi.fn(() => Promise.resolve("/tmp/roo-cli-test-ephemeral")),
+	loadSettings: vi.fn(),
 }))
+
+vi.mock("@/lib/utils/fake-ai-module.js", () => ({ loadFakeAiProviderSettings: vi.fn() }))
 
 /**
  * Create a test ExtensionHost with default options.
  */
-function createTestHost({
-	mode = "code",
-	provider = "openrouter",
-	model = "test-model",
-	...options
-}: Partial<ExtensionHostOptions> = {}): ExtensionHost {
+function createTestHost({ mode = "code", ...options }: Partial<ExtensionHostOptions> = {}): ExtensionHost {
 	return new ExtensionHost({
 		mode,
-		provider,
-		model,
 		workspacePath: "/test/workspace",
 		extensionPath: "/test/extension",
 		ephemeral: false,
@@ -75,6 +73,22 @@ function getPrivate<T>(host: ExtensionHost, key: string): T {
  */
 function setPrivate(host: ExtensionHost, key: string, value: unknown): void {
 	;(host as unknown as PrivateHost)[key] = value
+}
+
+/**
+ * Answers every cliSessionStart and cliSwitchProfile the way the extension
+ * does, with `error` as the reply's text, and returns the list those messages
+ * are collected in.
+ */
+function answerSessionStart(host: ExtensionHost, error?: string): WebviewMessage[] {
+	const starts: WebviewMessage[] = []
+	host.on("webviewMessage", (message: WebviewMessage) => {
+		if (message.type === "cliSessionStart" || message.type === "cliSwitchProfile") {
+			starts.push(message)
+			host.emit("extensionWebviewMessage", { type: "cliSessionStarted", text: error })
+		}
+	})
+	return starts
 }
 
 /**
@@ -219,6 +233,25 @@ describe("ExtensionHost", () => {
 			}
 		})
 
+		it("starts the session on the integration suite's scripted model, whatever the override", async () => {
+			const shim = await import("@tumble-code/vscode-shim")
+			vi.mocked(shim.createVSCodeAPI).mockReturnValue({ context: {} } as never)
+			vi.mocked(loadFakeAiProviderSettings).mockResolvedValue({ apiProvider: "fake-ai" })
+			const host = createTestHost({ extensionPath: extensionDir, providerOverride: { apiProvider: "anthropic" } })
+			const starts = answerSessionStart(host)
+
+			try {
+				await host.activate()
+				await host.startSession()
+
+				expect(starts).toEqual([
+					{ type: "cliSessionStart", text: "code", apiConfiguration: { apiProvider: "fake-ai" } },
+				])
+			} finally {
+				await host.dispose()
+			}
+		})
+
 		it("sets no cloud URL without cloudApiUrl, so TUMBLE_CODE_API_URL keeps applying", async () => {
 			const shim = await import("@tumble-code/vscode-shim")
 			vi.mocked(shim.createVSCodeAPI).mockReturnValue({ context: {} } as never)
@@ -240,9 +273,6 @@ describe("ExtensionHost", () => {
 				mode: "code",
 				workspacePath: "/my/workspace",
 				extensionPath: "/my/extension",
-				apiKey: "test-key",
-				provider: "openrouter",
-				model: "test-model",
 				ephemeral: false,
 				debug: false,
 			}
@@ -376,171 +406,95 @@ describe("ExtensionHost", () => {
 		})
 	})
 
-	describe("switchModel (/model)", () => {
-		const base = {
-			apiProvider: "openai" as const,
-			openAiBaseUrl: "http://192.168.50.194:11111/v1",
-			openAiModelId: "GLM-5.3-NVFP4",
-			enableReasoningEffort: true,
-			reasoningEffort: "max" as const,
-		}
+	describe("startSession", () => {
+		const override = { apiProvider: "openai" as const, openAiModelId: "GLM-5.3" }
 
-		// run.ts resolves the real settings; here the model only replaces the base one.
-		const onBase = (_mode: string, model: string) => ({ ...base, openAiModelId: model })
-
-		function sentModeSettings(emitSpy: { mock: { calls: unknown[][] } }) {
-			return emitSpy.mock.calls
-				.map((call) => call[1] as WebviewMessage)
-				.filter((message) => message?.type === "cliModeProviderSettings")
-		}
-
-		it("runs the model in that mode only and has the extension apply it at once", () => {
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings: onBase,
-			})
+		it.each([
+			["the mode's profile", undefined],
+			["the override", override],
+		])("starts the session in its mode on %s", async (_case, providerOverride) => {
+			const host = createTestHost({ mode: "architect", providerOverride })
 			host.markWebviewReady()
-			const emitSpy = vi.spyOn(host, "emit")
+			const starts = answerSessionStart(host)
 
-			const { settings } = host.switchModel("code", "Qwen3.8-27B")
+			await host.startSession()
 
-			expect(settings).toMatchObject({ openAiModelId: "Qwen3.8-27B" })
-			expect(sentModeSettings(emitSpy)).toEqual([
-				{
-					type: "cliModeProviderSettings",
-					cliModeProviderSettings: { base, modes: { code: settings } },
-					bool: true,
-				},
-			])
+			expect(starts).toEqual([{ type: "cliSessionStart", text: "architect", apiConfiguration: providerOverride }])
 		})
 
-		it("takes the settings from resolveModelProviderSettings, which can put the model on another provider", () => {
-			const anthropic = { apiProvider: "anthropic" as const, apiModelId: "claude-sonnet-5-5", apiKey: "sk-ant" }
-			const resolveModelProviderSettings = vi.fn(() => anthropic)
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings,
-			})
+		it("rejects with the extension's error", async () => {
+			const host = createTestHost()
 			host.markWebviewReady()
+			answerSessionStart(host, "profile main: no such provider")
 
-			expect(host.switchModel("ask", "claude-sonnet-5-5").settings).toBe(anthropic)
-			expect(resolveModelProviderSettings).toHaveBeenCalledWith("ask", "claude-sonnet-5-5")
-		})
-
-		it("a later switch starts from the mode's current entry", () => {
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings: onBase,
-			})
-			host.markWebviewReady()
-			const emitSpy = vi.spyOn(host, "emit")
-
-			host.switchModel("code", "Qwen3.8-27B")
-			host.switchModel("architect", "GLM-5.3-Flash-NVFP4")
-
-			const last = sentModeSettings(emitSpy).at(-1)?.cliModeProviderSettings
-			expect(last?.modes.code?.openAiModelId).toBe("Qwen3.8-27B")
-			expect(last?.modes.architect?.openAiModelId).toBe("GLM-5.3-Flash-NVFP4")
-			expect(last?.base).toBe(base)
-		})
-
-		it("switches first, then hands the choice to saveModelChoice once", async () => {
-			const saved = { outcome: "saved" as const, settingsPath: "/x/cli-settings.json", key: "models.Q.modes" }
-			const saveModelChoice = vi.fn(async () => saved)
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings: onBase,
-				saveModelChoice,
-			})
-			host.markWebviewReady()
-			const emitSpy = vi.spyOn(host, "emit")
-
-			const result = host.switchModel("code", "Q")
-
-			// The extension already has the new settings before the save settles.
-			expect(sentModeSettings(emitSpy)).toHaveLength(1)
-			expect(saveModelChoice).toHaveBeenCalledOnce()
-			expect(saveModelChoice).toHaveBeenCalledWith("code", "Q")
-			await expect(result.saved).resolves.toBe(saved)
-		})
-
-		it("reports a saver that throws as a failed save and keeps the switch", async () => {
-			const saveModelChoice = vi.fn(() => {
-				throw new Error("disk full")
-			})
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings: onBase,
-				saveModelChoice,
-			})
-			host.markWebviewReady()
-
-			const result = host.switchModel("code", "Q")
-
-			expect(result.settings).toMatchObject({ openAiModelId: "Q" })
-			await expect(result.saved).resolves.toMatchObject({ outcome: "failed", error: "disk full" })
-		})
-
-		it("lasts for the session only without a saver", async () => {
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings: onBase,
-			})
-			host.markWebviewReady()
-
-			await expect(host.switchModel("code", "Q").saved).resolves.toMatchObject({ outcome: "session-only" })
-		})
-
-		it("saves nothing when the switch fails", () => {
-			const saveModelChoice = vi.fn()
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings: () => {
-					throw new Error("no key")
-				},
-				saveModelChoice,
-			})
-			host.markWebviewReady()
-
-			expect(() => host.switchModel("code", "Q")).toThrow("no key")
-			expect(saveModelChoice).not.toHaveBeenCalled()
+			await expect(host.startSession()).rejects.toThrow("profile main: no such provider")
 		})
 	})
 
-	describe("getModelForMode", () => {
-		const base = { apiProvider: "openai" as const, openAiModelId: "GLM-5.3-NVFP4" }
-		const architect = { apiProvider: "anthropic" as const, apiModelId: "claude-sonnet-5-5" }
+	describe("switchProfile (/model)", () => {
+		const local = { apiProvider: "openai", openAiApiKey: "sk-local", openAiModelId: "GLM-5.3" }
 
-		it("names the mode's own model, else the base one", () => {
-			const host = createTestHost({ provider: "openai", modeProviderSettings: { base, modes: { architect } } })
-
-			expect(host.getModelForMode("architect")).toBe("claude-sonnet-5-5")
-			expect(host.getModelForMode("code")).toBe("GLM-5.3-NVFP4")
+		beforeEach(() => {
+			vi.mocked(loadSettings).mockResolvedValue({ profiles: { current: "main", list: { main: {}, local } } })
 		})
 
-		it("follows /model", () => {
-			const host = createTestHost({
-				provider: "openai",
-				modeProviderSettings: { base, modes: {} },
-				resolveModelProviderSettings: (_mode, model) => ({ ...base, openAiModelId: model }),
-			})
+		afterEach(() => {
+			vi.unstubAllEnvs()
+		})
+
+		function startedHost(providerOverride?: ExtensionHostOptions["providerOverride"], error?: string) {
+			const host = createTestHost({ providerOverride })
 			host.markWebviewReady()
+			const sent: WebviewMessage[] = []
+			host.on("webviewMessage", (message: WebviewMessage) => sent.push(message))
+			answerSessionStart(host, error)
+			return { host, sent }
+		}
 
-			host.switchModel("code", "Qwen3.8-27B")
+		it("binds the profile to the mode in the settings file, as the VS Code profile menu does", async () => {
+			const { host, sent } = startedHost()
 
-			expect(host.getModelForMode("code")).toBe("Qwen3.8-27B")
-			expect(host.getModelForMode("ask")).toBe("GLM-5.3-NVFP4")
+			await expect(host.switchProfile("code", "local")).resolves.toEqual({
+				profile: { name: "local", settings: local },
+				saved: true,
+			})
+			expect(sent).toEqual([{ type: "cliSwitchProfile", text: "local" }])
 		})
 
-		it("is undefined without per-mode settings", () => {
-			expect(createTestHost({ provider: "openai" }).getModelForMode("code")).toBeUndefined()
+		it("rejects with the extension's error instead of reporting the switch", async () => {
+			const { host } = startedHost(undefined, "lock failed")
+
+			await expect(host.switchProfile("code", "local")).rejects.toThrow("lock failed")
+		})
+
+		it("rejects a profile the CLI cannot run before anything changes", async () => {
+			vi.stubEnv("OPENAI_API_KEY", "")
+			vi.mocked(loadSettings).mockResolvedValue({
+				profiles: {
+					current: "main",
+					list: { main: {}, keyless: { apiProvider: "openai", openAiModelId: "m" } },
+				},
+			})
+			const { host, sent } = startedHost()
+
+			await expect(host.switchProfile("code", "keyless")).rejects.toThrow(
+				'Profile "keyless" has no API key for openai.',
+			)
+			expect(sent).toEqual([])
+		})
+
+		it("makes the profile, key included, the new override of a session that has one", async () => {
+			const { host, sent } = startedHost({ apiProvider: "anthropic" })
+
+			await expect(host.switchProfile("code", "local")).resolves.toMatchObject({ saved: false })
+			expect(sent).toEqual([{ type: "cliSessionStart", text: "code", apiConfiguration: local }])
+		})
+
+		it("rejects a name the settings file has no profile for", async () => {
+			const { host, sent } = startedHost()
+
+			await expect(host.switchProfile("code", "gone")).rejects.toThrow('no profile named "gone"')
+			expect(sent).toEqual([])
 		})
 	})
 
@@ -1281,29 +1235,6 @@ describe("ExtensionHost", () => {
 
 			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
 			expect(initialSettings).toMatchObject(getPermissionSettings("ask"))
-		})
-
-		it("should set reasoning effort when specified", () => {
-			const host = createTestHost({ reasoningEffort: "high" })
-
-			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
-			expect(initialSettings.enableReasoningEffort).toBe(true)
-			expect(initialSettings.reasoningEffort).toBe("high")
-		})
-
-		it("should disable reasoning effort when set to disabled", () => {
-			const host = createTestHost({ reasoningEffort: "disabled" })
-
-			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
-			expect(initialSettings.enableReasoningEffort).toBe(false)
-		})
-
-		it("should not set reasoning effort when unspecified", () => {
-			const host = createTestHost({ reasoningEffort: "unspecified" })
-
-			const initialSettings = getPrivate<Record<string, unknown>>(host, "initialSettings")
-			expect(initialSettings.enableReasoningEffort).toBeUndefined()
-			expect(initialSettings.reasoningEffort).toBeUndefined()
 		})
 	})
 

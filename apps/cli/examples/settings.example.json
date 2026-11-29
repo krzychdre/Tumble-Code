@@ -1,0 +1,84 @@
+{
+	"mode": "code",
+	"requireApproval": false,
+	"consecutiveMistakeLimit": 10,
+	"commandExecutionTimeout": 300,
+	"maxParallelSubagents": 6,
+	"oneshot": false,
+	"mcpSettingsPath": "~/.roo/mcp.json",
+	"cloudApiUrl": "https://cloud.example.com",
+	"timeZone": "Europe/Warsaw",
+	"codeIndex": {
+		"qdrantUrl": "http://192.168.50.194:6333",
+		"embedder": "openai-compatible",
+		"baseUrl": "http://192.168.50.194:11111/v1",
+		"model": "granite-embedding-311m-multilingual-r2",
+		"dimension": 768,
+		"apiKeyEnv": "EMBEDDINGS_API_KEY"
+	},
+	"profiles": {
+		"current": "glm-flash",
+		"modes": { "architect": "glm", "ask": "claude", "debug": "qwen-small" },
+		"list": {
+			"glm-flash": {
+				"apiProvider": "openai",
+				"openAiBaseUrl": "http://192.168.50.194:11111/v1",
+				"openAiApiKey": "1111",
+				"openAiModelId": "GLM-5.3-Flash-NVFP4",
+				"openAiCustomModelInfo": {
+					"contextWindow": 1048576,
+					"supportsPromptCache": true,
+					"supportsImages": false,
+					"inputPrice": 0.6,
+					"outputPrice": 2.2,
+					"cacheReadsPrice": 0.11,
+					"cacheWritesPrice": 0.6,
+					"supportsReasoningEffort": true,
+					"reasoningEffort": "high"
+				},
+				"enableReasoningEffort": true,
+				"reasoningEffort": "high",
+				"openAiPreserveReasoning": true,
+				"openAiTrimOldReasoning": true,
+				"openAiHeaders": { "X-Team": "qub-it" },
+				"modelTemperature": 0.6,
+				"maxConcurrentRequests": 4
+			},
+			"glm": {
+				"apiProvider": "openai",
+				"openAiBaseUrl": "http://192.168.50.194:11111/v1",
+				"openAiApiKey": "1111",
+				"openAiModelId": "GLM-5.3-NVFP4",
+				"openAiCustomModelInfo": {
+					"contextWindow": 262144,
+					"supportsPromptCache": true,
+					"supportsImages": false,
+					"supportsReasoningEffort": true,
+					"reasoningEffort": "max"
+				},
+				"enableReasoningEffort": true,
+				"reasoningEffort": "max",
+				"slimToolset": true,
+				"slimHidesMcp": false,
+				"maxConcurrentRequests": 2
+			},
+			"qwen-small": {
+				"apiProvider": "openai",
+				"openAiBaseUrl": "http://192.168.50.194:22222/v1",
+				"openAiApiKey": "2222",
+				"openAiModelId": "Qwen3.8-4B",
+				"openAiCustomModelInfo": { "contextWindow": 32768, "supportsPromptCache": false },
+				"enableReasoningEffort": false,
+				"compactProfile": true,
+				"maxConcurrentRequests": 1
+			},
+			"claude": {
+				"apiProvider": "anthropic",
+				"apiModelId": "claude-sonnet-5-5",
+				"enableReasoningEffort": true,
+				"reasoningEffort": "medium",
+				"maxConcurrentRequests": 8
+			}
+		}
+	}
+}

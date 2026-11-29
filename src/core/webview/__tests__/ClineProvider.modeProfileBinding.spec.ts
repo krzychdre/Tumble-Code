@@ -5,14 +5,14 @@
 // restore in createTaskWithHistoryItem, handleModeSwitch and
 // getApiConfigurationForMode (mode-scoped subagents). Each copy's result is
 // pinned here separately, over: mode exists or not, history profile name set
-// or not, lockApiConfigAcrossModes on or off, CLI per-mode settings present
+// or not, lockApiConfigAcrossModes on or off, the CLI's session override set
 // or not, and a bound profile that is empty, missing or unusable.
 
 import * as vscode from "vscode"
 import { TelemetryService } from "@tumble-code/telemetry"
 import { ClineProvider } from "../ClineProvider"
 import { createMockContext, createMockWebviewView, createTestProvider } from "./helpers/providerHarness"
-import { TumbleCodeEventName, type CliModeProviderSettings, type HistoryItem } from "@tumble-code/types"
+import { TumbleCodeEventName, type HistoryItem, type ProviderSettings } from "@tumble-code/types"
 import { logger } from "../../../utils/logging"
 
 import { getModeBySlug } from "../../../shared/modes"
@@ -220,9 +220,12 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 	let defaultId: string
 	const previousCliRuntime = process.env.ROO_CLI_RUNTIME
 
-	const cliSettings: CliModeProviderSettings = {
-		base: { apiProvider: "openai", openAiModelId: "cli-base-model" },
-		modes: { architect: { apiProvider: "openai", openAiModelId: "cli-architect-model" } },
+	const cliOverride: ProviderSettings = { apiProvider: "openai", openAiModelId: "cli-flag-model" }
+
+	/** Starts a CLI session on the override and spies on the settings it applies from then on. */
+	const startCliOverride = async () => {
+		await provider.startCliSession("code", cliOverride)
+		return vi.spyOn(provider.contextProxy, "setProviderSettings")
 	}
 
 	const manager = () => provider.providerSettingsManager
@@ -339,19 +342,19 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 			expect(currentProfileName()).toBe("default-profile")
 		})
 
-		it("applies CLI per-mode settings before the lock and the profile store", async () => {
+		it("applies the CLI's override before the lock and the profile store", async () => {
 			await mockContext.workspaceState.update("lockApiConfigAcrossModes", true)
-			provider.setCliModeProviderSettings(cliSettings)
+			const apply = await startCliOverride()
 			const getModeConfigId = vi.spyOn(manager(), "getModeConfigId")
 
 			await provider.handleModeSwitch("architect")
 
-			expect(currentProvider()).toMatchObject(cliSettings.modes.architect)
+			expect(apply).toHaveBeenCalledWith(cliOverride)
 			expect(currentProfileName()).toBe("default-profile")
 			expect(getModeConfigId).not.toHaveBeenCalled()
 		})
 
-		it("uses the profile store in the CLI runtime when the CLI sent no per-mode settings", async () => {
+		it("uses the profile store in the CLI runtime without an override", async () => {
 			process.env.ROO_CLI_RUNTIME = "1"
 
 			await provider.handleModeSwitch("architect")
@@ -422,23 +425,21 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 			expect(await provider.getApiConfigurationForMode("architect")).toBeUndefined()
 		})
 
-		it("returns the CLI settings under the current profile name, even when locked", async () => {
+		it("returns the CLI's override for every mode under the current profile name, even when locked", async () => {
 			await mockContext.workspaceState.update("lockApiConfigAcrossModes", true)
-			provider.setCliModeProviderSettings(cliSettings)
+			await provider.startCliSession("code", cliOverride)
 
-			expect(await provider.getApiConfigurationForMode("architect")).toEqual({
-				apiConfiguration: cliSettings.modes.architect,
-				name: "default-profile",
-			})
-			expect(await provider.getApiConfigurationForMode("ask")).toEqual({
-				apiConfiguration: cliSettings.base,
-				name: "default-profile",
-			})
+			for (const mode of ["architect", "ask"]) {
+				expect(await provider.getApiConfigurationForMode(mode)).toEqual({
+					apiConfiguration: cliOverride,
+					name: "default-profile",
+				})
+			}
 		})
 
-		it("names the CLI settings 'default' while no profile is current", async () => {
+		it("names the CLI's override 'default' while no profile is current", async () => {
 			await provider.contextProxy.setValue("currentApiConfigName", undefined)
-			provider.setCliModeProviderSettings(cliSettings)
+			await provider.startCliSession("code", cliOverride)
 
 			expect((await provider.getApiConfigurationForMode("architect"))?.name).toBe("default")
 		})
@@ -533,44 +534,27 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 			expect(currentProfileName()).toBe("default-profile")
 		})
 
-		it("never touches the profile store in the CLI runtime without per-mode settings", async () => {
+		it("restores the item's own profile in the CLI runtime without an override, as VS Code does", async () => {
 			process.env.ROO_CLI_RUNTIME = "1"
-			const getModeConfigId = vi.spyOn(manager(), "getModeConfigId")
 
-			await provider.createTaskWithHistoryItem(historyItem({ apiConfigName: "architect-profile" }))
+			await provider.createTaskWithHistoryItem(historyItem({ mode: "ask", apiConfigName: "architect-profile" }))
 
-			expect(getModeConfigId).not.toHaveBeenCalled()
-			expect(currentProfileName()).toBe("default-profile")
-			expect(currentProvider().apiProvider).toBe("anthropic")
+			expect(currentProfileName()).toBe("architect-profile")
+			expect(currentProvider()).toMatchObject({ apiProvider: "openai", openAiModelId: "architect-model" })
 		})
 
-		it("applies the saved mode's CLI settings in the CLI runtime, even when locked", async () => {
-			process.env.ROO_CLI_RUNTIME = "1"
-			await mockContext.workspaceState.update("lockApiConfigAcrossModes", true)
-			provider.setCliModeProviderSettings(cliSettings)
-
-			await provider.createTaskWithHistoryItem(historyItem())
-
-			expect(currentProvider()).toMatchObject(cliSettings.modes.architect)
-			expect(currentProfileName()).toBe("default-profile")
-		})
-
-		// Drift: the setter's contract says that while CLI per-mode settings are
-		// set, resumed tasks take their provider settings from them "instead of
-		// the profile store". handleModeSwitch and getApiConfigurationForMode
-		// honour that; the history restore only skipped the store because the
-		// CLI also sets ROO_CLI_RUNTIME, so it still activated (and persisted)
-		// the mode's bound profile, or the item's own profile, whenever that
-		// variable was missing.
-		it("does not activate a stored profile while CLI per-mode settings are set", async () => {
-			provider.setCliModeProviderSettings(cliSettings)
+		it.each([
+			["the saved mode's bound profile", historyItem()],
+			["the item's own profile", historyItem({ mode: "ask", apiConfigName: "architect-profile" })],
+		])("under the CLI's override, restores neither %s nor anything but the override", async (_name, item) => {
+			const apply = await startCliOverride()
 			const activate = vi.spyOn(provider, "activateProviderProfile")
 
-			await provider.createTaskWithHistoryItem(historyItem())
+			await provider.createTaskWithHistoryItem(item)
 
 			expect(activate).not.toHaveBeenCalled()
+			expect(apply).toHaveBeenCalledWith(cliOverride)
 			expect(currentProfileName()).toBe("default-profile")
-			expect(currentProvider()).toMatchObject(cliSettings.modes.architect)
 		})
 
 		it("keeps the current profile and says so when the item's own profile no longer exists", async () => {
@@ -597,17 +581,6 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 					"Failed to restore API configuration 'architect-profile' for task: Activation failed",
 				),
 			)
-		})
-
-		it("does not restore the item's stored profile while CLI per-mode settings are set", async () => {
-			provider.setCliModeProviderSettings(cliSettings)
-			const activate = vi.spyOn(provider, "activateProviderProfile")
-
-			await provider.createTaskWithHistoryItem(historyItem({ mode: "ask", apiConfigName: "architect-profile" }))
-
-			expect(activate).not.toHaveBeenCalled()
-			expect(currentProfileName()).toBe("default-profile")
-			expect(currentProvider()).toMatchObject(cliSettings.base)
 		})
 	})
 

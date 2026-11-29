@@ -4,14 +4,10 @@ import {
 	supportedProviders,
 	isSupportedProvider,
 	providerRequiresApiKey,
-	getEnvVarName,
 	getApiKeyField,
-	getApiKeyFromEnv,
 	getBaseUrlField,
-	getBaseUrlFromEnv,
 	getModelField,
 	getProviderSettings,
-	keylessProviders,
 	providerIdAliases,
 	resolveProviderIdAlias,
 	isAcceptedProvider,
@@ -62,7 +58,7 @@ describe("supportedProviders derivation", () => {
 	})
 })
 
-describe("env-var map coverage", () => {
+describe("provider fields", () => {
 	it("has a mapping entry for every supported provider", () => {
 		for (const id of supportedProviders) {
 			expect(typeof getModelField(id)).toBe("string")
@@ -75,39 +71,19 @@ describe("env-var map coverage", () => {
 		}
 	})
 
-	it("keyed providers have a key env var and key field", () => {
+	it("keyed providers have a key field", () => {
 		for (const id of supportedProviders) {
 			if (providerRequiresApiKey(id)) {
-				expect(getEnvVarName(id)).toBeTruthy()
 				expect(getApiKeyField(id)).toBeTruthy()
 			}
 		}
 	})
 
-	it("keyless providers are not required to have a key", () => {
-		for (const id of keylessProviders) {
-			expect(providerRequiresApiKey(id)).toBe(false)
-		}
-	})
-
-	it("providers without a key field have no key env var", () => {
-		for (const id of supportedProviders) {
-			if (getApiKeyField(id) === null) {
-				expect(getEnvVarName(id)).toBeNull()
-			} else {
-				expect(getEnvVarName(id)).toBeTruthy()
-			}
-		}
-	})
-
 	it("ollama and lmstudio run without a key; ollama takes an optional one", () => {
-		expect(keylessProviders).toContain("ollama")
-		expect(keylessProviders).toContain("lmstudio")
 		expect(providerRequiresApiKey("ollama")).toBe(false)
 		expect(providerRequiresApiKey("lmstudio")).toBe(false)
 		expect(getApiKeyField("ollama")).toBe("ollamaApiKey")
-		expect(getEnvVarName("ollama")).toBe("OLLAMA_API_KEY")
-		expect(getProviderSettings("ollama", "ollama-key", "qwen3")).toEqual({
+		expect(getProviderSettings("ollama", "ollama-key", "qwen3", undefined)).toEqual({
 			apiProvider: "ollama",
 			ollamaApiKey: "ollama-key",
 			ollamaModelId: "qwen3",
@@ -116,39 +92,7 @@ describe("env-var map coverage", () => {
 
 	it("openai-codex is supported and uses OAuth instead of an API key", () => {
 		expect(supportedProviders).toContain("openai-codex")
-		expect(keylessProviders).toContain("openai-codex")
 		expect(providerRequiresApiKey("openai-codex")).toBe(false)
-		expect(getEnvVarName("openai-codex")).toBeNull()
-	})
-
-	it("conventional env vars exist for the flagship providers", () => {
-		expect(getEnvVarName("anthropic")).toBe("ANTHROPIC_API_KEY")
-		expect(getEnvVarName("openrouter")).toBe("OPENROUTER_API_KEY")
-		expect(getEnvVarName("gemini")).toBe("GOOGLE_API_KEY")
-		expect(getEnvVarName("deepseek")).toBe("DEEPSEEK_API_KEY")
-		expect(getEnvVarName("zai")).toBe("ZAI_API_KEY")
-		expect(getEnvVarName("xai")).toBe("XAI_API_KEY")
-	})
-
-	it("reads keys and base urls from the environment", () => {
-		const old = process.env.ANTHROPIC_API_KEY
-		process.env.ANTHROPIC_API_KEY = "env-key"
-		try {
-			expect(getApiKeyFromEnv("anthropic")).toBe("env-key")
-		} finally {
-			if (old === undefined) delete process.env.ANTHROPIC_API_KEY
-			else process.env.ANTHROPIC_API_KEY = old
-		}
-
-		const oldBase = process.env.ANTHROPIC_BASE_URL
-		process.env.ANTHROPIC_BASE_URL = "https://proxy.example"
-		try {
-			expect(getBaseUrlFromEnv("anthropic")).toBe("https://proxy.example")
-			expect(getBaseUrlField("anthropic")).toBe("anthropicBaseUrl")
-		} finally {
-			if (oldBase === undefined) delete process.env.ANTHROPIC_BASE_URL
-			else process.env.ANTHROPIC_BASE_URL = oldBase
-		}
 	})
 })
 
@@ -175,7 +119,7 @@ describe("provider id aliases", () => {
 		expect(resolveProviderIdAlias("tumble")).toBe("openrouter")
 		expect(isAcceptedProvider("tumble")).toBe(true)
 		// The alias resolves to a real supported provider for settings resolution.
-		expect(getProviderSettings(resolveProviderIdAlias("tumble") as never, "k", "m")).toEqual({
+		expect(getProviderSettings(resolveProviderIdAlias("tumble") as never, "k", "m", undefined)).toEqual({
 			apiProvider: "openrouter",
 			openRouterApiKey: "k",
 			openRouterModelId: "m",
@@ -199,7 +143,7 @@ describe("getProviderSettings", () => {
 	})
 
 	it("openai-codex maps only provider and model; credentials stay in OAuth storage", () => {
-		expect(getProviderSettings("openai-codex", undefined, "gpt-5.6-sol")).toEqual({
+		expect(getProviderSettings("openai-codex", undefined, "gpt-5.6-sol", undefined)).toEqual({
 			apiProvider: "openai-codex",
 			apiModelId: "gpt-5.6-sol",
 		})
@@ -222,13 +166,13 @@ describe("getProviderSettings", () => {
 		expect(() => getProviderSettings("xai", "k", "m", "")).not.toThrow()
 	})
 	it("maps the model to the provider-specific model field", () => {
-		const settings = getProviderSettings("openrouter", "key", "anthropic/claude-sonnet-4")
+		const settings = getProviderSettings("openrouter", "key", "anthropic/claude-sonnet-4", undefined)
 		expect(settings.apiProvider).toBe("openrouter")
 		expect(settings.openRouterModelId).toBe("anthropic/claude-sonnet-4")
 	})
 
 	it("maps the api key to the provider key field", () => {
-		const settings = getProviderSettings("anthropic", "sk-test", "claude-opus-4")
+		const settings = getProviderSettings("anthropic", "sk-test", "claude-opus-4", undefined)
 		expect(settings.apiKey).toBe("sk-test")
 	})
 
@@ -239,7 +183,7 @@ describe("getProviderSettings", () => {
 	})
 
 	it("leaves the apiKey field unset when no key is passed", () => {
-		const settings = getProviderSettings("anthropic", undefined, "claude-opus-4")
+		const settings = getProviderSettings("anthropic", undefined, "claude-opus-4", undefined)
 		expect(settings.apiKey).toBeUndefined()
 	})
 })

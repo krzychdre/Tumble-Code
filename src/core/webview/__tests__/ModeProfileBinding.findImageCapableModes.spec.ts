@@ -1,7 +1,7 @@
 // npx vitest run core/webview/__tests__/ModeProfileBinding.findImageCapableModes.spec.ts
 //
 // Which modes run on a model that can see images: only modes whose own
-// provider settings (a pinned profile, or a CLI per-mode entry) resolve,
+// provider settings (a pinned profile, or the CLI's session override) resolve,
 // through the shared model resolver, to a model with supportsImages. The
 // unsupported-image notice of read_file names exactly these modes.
 //
@@ -15,6 +15,7 @@ import {
 	type ProviderSettingsEntry,
 } from "@tumble-code/types"
 
+import { getAllModes } from "../../../shared/modes"
 import { ModeProfileBinding, type ModeProfileBindingHost } from "../ModeProfileBinding"
 
 const textOnly: ProviderSettings = {
@@ -50,6 +51,9 @@ function makeBinding({
 	const host = {
 		isApiConfigLockedAcrossModes: () => locked,
 		getCustomModes: async () => customModes,
+		contextProxy: { setProviderSettings: async () => {} },
+		getCurrentTask: () => undefined,
+		postStateToWebview: async () => {},
 		providerSettingsManager: {
 			getModeConfigId: async (mode: string) => modeApiConfigs[mode],
 			listConfig: async () => entries,
@@ -148,18 +152,8 @@ describe("ModeProfileBinding.findImageCapableModes", () => {
 		expect(await binding.findImageCapableModes()).toEqual([])
 	})
 
-	it("uses the CLI's per-mode settings when present", async () => {
-		const binding = makeBinding({ modeApiConfigs: { code: "id-qwen" } })
-		binding.setCliModeProviderSettings({ base: textOnly, modes: { vision: withImages } })
-
-		// The CLI settings replace the profile store: code falls back to the text-only base.
-		expect(await binding.findImageCapableModes()).toEqual([{ slug: "vision", modelId: "qwen3.6-35b" }])
-	})
-
-	describe("with the settings the CLI builds from models.<id>.supportsImages", () => {
-		// The shape apps/cli's toProviderSettings writes for the openai provider:
-		// the sane defaults with the entry's keys on top, or null for an entry
-		// that sets none of them.
+	describe("with the CLI's session override", () => {
+		// An openai profile's model info, as the settings view saves it.
 		const cliModel = (id: string, info: ProviderSettings["openAiCustomModelInfo"]): ProviderSettings => ({
 			apiProvider: "openai",
 			openAiModelId: id,
@@ -176,28 +170,23 @@ describe("ModeProfileBinding.findImageCapableModes", () => {
 			contextWindow: 262_144,
 			supportsImages: true,
 		})
+		const everyMode = getAllModes([]).map(({ slug }) => slug)
 
-		it("lists only the mode bound to the model that sees images when the base is text-only", async () => {
-			const binding = makeBinding()
-			binding.setCliModeProviderSettings({ base: glm, modes: { vision: qwen, architect: glm } })
+		it.each([
+			["a text-only model lists no mode, not even one pinned to a model that sees images", glm, []],
+			["a model that sees images lists every mode", qwen, everyMode],
+			[
+				"a model without model info counts as seeing images (the openai sane defaults)",
+				cliModel("unlisted", null),
+				everyMode,
+			],
+		])("%s", async (_name, override, slugs) => {
+			const binding = makeBinding({ modeApiConfigs: { vision: "id-qwen" } })
+			await binding.startCliSession("code", override)
 
-			expect(await binding.findImageCapableModes()).toEqual([{ slug: "vision", modelId: "Qwen3.8-27B" }])
-		})
-
-		it("lists every mode on the base when the base sees images, except a text-only one", async () => {
-			const binding = makeBinding()
-			binding.setCliModeProviderSettings({ base: qwen, modes: { code: glm } })
-
-			const slugs = (await binding.findImageCapableModes()).map(({ slug }) => slug)
-			expect(slugs).not.toContain("code")
-			expect(slugs).toEqual(expect.arrayContaining(["architect", "ask", "debug", "vision"]))
-		})
-
-		it("counts a model without model info as seeing images (the openai sane defaults)", async () => {
-			const binding = makeBinding()
-			binding.setCliModeProviderSettings({ base: glm, modes: { vision: cliModel("unlisted", null) } })
-
-			expect(await binding.findImageCapableModes()).toEqual([{ slug: "vision", modelId: "unlisted" }])
+			expect(await binding.findImageCapableModes()).toEqual(
+				slugs.map((slug) => ({ slug, modelId: override.openAiModelId })),
+			)
 		})
 	})
 })

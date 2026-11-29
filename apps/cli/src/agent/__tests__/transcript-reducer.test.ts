@@ -32,6 +32,7 @@ interface TranscriptModel {
 	mcpServers: McpServer[]
 	cloudStatus: CloudStatus | null
 	codeIndexStatus: unknown
+	profiles: unknown
 	currentMode: string | null
 	apiConfiguration: ProviderSettings | null
 	taskHistory: unknown[]
@@ -57,6 +58,7 @@ function emptyModel(): TranscriptModel {
 		mcpServers: [],
 		cloudStatus: null,
 		codeIndexStatus: null,
+		profiles: null,
 		currentMode: null,
 		apiConfiguration: null,
 		taskHistory: [],
@@ -133,6 +135,9 @@ function apply(model: TranscriptModel, effect: TranscriptEffect): void {
 			break
 		case "setCodeIndexStatus":
 			model.codeIndexStatus = effect.status
+			break
+		case "setProfiles":
+			model.profiles = effect.profiles
 			break
 	}
 }
@@ -466,6 +471,19 @@ describe("transcript reducer", () => {
 			apiProvider: "openai",
 			openAiModelId: "GLM-5.3-NVFP4",
 		})
+	})
+
+	it("keeps the provider profiles from full state pushes, not from partial ones", () => {
+		const profiles = {
+			listApiConfigMeta: [{ id: "1", name: "main", apiProvider: "anthropic" }],
+			currentApiConfigName: "main",
+			modeApiConfigs: { code: "1" },
+		}
+
+		handle({ type: "state", state: profiles } as never)
+		handle({ type: "state", state: { storageErrorMessage: "x" } } as never)
+
+		expect(model.profiles).toEqual(profiles)
 	})
 
 	it("keeps the MCP server list from mcpServers and full state pushes, not from partial ones", () => {

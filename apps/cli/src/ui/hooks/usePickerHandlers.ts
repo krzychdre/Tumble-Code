@@ -18,7 +18,7 @@ export interface UsePickerHandlersOptions {
 	followupAutocompleteRef: React.RefObject<AutocompleteInputHandle<any> | null>
 	sendToExtension: ((msg: WebviewMessage) => void) | null
 	showInfo: (msg: string, duration?: number) => void
-	/** The model a mode runs with (ExtensionHost.getModelForMode), named in the mode-switch toast. */
+	/** The model a mode's profile runs, named in the mode-switch toast; undefined under an override. */
 	getModelForMode?: (mode: string) => string | undefined
 	/** Forget the transcript bookkeeping of the current task (the client's transcript reader). */
 	resetTranscript: () => void

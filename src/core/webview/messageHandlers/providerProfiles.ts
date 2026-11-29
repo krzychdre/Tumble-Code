@@ -3,9 +3,21 @@
 import * as vscode from "vscode"
 import { fetchModelSource } from "../../../api/providers/fetchers/modelSourceRegistry"
 import { t } from "../../../i18n"
-import { logAndToast, serializeError } from "./context"
+import { logAndToast, serializeError, type HandlerContext } from "./context"
 import type { DomainHandlerMap } from "./types"
 import { logger } from "../../../utils/logging"
+
+/** Runs `action` and answers the CLI, which waits for the reply before it sends its next task. */
+async function replyToCli({ provider }: HandlerContext, label: string, action: () => Promise<unknown>) {
+	let error: string | undefined
+	try {
+		await action()
+	} catch (caught) {
+		error = caught instanceof Error ? caught.message : String(caught)
+		logger.error(`[${label}] ${error}`)
+	}
+	await provider.postMessageToWebview({ type: "cliSessionStarted", text: error })
+}
 
 export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 	requestProviderModels: async (ctx, message) => {
@@ -70,16 +82,12 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 		await provider.postStateToWebview()
 	},
 
-	cliModeProviderSettings: async (ctx, message) => {
-		const { provider } = ctx
-		provider.setCliModeProviderSettings(message.cliModeProviderSettings)
+	cliSessionStart: (ctx, message) =>
+		replyToCli(ctx, "cliSessionStart", () => ctx.provider.startCliSession(message.text!, message.apiConfiguration)),
 
-		// `bool`: the settings of the current mode changed (the CLI's /model),
-		// so they apply now instead of on the next mode switch.
-		if (message.bool) {
-			await provider.applyCliProviderSettingsToCurrentMode()
-		}
-	},
+	// The CLI's /model: the profile runs in the current mode and is bound to it, as with loadApiConfiguration.
+	cliSwitchProfile: (ctx, message) =>
+		replyToCli(ctx, "cliSwitchProfile", () => ctx.provider.activateProviderProfile({ name: message.text! })),
 
 	assignCurrentApiConfigToModes: async (ctx, message) => {
 		const { provider } = ctx

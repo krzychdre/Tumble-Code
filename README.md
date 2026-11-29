@@ -107,8 +107,8 @@ extension, under the same version, for macOS on Apple silicon and Linux (x64 and
 curl -fsSL https://raw.githubusercontent.com/krzychdre/tumble-code/main/apps/cli/install.sh | sh
 ```
 
-It reads its settings from `~/.roo/cli-settings.json`. Start from the
-[example settings file](https://github.com/krzychdre/tumble-code/blob/main/apps/cli/examples/cli-settings.example.json), which sets every option;
+It reads its settings and the provider profiles it shares with the extension from `~/.roo/settings.json`. Start from the
+[example settings file](https://github.com/krzychdre/tumble-code/blob/main/apps/cli/examples/settings.example.json), which sets every option;
 [examples/README.md](https://github.com/krzychdre/tumble-code/blob/main/apps/cli/examples/README.md) explains each one, and the
 [CLI README](https://github.com/krzychdre/tumble-code/blob/main/apps/cli/README.md) covers the rest.
 

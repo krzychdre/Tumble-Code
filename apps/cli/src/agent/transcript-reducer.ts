@@ -44,6 +44,7 @@ import type { CloudStatus, PendingAsk, TaskHistoryItem, TUIMessage, ToolData } f
 import type { FileResult, ModeResult, SlashCommandResult } from "../ui/components/autocomplete/index.js"
 import { extractToolData, formatToolAskMessage, parseTodosFromToolInfo } from "../ui/utils/tools.js"
 import { mcpServersFromMessage } from "../lib/utils/mcp-status.js"
+import type { ProfilesState } from "../lib/utils/model-command.js"
 import { deliveriesOf } from "./transcript-deliveries.js"
 import { describeApiRetry } from "./api-retry.js"
 import { parseMcpAsk, type McpAskDetails } from "../lib/utils/mcp-ask.js"
@@ -171,6 +172,7 @@ export type TranscriptEffect =
 	| { type: "setRouterModels"; models: RouterModelsUpdate }
 	| { type: "setCloudStatus"; status: CloudStatus }
 	| { type: "setCodeIndexStatus"; status: IndexingStatus }
+	| { type: "setProfiles"; profiles: ProfilesState }
 
 export interface TranscriptReduceOptions {
 	/** Auto-approve mode: asks other than followup and api_req_failed are printed, not asked. */
@@ -868,9 +870,15 @@ export function reduceExtensionMessage(
 		}
 
 		// The provider settings the extension runs with now; a mode switch can
-		// change them (per-mode entries in cli-settings.json).
+		// change them (each mode runs its own profile).
 		if (state.apiConfiguration) {
 			r.emit({ type: "setApiConfiguration", config: state.apiConfiguration })
+		}
+
+		// Only full pushes carry the profiles.
+		if (state.listApiConfigMeta) {
+			const { listApiConfigMeta, currentApiConfigName, modeApiConfigs } = state
+			r.emit({ type: "setProfiles", profiles: { listApiConfigMeta, currentApiConfigName, modeApiConfigs } })
 		}
 
 		if (state.taskHistory && Array.isArray(state.taskHistory)) {

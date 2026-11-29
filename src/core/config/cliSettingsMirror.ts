@@ -1,6 +1,4 @@
 import fs from "fs/promises"
-import os from "os"
-import path from "path"
 
 import type { ExtensionContext } from "vscode"
 
@@ -8,28 +6,23 @@ import {
 	CODEBASE_INDEX_EMBEDDER_SECRET_KEYS,
 	GLOBAL_SETTINGS_KEYS,
 	type GlobalSettings,
-	type ProviderProfilesEnvelope,
 	type SecretState,
 } from "@tumble-code/types"
 import { withLockedJsonTransaction } from "@tumble-code/core"
 
 import { logger } from "../../utils/logging"
 import type { ContextProxy } from "./ContextProxy"
-import { ProviderSettingsManager } from "./ProviderSettingsManager"
 
 /**
- * The editor's settings, mirrored into the `vscode` section of the CLI's
- * settings file, so the CLI runs the engine the way the editor does. The CLI
- * applies the section under its own keys (apps/cli/src/commands/cli/run.ts):
- * the settings under its settings, the provider profiles under its provider,
- * model and `models` entries.
- * The extension writes only this section; the rest of the file is the user's.
+ * The editor's global settings, mirrored into the `vscode` section of
+ * ~/.roo/settings.json, so the CLI runs the engine the way the editor does;
+ * the CLI applies the section under its own keys
+ * (apps/cli/src/commands/cli/run.ts). The provider profiles need no copy: both
+ * read them from the `profiles` section of the same file. The mirror writes
+ * only its section.
  */
 
 type GlobalSettingsKey = keyof GlobalSettings
-
-/** ~/.roo/cli-settings.json, the file the CLI reads (apps/cli/src/lib/storage/settings.ts). */
-export const CLI_SETTINGS_PATH = path.join(os.homedir(), ".roo", "cli-settings.json")
 
 /** Global settings that stay out of the CLI. */
 const NOT_MIRRORED: ReadonlySet<GlobalSettingsKey> = new Set<GlobalSettingsKey>([
@@ -52,7 +45,7 @@ const NOT_MIRRORED: ReadonlySet<GlobalSettingsKey> = new Set<GlobalSettingsKey>(
 	"deniedCommands",
 	"allowedMaxRequests",
 	"allowedMaxCost",
-	// Provider profiles and the settings that name one by id: the CLI resolves its own provider.
+	// The active profile and the profile choices: the CLI keeps its own.
 	"currentApiConfigName",
 	"listApiConfigMeta",
 	"pinnedApiConfigs",
@@ -102,12 +95,10 @@ const NOT_MIRRORED: ReadonlySet<GlobalSettingsKey> = new Set<GlobalSettingsKey>(
 	"showWorktreesInHomeScreen",
 ])
 
-/** What the extension writes under `vscode` in the CLI's settings file. */
+/** What the extension writes under `vscode` in the settings file. */
 export interface VscodeSection {
 	/** The editor's global settings the CLI applies, set values only. */
 	settings: Partial<GlobalSettings>
-	/** The provider profiles and their modes, as "Export settings" writes them: without API keys. */
-	profiles: ProviderProfilesEnvelope
 	/**
 	 * The keys the code index runs with: the active embedder's and Qdrant's, the only secrets in the
 	 * section (the CLI cannot index without them, and the owner chose to carry them).
@@ -115,11 +106,8 @@ export interface VscodeSection {
 	codeIndexSecrets: Partial<SecretState>
 }
 
-/** The section for the editor's current settings and provider profiles. */
-export async function buildVscodeSection(
-	contextProxy: Pick<ContextProxy, "getValue" | "getSecret">,
-	profiles: Pick<ProviderSettingsManager, "export">,
-): Promise<VscodeSection> {
+/** The section for the editor's current settings. */
+export function buildVscodeSection(contextProxy: Pick<ContextProxy, "getValue" | "getSecret">): VscodeSection {
 	const settings: Record<string, unknown> = {}
 	for (const key of GLOBAL_SETTINGS_KEYS) {
 		const value = contextProxy.getValue(key)
@@ -135,7 +123,7 @@ export async function buildVscodeSection(
 			codeIndexSecrets[key] = value
 		}
 	}
-	return { settings, profiles: await profiles.export(), codeIndexSecrets }
+	return { settings, codeIndexSecrets }
 }
 
 /** Replace the `vscode` section of the settings file, keeping every other key; no write when nothing changed. */
@@ -161,7 +149,7 @@ const MIRROR_DELAY_MS = 500
 
 /**
  * Write the section now and after every change of a setting or of the secret
- * store, where the provider profiles live. A failed write is logged and left
+ * store, where the code index keys live. A failed write is logged and left
  * for the next change (a malformed file stays as the user wrote it).
  */
 export function startCliSettingsMirror(
@@ -169,15 +157,12 @@ export function startCliSettingsMirror(
 	contextProxy: ContextProxy,
 	settingsPath: string,
 ): { dispose(): void } {
-	const profiles = new ProviderSettingsManager(context)
 	const write = () =>
-		buildVscodeSection(contextProxy, profiles)
-			.then((section) => writeVscodeSection(settingsPath, section))
-			.catch((error) =>
-				logger.error(
-					`[cliSettingsMirror] Could not write ${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
-				),
-			)
+		writeVscodeSection(settingsPath, buildVscodeSection(contextProxy)).catch((error) =>
+			logger.error(
+				`[cliSettingsMirror] Could not write ${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
+			),
+		)
 	let timer: NodeJS.Timeout | undefined
 	const schedule = () => {
 		clearTimeout(timer)

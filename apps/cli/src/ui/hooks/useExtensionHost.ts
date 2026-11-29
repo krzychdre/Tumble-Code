@@ -11,7 +11,7 @@ import {
 	modelSources,
 } from "@tumble-code/types"
 
-import { ExtensionHostInterface, ExtensionHostOptions, type ModelSwitch } from "@/agent/index.js"
+import { ExtensionHostInterface, ExtensionHostOptions, type ProfileSwitch } from "@/agent/index.js"
 import type { TranscriptSink } from "@/agent/transcript-reader.js"
 import type { CloudAuthChannel } from "@/lib/auth/tui-cloud-auth.js"
 
@@ -69,10 +69,8 @@ export interface UseExtensionHostReturn {
 	resetTranscript: () => void
 	/** The running extension for /login and /logout. */
 	cloudAuthChannel: CloudAuthChannel
-	/** Run another model in a mode and save the choice (/model); throws before the host exists. */
-	switchModel: (mode: string, model: string) => ModelSwitch
-	/** The model a mode runs with in this session; undefined before the host exists or without one. */
-	getModelForMode: (mode: string) => string | undefined
+	/** Run another provider profile in a mode (/model); rejects before the host exists. */
+	switchProfile: (mode: string, name: string) => Promise<ProfileSwitch>
 }
 
 /**
@@ -96,7 +94,6 @@ export function useExtensionHost({
 	// (baseUrl once, consecutiveMistakeLimit/terminalShell/exitOnError later).
 	...hostOptions
 }: UseExtensionHostOptions): UseExtensionHostReturn {
-	const { provider } = hostOptions
 	const { exit } = useApp()
 	const { addMessage, setComplete, setLoading, setHasStartedTask, setError, setCurrentTaskId, setIsResumingTask } =
 		useCLIStore()
@@ -173,29 +170,12 @@ export function useExtensionHost({
 				})
 
 				await host.activate()
+				await host.startSession()
 
 				// Request initial state from extension (triggers
 				// postStateToWebview which includes taskHistory).
 				host.sendToExtension({ type: "requestCommands" })
 				host.sendToExtension({ type: "requestModes" })
-
-				// C2: the refactor removed the push-based `routerModels` extension
-				// message. Request dynamic model info for the configured provider
-				// via the new `requestProviderModels` protocol so the CLI store's
-				// `routerModels` (used by `getContextWindow`) stays populated for
-				// dynamic providers (openrouter, ollama, lmstudio, ...). Static
-				// providers do not need this request.
-				const providerModelSource = resolveProviderModelSource(provider)
-				if (providerModelSource) {
-					host.sendToExtension({
-						type: "requestProviderModels",
-						modelSourceRequest: {
-							requestId: `cli-provider-models-${randomUUID()}`,
-							source: providerModelSource,
-							provider,
-						},
-					})
-				}
 
 				if (requestedSessionId) {
 					await pWaitFor(() => hasReceivedTaskHistory, {
@@ -238,6 +218,24 @@ export function useExtensionHost({
 		}
 	}, []) // Run once on mount
 
+	// The model info of a dynamic provider (openrouter, ollama, lmstudio, ...)
+	// fills the store's `routerModels`, which `getContextWindow` reads; a mode
+	// switch or /model can change the provider. Static providers need none.
+	const activeProvider = useCLIStore((state) => state.apiConfiguration?.apiProvider)
+	useEffect(() => {
+		const source = activeProvider ? resolveProviderModelSource(activeProvider) : undefined
+		if (source) {
+			hostRef.current?.sendToExtension({
+				type: "requestProviderModels",
+				modelSourceRequest: {
+					requestId: `cli-provider-models-${randomUUID()}`,
+					source,
+					provider: activeProvider,
+				},
+			})
+		}
+	}, [activeProvider])
+
 	// Stable sendToExtension - uses ref to always access current host.
 	// This function reference never changes, preventing downstream
 	// useCallback/useMemo invalidations.
@@ -261,18 +259,13 @@ export function useExtensionHost({
 		hostRef.current?.client.transcript.reset()
 	}, [])
 
-	// Stable switchModel - uses ref to always access current host.
-	const switchModel = useCallback((mode: string, model: string): ModelSwitch => {
+	// Stable switchProfile - uses ref to always access current host.
+	const switchProfile = useCallback((mode: string, name: string): Promise<ProfileSwitch> => {
 		if (!hostRef.current) {
-			throw new Error("Extension host not ready")
+			return Promise.reject(new Error("Extension host not ready"))
 		}
 
-		return hostRef.current.switchModel(mode, model)
-	}, [])
-
-	// Stable getModelForMode - uses ref to always access current host.
-	const getModelForMode = useCallback((mode: string): string | undefined => {
-		return hostRef.current?.getModelForMode(mode)
+		return hostRef.current.switchProfile(mode, name)
 	}, [])
 
 	// Stable channel for /login and /logout - uses ref to always access current host.
@@ -302,9 +295,8 @@ export function useExtensionHost({
 			cleanup,
 			resetTranscript,
 			cloudAuthChannel,
-			switchModel,
-			getModelForMode,
+			switchProfile,
 		}),
-		[sendToExtension, runTask, cleanup, resetTranscript, cloudAuthChannel, switchModel, getModelForMode],
+		[sendToExtension, runTask, cleanup, resetTranscript, cloudAuthChannel, switchProfile],
 	)
 }

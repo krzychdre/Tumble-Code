@@ -14,7 +14,7 @@ export function getDefaultMcpSettingsPath(): string {
 
 /**
  * The global MCP settings file for this run: `mcpSettingsPath` from
- * cli-settings.json when set (a leading `~` means the home directory, a
+ * ~/.roo/settings.json when set (a leading `~` means the home directory, a
  * relative path is taken from ~/.roo), otherwise ~/.roo/mcp.json.
  */
 export function resolveMcpSettingsPath(configured: string | undefined): string {

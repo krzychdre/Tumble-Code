@@ -8,6 +8,7 @@ import {
 	providerValidationRegistry,
 	SECRET_STATE_KEYS,
 	type ProviderName,
+	withApiKeyFromEnv,
 } from "../index.js"
 
 import { discriminatorMap } from "./helpers/discriminated-union.js"
@@ -80,5 +81,19 @@ describe("providerRequiresModelId", () => {
 				expect(Object.keys(arm.shape)).toContain(field)
 			}
 		}
+	})
+})
+
+describe("withApiKeyFromEnv", () => {
+	const env = { OPENAI_API_KEY: "sk-env", ANTHROPIC_API_KEY: "" }
+
+	it.each([
+		["fills an empty key", { apiProvider: "openai" }, { apiProvider: "openai", openAiApiKey: "sk-env" }],
+		["keeps the profile's key", { apiProvider: "openai", openAiApiKey: "sk-own" }, null],
+		["leaves a provider whose variable is empty", { apiProvider: "anthropic" }, null],
+		["leaves a provider without a single key", { apiProvider: "bedrock" }, null],
+		["leaves settings without a provider", {}, null],
+	] as const)("%s", (_, settings, expected) => {
+		expect(withApiKeyFromEnv(settings, env)).toEqual(expected ?? settings)
 	})
 })

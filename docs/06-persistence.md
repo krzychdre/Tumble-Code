@@ -35,7 +35,7 @@ graph TD
 | `src/core/checkpoints/`, `src/services/checkpoints/` | Shadow git repositories                                                                             |
 
 The provider profiles live in the `profiles` section of `~/.roo/settings.json`, the one store the extension and
-the CLI (which runs the same manager in the shim) both read and write (`src/core/config/profilesFile.ts`). Each
+the CLI (which runs the same manager in the shim) both read and write (`packages/core/src/profiles/`). Each
 profile is written flat, with the fields the settings view edits and its API keys, so the file is mode 600; a mode
 names its profile by name. Every manager operation reads the file and writes it once at its end under a
 cross-process lock (`withLockedJsonTransaction`), so VS Code windows and CLI runs never overwrite each other's
@@ -44,6 +44,9 @@ warning and written back as it was. Once per machine (a flag in VS Code's `globa
 kept in SecretStorage in earlier versions are added to the file, next to any it holds already (the CLI may have made
 one); a name or id the file has wins. The old entries stay in SecretStorage: under Remote-SSH the laptop and the
 remote host share that storage and each moves it into its own file.
+The CLI keeps its own settings at the top level of the same file (`apps/cli/src/lib/storage/settings.ts`), and the
+extension mirrors its global settings and the code index keys into the `vscode` section for it
+(`src/core/config/cliSettingsMirror.ts`).
 
 The keys and schemas of every setting are in `packages/types/src/global-settings.ts` and
 `provider-settings.ts`; defaults for unset values are in `packages/types/src/settings-defaults.ts`

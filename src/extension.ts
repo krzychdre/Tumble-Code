@@ -28,7 +28,8 @@ import { TerminalRegistry } from "./integrations/terminal/TerminalRegistry"
 import { openAiCodexOAuthManager } from "./integrations/openai-codex/oauth"
 import { McpServerManager } from "./services/mcp/McpServerManager"
 import { CodeIndexManager } from "./services/code-index/manager"
-import { CLI_SETTINGS_PATH, startCliSettingsMirror } from "./core/config/cliSettingsMirror"
+import { startCliSettingsMirror } from "./core/config/cliSettingsMirror"
+import { SETTINGS_PATH } from "./core/config/profilesFile"
 import { disposeLanguageParsers } from "./services/tree-sitter/languageParser"
 import { registerRooDirectoryWatchers } from "./services/roo-config/watcher"
 import { configureLogger, logger, setDebugLogging } from "./utils/logging"
@@ -228,7 +229,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// The CLI runs the same engine: it gets the editor's settings through its settings file.
 	if (!cliRuntime.isCliRuntime) {
-		context.subscriptions.push(startCliSettingsMirror(context, contextProxy, CLI_SETTINGS_PATH))
+		context.subscriptions.push(startCliSettingsMirror(context, contextProxy, SETTINGS_PATH))
 	}
 
 	// Initialize the native memory system's path module. The config accessor

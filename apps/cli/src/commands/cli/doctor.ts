@@ -38,7 +38,7 @@ const MIN_NODE_MAJOR = 22
 /**
  * The cloud API the extension talks to, with the precedence of
  * `getTumbleCodeApiUrl` in packages/cloud/src/config.ts: `cloudApiUrl` from
- * cli-settings.json (the CLI's runtime override), then the environment
+ * ~/.roo/settings.json (the CLI's runtime override), then the environment
  * variable, then the production URL. The CLI does not depend on
  * @tumble-code/cloud, whose entry point loads VS Code.
  */
@@ -230,7 +230,7 @@ export async function doctor(options: DoctorOptions = {}): Promise<number> {
 				try {
 					return checkMcpConfig(resolveMcpSettingsPath((await loadSettings()).mcpSettingsPath))
 				} catch (error) {
-					return { name: "MCP config", status: "fail", detail: `cli-settings.json: ${errorText(error)}` }
+					return { name: "MCP config", status: "fail", detail: `settings.json: ${errorText(error)}` }
 				}
 			},
 			async () => {

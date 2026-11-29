@@ -1,7 +1,7 @@
 // Task lifecycle: webview launch, creating, answering, clearing, exporting, pinning and deleting tasks, the chat message queue.
 
 import * as vscode from "vscode"
-import type { EditQueuedMessagePayload } from "@tumble-code/types"
+import { readCliRuntimeEnv, type EditQueuedMessagePayload } from "@tumble-code/types"
 import { t } from "../../../i18n"
 import { checkExistKey } from "../../../shared/checkExistApiConfig"
 import { setPendingTodoList } from "../../tools/UpdateTodoListTool"
@@ -41,37 +41,41 @@ export const taskLifecycleHandlers: DomainHandlerMap<"taskLifecycle"> = {
 					return
 				}
 
-				if (listApiConfig.length === 1) {
-					// Check if first time init then sync with exist config.
-					if (!checkExistKey(listApiConfig[0])) {
-						const { apiConfiguration } = await provider.getState()
+				// In the CLI the session start (cliSessionStart) picks the profile: syncing or repairing here would
+				// write the session's flag or env key into the settings file, or race that start.
+				if (!readCliRuntimeEnv(process.env).isCliRuntime) {
+					if (listApiConfig.length === 1) {
+						// Check if first time init then sync with exist config.
+						if (!checkExistKey(listApiConfig[0])) {
+							const { apiConfiguration } = await provider.getState()
 
-						// Only save if the current configuration has meaningful settings
-						// (e.g., API keys). This prevents saving a default "anthropic"
-						// fallback when no real config exists, which can happen during
-						// CLI initialization before provider settings are applied.
-						if (checkExistKey(apiConfiguration)) {
-							await provider.providerSettingsManager.saveConfig(
-								listApiConfig[0].name ?? "default",
-								apiConfiguration,
-							)
+							// Only save if the current configuration has meaningful settings
+							// (e.g., API keys). This prevents saving a default "anthropic"
+							// fallback when no real config exists, which can happen during
+							// CLI initialization before provider settings are applied.
+							if (checkExistKey(apiConfiguration)) {
+								await provider.providerSettingsManager.saveConfig(
+									listApiConfig[0].name ?? "default",
+									apiConfiguration,
+								)
 
-							listApiConfig[0].apiProvider = apiConfiguration.apiProvider
+								listApiConfig[0].apiProvider = apiConfiguration.apiProvider
+							}
 						}
 					}
-				}
 
-				const currentConfigName = getGlobalState("currentApiConfigName")
+					const currentConfigName = getGlobalState("currentApiConfigName")
 
-				if (currentConfigName) {
-					if (!(await provider.providerSettingsManager.hasConfig(currentConfigName))) {
-						// Current config name not valid, get first config in list.
-						const name = listApiConfig[0]?.name
-						await updateGlobalState("currentApiConfigName", name)
+					if (currentConfigName) {
+						if (!(await provider.providerSettingsManager.hasConfig(currentConfigName))) {
+							// Current config name not valid, get first config in list.
+							const name = listApiConfig[0]?.name
+							await updateGlobalState("currentApiConfigName", name)
 
-						if (name) {
-							await provider.activateProviderProfile({ name })
-							return
+							if (name) {
+								await provider.activateProviderProfile({ name })
+								return
+							}
 						}
 					}
 				}

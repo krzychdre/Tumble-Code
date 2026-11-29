@@ -8,8 +8,8 @@
  *    settings UI validates profiles with),
  *  - the model-id settings field (`providerModelDefinitions`).
  *
- * Only CLI data is written here: the conventional env-var names and the
- * base-url field the `--base-url` flag writes.
+ * Only CLI data is written here: the base-url field the `--base-url` flag
+ * writes.
  *
  * Persisted aliases:
  *  - "tumble": the cloud provider id shipped by BR-09 (rebrand). The CLI has
@@ -37,8 +37,8 @@ export const excludedProviderIds = ["vscode-lm", "fake-ai"] as const satisfies r
 export type ExcludedProviderId = (typeof excludedProviderIds)[number]
 
 /**
- * Provider ids accepted from persisted CLI settings / VS Code config (or the
- * `--provider` flag) that do not exist in the shared registry. Each maps to the
+ * Provider ids accepted from the `--provider` flag (and the old
+ * cli-settings.json) that do not exist in the shared registry. Each maps to the
  * real provider whose settings are used at runtime.
  */
 export const providerIdAliases: Record<string, SupportedProvider> = {
@@ -75,124 +75,27 @@ export function isSupportedProvider(provider: string): provider is SupportedProv
 }
 
 /**
- * Per-provider CLI data: env vars and the base-url field.
- *
- * `keyEnvVar` is the conventional env var holding the API key; it is null
- * exactly when the provider has no API-key field in the shared table.
- *
- * `baseUrlField` is set only where the schema has a base-url field.
- * The API-key and model-id fields are not listed here: they come from the
- * shared tables (`getApiKeyField`, `getModelField`).
+ * The settings field the `--base-url` flag writes, where the provider's
+ * schema has one.
  */
-export interface ProviderEnvMapping {
-	readonly keyEnvVar: string | null
-	readonly baseUrlField?: string
-	readonly baseUrlEnvVar?: string
+const providerBaseUrlFields: Partial<Record<SupportedProvider, string>> = {
+	anthropic: "anthropicBaseUrl",
+	"openai-native": "openAiNativeBaseUrl",
+	gemini: "googleGeminiBaseUrl",
+	openrouter: "openRouterBaseUrl",
+	litellm: "litellmBaseUrl",
+	deepseek: "deepSeekBaseUrl",
+	ollama: "ollamaBaseUrl",
+	lmstudio: "lmStudioBaseUrl",
+	openai: "openAiBaseUrl",
+	bedrock: "awsBedrockEndpoint",
+	// None for mistral: the schema's mistralCodestralUrl is read only for
+	// codestral-* models (src/api/providers/mistral.ts), so a base URL mapped
+	// there was silently ignored for every other Mistral model.
+	moonshot: "moonshotBaseUrl",
+	minimax: "minimaxBaseUrl",
+	"qwen-code": "qwenCodeBaseUrl",
 }
-
-export const providerEnvMap: Record<SupportedProvider, ProviderEnvMapping> = {
-	anthropic: {
-		keyEnvVar: "ANTHROPIC_API_KEY",
-		baseUrlField: "anthropicBaseUrl",
-		baseUrlEnvVar: "ANTHROPIC_BASE_URL",
-	},
-	"openai-native": {
-		keyEnvVar: "OPENAI_API_KEY",
-		baseUrlField: "openAiNativeBaseUrl",
-		baseUrlEnvVar: "OPENAI_BASE_URL",
-	},
-	"openai-codex": {
-		// OpenAI Codex uses ChatGPT subscription OAuth credentials persisted by
-		// `tumble auth codex login`; the extension's OAuth manager resolves and
-		// refreshes them from the CLI shim's SecretStorage at runtime.
-		keyEnvVar: null,
-	},
-	gemini: {
-		keyEnvVar: "GOOGLE_API_KEY",
-		baseUrlField: "googleGeminiBaseUrl",
-		baseUrlEnvVar: "GOOGLE_GEMINI_BASE_URL",
-	},
-	openrouter: {
-		keyEnvVar: "OPENROUTER_API_KEY",
-		baseUrlField: "openRouterBaseUrl",
-		baseUrlEnvVar: "OPENROUTER_BASE_URL",
-	},
-	litellm: {
-		keyEnvVar: "LITELLM_API_KEY",
-		baseUrlField: "litellmBaseUrl",
-		baseUrlEnvVar: "LITELLM_BASE_URL",
-	},
-	deepseek: {
-		keyEnvVar: "DEEPSEEK_API_KEY",
-		baseUrlField: "deepSeekBaseUrl",
-		baseUrlEnvVar: "DEEPSEEK_BASE_URL",
-	},
-	ollama: {
-		// Ollama runs without a key on localhost; a remote or cloud Ollama
-		// takes an optional one (the handler sends it as a bearer token).
-		keyEnvVar: "OLLAMA_API_KEY",
-		baseUrlField: "ollamaBaseUrl",
-		baseUrlEnvVar: "OLLAMA_BASE_URL",
-	},
-	lmstudio: {
-		// LM Studio is keyless (the handler sends a hardcoded "noop" key).
-		keyEnvVar: null,
-		baseUrlField: "lmStudioBaseUrl",
-		baseUrlEnvVar: "LMSTUDIO_BASE_URL",
-	},
-	openai: {
-		// "openai" is the OpenAI-compatible provider. It shares OPENAI_* names
-		// with "openai-native" (only one is active per run).
-		keyEnvVar: "OPENAI_API_KEY",
-		baseUrlField: "openAiBaseUrl",
-		baseUrlEnvVar: "OPENAI_BASE_URL",
-	},
-	bedrock: {
-		// Bedrock resolves credentials from the AWS SDK default chain
-		// (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY or ~/.aws). No CLI key needed.
-		keyEnvVar: null,
-		baseUrlField: "awsBedrockEndpoint",
-		baseUrlEnvVar: "AWS_BEDROCK_ENDPOINT",
-	},
-	mistral: {
-		// No base-url field: the schema's mistralCodestralUrl is read only for
-		// codestral-* models (src/api/providers/mistral.ts), so a base URL
-		// mapped there was silently ignored for every other Mistral model.
-		keyEnvVar: "MISTRAL_API_KEY",
-	},
-	moonshot: {
-		keyEnvVar: "MOONSHOT_API_KEY",
-		baseUrlField: "moonshotBaseUrl",
-		baseUrlEnvVar: "MOONSHOT_BASE_URL",
-	},
-	minimax: {
-		keyEnvVar: "MINIMAX_API_KEY",
-		baseUrlField: "minimaxBaseUrl",
-		baseUrlEnvVar: "MINIMAX_BASE_URL",
-	},
-	"qwen-code": {
-		// The key name the Qwen Code CLI reserves for a Token Plan key.
-		keyEnvVar: "BAILIAN_TOKEN_PLAN_API_KEY",
-		baseUrlField: "qwenCodeBaseUrl",
-		baseUrlEnvVar: "BAILIAN_TOKEN_PLAN_BASE_URL",
-	},
-	vertex: {
-		// Vertex resolves credentials from GOOGLE_APPLICATION_CREDENTIALS or the
-		// gcloud default chain (vertexKeyFile/vertexJsonCredentials).
-		keyEnvVar: null,
-	},
-	xai: {
-		keyEnvVar: "XAI_API_KEY",
-	},
-	zai: {
-		keyEnvVar: "ZAI_API_KEY",
-	},
-}
-
-/** Providers a run can start without an API key (the shared rule, see below). */
-export const keylessProviders: readonly SupportedProvider[] = supportedProviders.filter(
-	(id) => !providerRequiresApiKey(id),
-)
 
 /**
  * True when a run needs the provider's API key: the rule the settings UI
@@ -207,16 +110,6 @@ export function providerRequiresModelId(provider: SupportedProvider): boolean {
 	return sharedProviderRequiresModelId(provider)
 }
 
-/** The env var that holds the API key for a provider (null when it has no key field). */
-export function getEnvVarName(provider: SupportedProvider): string | null {
-	return providerEnvMap[provider]?.keyEnvVar ?? null
-}
-
-/** The base-url env var for a provider (undefined when the schema has none). */
-export function getBaseUrlEnvVarName(provider: SupportedProvider): string | undefined {
-	return providerEnvMap[provider]?.baseUrlEnvVar
-}
-
 /** The extension settings field for the provider's API key (null when it has none). */
 export function getApiKeyField(provider: SupportedProvider): string | null {
 	return getProviderApiKeyField(provider)
@@ -224,7 +117,7 @@ export function getApiKeyField(provider: SupportedProvider): string | null {
 
 /** The extension settings field for the provider's base URL (undefined if none). */
 export function getBaseUrlField(provider: SupportedProvider): string | undefined {
-	return providerEnvMap[provider]?.baseUrlField
+	return providerBaseUrlFields[provider]
 }
 
 /** The extension settings field for the provider's model id (the one its handler reads). */
@@ -232,23 +125,11 @@ export function getModelField(provider: SupportedProvider): string {
 	return providerModelDefinitions[provider].modelIdField
 }
 
-export function getApiKeyFromEnv(provider: SupportedProvider): string | undefined {
-	const envVar = getEnvVarName(provider)
-	if (!envVar) return undefined
-	return process.env[envVar]
-}
-
-/** Read the base-url from the environment for a provider (if it has one). */
-export function getBaseUrlFromEnv(provider: SupportedProvider): string | undefined {
-	const envVar = getBaseUrlEnvVarName(provider)
-	if (!envVar) return undefined
-	return process.env[envVar]
-}
-
 /**
- * Compose the extension provider settings from CLI options.
- * Keys/base-urls are injected only when present; the model field follows the
- * provider's own field (routers use provider-specific model id fields).
+ * The provider settings of a connection given as provider, key, model and
+ * base URL (the old cli-settings.json). Each is written only when present;
+ * the model field follows the provider's own field (routers use
+ * provider-specific model id fields).
  *
  * Throws when a `baseUrl` is given for a provider whose settings schema has
  * no base-url field (decision 5 of ai_plans/2026-08-04_cli-provider-parity.md),
@@ -258,7 +139,7 @@ export function getProviderSettings(
 	provider: SupportedProvider,
 	apiKey: string | undefined,
 	model: string | undefined,
-	baseUrl?: string,
+	baseUrl: string | undefined,
 ): Record<string, unknown> & { apiProvider: SupportedProvider } {
 	const config: Record<string, unknown> & { apiProvider: SupportedProvider } = { apiProvider: provider }
 

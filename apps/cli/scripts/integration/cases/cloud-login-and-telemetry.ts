@@ -2,7 +2,7 @@
  * Cloud sign-in end to end, through the real extension bundle, against a fake
  * cloud on 127.0.0.1:
  *
- * 1. `tumble auth cloud login` with `cloudApiUrl` in cli-settings.json. A fake
+ * 1. `tumble auth cloud login` with `cloudApiUrl` in settings.json. A fake
  *    `xdg-open`/`open` on PATH plays the browser: it requests the sign-in URL,
  *    follows the cloud's redirect to the CLI's loopback listener and prints the
  *    page it ends on. The CLI exchanges the ticket and stores the session.
@@ -67,7 +67,7 @@ async function main() {
 	try {
 		await fs.mkdir(path.join(os.homedir(), ".roo"), { recursive: true })
 		await fs.writeFile(
-			path.join(os.homedir(), ".roo", "cli-settings.json"),
+			path.join(os.homedir(), ".roo", "settings.json"),
 			JSON.stringify({ cloudApiUrl: `${cloud.url}/` }),
 		)
 

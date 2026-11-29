@@ -99,7 +99,7 @@ from a laptop or a phone on your network, see [Opening the web panel from other 
 
 ## Connect the CLI
 
-Add the cloud to `~/.roo/cli-settings.json`:
+Add the cloud to `~/.roo/settings.json`:
 
 ```json
 {

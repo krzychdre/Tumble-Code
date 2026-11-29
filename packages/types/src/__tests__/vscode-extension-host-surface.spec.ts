@@ -24,7 +24,6 @@ type ChannelTypeExports = [
 	Types.ClineAskResponse,
 	Types.AudioType,
 	Types.UpdateTodoListPayload,
-	Types.CliModeProviderSettings,
 	Types.EditQueuedMessagePayload,
 	Types.RequestOpenAiCodexRateLimitsMessage,
 	Types.CheckpointDiffPayload,
@@ -135,7 +134,6 @@ type ExpectedWebviewMessageField =
 	| "dataUri"
 	| "askResponse"
 	| "apiConfiguration"
-	| "cliModeProviderSettings"
 	| "images"
 	| "bool"
 	| "value"

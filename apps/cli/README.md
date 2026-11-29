@@ -114,8 +114,11 @@ By default, the CLI auto-approves actions and runs in interactive TUI mode:
 ```bash
 export OPENROUTER_API_KEY=sk-or-v1-...
 
-tumble -w ~/Documents/my-project "What is this project?"
+tumble --provider openrouter -w ~/Documents/my-project "What is this project?"
 ```
+
+With a provider profile in `~/.roo/settings.json` (see [Provider profiles](#provider-profiles)), a bare `tumble`
+needs no provider flag.
 
 Options go before the prompt. Anything after the prompt is treated as an
 extra argument, and the CLI stops with `error: too many arguments` instead of
@@ -167,56 +170,41 @@ one line naming it on stderr before it starts, for example
 `[permissions] allow: actions run without approval`, so the `json` and
 `stream-json` output on stdout stays valid JSON.
 
-To change the model while the session runs, type `/model`: it opens a list
-of the models of `~/.roo/cli-settings.json` (their `models` entries, and the
-model in use when it has none), titled with the mode it changes, the one in
-use marked, each with its reasoning effort, context window and size, and
-"text only" for a model that cannot see images.
+To change the provider profile of the current mode while the session runs,
+type `/model`: it opens a list of the profiles in `~/.roo/settings.json` (see
+[Provider profiles](#provider-profiles)), titled with the mode it changes, each
+with its provider and model, the profile in use marked.
 
 ```
-╭───────────────────────────────────────────────────╮
-│ Model for code mode                               │
-│ ❯ ● GLM-5.3-NVFP4 (reasoning max, 262,144 tokens, text only) │
-│     Qwen3.8-27B (262,144 tokens)                             │
-│     Qwen3.8-4B (32,768 tokens, compact)                      │
-│                                                              │
-│ ↑↓ select · enter switch · esc close                         │
-╰──────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────╮
+│ Provider profile for code mode               │
+│ ❯ ● glm (openai GLM-5.3-NVFP4)               │
+│     glm-flash (openai GLM-5.3-Flash-NVFP4)   │
+│     claude (anthropic claude-sonnet-5-5)     │
+│                                              │
+│ ↑↓ select · enter switch · esc close         │
+╰──────────────────────────────────────────────╯
 ```
 
-It opens on the model in use. `↑`/`↓` move, `Enter` switches to the
-highlighted model (on the one in use it only closes the list), `Esc` closes
+It opens on the profile in use. `↑`/`↓` move, `Enter` switches to the
+highlighted profile (on the one in use it only closes the list), `Esc` closes
 it without a change; Shift+Tab does not change the mode while the list is
-open. With no `models` entries to choose from, `/model` prints the model in
-use and how to add entries instead.
+open. With no other profile to choose from, `/model` prints the one in use and
+where to add more instead.
 
-`/model <id>` does the same switch without the list. Either way `<id>` runs in
-the current mode at once, with what its `models` entry says (reasoning effort,
-context window, prices, returned reasoning, connection); the next request goes
-to it, while a reply already streaming finishes on the old model. Other modes
-keep their models. Any id the provider serves works with `/model <id>`, also
-one without an entry (for the `openai` provider it then runs with a
-128,000-token window, no prices and no reasoning effort, and the CLI says so).
-
-Like a mode in VS Code keeps the API profile chosen in it, the mode keeps the
-model: a switch from the list or from `/model <id>` saves the choice in
-`~/.roo/cli-settings.json`, so later sessions run `<id>` in that mode too,
-and the confirmation names the key it went to:
-
-- where the file names the mode's model in `modes.<mode>.model`, that value
-  is changed in place;
-- otherwise the mode is added to the `modes` list of the model's `models`
-  entry (see [Settings per mode](#settings-per-mode)), creating the entry when
-  needed, and taken out of the list of the model it ran before.
-
-Nothing else in the file changes. The file is read again right before the
-write, so an edit you made during the session is kept, and it is replaced
-atomically with its permissions (a `chmod 600` file stays `600`); it is
-written with tab indentation. `/model` with the model the mode already runs
-writes nothing. A run with `--provider`, `--model` or `--base-url` (which
-ignores the file's mode models) and an `--ephemeral` run
-switch for the session only and say so. When the write fails, the switch
-still holds for the session and the message names the error.
+`/model <name>` does the same switch without the list. Either way the profile
+runs in the current mode once the confirmation is shown: the next request goes
+to it, while a reply already streaming finishes on the old one. A profile the
+CLI cannot run (a provider it does not support, no key, no model where the
+provider has no default) is refused with the reason, and the current one stays. Like the profile menu of VS Code,
+the choice binds the profile to the mode in `profiles.modes` of the settings
+file, so later sessions and VS Code run it in that mode too, and the
+confirmation names the file:
+`code mode now runs profile claude (claude-sonnet-5-5), saved in /home/you/.roo/settings.json.`
+In a session started with `--provider`, `--model`, `--base-url`,
+`--reasoning-effort` or `--ephemeral`, the chosen profile replaces the
+session's override instead: every mode runs it for the rest of the session,
+nothing is saved, and the confirmation says so.
 
 In approval-required mode:
 
@@ -325,27 +313,27 @@ When the agent asks a followup question, a permission-bordered dialog renders th
 
 ## Options
 
-| Option                                  | Description                                                                                                             | Default                                                                                                                       |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `[prompt]`                              | Your prompt (positional argument, optional)                                                                             | None                                                                                                                          |
-| `--prompt-file <path>`                  | Read prompt from a file instead of command line argument                                                                | None                                                                                                                          |
-| `--create-with-session-id <session-id>` | Create a new task using the provided session ID (UUID)                                                                  | None                                                                                                                          |
-| `-w, --workspace <path>`                | Workspace path to operate in                                                                                            | Current directory                                                                                                             |
-| `-p, --print`                           | Print response and exit (non-interactive mode)                                                                          | `false`                                                                                                                       |
-| `-e, --extension <path>`                | Path to the extension bundle directory                                                                                  | Auto-detected                                                                                                                 |
-| `-d, --debug`                           | Enable debug output (includes detailed debug information, prompts, paths, etc)                                          | `false`                                                                                                                       |
-| `-a, --require-approval`                | Require manual approval before actions execute                                                                          | `false`                                                                                                                       |
-| `--provider <provider>`                 | API provider (anthropic, openrouter, ollama, gemini, etc.)                                                              | `openrouter`                                                                                                                  |
-| `-m, --model <model>`                   | Model to use (openrouter: `anthropic/claude-opus-5`; openai, ollama, lmstudio: required)                                | Provider default                                                                                                              |
-| `--base-url <url>`                      | Base URL override for the selected provider (when supported)                                                            | None                                                                                                                          |
-| `--mode <mode>`                         | Mode to start in (code, architect, ask, debug, etc.)                                                                    | Settings, else `code`                                                                                                         |
-| `--terminal-shell <path>`               | Absolute shell path for inline terminal command execution                                                               | Auto-detected shell                                                                                                           |
-| `-r, --reasoning-effort <effort>`       | Reasoning effort level for every model of the run (unspecified, disabled, none, minimal, low, medium, high, xhigh, max) | The model's entry, else a Claude model's own default (anthropic, vertex, bedrock), else `medium` (`unspecified` for `openai`) |
-| `--consecutive-mistake-limit <n>`       | Consecutive error/repetition limit before guidance prompt (`0` disables the limit)                                      | `10`                                                                                                                          |
-| `--command-execution-timeout <seconds>` | Seconds a shell command may run before it is stopped (`0` means no limit)                                               | Settings, else `300`                                                                                                          |
-| `--ephemeral`                           | Run without persisting state (uses temporary storage)                                                                   | `false`                                                                                                                       |
-| `--oneshot`                             | Exit upon task completion                                                                                               | `false`                                                                                                                       |
-| `--output-format <format>`              | Output format with `--print`: `text`, `json`, or `stream-json`                                                          | `text`                                                                                                                        |
+| Option                                  | Description                                                                                                          | Default                     |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `[prompt]`                              | Your prompt (positional argument, optional)                                                                          | None                        |
+| `--prompt-file <path>`                  | Read prompt from a file instead of command line argument                                                             | None                        |
+| `--create-with-session-id <session-id>` | Create a new task using the provided session ID (UUID)                                                               | None                        |
+| `-w, --workspace <path>`                | Workspace path to operate in                                                                                         | Current directory           |
+| `-p, --print`                           | Print response and exit (non-interactive mode)                                                                       | `false`                     |
+| `-e, --extension <path>`                | Path to the extension bundle directory                                                                               | Auto-detected               |
+| `-d, --debug`                           | Enable debug output (includes detailed debug information, prompts, paths, etc)                                       | `false`                     |
+| `-a, --require-approval`                | Require manual approval before actions execute                                                                       | `false`                     |
+| `--provider <provider>`                 | API provider for every mode of the session (anthropic, openrouter, ollama, gemini, etc.)                             | The mode's provider profile |
+| `-m, --model <model>`                   | Model for every mode of the session (openai, ollama, lmstudio: required without a profile)                           | The profile's model         |
+| `--base-url <url>`                      | Base URL of the provider for every mode of the session (when supported)                                              | The profile's               |
+| `--mode <mode>`                         | Mode to start in (code, architect, ask, debug, etc.)                                                                 | Settings, else `code`       |
+| `--terminal-shell <path>`               | Absolute shell path for inline terminal command execution                                                            | Auto-detected shell         |
+| `-r, --reasoning-effort <effort>`       | Reasoning effort for every mode of the session (unspecified, disabled, none, minimal, low, medium, high, xhigh, max) | The profile's               |
+| `--consecutive-mistake-limit <n>`       | Consecutive error/repetition limit before guidance prompt (`0` disables the limit)                                   | `10`                        |
+| `--command-execution-timeout <seconds>` | Seconds a shell command may run before it is stopped (`0` means no limit)                                            | Settings, else `300`        |
+| `--ephemeral`                           | Run without persisting state (uses temporary storage)                                                                | `false`                     |
+| `--oneshot`                             | Exit upon task completion                                                                                            | `false`                     |
+| `--output-format <format>`              | Output format with `--print`: `text`, `json`, or `stream-json`                                                       | `text`                      |
 
 ## Auth Commands
 
@@ -377,7 +365,7 @@ Signing in to a Tumble Code Cloud is optional. While signed in, every run sends
 the same data the VS Code extension sends (`LLM Completion` events with tokens,
 cost, model and mode, exceptions, error reports and, when switched on in the
 cloud, LLM exchanges); signed out, it sends nothing. Name the cloud first, in
-`~/.roo/cli-settings.json` (or with the `TUMBLE_CODE_API_URL` environment
+`~/.roo/settings.json` (or with the `TUMBLE_CODE_API_URL` environment
 variable):
 
 ```json
@@ -412,62 +400,59 @@ CLI starts, so restart it after changing `cloudApiUrl`.
 
 ## Settings File
 
-`~/.roo/cli-settings.json` holds your defaults, so a bare `tumble` needs no
-flags. You write it; the CLI changes it in one place only: `/model` saves the
-model it gives a mode (see [Usage](#usage)). The VS Code extension writes one
-key, `vscode`, described below. Flags apply to the run they are given on and are never saved. When no
-provider is configured anywhere, the interactive session starts on `openrouter`
-and prints a one-line hint saying where to set one.
+`~/.roo/settings.json` holds your defaults, so a bare `tumble` needs no
+flags. The VS Code extension uses the same file: both read and write its
+provider profiles (`profiles`, see [Provider profiles](#provider-profiles)),
+and the extension writes its settings into one more key, `vscode`, described
+below. The other keys are the CLI's own. Flags apply to the session they are
+given on and are never saved.
 
 ```json
 {
-	"provider": "openai",
-	"baseUrl": "http://192.168.50.194:11111/v1",
-	"model": "GLM-5.3-Flash-NVFP4",
-	"apiKey": "1111",
 	"mode": "code",
-	"models": {
-		"GLM-5.3-Flash-NVFP4": { "reasoningEffort": "high" }
+	"commandExecutionTimeout": 600,
+	"profiles": {
+		"current": "glm",
+		"list": {
+			"glm": {
+				"apiProvider": "openai",
+				"openAiBaseUrl": "http://192.168.50.194:11111/v1",
+				"openAiApiKey": "1111",
+				"openAiModelId": "GLM-5.3-NVFP4"
+			}
+		}
 	}
 }
 ```
 
 | Key                       | Meaning                                                                   |
 | ------------------------- | ------------------------------------------------------------------------- |
-| `provider`                | Provider id, as for `--provider`                                          |
-| `model`                   | Model id; used only while `provider` is the active provider               |
-| `baseUrl`                 | Base URL; used only while `provider` is the active provider               |
-| `apiKey`                  | API key; used only while `provider` is the active provider                |
-| `apiKeyEnv`               | Name of the env var holding the key, instead of `apiKey`                  |
 | `mode`                    | Mode a new session starts in                                              |
 | `requireApproval`         | `true` asks before actions, as `--require-approval`                       |
 | `consecutiveMistakeLimit` | As for `--consecutive-mistake-limit`                                      |
 | `commandExecutionTimeout` | Seconds, as for `--command-execution-timeout`; see the note below         |
 | `maxParallelSubagents`    | Subagents at once in a run (default 3, at most 20, -1 no limit; 0/1: off) |
 | `oneshot`                 | `true` exits when the task completes, as `--oneshot`                      |
-| `modes`                   | Settings per mode, see below                                              |
-| `models`                  | Per model: connection, effort, window, prices, images, size, concurrency  |
 | `mcpSettingsPath`         | File with the global MCP servers, see [MCP Servers](#mcp-servers)         |
 | `cloudApiUrl`             | Cloud API URL, see [Tumble Code Cloud](#tumble-code-cloud)                |
 | `timeZone`                | IANA zone such as `Europe/Warsaw`, see the note below                     |
 | `codeIndex`               | The code index, see [Code Index](#code-index)                             |
+| `profiles`                | The provider profiles, see [Provider profiles](#provider-profiles)        |
 
-[`examples/cli-settings.example.json`](examples/cli-settings.example.json) sets
-every one of these keys, with each explained in
-[`examples/README.md`](examples/README.md).
+[`examples/settings.example.json`](examples/settings.example.json) sets every
+one of these keys, with each explained in [`examples/README.md`](examples/README.md).
 
 Times the CLI shows (`tumble list`, `/export`) and the current time the model
 is told are local. The zone comes from `TZ`, else the system (`/etc/localtime`);
 a container without either runs in UTC. Set `timeZone` there; it overrides `TZ`.
 
-The file may hold an API key, so keep it readable only by you (`chmod 600
-~/.roo/cli-settings.json`); the CLI warns when other users can read it. To keep
-the key out of the file, use `"apiKeyEnv": "MY_KEY_VAR"` instead: the CLI reads
-the key from that variable and stops with an error naming it when it is unset.
+The profiles hold API keys, so keep the file readable only by you (`chmod 600
+~/.roo/settings.json`; the CLI and the extension write it that way); the CLI
+warns when other users can read a file with keys. To keep a key out of the
+file, leave it out of the profile and set the provider's environment variable
+(see [Environment Variables](#environment-variables)).
 
 Precedence: flag > settings file > the `vscode` section > built-in default.
-Provider, model and base URL also fall back to the CLI's own extension state in
-`~/.vscode-mock/global-storage` before the built-in default.
 
 The VS Code extension keeps the `vscode` section up to date: on every change in
 its Settings it writes the settings there (`vscode.settings`), so the CLI runs
@@ -475,21 +460,20 @@ the engine the way the editor does: context management, subagents and their
 handoff limits, memory, custom instructions, prompts, experiments and the rest.
 It also writes the code index settings with the two keys they need, the
 active embedder's and Qdrant's (`vscode.codeIndexSecrets`, the only keys in the
-section), and the provider profiles and the modes they are bound to
-(`vscode.profiles`, as "Export settings" writes them: without API keys). A mode
-runs on its VS Code profile, else on the current one: provider, model and base
-URL, with the profile's model facts (context window, prices, images, reasoning
-effort, model size, concurrent requests, temperature, custom headers) while the
-run uses that connection.
-The key comes from the CLI: `apiKey` or `apiKeyEnv` in this file, the
-provider's environment variable, or the key the CLI stored for that provider.
-Leave the section to the extension; the next change replaces it. It leaves out
-the editor's approvals (the CLI has its own, see `requireApproval`), its
-terminal integration, the code index, custom modes and view settings. What you
-set yourself wins over the section: a top-level key such as
-`commandExecutionTimeout`, `provider`/`model`/`baseUrl` (then every mode without
-its own entry runs on them), a `modes` entry, and each field of a `models`
-entry.
+section). Leave the section to the extension; the next change replaces it. It
+leaves out the editor's approvals (the CLI has its own, see `requireApproval`),
+its terminal integration, custom modes, view settings and the profile choices
+(both read `profiles` themselves). A top-level key you set yourself, such as
+`commandExecutionTimeout`, wins over the section.
+
+A `~/.roo/cli-settings.json` from an earlier CLI is moved into this file once,
+when the CLI starts: its keys join the top level (a key the file has already
+stays), its `provider`, `model`, `baseUrl` and `apiKey` become the profile
+`cli` when the file has no profiles yet and `provider` is set, and
+the old file is kept, readable only by you, as
+`~/.roo/cli-settings.json.bak`. Its `models`, `modes`, `apiKeyEnv` and
+`reasoningEffort` have no place next to the profiles; the CLI names what it
+dropped.
 
 Note on `commandExecutionTimeout`: a shell command the agent runs is stopped
 once it has run this many seconds (default 300), and the model is told not to
@@ -499,410 +483,76 @@ at most 2147483; anything else stops the run at startup, because the extension
 would read `"10m"` as no limit and a larger number as an instant timeout. The
 model's own `timeout` parameter does not extend it.
 
-### Settings per mode
+### Provider profiles
 
-`modes` gives a mode its own provider settings. An entry names only what it
-changes and inherits the rest from the top level; switching modes (by you, by
-the model, or into a subtask) applies the entry of the new mode, and modes
-without an entry use the top level.
-
-```json
-{
-	"provider": "openai",
-	"baseUrl": "http://192.168.50.194:11111/v1",
-	"apiKey": "1111",
-	"model": "GLM-5.3-Flash-NVFP4",
-	"modes": {
-		"architect": { "model": "GLM-5.3-NVFP4" },
-		"ask": { "provider": "openai-codex", "model": "gpt-5.6-sol" }
-	}
-}
-```
-
-- An entry may set `provider`, `model`, `baseUrl`, `apiKey` and `apiKeyEnv`.
-  Keys are mode slugs as listed by `tumble list modes`. The reasoning effort
-  comes with the model, from its `models` entry (see below).
-- An entry that names a different provider inherits none of the top-level
-  `model`, `baseUrl` or key, which belong to the top-level provider; it gets
-  that provider's defaults unless it sets them (`ask` above).
-- Every entry is checked at startup, so a missing key or an invalid value fails
-  immediately and names the mode.
-- Passing any of `--provider`, `--model` or `--base-url` makes
-  that run use one configuration for every mode: the flags on top of the top
-  level, with `modes` ignored. `--reasoning-effort` keeps the modes and sets
-  the level for every model of the run.
-- When you switch modes (Shift+Tab or the `!` picker), the notice names the
-  model the new mode runs with, `/model` changes included:
-  `Switched to Architect (GLM-5.3-NVFP4)`. The footer shows the model in use
-  after any switch, also one the model or a subtask makes.
-- The built-in `vision` mode describes images for modes whose model cannot
-  see them, so it needs a model that can: give it one with an entry such as
-  `"vision": { "model": "qwen3.6-35b" }`. When `read_file` meets an image the
-  current model cannot see, the note it returns names the modes whose model
-  can, and the model can hand the image to one of them with `new_task`.
-
-A model can name its modes itself: `modes` in its `models` entry lists the
-slugs of the modes that run it. This is the same as writing
-`"modes": { "<slug>": { "model": "<id>" } }` for each of them, so a listed
-mode gets the model when the session starts in it, on every mode switch, in
-subtasks and on resume, together with the model's own connection, reasoning
-effort and size:
+The CLI runs on the provider profiles of the settings file, the same profiles
+the VS Code extension shows in its profile menu: a profile created, changed or
+bound to a mode in VS Code is the one the CLI runs, and the other way round.
 
 ```json
 {
-	"provider": "openai",
-	"baseUrl": "http://192.168.50.194:11111/v1",
-	"apiKey": "1111",
-	"model": "GLM-5.3-NVFP4",
-	"models": {
-		"GLM-5.3-NVFP4": { "reasoningEffort": "high" },
-		"Qwen3.8-27B": { "reasoningEffort": "xhigh", "modes": ["code", "debug"] }
-	}
-}
-```
-
-- `code` and `debug` run `Qwen3.8-27B`; every other mode runs the top-level
-  `GLM-5.3-NVFP4`.
-- A `modes` entry for a listed mode still applies; the list only supplies its
-  `model`. Naming the same model in both places is fine.
-- A mode runs one model, so the run stops at startup when two models list the
-  same mode, or when a model lists a mode whose `modes` entry names another
-  model; the error names both places. Errors about a listed mode name
-  `models.<id>.modes`.
-- Like `modes`, the lists are ignored for a run given any of `--provider`,
-  `--model` or `--base-url`.
-- `/model` shows each model's modes next to its other settings, and
-  `/model <id>` writes these lists when it saves a choice.
-
-### Connection per model
-
-A model served somewhere else than the top level says, on another server or by
-another provider, carries its own connection in its `models` entry:
-`provider`, `baseUrl`, `apiKey` and `apiKeyEnv`, the same keys as at the top
-level and in `modes`.
-
-```json
-{
-	"provider": "openai",
-	"baseUrl": "http://192.168.50.194:11111/v1",
-	"apiKey": "1111",
-	"model": "GLM-5.3-Flash-NVFP4",
-	"modes": {
-		"debug": { "model": "Qwen3.8-4B" },
-		"ask": { "model": "claude-sonnet-5-5" }
-	},
-	"models": {
-		"Qwen3.8-4B": { "baseUrl": "http://192.168.50.194:22222/v1" },
-		"claude-sonnet-5-5": { "provider": "anthropic", "apiKeyEnv": "ANTHROPIC_API_KEY" }
-	}
-}
-```
-
-- The entry's connection applies wherever the model runs: the top level, a
-  mode entry, `--model` and `/model`. It overrides the top level and the mode
-  entry; only the flags (`--provider`, `--base-url`) override it.
-- An entry that names only a `baseUrl` or a key keeps the provider of the
-  level it runs in and inherits what it does not set (`Qwen3.8-4B` above keeps
-  `openai` and the key `1111`). An entry that names a different provider
-  inherits no base URL or key, as a mode entry does (`claude-sonnet-5-5` reads
-  its key from `ANTHROPIC_API_KEY`).
-- `/model` switches the connection with the model: to the entry's provider and
-  server, and back to the mode's for a model without a connection of its own.
-- Every entry with a connection is checked at startup, so a missing key or a
-  base URL its provider has no field for fails at once and names the model.
-  An `apiKey` here counts for the `chmod 600` warning like any other.
-
-### Reasoning effort per model
-
-How much a reasoning model thinks before it answers is set per model, because
-the levels are the model's own: GLM-5.3 accepts `low`, `high` and `max`, while
-another model on the same server rejects `max`. `reasoningEffort` in the
-model's `models` entry takes any level of `--reasoning-effort`:
-
-```json
-{
-	"models": {
-		"GLM-5.3-NVFP4": { "reasoningEffort": "max" },
-		"Qwen3.8-27B": { "reasoningEffort": "high" }
-	}
-}
-```
-
-- The level follows the model wherever it runs: the top level, a `modes` entry,
-  `--model` or `/model`. A model without an entry gets nothing for the `openai`
-  (OpenAI-compatible) provider, which knows nothing about its models and so
-  sends `reasoning_effort` only when one is configured, and `medium` for every
-  other provider.
-- It works with every provider, not only `openai`. For most providers it
-  reaches the model only when the provider's model information says the model
-  supports a reasoning effort; for `openai` the CLI sends exactly what you
-  configure (GLM models also get their thinking switch from it).
-- `--reasoning-effort` sets one level for every model of that run, so
-  `tumble --reasoning-effort low` sends `low` even where an entry says `max`.
-  The welcome line shows the level in use in brackets after the model.
-- `reasoningEffort` at the top level or in a `modes` entry, where it used to
-  live, is ignored with a warning at startup that names the model entry to move
-  it to. A level that is not one of `--reasoning-effort`'s fails at startup and
-  names the model.
-
-### Context window per model
-
-An OpenAI-compatible server (the `openai` provider) lists its models without
-their sizes, so without help the CLI assumes 128,000 tokens for every one of
-them. That number decides when the conversation is condensed (summarised to
-free room) and what the footer's context bar measures against. `models` tells
-the CLI the real size, keyed by the model id exactly as the server names it:
-
-```json
-{
-	"provider": "openai",
-	"baseUrl": "http://192.168.50.194:11111/v1",
-	"model": "GLM-5.3-NVFP4",
-	"models": {
-		"GLM-5.3-NVFP4": { "contextWindow": 262144 }
-	}
-}
-```
-
-- An entry applies wherever its model runs: the top level, a `modes` entry,
-  `--model` or `/model`.
-- Use the size the server actually serves (for vLLM, its `--max-model-len`),
-  which can be smaller than what the model supports. Condensing starts when the
-  context passes about 90% of this size.
-- Only the `openai` provider takes the size from here. Other providers size
-  their models from their own model lists; an entry for a model one of them
-  runs is ignored with a warning at startup.
-- A size that is not a whole number above 0 fails at startup and names the
-  model.
-
-### Prices per model
-
-The same server lists no prices either, so every request of an `openai` model
-costs $0: the task cost in `--output-format json` and the cost sent to Tumble
-Code Cloud (the metrics and cost pages) stay at zero. The same `models` entry
-takes the prices the VS Code settings set for an OpenAI-compatible model, in
-US dollars per million tokens:
-
-```json
-{
-	"models": {
-		"GLM-5.3-NVFP4": {
-			"contextWindow": 262144,
-			"inputPrice": 0.6,
-			"outputPrice": 2.2,
-			"cacheReadsPrice": 0.11
+	"profiles": {
+		"current": "glm",
+		"modes": { "ask": "claude" },
+		"list": {
+			"glm": {
+				"apiProvider": "openai",
+				"openAiBaseUrl": "http://192.168.50.194:11111/v1",
+				"openAiApiKey": "1111",
+				"openAiModelId": "GLM-5.3-NVFP4",
+				"openAiCustomModelInfo": {
+					"contextWindow": 262144,
+					"supportsPromptCache": true,
+					"supportsImages": false
+				}
+			},
+			"claude": { "apiProvider": "anthropic", "apiModelId": "claude-sonnet-5-5" }
 		}
 	}
 }
 ```
 
-| Key                | Charged for                                                    |
-| ------------------ | -------------------------------------------------------------- |
-| `inputPrice`       | input tokens not served from the server's prompt cache         |
-| `outputPrice`      | output tokens, reasoning included                              |
-| `cacheReadsPrice`  | input tokens the server reports as read from its prompt cache  |
-| `cacheWritesPrice` | input tokens the server reports as written to its prompt cache |
+- `list` maps a profile name to its settings, written flat with the field
+  names of the extension's provider settings: `apiProvider`, the provider's
+  model, base URL and key fields, and the model's facts (`openAiCustomModelInfo`
+  holds the context window, prices and image support of an OpenAI-compatible
+  model; `enableReasoningEffort` and `reasoningEffort`, `modelTemperature`,
+  `maxConcurrentRequests`, `slimToolset` and `compactProfile` work with every
+  provider). [`examples/README.md`](examples/README.md) explains every field of
+  the example. A profile set up in VS Code shows what it writes.
+- `modes` binds a mode (its slug, as `tumble list modes` prints it) to a
+  profile by name; a mode without a binding runs `current`. The session starts
+  on the profile of the mode it starts in, and a mode switch (by you, by the
+  model or into a subtask) moves to the profile of the new mode, as in VS
+  Code. The notice of a switch names the model of the new mode:
+  `Switched to Ask (claude-sonnet-5-5)`. `/model` binds a profile to the
+  current mode (see [Usage](#usage)).
+- A profile without a key runs with the key in the provider's environment
+  variable (see [Environment Variables](#environment-variables)): `claude`
+  above reads `ANTHROPIC_API_KEY`.
+- An entry the extension cannot read (an unknown or misspelled field, a mode
+  bound to a profile that is not in `list`) is skipped with a warning that
+  names it, by the CLI and by VS Code alike.
+- The profile the session starts on is checked at startup: a provider the CLI
+  cannot run (`vscode-lm`), a missing key, or no model for a provider without
+  a default model (openai, ollama, lmstudio) stops the run with an error that
+  names the profile. `/model` checks the profile it switches to the same way
+  and keeps the one in use when it cannot run. A mode switch into a mode bound
+  to such a profile fails at that mode's first request.
+- Without any profile the run stops and shows a short example: create a
+  profile in VS Code, write one by hand, or pass `--provider` with the
+  provider's key variable set.
+- The built-in `vision` mode describes images for modes whose model cannot see
+  them (`supportsImages: false` in the model info), so bind it to a profile
+  whose model can. When `read_file` meets an image the current model cannot
+  see, the note it returns names the modes whose model can.
 
-- A price left out counts as 0, except `cacheWritesPrice`, which falls back to
-  `inputPrice`.
-- For a model on your own hardware there is no bill; set the prices of a
-  comparable hosted model if you want the cloud to show what the work would
-  have cost there.
-- Like the size, prices apply wherever the model runs and only with the
-  `openai` provider; other providers price their models from their own lists,
-  and an entry for one of their models is ignored with a warning at startup.
-- A price that is not a number of 0 or more fails at startup and names the
-  model and the key.
-
-### Returning reasoning to the model
-
-A reasoning model thinks before it answers, and by default the CLI keeps that
-reasoning to itself: the next request carries only the model's answers and tool
-calls. A model built for interleaved (preserved) thinking, such as GLM-5.3,
-works better when it sees what it thought in earlier turns. `preserveReasoning`
-in the model's `models` entry sends that reasoning back with every request, the
-same as "Return reasoning to the model" in the VS Code settings:
-
-```json
-{
-	"models": {
-		"GLM-5.3-Flash-NVFP4": { "contextWindow": 1048576, "preserveReasoning": true }
-	}
-}
-```
-
-- Each earlier answer carries its reasoning in both `reasoning_content` (the
-  name the Z.ai and DeepSeek APIs read) and `reasoning` (the name vLLM reads).
-  For a GLM model the request also asks the server to keep it
-  (`thinking.clear_thinking: false`).
-- It is a property of the model and its server, so it lives in `models` and
-  follows the model through every mode that runs it. It defaults to `false`.
-- The reasoning counts as input, so requests grow; leave it off for a model or
-  server that does not read it back.
-- Like the size and the prices, it applies only with the `openai` provider. A
-  value other than `true` or `false` fails at startup and names the model.
-
-Returned reasoning fills the context window: in tasks with a lot of thinking it
-was 20-38% of the history sent to the model. `trimOldReasoning` shortens it
-once the context fills up, the same as "Shorten old reasoning when the context
-fills up" in the VS Code settings:
-
-```json
-{
-	"models": {
-		"GLM-5.3-Flash-NVFP4": { "preserveReasoning": true, "trimOldReasoning": true }
-	}
-}
-```
-
-- Nothing changes until the context reaches the point where the CLI would
-  otherwise start freeing room (cutting old tool results, then condensing).
-  Then the long reasoning blocks of older turns are shortened first, oldest
-  first, until enough room is free; the reasoning of the last three answers
-  and blocks under about 500 tokens stay whole.
-- A shortened block keeps its beginning, its last paragraph and every
-  paragraph that states a finding ("found", "root cause", "confirmed" and the
-  like); a note in its place says how many paragraphs were left out. In
-  measured tasks that kept about half of the reasoning.
-- Only the copy sent to the model changes: the task history keeps every block
-  whole. A block once shortened is shortened the same way in every later
-  request, so the server's prompt cache keeps matching.
-- It needs `preserveReasoning`: without it no reasoning is sent back and there
-  is nothing to shorten. It defaults to `false`, applies only with the
-  `openai` provider, and a value other than `true` or `false` fails at startup
-  and names the model.
-
-### Text-only models
-
-An OpenAI-compatible server does not say whether a model can see images, and
-the CLI assumes every `openai` model can. A text-only model such as GLM-5.3
-should say so with `supportsImages: false`, so that it hands an image to a mode
-whose model can see it (a vision mode) instead of receiving an image it cannot
-read:
-
-```json
-{
-	"models": {
-		"GLM-5.3-NVFP4": { "contextWindow": 262144, "supportsImages": false },
-		"Qwen3.8-27B": { "contextWindow": 262144, "supportsImages": true, "modes": ["vision"] }
-	}
-}
-```
-
-- When the text-only model reads an image with `read_file`, it gets a note
-  instead of the image. The note names the modes whose model can see images
-  (here `vision`, which runs `Qwen3.8-27B`) and tells the model to delegate the
-  image there with `new_task`, or, when no mode can, to go on without it.
-- A mode counts as seeing images when the model it runs does: its own model
-  (from `modes.<mode>.model` or a `modes` list in `models`), else the top-level
-  model. With a text-only top-level model, only the modes bound to a model with
-  `supportsImages: true` (or with no `supportsImages` at all) are named.
-- Images already in the conversation, for example from an earlier mode, are
-  replaced with a short text note in every request to a text-only model.
-- An image you name with `@` in the prompt is not shown to a text-only model
-  either: it sees the path, and reading the file gets it the note above.
-- It defaults to `true`. Like the size and the prices it applies only with the
-  `openai` provider: other providers know from their own model lists which
-  models see images, and an entry for one of their models is ignored with a
-  warning at startup. A value other than `true` or `false` fails at startup and
-  names the model.
-- `/model` lists a model with `supportsImages: false` as "text only".
-
-### Model size
-
-A small model gets lost in the full system prompt and the full tool list.
-`modelSize` in the model's `models` entry picks how much of both it gets, the
-same choice as "Model size" in the VS Code profile settings:
-
-```json
-{
-	"models": {
-		"Qwen3.8-4B": { "contextWindow": 32768, "modelSize": "compact" },
-		"Qwen3.8-27B": { "modelSize": "slim", "hideMcp": false }
-	}
-}
-```
-
-| Value      | What the model gets                                                                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `standard` | the full system prompt and every tool (the default)                                                                                                                        |
-| `slim`     | the full system prompt and one obvious tool per job, without the alternative edit tools, parallel tasks and slash commands; MCP tools are hidden unless `hideMcp` is false |
-| `compact`  | for very small models: a short system prompt, a minimal tool set with simple editing, shorter environment details, tighter output limits and no subtasks or MCP tools      |
-
-- Unlike the size and the prices it works with every provider, and it follows
-  the model through every mode and through `/model`.
-- `/model` lists a `slim` or `compact` model with its size.
-- A value other than these three fails at startup and names the model;
-  `hideMcp` must be `true` or `false`.
-
-### Strict tools
-
-`"strictTools": true` in the model's `models` entry sends the tools in strict
-mode, the same as "Strict tools" in the VS Code profile settings: the provider
-then holds every tool call to the tool's schema, and every parameter must be
-filled in. It is off by default, because some weaker or local models fail with
-it. It applies to the providers whose requests carry a strict flag (the
-OpenAI-compatible ones, OpenAI, Codex and xAI); MCP tools are never sent
-strict. A value other than `true` or `false` fails at startup and names the
-model.
-
-### Concurrent requests per model
-
-A server serves a limited number of requests at once: a local vLLM or
-llama.cpp server has a fixed number of parallel slots, and a hosted plan has a
-concurrency limit. `maxConcurrentRequests` in the model's `models` entry says
-how many, the same as "Max concurrent requests" in the VS Code profile
-settings:
-
-```json
-{
-	"models": {
-		"GLM-5.3-Flash-NVFP4": { "maxConcurrentRequests": 4 },
-		"Qwen3.8-4B": { "maxConcurrentRequests": 1 }
-	}
-}
-```
-
-- Every request to the model counts: the main task, each subagent and the side
-  requests such as condensing the context or writing memories. A request over
-  the limit waits until another one ends. The count is per process, so two CLI
-  runs on the same server each count only their own requests.
-- It caps the subagents that `run_parallel_tasks` starts on the model: each one
-  sends its own requests, so each takes one. The main task takes one too when
-  it runs on the same model, so a limit of 4 leaves 3 subagents beside it, and
-  a limit of 1 leaves none (the model then does the work itself).
-- A subagent runs on the model of its mode, so the limit that counts is the
-  one of the model that mode runs, from `modes.<mode>.model`, a `modes` list in
-  `models` or the top level.
-- Without it the model has no limit of its own. The global limit of parallel
-  subagents still applies to all models together: `maxParallelSubagents` at
-  the top level of cli-settings.json (default 3, at most 20, -1 for no limit,
-  0 or 1 turns subagents off), the same as "Max parallel subagents" in VS Code.
-  Raise it when your models take more than 3 subagents together; with -1 only
-  the per-model limits and the size of the fan-out bound the subagents.
-- It works with every provider and follows the model through every mode and
-  through `/model`. A value that is not a whole number of 1 or more fails at
-  startup and names the model.
-
-### Temperature and headers per model
-
-`temperature` (0 to 2) is sent with every request to the model, the same as
-"Temperature" in the VS Code profile settings; it works with every provider.
-`headers` are HTTP headers sent with every request to the model's server, the
-same as "Custom headers" there, for the openai provider (an OpenAI-compatible
-server or gateway that needs a routing or team header):
-
-```json
-{
-	"models": {
-		"GLM-5.3-Flash-NVFP4": { "temperature": 0.6, "headers": { "X-Team": "qub-it" } }
-	}
-}
-```
-
-Without them the provider's default temperature applies and no extra headers
-are sent. A VS Code profile in the `vscode` section brings both along, under
-what the `models` entry says.
+`--provider`, `--model`, `--base-url` and `--reasoning-effort` turn the start
+profile into an override for every mode of the session: `--model` changes the
+model on the profile's connection, a `--provider` that names another provider
+starts from that provider's defaults. The override lives in memory only; the
+file and VS Code never see it. An `--ephemeral` session runs its start profile
+the same way, so it writes nothing.
 
 ### Code Index
 
@@ -1000,7 +650,7 @@ is created empty on the first run when it does not exist, and it is used by
 The VS Code extension keeps its own global list in its storage
 (`~/.config/Code/User/globalStorage/qub-it.tumble-code/settings/mcp_settings.json`
 on Linux). To give the CLI the same list, point `mcpSettingsPath` in
-`cli-settings.json` at that file; a leading `~` is the home directory and a
+`settings.json` at that file; a leading `~` is the home directory and a
 relative path is taken from `~/.roo`. Both then read and write the same file,
 so a server disabled in the VS Code MCP view is disabled in the CLI too. The
 per-tool "always allow" lists in that file do not matter to the CLI: `allow`
@@ -1041,51 +691,40 @@ fails to start is reported once: a notice in the terminal interface, and a
 
 ## Environment Variables
 
-The CLI supports the same inference providers as the VS Code extension. For
-providers that need an API key, the CLI takes it from `apiKey`/`apiKeyEnv` in
-the settings file, else from the environment variable below. There is no
-command-line option for the key, because every user of the machine can read a
-process's arguments. Provider selection follows:
-`--provider` flag > settings file > the CLI's own extension state > default
-(`openrouter`). Keyless providers (lmstudio, bedrock, vertex, openai-codex)
-run without any API key; OAuth-backed providers still require
-their corresponding login. Ollama runs without a key too, but passes one on
-(for a remote or cloud Ollama) when you give it. The providers that need a key
-are the ones the extension's settings require one for. openai, ollama and
-lmstudio have no default model, so name one with `--model` or `model` in the
-settings file.
+The CLI supports the same inference providers as the VS Code extension. A
+profile without an API key runs with the key in the provider's environment
+variable below, so a server or CI can keep keys out of the settings file; a
+key in the profile wins. There is no command-line option for the key, because
+every user of the machine can read a process's arguments. Keyless providers
+(lmstudio, bedrock, vertex, openai-codex) run without any API key;
+OAuth-backed providers still require their corresponding login. Ollama runs
+without a key too, but passes one on (for a remote or cloud Ollama) when you
+give it. The providers that need a key are the ones the extension's settings
+require one for. openai, ollama and lmstudio have no default model, so name one
+in the profile or with `--model`.
 
-For providers whose schema has a base-url setting, the CLI also honors a
-`*_BASE_URL` environment variable (and a generic `--base-url` flag). The order
-is the same as for the key: `--base-url` flag > `baseUrl` in the settings file
-(or the mode's override) > the environment variable > the CLI's own extension
-state.
+| Provider      | API Key Environment Variable |
+| ------------- | ---------------------------- |
+| anthropic     | `ANTHROPIC_API_KEY`          |
+| openai-native | `OPENAI_API_KEY`             |
+| openai        | `OPENAI_API_KEY`             |
+| openai-codex  | - (`auth codex login`)       |
+| gemini        | `GOOGLE_API_KEY`             |
+| openrouter    | `OPENROUTER_API_KEY`         |
+| litellm       | `LITELLM_API_KEY`            |
+| deepseek      | `DEEPSEEK_API_KEY`           |
+| ollama        | `OLLAMA_API_KEY` (optional)  |
+| lmstudio      | - (keyless)                  |
+| bedrock       | - (AWS credential chain)     |
+| mistral       | `MISTRAL_API_KEY`            |
+| moonshot      | `MOONSHOT_API_KEY`           |
+| minimax       | `MINIMAX_API_KEY`            |
+| qwen-code     | `BAILIAN_TOKEN_PLAN_API_KEY` |
+| vertex        | - (gcloud credential chain)  |
+| xai           | `XAI_API_KEY`                |
+| zai           | `ZAI_API_KEY`                |
 
-| Provider       | API Key Environment Variable | Base URL Environment Variable |
-| -------------- | ---------------------------- | ----------------------------- |
-| anthropic      | `ANTHROPIC_API_KEY`          | `ANTHROPIC_BASE_URL`          |
-| openai-native  | `OPENAI_API_KEY`             | `OPENAI_BASE_URL`             |
-| openai         | `OPENAI_API_KEY`             | `OPENAI_BASE_URL`             |
-| openai-codex   | - (`auth codex login`)       | -                             |
-| tumble (alias) | - (uses openrouter)          | - (uses openrouter)           |
-| gemini         | `GOOGLE_API_KEY`             | `GOOGLE_GEMINI_BASE_URL`      |
-| openrouter     | `OPENROUTER_API_KEY`         | `OPENROUTER_BASE_URL`         |
-| litellm        | `LITELLM_API_KEY`            | `LITELLM_BASE_URL`            |
-| deepseek       | `DEEPSEEK_API_KEY`           | `DEEPSEEK_BASE_URL`           |
-| ollama         | `OLLAMA_API_KEY` (optional)  | `OLLAMA_BASE_URL`             |
-| lmstudio       | - (keyless)                  | `LMSTUDIO_BASE_URL`           |
-| bedrock        | - (AWS credential chain)     | `AWS_BEDROCK_ENDPOINT`        |
-| mistral        | `MISTRAL_API_KEY`            | -                             |
-| moonshot       | `MOONSHOT_API_KEY`           | `MOONSHOT_BASE_URL`           |
-| minimax        | `MINIMAX_API_KEY`            | `MINIMAX_BASE_URL`            |
-| qwen-code      | `BAILIAN_TOKEN_PLAN_API_KEY` | `BAILIAN_TOKEN_PLAN_BASE_URL` |
-| vertex         | - (gcloud credential chain)  | -                             |
-| xai            | `XAI_API_KEY`                | -                             |
-| zai            | `ZAI_API_KEY`                | -                             |
-
-Alias: the persisted cloud provider id `tumble` is accepted on the CLI and maps
-to the `openrouter` provider settings (`OPENROUTER_API_KEY`, models, base-url);
-`--provider tumble` behaves like `--provider openrouter`.
+Alias: `--provider tumble` behaves like `--provider openrouter`.
 
 Excluded providers: `vscode-lm` (needs the real VS Code LM API) and `fake-ai`
 (hidden internal test provider). Retired providers (groq, huggingface, deepinfra,

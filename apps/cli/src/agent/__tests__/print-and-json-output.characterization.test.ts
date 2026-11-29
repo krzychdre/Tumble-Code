@@ -250,8 +250,6 @@ const SCENARIOS: Record<string, Scenario> = {
 function createHost(options: Partial<ExtensionHostOptions>): ExtensionHost {
 	const host = new ExtensionHost({
 		mode: "code",
-		provider: "openrouter",
-		model: "test-model",
 		workspacePath: "/test/workspace",
 		extensionPath: "/test/extension",
 		ephemeral: false,

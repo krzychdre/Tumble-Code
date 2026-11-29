@@ -8,7 +8,9 @@ import type { ExtensionContext } from "vscode"
 import { CLI_RUNTIME_ENV, type ProviderSettings, type ProviderSettingsWithId } from "@tumble-code/types"
 
 import { ProviderSettingsManager } from "../ProviderSettingsManager"
-import { SETTINGS_PATH, type ProfilesSection } from "../profilesFile"
+import type { ProfilesSection } from "@tumble-code/core"
+
+import { SETTINGS_PATH } from "../profilesFile"
 
 // Export reads model info; spy on buildApiHandler to prove it builds no handler.
 vi.mock("../../../api", async (importOriginal) => {

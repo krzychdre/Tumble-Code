@@ -110,9 +110,8 @@ vi.mock("@tumble-code/types", async (importOriginal) => ({
 	formatLanguage: vi.fn().mockReturnValue("en"),
 }))
 
-// The mirror writes ~/.roo/cli-settings.json: never from a test.
+// The mirror writes ~/.roo/settings.json: never from a test.
 vi.mock("../core/config/cliSettingsMirror", () => ({
-	CLI_SETTINGS_PATH: "/test/cli-settings.json",
 	startCliSettingsMirror: vi.fn(() => ({ dispose: vi.fn() })),
 }))
 
@@ -436,7 +435,7 @@ describe("extension.ts", () => {
 		["", 1],
 		["1", 0],
 	])(
-		"mirrors the settings into the CLI's settings file unless it runs inside the CLI (ROO_CLI_RUNTIME=%j)",
+		"mirrors the settings into the shared settings file unless it runs inside the CLI (ROO_CLI_RUNTIME=%j)",
 		async (runtime, starts) => {
 			vi.resetModules()
 			vi.clearAllMocks()
@@ -444,11 +443,13 @@ describe("extension.ts", () => {
 
 			try {
 				const { startCliSettingsMirror } = await import("../core/config/cliSettingsMirror")
+				const { SETTINGS_PATH } = await import("../core/config/profilesFile")
 				const { activate } = await import("../extension")
 
 				await activate(mockContext)
 
-				expect(startCliSettingsMirror).toHaveBeenCalledTimes(starts)
+				const paths = vi.mocked(startCliSettingsMirror).mock.calls.map(([, , settingsPath]) => settingsPath)
+				expect(paths).toEqual(Array(starts).fill(SETTINGS_PATH))
 			} finally {
 				vi.unstubAllEnvs()
 			}

@@ -162,4 +162,19 @@ describe("runtimeProviderRegistry", () => {
 	it("continues to reject retired provider IDs before registry lookup", () => {
 		expect(() => buildApiHandler({ apiProvider: "groq" })).toThrow('Sorry, provider "groq" is no longer supported.')
 	})
+
+	it.each([
+		["the CLI fills it from the provider's variable", "1", { openRouterApiKey: "env-key" }],
+		["the editor leaves it empty", "", {}],
+	])("a profile without a key: %s", (_name, runtime, key) => {
+		vi.stubEnv("ROO_CLI_RUNTIME", runtime)
+		vi.stubEnv("OPENROUTER_API_KEY", "env-key")
+		try {
+			const handler = asMockHandler(buildApiHandler({ apiProvider: "openrouter", openRouterModelId: "m" }))
+
+			expect(handler.options).toEqual({ openRouterModelId: "m", ...key })
+		} finally {
+			vi.unstubAllEnvs()
+		}
+	})
 })

@@ -10,7 +10,6 @@ import {
 	type TaskProviderEvents,
 	type GlobalState,
 	type ProviderSettings,
-	type CliModeProviderSettings,
 	type TumbleCodeSettings,
 	type ProviderSettingsEntry,
 	type StaticAppProperties,
@@ -1167,17 +1166,9 @@ export class ClineProvider
 		this.webviewDisposables.push(messageDisposable)
 	}
 
-	/**
-	 * Provider settings per mode from the CLI's settings file; see
-	 * {@link ModeProfileBinding.setCliModeProviderSettings}.
-	 */
-	public setCliModeProviderSettings(settings: CliModeProviderSettings | undefined) {
-		this.modeProfiles.setCliModeProviderSettings(settings)
-	}
-
-	/** See {@link ModeProfileBinding.applyCliProviderSettingsToCurrentMode}. */
-	public async applyCliProviderSettingsToCurrentMode() {
-		await this.modeProfiles.applyCliProviderSettingsToCurrentMode()
+	/** See {@link ModeProfileBinding.startCliSession}. */
+	public async startCliSession(mode: string, override: ProviderSettings | undefined) {
+		await this.modeProfiles.startCliSession(mode, override)
 	}
 
 	/**
