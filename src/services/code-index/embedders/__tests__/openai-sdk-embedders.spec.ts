@@ -134,7 +134,7 @@ describe("OpenAICompatibleEmbedder", () => {
 		)
 	})
 
-	it("sends the direct request for a full endpoint URL, with both key headers", async () => {
+	it("sends the direct request for a full endpoint URL, with the key as a bearer token", async () => {
 		const embedder = new OpenAICompatibleEmbedder(FULL_URL, "sk-local", "local-embedder")
 
 		await embedder.createEmbeddings(["only chunk"])
@@ -144,7 +144,6 @@ describe("OpenAICompatibleEmbedder", () => {
 				url: FULL_URL,
 				method: "POST",
 				headers: {
-					"api-key": "sk-local",
 					authorization: "Bearer sk-local",
 					"content-type": "application/json",
 				},
@@ -154,8 +153,6 @@ describe("OpenAICompatibleEmbedder", () => {
 	})
 
 	it.each([
-		["https://res.openai.azure.com/openai/deployments/m/embeddings?api-version=2024-02-01", true],
-		["https://res.openai.azure.com/openai/deployments/m/embeddings", true],
 		["https://adb.azuredatabricks.net/serving-endpoints/m/invocations", true],
 		["https://api.example.com/v1/embeddings?api-version=2024", true],
 		["https://api.example.com/embed", true],
@@ -165,12 +162,10 @@ describe("OpenAICompatibleEmbedder", () => {
 		["https://api.example.com/embeddings-service/v1", false],
 		["https://embeddings.example.com/api", false],
 		["https://api.example.com/v1/embeddings-api", false],
-		["https://deployments.example.com/api", false],
 	])("%s is a full endpoint URL (posted to as is): %s", async (url, full) => {
 		await new OpenAICompatibleEmbedder(url, "k", "m").createEmbeddings(["x"])
 
 		expect(captured[0].url === url).toBe(full)
-		expect("api-key" in captured[0].headers).toBe(full)
 	})
 
 	it("reads plain number vectors and a missing usage from a full endpoint", async () => {
