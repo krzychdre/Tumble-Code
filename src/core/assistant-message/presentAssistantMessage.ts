@@ -67,7 +67,11 @@ async function prepareToolResultSpill(task: Task, state?: ArtifactSpillSettings)
 		}
 
 		const resolvedState = state ?? (await task.providerRef.deref()?.getState())
-		await task.ensureToolResultSpill(resolveMaxInlineToolResultBytes(resolvedState))
+		// Read per dispatch: the task may have switched to a model with another window.
+		const contextWindow = task.api.getModel().info.contextWindow
+		await task.ensureToolResultSpill(
+			resolveMaxInlineToolResultBytes(resolvedState?.maxInlineToolResultBytes, contextWindow),
+		)
 	} catch (error) {
 		logger.warn("[presentAssistantMessage] Could not prepare the tool-result spill policy:", error)
 	}

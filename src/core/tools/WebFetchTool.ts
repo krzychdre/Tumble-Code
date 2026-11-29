@@ -18,7 +18,7 @@ interface WebFetchParams {
 
 /**
  * WebFetchTool fetches one page server-side, converts it to markdown and
- * returns the text, truncated to the configured byte budget.
+ * returns the whole text; the tool-result spill policy decides what stays inline.
  *
  * Like `web_search`, every failure is a tool error with corrective text rather
  * than an exception, so a dead link never ends the turn.

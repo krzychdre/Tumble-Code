@@ -102,3 +102,36 @@ describe("presentAssistantMessage settings reads while a tool call streams (CORE
 		expect(getState).toHaveBeenCalledTimes(3)
 	})
 })
+
+describe("presentAssistantMessage spill budget", () => {
+	it.each([
+		["follows the model's context window when the setting is unset", undefined, 200_000],
+		["takes an explicit setting over the window", 8192, 8192],
+	])("%s, read again after a model switch", async (_label, configured, expectedFirst) => {
+		const getState = vi.fn(async () => ({ mode: "code", customModes: [], maxInlineToolResultBytes: configured }))
+		const modelWith = (contextWindow: number) => ({ getModel: () => ({ id: "m", info: { contextWindow } }) })
+		const task = makePresentTask({
+			apiConfiguration: { apiProvider: "openai" },
+			api: modelWith(1_000_000),
+			providerRef: { deref: () => ({ getState }) },
+			ensureToolResultSpill: vi.fn().mockResolvedValue(undefined),
+		})
+		const run = async (id: string) => {
+			task.assistantMessageContent.push({
+				type: "tool_use",
+				id,
+				name: "execute_command",
+				params: { command: "ls" },
+				nativeArgs: { command: "ls" },
+				partial: false,
+			})
+			await presentAssistantMessage(task)
+		}
+
+		await run("call_1")
+		task.api = modelWith(128_000)
+		await run("call_2")
+
+		expect(task.ensureToolResultSpill.mock.calls).toEqual([[expectedFirst], [configured ?? 25_600]])
+	})
+})

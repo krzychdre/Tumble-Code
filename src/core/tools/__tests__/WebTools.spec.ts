@@ -226,17 +226,6 @@ describe("WebFetchTool", () => {
 		expect(resultText(callbacks)).toContain("only HTML and text responses are supported")
 	})
 
-	it("truncates an oversized page with a notice", async () => {
-		vi.stubGlobal("fetch", async () => htmlResponse(`<p>${"x".repeat(50_000)}</p>`))
-
-		const task = makeTask({ ...enabledState, webFetchMaxBytes: 4096 })
-		const callbacks = makeCallbacks()
-
-		await new WebFetchTool().execute({ url: "https://example.com/big" }, task, callbacks)
-
-		expect(resultText(callbacks)).toContain("[Truncated: showing the first 4096 of")
-	})
-
 	it("never asks for approval when the tool is disabled", async () => {
 		const task = makeTask({ webToolsEnabled: false })
 		const callbacks = makeCallbacks()

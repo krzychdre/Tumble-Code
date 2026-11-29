@@ -44,6 +44,7 @@ describe("ReadArtifactTool", () => {
 		// Mock task object
 		mockTask = {
 			taskId,
+			toolResultInlineBudget: 24 * 1024,
 			consecutiveMistakeCount: 0,
 			didToolFailInCurrentTurn: false,
 			say: vi.fn().mockResolvedValue(undefined),

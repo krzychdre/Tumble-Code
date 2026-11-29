@@ -41,6 +41,7 @@ describe("prune round trip (real filesystem)", () => {
 		pushToolResult = vi.fn()
 		task = {
 			taskId,
+			toolResultInlineBudget: 24 * 1024,
 			consecutiveMistakeCount: 0,
 			didToolFailInCurrentTurn: false,
 			say: vi.fn().mockResolvedValue(undefined),

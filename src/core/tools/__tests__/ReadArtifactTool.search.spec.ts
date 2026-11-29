@@ -30,6 +30,7 @@ describe("read_artifact search", () => {
 		const results: string[] = []
 		const task = {
 			taskId,
+			toolResultInlineBudget: 24 * 1024,
 			consecutiveMistakeCount: 0,
 			say: async () => {},
 			recordToolError: () => {},

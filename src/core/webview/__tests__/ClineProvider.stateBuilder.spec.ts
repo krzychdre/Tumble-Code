@@ -282,7 +282,6 @@ const FULL_SETTINGS = {
 	webSearchBackend: "searxng",
 	searxngBaseUrl: "http://searx.local",
 	webSearchMaxResults: 7,
-	webFetchMaxBytes: 50_000,
 	maxInlineToolResultBytes: 8192,
 	pruneBeforeCondense: false,
 	pruneToolResultBudget: 2048,

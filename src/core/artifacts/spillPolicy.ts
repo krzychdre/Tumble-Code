@@ -373,7 +373,7 @@ export function truncateToolResultInPlace(
  * - Any other result over the inline budget, where the regular policy would spill it to an
  *   artifact: cut in place to that budget, keeping start and end.
  *
- * @param maxInlineChars - The inline budget (the `maxInlineToolResultBytes` setting), applied as
+ * @param maxInlineChars - The task's inline budget (`resolveMaxInlineToolResultBytes`), applied as
  *   characters here.
  */
 export function applyCompactToolResultCap(text: string, toolName: string | undefined, maxInlineChars: number): string {

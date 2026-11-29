@@ -30,6 +30,7 @@ describe("spill round trip (real filesystem)", () => {
 		pushToolResult = vi.fn()
 		task = {
 			taskId,
+			toolResultInlineBudget: 200_000,
 			consecutiveMistakeCount: 0,
 			didToolFailInCurrentTurn: false,
 			say: vi.fn().mockResolvedValue(undefined),
@@ -100,17 +101,20 @@ describe("spill round trip (real filesystem)", () => {
 		expect(readResult).toContain("TRUNCATED")
 	})
 
-	it("caps a single read at the inline budget even when the model asks for more", async () => {
+	it.each([
+		["no limit", undefined],
+		["a limit above the budget", 400_000],
+	])("reads one window of the task's spill budget for %s", async (_label, limit) => {
 		const hugeResult = "q".repeat(400_000)
 
 		const store = await ArtifactStore.forTask(globalStoragePath, taskId)
 		const saved = await store.save("tool", hugeResult)
 
 		const tool = new ReadArtifactTool()
-		await tool.execute({ artifact_id: saved.id, limit: 400_000 }, task, { pushToolResult } as never)
+		await tool.execute({ artifact_id: saved.id, limit }, task, { pushToolResult } as never)
 
 		const readResult = pushToolResult.mock.calls[0][0] as string
-		expect(readResult).toContain("Showing bytes 0-24576")
+		expect(readResult).toContain("Showing bytes 0-200000")
 		expect(readResult).toContain("TRUNCATED")
 	})
 })

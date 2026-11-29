@@ -24,12 +24,8 @@ export class WebFetchError extends Error {
 export interface WebFetchResult {
 	/** Final URL after redirects; the requested URL when crawl4ai read the page. */
 	url: string
-	/** Converted markdown, already capped at the configured byte budget. */
+	/** The whole converted markdown; the tool-result spill policy decides what stays inline. */
 	markdown: string
-	/** Whether anything was cut: either the body read or the markdown, or both. */
-	truncated: boolean
-	/** Size of the converted markdown before truncation, in bytes. */
-	totalBytes: number
 }
 
 /** The tool error for a target web_fetch must not reach. */
@@ -126,37 +122,16 @@ export function htmlToMarkdown(html: string): string {
 }
 
 /**
- * Truncates text to a byte budget on a UTF-8 boundary and appends a notice so
- * the model knows the tail is missing rather than absent.
- *
- * `forceNotice` marks output that fits the budget but is still incomplete
- * because the body read stopped early. Without it a 900 KB page whose visible
- * text happens to compress to 3 KB of markdown would look complete.
+ * Hard cap on the raw body the direct path downloads, so a huge or endless
+ * response cannot exhaust memory. Equal to the artifact store's
+ * `MAX_ARTIFACT_BYTES`: a spilled result never keeps more than that anyway.
  */
-export function truncateToBytes(
-	text: string,
-	maxBytes: number,
-	forceNotice = false,
-): { text: string; truncated: boolean; bytes: number } {
-	const buffer = Buffer.from(text, "utf8")
+const MAX_DIRECT_BODY_BYTES = 10 * 1024 * 1024
 
-	if (buffer.byteLength <= maxBytes) {
-		if (!forceNotice) {
-			return { text, truncated: false, bytes: buffer.byteLength }
-		}
+const DIRECT_BODY_CAP_LABEL = `${MAX_DIRECT_BODY_BYTES / (1024 * 1024)} MB`
 
-		const notice = `\n\n[Truncated: the page was larger than web_fetch reads, so this is only the beginning of it. Fetch a more specific URL if you need the rest.]`
-		return { text: `${text}${notice}`, truncated: true, bytes: buffer.byteLength }
-	}
-
-	// `toString` on a slice that ends mid-codepoint yields a replacement
-	// character; dropping the trailing partial sequence avoids that.
-	const sliced = buffer.subarray(0, maxBytes).toString("utf8").replace(/�$/, "")
-
-	const notice = `\n\n[Truncated: showing the first ${maxBytes} of ${buffer.byteLength} bytes. Fetch a more specific URL if you need the rest.]`
-
-	return { text: `${sliced}${notice}`, truncated: true, bytes: buffer.byteLength }
-}
+/** Ends the markdown of a page whose download stopped at the cap. */
+const DOWNLOAD_CAP_NOTICE = `\n\n[Truncated: the page is larger than the ${DIRECT_BODY_CAP_LABEL} web_fetch downloads, so this is only its beginning. Fetch a more specific URL if you need the rest.]`
 
 /** What `readUpTo` managed to read, and whether it gave up early. */
 interface BodyReadResult {
@@ -207,8 +182,7 @@ async function readUpTo(response: Response, budget: number): Promise<BodyReadRes
 
 			if (received >= budget) {
 				// The server still had more to send; record that so the
-				// caller can add a truncation notice even if the converted
-				// markdown ends up smaller than the budget.
+				// caller can say the page is incomplete.
 				stoppedEarly = true
 				break
 			}
@@ -271,16 +245,6 @@ function firstDetailLine(body: string): string {
 	}
 }
 
-/**
- * Fetches a single URL and converts it to markdown.
- *
- * Guards, in order: URL must be absolute http(s) pointing at a public address;
- * every redirect hop is re-validated; one abort signal covers the request AND
- * the body read, so a slow-drip server cannot hang the tool; the content type
- * must be text-like (sniffed when the header is missing); the body read stops
- * at twice the markdown budget; the markdown is capped at the configured
- * budget with a truncation notice.
- */
 /** Every address a hostname resolves to. */
 export type ResolveHost = (hostname: string) => Promise<string[]>
 
@@ -328,6 +292,15 @@ export const sendPinned: SendRequest = async (url, init, addresses) => {
 	}
 }
 
+/**
+ * Fetches a single URL and converts it to markdown.
+ *
+ * Guards, in order: URL must be absolute http(s) pointing at a public address;
+ * every redirect hop is re-validated; one abort signal covers the request AND
+ * the body read, so a slow-drip server cannot hang the tool; the content type
+ * must be text-like (sniffed when the header is missing); the body read stops
+ * at `MAX_DIRECT_BODY_BYTES` and the markdown then ends with a notice.
+ */
 export class WebFetchService {
 	constructor(
 		private readonly config: ResolvedWebToolsConfig,
@@ -416,8 +389,7 @@ export class WebFetchService {
 			)
 		}
 
-		const { text, truncated, bytes } = truncateToBytes(markdown, this.config.maxFetchBytes)
-		return { url, markdown: text, truncated, totalBytes: bytes }
+		return { url, markdown }
 	}
 
 	/** Downloads the page itself and converts the HTML to markdown. */
@@ -456,9 +428,7 @@ export class WebFetchService {
 
 		const markdown = treatAsHtml ? htmlToMarkdown(body) : body.trim()
 
-		const { text, truncated, bytes } = truncateToBytes(markdown, this.config.maxFetchBytes, stoppedEarly)
-
-		return { url: finalUrl, markdown: text, truncated, totalBytes: bytes }
+		return { url: finalUrl, markdown: stoppedEarly ? `${markdown}${DOWNLOAD_CAP_NOTICE}` : markdown }
 	}
 
 	/**
@@ -593,17 +563,16 @@ export class WebFetchService {
 		)
 	}
 
-	/** Reads the page body up to twice the markdown budget, refusing a declared size far beyond it. */
+	/** Reads the page body up to the download cap, refusing a page that declares more. */
 	private async readBody(response: Response, url: string): Promise<BodyReadResult> {
-		const readBudget = this.config.maxFetchBytes * 2
 		const declaredLength = Number(response.headers.get("content-length") ?? "")
 
-		if (Number.isFinite(declaredLength) && declaredLength > readBudget * 4) {
+		if (Number.isFinite(declaredLength) && declaredLength > MAX_DIRECT_BODY_BYTES) {
 			throw new WebFetchError(
-				`web_fetch refused ${url}: the page is ${declaredLength} bytes, far beyond the ${this.config.maxFetchBytes} byte budget. Fetch a more specific URL or continue without it.`,
+				`web_fetch refused ${url}: the page is ${declaredLength} bytes, more than the ${DIRECT_BODY_CAP_LABEL} web_fetch downloads. Fetch a more specific URL or continue without it.`,
 			)
 		}
 
-		return readUpTo(response, readBudget)
+		return readUpTo(response, MAX_DIRECT_BODY_BYTES)
 	}
 }

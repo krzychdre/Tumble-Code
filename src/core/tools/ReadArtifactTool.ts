@@ -1,7 +1,6 @@
 import * as fs from "fs/promises"
 import * as path from "path"
 
-import { resolveMaxInlineToolResultBytes } from "@tumble-code/types"
 import { HISTORY_SEARCH_DEFAULTS } from "./helpers/searchTaskHistory"
 import { compileHistoryQuery, matchingLineIndexes } from "./helpers/searchTaskHistoryQuery"
 
@@ -170,12 +169,10 @@ export class ReadArtifactTool extends BaseTool<"read_artifact"> {
 			const provider = await task.providerRef.deref()
 			const globalStoragePath = provider?.context?.globalStorageUri?.fsPath
 
-			// The read window is bounded by the SAME budget the spill policy
-			// enforces (`maxInlineToolResultBytes`, default 24 KB). Reading back
-			// more than that would defeat the policy in a single call, so the
-			// requested limit is clamped rather than trusted.
-			const state = await provider?.getState?.()
-			const maxInlineBytes = resolveMaxInlineToolResultBytes(state)
+			// The read window is bounded by the SAME budget the task's spill policy
+			// enforces. Reading back more than that would defeat the policy in a
+			// single call, so the requested limit is clamped rather than trusted.
+			const maxInlineBytes = task.toolResultInlineBudget
 			const limit = Math.max(1, Math.min(params.limit ?? maxInlineBytes, maxInlineBytes))
 
 			if (!globalStoragePath) {
