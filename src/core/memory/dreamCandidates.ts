@@ -34,7 +34,7 @@ const STOPWORDS = new Set(
 export interface DreamNote {
 	header: MemoryHeader
 	content: string
-	/** The frontmatter `name`, the target of `[[links]]` between notes; the file name without `.md` when absent. */
+	/** The frontmatter `name`, the target of `[[links]]` between notes; the file name without `.md` when absent or not a slug. */
 	name: string
 	/** The latest day the note itself states (see {@link writtenDay}). */
 	day: string
@@ -69,7 +69,9 @@ export async function loadDreamNotes(memories: ReadonlyArray<MemoryHeader>): Pro
 	return Promise.all(
 		memories.map(async (header) => {
 			const content = await fs.readFile(header.filePath, "utf-8")
-			const name = parseFrontmatter(content).data.name || header.filename.replace(/\.md$/, "")
+			const declared = parseFrontmatter(content).data.name ?? ""
+			// Some notes carry a title as `name`; a link needs a slug.
+			const name = /^[\w.-]+$/.test(declared) ? declared : header.filename.replace(/\.md$/, "")
 			return { header, content, name, day: writtenDay(content, header.mtimeMs) }
 		}),
 	)

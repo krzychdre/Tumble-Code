@@ -185,6 +185,18 @@ export const DREAM_SYSTEM_PROMPT = [
 	"Write nothing else.",
 ].join("\n")
 
+/**
+ * The second, narrower question a CONFLICT must pass: weak models answer CONFLICT for notes that agree.
+ * Each sentence comes with its note's description, which the model needs to see what the sentence is about.
+ */
+export const CONFLICT_CONFIRM_PROMPT = [
+	"You compare two statements about the same project.",
+	"Statement A was written first. Statement B was written later.",
+	"Question: does B say that A is no longer true (B replaces, reverses or forbids what A says)?",
+	"If B only repeats, confirms, narrows or adds detail to A, the answer is NO.",
+	"Answer with exactly one word: YES or NO.",
+].join("\n")
+
 function stripFrontmatter(content: string): string {
 	return content.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, "").trim()
 }
@@ -195,6 +207,7 @@ export type DreamVerdict =
 	| ({ kind: "merge" } & MergeAnswer)
 	| ({ kind: "conflict" } & ConflictAnswer)
 	| { kind: "refused"; reason: string }
+	| { kind: "unanswered" }
 
 /** The value of a `LABEL: value` line, without bullets, bold marks and surrounding quotes. */
 function labelled(lines: ReadonlyArray<string>, label: string): string | undefined {
@@ -222,13 +235,20 @@ function parseConflict(rest: ReadonlyArray<string>): DreamVerdict {
 	}
 }
 
-/** Parse a dream answer; anything unrecognised is KEEP (the safe default). */
-export function parseDreamVerdict(answer: string): DreamVerdict {
-	const text = (typeof answer === "string" ? answer : "")
+function answerText(answer: string): string {
+	return (typeof answer === "string" ? answer : "")
 		.replace(/<think>[\s\S]*?<\/think>/gi, "")
 		.replace(/```[a-z]*\n?/gi, "")
 		.trim()
-	const lines = text.split("\n")
+}
+
+/**
+ * Parse a dream answer. Anything unrecognised (an empty answer when a thinking
+ * model ran out of tokens, prose, a MERGE without its text) is unanswered:
+ * nothing is written and the pair is asked again next run.
+ */
+export function parseDreamVerdict(answer: string): DreamVerdict {
+	const lines = answerText(answer).split("\n")
 	const first = (lines[0] ?? "").replace(/[*#`]/g, "").trim().toUpperCase()
 	const drop = /^DROP\s*(?:FILE\s*)?([12])\b/.exec(first)
 	if (drop) return { kind: "drop", which: drop[1] === "1" ? 1 : 2 }
@@ -239,12 +259,14 @@ export function parseDreamVerdict(answer: string): DreamVerdict {
 		const description = (rest[0] ?? "").replace(/^(?:summary|description)\s*:\s*/i, "").trim()
 		const body = rest.slice(1).join("\n").trim()
 		if (description && body) return { kind: "merge", description, body }
+		return { kind: "unanswered" }
 	}
-	return { kind: "keep" }
+	if (/^KEEP\b/.test(first)) return { kind: "keep" }
+	return { kind: "unanswered" }
 }
 
 /** `outdated` is a CONFLICT of SCOPE WHOLE: the older note moved to the archive. */
-type PairOutcome = "drop" | "merge" | "conflict" | "outdated" | PairVerdict
+type PairOutcome = "drop" | "merge" | "conflict" | "outdated" | "unanswered" | PairVerdict
 
 async function decidePair(
 	memoryDir: string,
@@ -285,8 +307,19 @@ async function decidePair(
 	if (verdict.kind === "conflict") {
 		const checked = checkConflict(pair, verdict)
 		if ("refusal" in checked) return refuse(checked.refusal)
+		const confirm = await query(
+			CONFLICT_CONFIRM_PROMPT,
+			`A (from a note about: ${a.description ?? ""}):\n${verdict.old}\n\n` +
+				`B (from a later note about: ${b.description ?? ""}):\n${verdict.new}`,
+			signal,
+		)
+		if (!/^\W*YES\b/i.test(answerText(confirm))) return refuse("the newer sentence does not replace the older one")
 		const changed = await writeConflict(memoryDir, pair, verdict, checked.boundary)
 		return { outcome: verdict.scope === "whole" ? "outdated" : "conflict", changed }
+	}
+	if (verdict.kind === "unanswered") {
+		logger.info(`[memory] autoDream got no usable answer about ${a.filename} and ${b.filename}`)
+		return { outcome: "unanswered", changed: [] }
 	}
 	return { outcome: "keep", changed: [] }
 }
@@ -324,7 +357,15 @@ export async function consolidateMemories(
 		(older, newer) => isAnswered(answers, older, newer, today) || isSettledConflict(older, newer),
 	)
 	const asked = pairs.slice(0, MAX_DREAM_QUERIES)
-	const outcomes: Record<PairOutcome, number> = { keep: 0, drop: 0, merge: 0, conflict: 0, outdated: 0, refused: 0 }
+	const outcomes: Record<PairOutcome, number> = {
+		keep: 0,
+		drop: 0,
+		merge: 0,
+		conflict: 0,
+		outdated: 0,
+		refused: 0,
+		unanswered: 0,
+	}
 	for (const pair of asked) {
 		if (signal.aborted) throw new Error("aborted")
 		const { outcome, changed: edited } = await decidePair(memoryDir, pair, query, signal, today)
@@ -339,7 +380,7 @@ export async function consolidateMemories(
 		`[memory] autoDream ${memoryDir}: drift ${drift.length}, claims ${claims.length}, ` +
 			`pairs found ${pairs.length}, asked ${asked.length}, keep ${outcomes.keep}, drop ${outcomes.drop}, ` +
 			`merge ${outcomes.merge}, conflict ${outcomes.conflict + outcomes.outdated} (whole ${outcomes.outdated}), ` +
-			`refused ${outcomes.refused}`,
+			`refused ${outcomes.refused}, unanswered ${outcomes.unanswered}`,
 	)
 	return [...new Set(changed)]
 }

@@ -69,7 +69,7 @@ The same stores hold real duplicates and real contradictions that the finder nev
   sentence and every date against the notes before writing.
 - Every edit stays recoverable (`.archive/` copy first), as today for the drift and claim checks.
 - Works on weak local models ([[feedback-design-for-weak-models]]): one short completion per pair, fixed answer
-  format, anything unparseable counts as KEEP.
+  format; an answer the code cannot read writes nothing and the pair is asked again next run.
 - A run that changes nothing still leaves one log line.
 
 Not in scope: contradictions inside one note (notes already carry `Update <date>:` lines), contradictions between
@@ -170,9 +170,14 @@ The code accepts a CONFLICT only when:
 1. OLD is a sentence of File 1 and NEW a sentence of File 2 after normalizing whitespace, case and markdown marks
    (`*`, `` ` ``, `_`); a sentence the model rephrased or invented is refused, so a quote can never be wrong;
 2. SINCE is a date that File 2 itself contains, not later than File 2's written date and not earlier than File 1's.
-   Otherwise the boundary is written as "no later than `<File 2's date>`".
+   Otherwise the boundary is written as "no later than `<File 2's date>`";
+3. a second, narrower question confirms it (`CONFLICT_CONFIRM_PROMPT`): only the two sentences, each with its note's
+   description, and "does B say that A is no longer true? If B only repeats, confirms, narrows or adds detail to A,
+   the answer is NO", one word YES or NO. Anything but YES refuses the conflict.
 
-A refused answer writes nothing, is remembered (step 2), and is counted in the run's log line.
+A refused answer writes nothing, is remembered (step 2), and is counted in the run's log line. An answer the code
+cannot read at all (empty, prose, a MERGE without its text) is not remembered: a thinking model that ran out of
+tokens answers nothing, and that must not settle the pair for 60 days.
 
 ### Step 4: what MERGE and CONFLICT write
 
@@ -209,7 +214,7 @@ History: until 2026-10-25 "changeset:version copies root CHANGELOG.md into src/,
 ```
 
 with ` (archived)` after the link for SCOPE WHOLE. The link target is the note's `name:` slug, the linking convention
-of the shared memory directory, so Claude Code reads the same notes the same way. A pair whose older note already
+of the shared memory directory, or the file name without `.md` when `name:` holds a title instead of a slug, so Claude Code reads the same notes the same way. A pair whose older note already
 carries a `> Superseded` line naming the newer one is settled and not asked again. A chain A -> B -> C is settled pair
 by pair.
 
@@ -219,7 +224,7 @@ recall and the system prompt read.
 ### Step 5: one log line per run (owner decision 4)
 
 ```text
-[memory] autoDream <memory dir>: drift N, claims N, pairs found N, asked N, keep N, drop N, merge N, conflict N (whole N), refused N
+[memory] autoDream <memory dir>: drift N, claims N, pairs found N, asked N, keep N, drop N, merge N, conflict N (whole N), refused N, unanswered N
 ```
 
 Logged at info level at the end of every run, also when nothing changed. Today such a run leaves no trace at all,
@@ -238,6 +243,9 @@ which is how this problem went unnoticed.
   archived with its first line); a rephrased OLD sentence is refused and nothing is written; SINCE absent from File 2
   gives "no later than"; MEMORY.md suffix for PART, line gone for WHOLE.
 - pair memory: KEEP not re-asked, re-asked after an edit, pruned after a delete; a settled conflict not re-asked.
+- confirmation: a CONFLICT whose narrow question answers NO writes nothing and is remembered; the question carries
+  both sentences and both descriptions; an unreadable answer is asked again next run; a note whose `name:` is a
+  title is linked by its file name.
 - log line: counts of a run with one answer of each kind.
 - Each test proved by a mutation (drop the verbatim check, compare by mtime, skip the archive copy, use the old 60%
   rule, ...) that turns it red, then restored.
