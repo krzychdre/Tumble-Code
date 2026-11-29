@@ -35,7 +35,9 @@ profile binding. `/model` writes `models.<id>.modes` (`apps/cli/src/lib/storage/
   and the next task runs on the new profile; under an override it sends `cliSessionStart` with the chosen profile as
   the new override, so it stays session-only.
 - **Env key.** In the CLI runtime `buildApiHandler` (`src/api/index.ts`) fills an empty key field from the
-  provider's env var (`withApiKeyFromEnv`, next to `providerApiKeyFields` in `packages/types`).
+  provider's env var (`withApiKeyFromEnv`, next to `providerApiKeyFields` in `packages/types`). `openai`
+  (OpenAI-compatible) has no env var: its base URL can point at any server, so `OPENAI_API_KEY` would reach a third
+  party; each such profile carries its own key (see [its plan](2026-11-29_16-30_openai-compatible-own-key.md)).
 - **Profiles read by the CLI.** The pure section code of `src/core/config/profilesFile.ts` moves to
   `@tumble-code/core` (core depends on types and zod already); the extension keeps `SETTINGS_PATH`. The CLI reads
   `profiles` with `readProfilesSection` to pick the start profile, list `/model` and print skipped-profile problems,

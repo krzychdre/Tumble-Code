@@ -113,7 +113,8 @@ export const providerValidationRegistry = {
 /**
  * The environment variable the CLI reads a provider's API key from when the
  * profile it runs has none, for a server or CI that keeps keys out of files.
- * Providers without a single API key have none.
+ * Providers without a single API key have none, and so has `openai`: its base
+ * URL can point at any server, so each of its profiles carries its own key.
  */
 export const providerApiKeyEnvVars: Partial<Record<ProviderName, string>> = {
 	anthropic: "ANTHROPIC_API_KEY",
@@ -124,7 +125,6 @@ export const providerApiKeyEnvVars: Partial<Record<ProviderName, string>> = {
 	mistral: "MISTRAL_API_KEY",
 	moonshot: "MOONSHOT_API_KEY",
 	ollama: "OLLAMA_API_KEY",
-	openai: "OPENAI_API_KEY",
 	"openai-native": "OPENAI_API_KEY",
 	openrouter: "OPENROUTER_API_KEY",
 	// The name the Qwen Code CLI reserves for a Token Plan key.

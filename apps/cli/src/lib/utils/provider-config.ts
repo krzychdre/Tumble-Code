@@ -89,9 +89,10 @@ export function findProfileProblem(settings: ProviderSettings, label: string): s
 	if (providerRequiresApiKey(provider)) {
 		const keyField = getApiKeyField(provider)!
 		if (!(withApiKeyFromEnv(settings, process.env) as Record<string, unknown>)[keyField]) {
+			const variable = providerApiKeyEnvVars[provider]
 			return [
 				`${label} has no API key for ${provider}.`,
-				`Set ${keyField} in the profile in ${getSettingsPath()}, or set ${providerApiKeyEnvVars[provider]}.`,
+				`Set ${keyField} in the profile in ${getSettingsPath()}${variable ? `, or set ${variable}` : ""}.`,
 			]
 		}
 	}

@@ -88,8 +88,13 @@ describe("withApiKeyFromEnv", () => {
 	const env = { OPENAI_API_KEY: "sk-env", ANTHROPIC_API_KEY: "" }
 
 	it.each([
-		["fills an empty key", { apiProvider: "openai" }, { apiProvider: "openai", openAiApiKey: "sk-env" }],
-		["keeps the profile's key", { apiProvider: "openai", openAiApiKey: "sk-own" }, null],
+		[
+			"fills an empty key",
+			{ apiProvider: "openai-native" },
+			{ apiProvider: "openai-native", openAiNativeApiKey: "sk-env" },
+		],
+		["keeps the profile's key", { apiProvider: "openai-native", openAiNativeApiKey: "sk-own" }, null],
+		["leaves an OpenAI-compatible profile, whose server may be anyone's", { apiProvider: "openai" }, null],
 		["leaves a provider whose variable is empty", { apiProvider: "anthropic" }, null],
 		["leaves a provider without a single key", { apiProvider: "bedrock" }, null],
 		["leaves settings without a provider", {}, null],
