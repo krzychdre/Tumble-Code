@@ -3,7 +3,8 @@
  *
  * Ported from Claude Code's `memdir/memoryScan.ts`. Uses `fs.readdir({
  * recursive: true })` (Node 18.17+) and a bounded frontmatter read (first 30
- * lines). Caps the result at `MAX_MEMORY_FILES` (most recent first).
+ * lines). {@link scanMemoryFiles} caps the result at `MAX_MEMORY_FILES` (most
+ * recent first) for the prompts; the dream reads every note.
  */
 
 import fs from "fs/promises"
@@ -48,13 +49,12 @@ async function readHeadAndMtime(
 
 /**
  * Scan the memory directory for topic `.md` files (skipping `MEMORY.md`),
- * parse frontmatter, and return headers sorted by mtime descending, capped at
- * `MAX_MEMORY_FILES`.
+ * parse frontmatter, and return every header sorted by mtime descending.
  *
  * Per-file errors are swallowed (`Promise.allSettled` filter) — a corrupt
  * memory file shouldn't break recall for the rest.
  */
-export async function scanMemoryFiles(memoryDir: string, signal?: AbortSignal): Promise<MemoryHeader[]> {
+export async function scanAllMemoryFiles(memoryDir: string, signal?: AbortSignal): Promise<MemoryHeader[]> {
 	try {
 		const entries = await fs.readdir(memoryDir, { recursive: true })
 		// Dot directories (the writers' `.archive/`) hold retired memories.
@@ -84,10 +84,14 @@ export async function scanMemoryFiles(memoryDir: string, signal?: AbortSignal): 
 			.filter((r): r is PromiseFulfilledResult<MemoryHeader> => r.status === "fulfilled")
 			.map((r) => r.value)
 			.sort((a, b) => b.mtimeMs - a.mtimeMs)
-			.slice(0, MAX_MEMORY_FILES)
 	} catch {
 		return []
 	}
+}
+
+/** The `MAX_MEMORY_FILES` most recent headers, the manifest the recall and extraction prompts show. */
+export async function scanMemoryFiles(memoryDir: string, signal?: AbortSignal): Promise<MemoryHeader[]> {
+	return (await scanAllMemoryFiles(memoryDir, signal)).slice(0, MAX_MEMORY_FILES)
 }
 
 /** Format a list of headers as a manifest line list for the ranker prompt. */

@@ -45,7 +45,7 @@ import { logger } from "../../utils/logging"
 import { getAutoMemPath, isAutoMemoryEnabled, sharesMemoryWithClaudeCode } from "./paths"
 import { readLastConsolidatedAt, tryAcquireConsolidationLock, rollbackConsolidationLock } from "./consolidationLock"
 import { drainInFlight } from "./extractMemories"
-import { scanMemoryFiles } from "./memoryScan"
+import { scanAllMemoryFiles } from "./memoryScan"
 import { archiveMemory, syncMemoryIndex } from "./memoryFiles"
 import {
 	type ConflictAnswer,
@@ -305,11 +305,11 @@ export async function consolidateMemories(
 ): Promise<string[]> {
 	const { evidence, cwd } = options
 	const drift = cwd
-		? await checkSnapshotDrift({ memoryDir, memories: await scanMemoryFiles(memoryDir, signal), cwd, signal })
+		? await checkSnapshotDrift({ memoryDir, memories: await scanAllMemoryFiles(memoryDir, signal), cwd, signal })
 		: []
 	const claims = await verifyTimeBoundClaims({
 		memoryDir,
-		memories: await scanMemoryFiles(memoryDir, signal),
+		memories: await scanAllMemoryFiles(memoryDir, signal),
 		query,
 		evidence,
 		signal,
@@ -318,7 +318,7 @@ export async function consolidateMemories(
 	const today = new Date().toISOString().slice(0, 10)
 	const answers = await readPairState(memoryDir)
 	const answersRead = JSON.stringify(answers)
-	const notes = await loadDreamNotes(await scanMemoryFiles(memoryDir, signal))
+	const notes = await loadDreamNotes(await scanAllMemoryFiles(memoryDir, signal))
 	const pairs = findDreamCandidates(
 		notes,
 		(older, newer) => isAnswered(answers, older, newer, today) || isSettledConflict(older, newer),
@@ -332,7 +332,7 @@ export async function consolidateMemories(
 		changed.push(...edited)
 		if (outcome === "keep" || outcome === "refused") rememberPair(answers, ...pair, outcome, today)
 	}
-	const memories = await scanMemoryFiles(memoryDir, signal)
+	const memories = await scanAllMemoryFiles(memoryDir, signal)
 	await writePairState(memoryDir, answers, await loadDreamNotes(memories), answersRead)
 	await syncMemoryIndex(memoryDir, memories)
 	logger.info(
