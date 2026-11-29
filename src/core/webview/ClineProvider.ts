@@ -444,6 +444,12 @@ export class ClineProvider
 			getApiConfigurationForMode: (mode) => this.getApiConfigurationForMode(mode),
 			getMemoryWriterApiConfigId: () => this.getValue("memoryWriterApiConfigId"),
 			getProfile: (params) => this.providerSettingsManager.getProfile(params),
+			getAutoDreamConfig: () => ({
+				enabled: this.getValue("autoDreamEnabled") ?? SETTINGS_DEFAULTS.autoDreamEnabled,
+				minHours: this.getValue("autoDreamMinHours") ?? SETTINGS_DEFAULTS.autoDreamMinHours,
+				minSessions: this.getValue("autoDreamMinSessions") ?? SETTINGS_DEFAULTS.autoDreamMinSessions,
+			}),
+			getTaskHistory: () => this.getTaskHistory(),
 			postMessageToWebview: (message) => this.postMessageToWebview(message),
 		})
 		// A parent whose turn ended (idle or resumable ask) gets the subagent

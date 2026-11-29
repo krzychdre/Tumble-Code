@@ -1,13 +1,19 @@
 import * as path from "path"
 import * as vscode from "vscode"
 
-import { type ExtensionMessage, type ProviderSettings, type TodoItem, TumbleCodeEventName } from "@tumble-code/types"
+import {
+	type ExtensionMessage,
+	type HistoryItem,
+	type ProviderSettings,
+	type TodoItem,
+	TumbleCodeEventName,
+} from "@tumble-code/types"
 import { getModelMaxOutputTokens } from "@tumble-code/core/browser"
 
 import { buildApiHandler } from "../../api"
 import { Task, type AutoApprovalOverride } from "../task/Task"
 import { childReportNotes, lastSayText } from "../task/childReport"
-import { type SideQuery } from "../memory"
+import { type AutoDreamConfig, type SideQuery, executeAutoDream } from "../memory"
 import { makeSideQuery } from "../memory/memoryTaskIntegration"
 
 import type { ClineProvider } from "./ClineProvider"
@@ -16,6 +22,7 @@ import type { SubagentRegistry } from "./SubagentRegistry"
 import { profileTaskOptions } from "./profileTaskOptions"
 import { subagentActivity } from "./subagentActivity"
 import { logger } from "../../utils/logging"
+import { t } from "../../i18n"
 import type { PostMessageHostMember } from "./host-groups"
 
 /** Options of {@link BackgroundTaskRunner.createBackgroundTask}. */
@@ -99,6 +106,10 @@ export interface BackgroundTaskHost extends PostMessageHostMember {
 	getMemoryWriterApiConfigId(): string | undefined
 	/** Read a stored profile without making it the active one. */
 	getProfile(params: { id: string }): Promise<ProviderSettings & { name: string }>
+	/** The `autoDream*` settings with their defaults. */
+	getAutoDreamConfig(): AutoDreamConfig
+	/** Every task history item (all workspaces). */
+	getTaskHistory(): Promise<HistoryItem[]>
 }
 
 /**
@@ -432,6 +443,36 @@ export class BackgroundTaskRunner {
 				this.setMemoryActivity("write", false)
 			}
 		}
+	}
+
+	/**
+	 * Run the dream for `cwd` when its gates pass (see executeAutoDream): at
+	 * task end once the extraction has settled, and at start-up for each
+	 * workspace folder, so a project worked on only in Claude Code (shared
+	 * memory dir) is consolidated too. `foreground` is read when the dream asks
+	 * its first question: the CLI hands its profile over after activation.
+	 */
+	public async startAutoDream(params: {
+		cwd: string
+		isMainAgent: boolean
+		foreground: () => ProviderSettings
+		taskId?: string
+	}): Promise<void> {
+		await executeAutoDream({
+			cwd: params.cwd,
+			isMainAgent: params.isMainAgent,
+			config: this.host.getAutoDreamConfig(),
+			taskHistory: await this.host.getTaskHistory(),
+			currentTaskId: params.taskId,
+			query: (system, user, signal) =>
+				this.memoryWriterQuery(params.foreground(), params.taskId)(system, user, signal),
+			onImproved: (count) => {
+				if (count > 0) {
+					logger.info(`[memory] autoDream improved ${count} memor${count === 1 ? "y" : "ies"}`)
+					this.notifyBackgroundOutcome(t("common:info.memory_consolidated", { count }))
+				}
+			},
+		})
 	}
 
 	private async runMemoryWriterQuery(

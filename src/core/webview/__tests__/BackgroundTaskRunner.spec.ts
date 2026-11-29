@@ -3,12 +3,18 @@ import * as path from "path"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { TumbleCodeEventName, type OrganizationAllowList, type ProviderSettings } from "@tumble-code/types"
+import {
+	TumbleCodeEventName,
+	type HistoryItem,
+	type OrganizationAllowList,
+	type ProviderSettings,
+} from "@tumble-code/types"
 
 import { Task } from "../../task/Task"
 import { OrganizationAllowListViolationError } from "../../../utils/errors"
 import { logger } from "../../../utils/logging"
 import { BackgroundTaskRunner, type BackgroundTaskHost } from "../BackgroundTaskRunner"
+import type { SideQuery } from "../../memory"
 
 /**
  * CORE-R6 (d): the headless background-task runner (parallel subagents) and
@@ -30,6 +36,13 @@ vi.mock("../../../api", () => ({ buildApiHandler }))
 
 const makeSideQuery = vi.hoisted(() => vi.fn())
 vi.mock("../../memory/memoryTaskIntegration", () => ({ makeSideQuery }))
+
+const executeAutoDream = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock("../../memory", () => ({ executeAutoDream }))
+
+vi.mock("../../../i18n", () => ({
+	t: vi.fn((key: string, opts?: { count?: number }) => `${key} ${opts?.count}`),
+}))
 
 type FakeTask = EventEmitter & {
 	taskId: string
@@ -120,6 +133,8 @@ function makeHost(overrides: Partial<BackgroundTaskHost> = {}) {
 		getApiConfigurationForMode: vi.fn(async () => undefined),
 		getMemoryWriterApiConfigId: vi.fn(() => undefined),
 		getProfile: vi.fn(),
+		getAutoDreamConfig: vi.fn(() => ({ enabled: true, minHours: 24, minSessions: 5 })),
+		getTaskHistory: vi.fn(async () => []),
 		postMessageToWebview,
 		...overrides,
 	}
@@ -624,5 +639,56 @@ describe("BackgroundTaskRunner memory activity and outcome toasts", () => {
 		const runner = new BackgroundTaskRunner(makeHost().host)
 		runner.notifyBackgroundOutcome("saved 2 memories")
 		expect(showInformationMessage).toHaveBeenCalledWith("saved 2 memories")
+	})
+})
+
+describe("BackgroundTaskRunner.startAutoDream", () => {
+	const item = (id: string, ts: number, isSubagent?: boolean) =>
+		({ id, ts, task: id, number: 1, tokensIn: 0, tokensOut: 0, totalCost: 0, isSubagent }) as HistoryItem
+
+	it("hands the dream its settings, the task history and this task's id", async () => {
+		const history = [item("a", 1234), item("child", 5678, true)]
+		const { host } = makeHost({
+			getTaskHistory: vi.fn(async () => history),
+		})
+
+		await new BackgroundTaskRunner(host).startAutoDream({
+			cwd: "/project",
+			isMainAgent: true,
+			foreground: () => ACTIVE,
+			taskId: "task-1",
+		})
+
+		const [context] = executeAutoDream.mock.calls[0] as unknown as [Record<string, unknown>]
+		expect(context).toMatchObject({
+			cwd: "/project",
+			isMainAgent: true,
+			config: { enabled: true, minHours: 24, minSessions: 5 },
+			currentTaskId: "task-1",
+		})
+		expect(context.taskHistory).toBe(history)
+	})
+
+	it("asks on the profile current at question time and reports an improvement", async () => {
+		const { host } = makeHost()
+		let foreground: ProviderSettings = { apiProvider: "anthropic" }
+		buildApiHandler.mockImplementation((config: ProviderSettings) => ({ config }))
+		makeSideQuery.mockImplementation(
+			(handler: { config: ProviderSettings }) => async () => handler.config.apiProvider,
+		)
+
+		await new BackgroundTaskRunner(host).startAutoDream({
+			cwd: "/project",
+			isMainAgent: true,
+			foreground: () => foreground,
+		})
+		const [context] = executeAutoDream.mock.calls.at(-1) as unknown as [
+			{ query: SideQuery; onImproved: (count: number) => void },
+		]
+		foreground = { apiProvider: "openai" }
+
+		expect(await context.query("S", "U", new AbortController().signal)).toBe("openai")
+		context.onImproved(3)
+		expect(showInformationMessage).toHaveBeenCalledWith("common:info.memory_consolidated 3")
 	})
 })

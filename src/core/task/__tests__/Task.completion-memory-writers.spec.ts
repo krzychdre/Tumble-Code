@@ -28,7 +28,6 @@ const { extractSpy, dreamSpy, drainExtractionSpy, drainDreamsSpy, captureTaskCom
 vi.mock("../../memory", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../memory")>()),
 	executeExtractMemories: extractSpy,
-	executeAutoDream: dreamSpy,
 	drainPendingExtraction: drainExtractionSpy,
 	drainPendingDreams: drainDreamsSpy,
 	renderTranscript: vi.fn().mockReturnValue(""),
@@ -93,7 +92,6 @@ type ProviderStandIn = {
 	context: { globalStorageUri: { fsPath: string } }
 	getState: () => Promise<{ mode?: unknown }>
 	getValue: (key: string) => unknown
-	getTaskHistory: () => Promise<unknown[]>
 	getHistoryItem: (id: string) => Promise<{ status?: string }>
 	postStateToWebview: () => Promise<void>
 	postMessageToWebview: (message: unknown) => Promise<void>
@@ -101,6 +99,7 @@ type ProviderStandIn = {
 	backgroundTaskRunner: {
 		notifyBackgroundOutcome: (message: string) => void
 		memoryWriterQuery: (foreground: unknown, taskId?: string) => () => Promise<string>
+		startAutoDream: typeof dreamSpy
 	}
 }
 
@@ -127,12 +126,15 @@ function makeProvider(): ProviderStandIn {
 		context: { globalStorageUri: { fsPath: "/test/storage" } },
 		getState: vi.fn().mockResolvedValue({ mode: "code" }),
 		getValue: vi.fn().mockReturnValue(undefined),
-		getTaskHistory: vi.fn().mockResolvedValue([]),
 		getHistoryItem: vi.fn().mockResolvedValue({ status: "completed" }),
 		postStateToWebview: vi.fn().mockResolvedValue(undefined),
 		postMessageToWebview: vi.fn().mockResolvedValue(undefined),
 		updateTaskHistory: vi.fn().mockResolvedValue([]),
-		backgroundTaskRunner: { notifyBackgroundOutcome: vi.fn(), memoryWriterQuery: vi.fn(() => async () => "NONE") },
+		backgroundTaskRunner: {
+			notifyBackgroundOutcome: vi.fn(),
+			memoryWriterQuery: vi.fn(() => async () => "NONE"),
+			startAutoDream: dreamSpy,
+		},
 		getCurrentTask(this: ProviderStandIn) {
 			return this.taskSlot.current
 		},

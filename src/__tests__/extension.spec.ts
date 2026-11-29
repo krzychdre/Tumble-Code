@@ -198,6 +198,7 @@ const mockInstance = vi.hoisted(() => ({
 	contextProxy: { getGlobalState: vi.fn() },
 	customModesManager: {},
 	upsertProviderProfile: vi.fn().mockResolvedValue(undefined),
+	backgroundTaskRunner: { startAutoDream: vi.fn().mockResolvedValue(undefined) },
 }))
 
 vi.mock("../core/webview/ClineProvider", async () => ({
@@ -520,6 +521,17 @@ describe("extension.ts", () => {
 			const added = managers.get(addedFolder.uri.fsPath)
 			expect(added?.initialize).toHaveBeenCalledTimes(1)
 			expect(added?.initialize).toHaveBeenCalledWith(contextProxy)
+		})
+
+		test("each folder open at start-up gets its dream, on the profile current when the dream asks", async () => {
+			const { contextProxy } = await activateWithFolders()
+
+			const calls = mockInstance.backgroundTaskRunner.startAutoDream.mock.calls.map((c) => c[0])
+			expect(calls.map((c) => [c.cwd, c.isMainAgent, c.taskId])).toEqual([
+				[initialFolder.uri.fsPath, true, undefined],
+			])
+			vi.mocked(contextProxy.getProviderSettings).mockReturnValue({ apiProvider: "openai" })
+			expect(calls[0].foreground()).toEqual({ apiProvider: "openai" })
 		})
 
 		test("a folder added and removed in one event is disposed, and a failed initialize is only logged", async () => {

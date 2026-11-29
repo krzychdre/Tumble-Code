@@ -20,7 +20,6 @@ import { TaskLifecycle, type TaskLifecycleAccess } from "../TaskLifecycle"
 
 vi.mock("../../memory", () => ({
 	executeExtractMemories: vi.fn().mockResolvedValue(undefined),
-	executeAutoDream: vi.fn().mockResolvedValue(undefined),
 	drainPendingExtraction: vi.fn().mockResolvedValue(undefined),
 	drainPendingDreams: vi.fn().mockResolvedValue(undefined),
 	renderTranscript: vi.fn().mockReturnValue(""),
@@ -36,19 +35,25 @@ vi.mock("../../../i18n", () => ({
 	}),
 }))
 
-import { executeExtractMemories, executeAutoDream, drainPendingExtraction, drainPendingDreams } from "../../memory"
+import { executeExtractMemories, drainPendingExtraction, drainPendingDreams } from "../../memory"
 import { logger } from "../../../utils/logging"
 
-type BackgroundRunnerStandIn = { backgroundTaskRunner: { notifyBackgroundOutcome: ReturnType<typeof vi.fn> } }
+type BackgroundRunnerStandIn = {
+	backgroundTaskRunner: {
+		notifyBackgroundOutcome: ReturnType<typeof vi.fn>
+		startAutoDream: ReturnType<typeof vi.fn>
+	}
+}
+
+const startAutoDream = vi.fn().mockResolvedValue(undefined)
 
 function buildAccessStub(overrides: Partial<TaskLifecycleAccess> = {}): TaskLifecycleAccess {
 	const provider = {
 		backgroundTaskRunner: {
 			memoryWriterQuery: vi.fn(() => async () => "NONE"),
 			notifyBackgroundOutcome: vi.fn(),
+			startAutoDream,
 		},
-		getValue: vi.fn().mockReturnValue(undefined),
-		getTaskHistory: vi.fn().mockResolvedValue([]),
 	}
 
 	const access: Partial<TaskLifecycleAccess> = {
@@ -89,7 +94,7 @@ describe("TaskLifecycle.abortTask — memory writers vs user cancel", () => {
 		await lifecycle.abortTask()
 
 		expect(executeExtractMemories).not.toHaveBeenCalled()
-		expect(executeAutoDream).not.toHaveBeenCalled()
+		expect(startAutoDream).not.toHaveBeenCalled()
 		expect(drainPendingExtraction).not.toHaveBeenCalled()
 		expect(drainPendingDreams).not.toHaveBeenCalled()
 		expect(access.abort).toBe(true)
@@ -102,7 +107,7 @@ describe("TaskLifecycle.abortTask — memory writers vs user cancel", () => {
 		await lifecycle.abortTask()
 
 		expect(executeExtractMemories).toHaveBeenCalledTimes(1)
-		expect(executeAutoDream).toHaveBeenCalledTimes(1)
+		await vi.waitFor(() => expect(startAutoDream).toHaveBeenCalledTimes(1))
 		expect(drainPendingExtraction).toHaveBeenCalledTimes(1)
 		expect(drainPendingDreams).toHaveBeenCalledTimes(1)
 	})
@@ -111,7 +116,7 @@ describe("TaskLifecycle.abortTask — memory writers vs user cancel", () => {
 		const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
 		try {
 			vi.mocked(executeExtractMemories).mockRejectedValueOnce(new Error("memory paths not initialized"))
-			vi.mocked(executeAutoDream).mockRejectedValueOnce(new Error("memory paths not initialized"))
+			startAutoDream.mockRejectedValueOnce(new Error("memory paths not initialized"))
 			const access = buildAccessStub()
 			const lifecycle = new TaskLifecycle(access)
 
@@ -141,7 +146,7 @@ describe("TaskLifecycle.abortTask — memory writers vs user cancel", () => {
 		await lifecycle.abortTask(true)
 
 		expect(executeExtractMemories).not.toHaveBeenCalled()
-		expect(executeAutoDream).not.toHaveBeenCalled()
+		expect(startAutoDream).not.toHaveBeenCalled()
 		expect(access.abandoned).toBe(true)
 	})
 
@@ -182,7 +187,7 @@ describe("TaskLifecycle.abortTask — background tasks skip writers and drain", 
 		await lifecycle.abortTask()
 
 		expect(executeExtractMemories).not.toHaveBeenCalled()
-		expect(executeAutoDream).not.toHaveBeenCalled()
+		expect(startAutoDream).not.toHaveBeenCalled()
 		expect(drainPendingExtraction).not.toHaveBeenCalled()
 		expect(drainPendingDreams).not.toHaveBeenCalled()
 		expect(access.abort).toBe(true)
@@ -199,7 +204,7 @@ describe("TaskLifecycle.abortTask — background tasks skip writers and drain", 
 		await lifecycle.abortTask()
 
 		expect(executeExtractMemories).not.toHaveBeenCalled()
-		expect(executeAutoDream).not.toHaveBeenCalled()
+		expect(startAutoDream).not.toHaveBeenCalled()
 		expect(drainPendingExtraction).not.toHaveBeenCalled()
 		expect(drainPendingDreams).not.toHaveBeenCalled()
 	})
@@ -211,7 +216,7 @@ describe("TaskLifecycle.abortTask — background tasks skip writers and drain", 
 		await lifecycle.abortTask()
 
 		expect(executeExtractMemories).toHaveBeenCalledTimes(1)
-		expect(executeAutoDream).toHaveBeenCalledTimes(1)
+		await vi.waitFor(() => expect(startAutoDream).toHaveBeenCalledTimes(1))
 		expect(drainPendingExtraction).toHaveBeenCalledTimes(1)
 		expect(drainPendingDreams).toHaveBeenCalledTimes(1)
 	})
@@ -237,21 +242,6 @@ describe("TaskLifecycle.triggerMemoryBackgroundWriters — visibility toasts", (
 		expect(runner.notifyBackgroundOutcome.mock.calls[0][0]).toContain("2")
 	})
 
-	it("passes task history from TaskHistoryStore to auto-dream", async () => {
-		const access = buildAccessStub()
-		const provider = access.providerRef.deref() as unknown as {
-			getTaskHistory: ReturnType<typeof vi.fn>
-		}
-		const history = [{ id: "stored-task", ts: 1234, workspace: "/ws" }]
-		provider.getTaskHistory.mockResolvedValue(history)
-
-		new TaskLifecycle(access).triggerMemoryBackgroundWriters()
-		await vi.waitFor(() => expect(executeAutoDream).toHaveBeenCalledTimes(1))
-
-		const opts = (executeAutoDream as ReturnType<typeof vi.fn>).mock.calls[0][0]
-		expect(opts.taskHistory).toBe(history)
-	})
-
 	it("onSaved(0, []) does not call notifyBackgroundOutcome", async () => {
 		const access = buildAccessStub()
 		const lifecycle = new TaskLifecycle(access)
@@ -264,33 +254,41 @@ describe("TaskLifecycle.triggerMemoryBackgroundWriters — visibility toasts", (
 		const runner = (access.providerRef.deref() as unknown as BackgroundRunnerStandIn).backgroundTaskRunner
 		expect(runner.notifyBackgroundOutcome).not.toHaveBeenCalled()
 	})
+})
 
-	it("onImproved(3, ...) calls notifyBackgroundOutcome with a string containing '3'", async () => {
-		const access = buildAccessStub()
-		const lifecycle = new TaskLifecycle(access)
-
-		lifecycle.triggerMemoryBackgroundWriters()
-
-		await vi.waitFor(() => expect(executeAutoDream).toHaveBeenCalledTimes(1))
-		const opts = (executeAutoDream as ReturnType<typeof vi.fn>).mock.calls[0][0]
-		opts.onImproved(3)
-
-		const runner = (access.providerRef.deref() as unknown as BackgroundRunnerStandIn).backgroundTaskRunner
-		expect(runner.notifyBackgroundOutcome).toHaveBeenCalledTimes(1)
-		expect(runner.notifyBackgroundOutcome.mock.calls[0][0]).toContain("3")
+describe("TaskLifecycle.triggerMemoryBackgroundWriters: dream after extraction", () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
 	})
 
-	it("onImproved(0) does not call notifyBackgroundOutcome", async () => {
-		const access = buildAccessStub()
-		const lifecycle = new TaskLifecycle(access)
+	it("starts the dream only once the extraction has settled, with this task's cwd, id and profile", async () => {
+		let finishExtraction!: () => void
+		vi.mocked(executeExtractMemories).mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishExtraction = resolve
+			}),
+		)
+		const apiConfiguration = { apiProvider: "anthropic" as const }
+		const access = buildAccessStub({ apiConfiguration } as Partial<TaskLifecycleAccess>)
 
-		lifecycle.triggerMemoryBackgroundWriters()
-		await vi.waitFor(() => expect(executeAutoDream).toHaveBeenCalledTimes(1))
+		new TaskLifecycle(access).triggerMemoryBackgroundWriters()
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		expect(startAutoDream).not.toHaveBeenCalled()
 
-		const opts = (executeAutoDream as ReturnType<typeof vi.fn>).mock.calls[0][0]
-		opts.onImproved(0)
+		finishExtraction()
+		await vi.waitFor(() => expect(startAutoDream).toHaveBeenCalledTimes(1))
+		const params = startAutoDream.mock.calls[0][0]
+		expect([params.cwd, params.isMainAgent, params.taskId]).toEqual(["/tmp/task-cwd", true, "task-1"])
+		expect(params.foreground()).toBe(apiConfiguration)
+	})
 
-		const runner = (access.providerRef.deref() as unknown as BackgroundRunnerStandIn).backgroundTaskRunner
-		expect(runner.notifyBackgroundOutcome).not.toHaveBeenCalled()
+	it("still starts the dream when the extraction failed", async () => {
+		const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
+		vi.mocked(executeExtractMemories).mockRejectedValueOnce(new Error("model offline"))
+
+		new TaskLifecycle(buildAccessStub()).triggerMemoryBackgroundWriters()
+
+		await vi.waitFor(() => expect(startAutoDream).toHaveBeenCalledTimes(1))
+		errorSpy.mockRestore()
 	})
 })
