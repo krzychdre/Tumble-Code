@@ -57,11 +57,12 @@ describe("profiles section", () => {
 		expect(read.secrets).toEqual(secrets)
 	})
 
-	it("reads a hand-written profile without an id under its name, with its key apart", () => {
+	it("reads a hand-written profile without an id under its name, with only its own provider's key apart", () => {
+		const local = { apiProvider: "openai", openAiModelId: "Qwen3.8-27B", openAiApiKey: "sk-local" }
 		const read = readProfilesSection({
 			current: "local",
 			modes: { code: "local" },
-			list: { local: { apiProvider: "openai", openAiModelId: "Qwen3.8-27B", openAiApiKey: "sk-local" } },
+			list: { local: { ...local, apiKey: "sk-ant-other", codeIndexQdrantApiKey: "qdrant-key" } },
 		})
 
 		expect(read.problems).toEqual([])

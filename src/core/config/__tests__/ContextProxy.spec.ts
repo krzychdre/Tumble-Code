@@ -297,6 +297,24 @@ describe("ContextProxy", () => {
 		})
 
 		it.each([
+			["a profile without them", {}],
+			[
+				"a profile with an old copy of them",
+				{ codeIndexQdrantApiKey: "stale", codebaseIndexOpenAiCompatibleApiKey: "stale" },
+			],
+		])("leaves the global code index keys alone on a switch to %s", async (_name, copy) => {
+			const { proxy } = await startProxy(undefined, {
+				codeIndexQdrantApiKey: "qdrant-key",
+				codebaseIndexOpenAiCompatibleApiKey: "embedder-key",
+			})
+
+			await proxy.setProviderSettings({ apiProvider: "anthropic", apiKey: "sk-ant", ...copy })
+
+			expect(proxy.getValue("codeIndexQdrantApiKey")).toBe("qdrant-key")
+			expect(proxy.getValue("codebaseIndexOpenAiCompatibleApiKey")).toBe("embedder-key")
+		})
+
+		it.each([
 			["drops an unknown provider", { apiProvider: "invalid-removed-provider", apiModelId: "m" }, undefined],
 			["keeps a retired provider", { apiProvider: "groq", apiModelId: "m" }, "groq"],
 			["keeps an active provider", { apiProvider: "anthropic", apiModelId: "m" }, "anthropic"],

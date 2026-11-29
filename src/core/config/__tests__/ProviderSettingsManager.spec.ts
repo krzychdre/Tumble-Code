@@ -124,22 +124,18 @@ describe("ProviderSettingsManager", () => {
 			})
 		})
 
-		it("drops the settings of other providers and keeps every API key", async () => {
+		it("keeps only its own provider's settings and key, not another provider's or the code index's", async () => {
 			seedProfiles({ current: "default", list: { default: {} } })
 
 			const id = await providerSettingsManager.saveConfig("test", {
 				apiProvider: "anthropic",
 				apiKey: "test-key",
 				openRouterApiKey: "another-key",
+				codeIndexQdrantApiKey: "qdrant-key",
 				openAiBaseUrl: "https://elsewhere.example/v1",
 			})
 
-			expect(writtenProfiles().list.test).toEqual({
-				apiProvider: "anthropic",
-				apiKey: "test-key",
-				openRouterApiKey: "another-key",
-				id,
-			})
+			expect(writtenProfiles().list.test).toEqual({ apiProvider: "anthropic", apiKey: "test-key", id })
 		})
 
 		it("should update existing config, keeping its id", async () => {
