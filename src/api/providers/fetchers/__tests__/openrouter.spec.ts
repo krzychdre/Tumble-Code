@@ -312,6 +312,7 @@ describe("OpenRouter API", () => {
 			expect(result.supportsTemperature).toBe(false)
 			expect(result.supportsReasoningBudget).toBe(true)
 			expect(result.supportsReasoningBinary).toBe(true)
+			expect(result.effortRequiresReasoning).toBe(true)
 			expect(result.supportsReasoningEffort).toEqual(["low", "medium", "high", "xhigh", "max"])
 		})
 

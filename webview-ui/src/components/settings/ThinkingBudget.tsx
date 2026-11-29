@@ -37,6 +37,8 @@ Claude models (Anthropic, Vertex, Bedrock):
   so the model's reasoningEffort is shown preselected and marked as the default.
 - A stored level the model does not list (carried over from another model) shows the default; the
   request builders drop it too (getAnthropicEffort).
+- A model with effortRequiresReasoning (Claude on OpenRouter) sends the effort only with thinking on,
+  so the select is hidden while the toggle is off.
 
 Notes:
 - Current selection is normalized to the capability: an unsupported persisted value is replaced by
@@ -236,7 +238,8 @@ export const ThinkingBudget = ({ apiConfiguration, setApiConfigurationField, mod
 			: null
 
 	// Claude effort select: shown whether thinking is on or off, because effort also sets the
-	// depth without thinking (and is the only depth control where thinking cannot be disabled).
+	// depth without thinking (and is the only depth control where thinking cannot be disabled),
+	// except where the effort is sent only with thinking on.
 	const anthropicDefaultEffort = anthropicEffortLevels.find((level) => level === modelInfo.reasoningEffort)
 	const anthropicEffort =
 		anthropicEffortLevels.find((level) => level === storedReasoningEffort) ?? anthropicDefaultEffort
@@ -246,7 +249,8 @@ export const ThinkingBudget = ({ apiConfiguration, setApiConfigurationField, mod
 					level: t(`settings:providers.reasoningEffort.${level}`),
 				})
 			: t(`settings:providers.reasoningEffort.${level}`)
-	const anthropicEffortControl = hasAnthropicEffort ? (
+	const showsAnthropicEffort = hasAnthropicEffort && (!modelInfo.effortRequiresReasoning || enableReasoningEffort)
+	const anthropicEffortControl = showsAnthropicEffort ? (
 		<div className="flex flex-col gap-1" data-testid="anthropic-reasoning-effort">
 			<label className="block font-medium mb-1">{t("settings:providers.reasoningEffort.label")}</label>
 			<Select

@@ -2,7 +2,7 @@
 
 import { render, screen, fireEvent } from "@/utils/test-utils"
 
-import { type ModelInfo, anthropicModels } from "@tumble-code/types"
+import { type ModelInfo, anthropicModels, openRouterDefaultModelInfo } from "@tumble-code/types"
 
 import { ThinkingBudget } from "../ThinkingBudget"
 
@@ -573,6 +573,23 @@ describe("ThinkingBudget", () => {
 				"settings:providers.reasoningEffort.modelDefault",
 			)
 			expect(screen.getByTestId("select-item-high")).toHaveTextContent("settings:providers.reasoningEffort.high")
+		})
+
+		// OpenRouter sends the Claude effort only inside `reasoning`, so it has no effect with thinking off.
+		it.each([
+			[false, false],
+			[true, true],
+		])("OpenRouter Claude with thinking %s shows the select: %s", (thinkingOn, shown) => {
+			render(
+				<ThinkingBudget
+					{...defaultProps}
+					apiConfiguration={{ enableReasoningEffort: thinkingOn }}
+					modelInfo={openRouterDefaultModelInfo}
+				/>,
+			)
+
+			expect(screen.getByText("settings:providers.useReasoning")).toBeInTheDocument()
+			expect(!!screen.queryByTestId("anthropic-reasoning-effort")).toBe(shown)
 		})
 
 		it("shows no effort select for a Claude model without effort levels", () => {

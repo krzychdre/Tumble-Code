@@ -140,26 +140,47 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 				reasoning: { effort: "minimal" },
 				text: { verbosity: "high" },
 				max_output_tokens: expect.any(Number),
+				prompt_cache_retention: "24h",
 			},
 		],
 		[
 			"a supported service tier",
 			{ apiModelId: "gpt-5.4", openAiNativeServiceTier: "flex", reasoningEffort: "disable" },
-			{ text: { verbosity: "medium" }, max_output_tokens: expect.any(Number), service_tier: "flex" },
+			{
+				text: { verbosity: "medium" },
+				max_output_tokens: expect.any(Number),
+				service_tier: "flex",
+				prompt_cache_retention: "24h",
+			},
+		],
+		[
+			"a GPT-6 model with verbosity and no older-model cache retention",
+			{ apiModelId: "gpt-6.2-sol", verbosity: "low" },
+			{
+				include: ["reasoning.encrypted_content"],
+				reasoning: { effort: "medium", summary: "auto" },
+				text: { verbosity: "low" },
+				max_output_tokens: expect.any(Number),
+			},
 		],
 		[
 			"a chat model with the default temperature and no reasoning",
 			{ apiModelId: "gpt-4.1" },
-			{ temperature: 0, max_output_tokens: expect.any(Number) },
+			{ temperature: 0, max_output_tokens: expect.any(Number), prompt_cache_retention: "24h" },
 		],
 		[
 			"a chat model with the user's temperature and the always allowed default tier",
 			{ apiModelId: "gpt-4.1", modelTemperature: 0.7, openAiNativeServiceTier: "default" },
-			{ temperature: 0.7, max_output_tokens: expect.any(Number), service_tier: "default" },
+			{
+				temperature: 0.7,
+				max_output_tokens: expect.any(Number),
+				service_tier: "default",
+				prompt_cache_retention: "24h",
+			},
 		],
 		[
 			"a chat model without a tier it does not offer",
-			{ apiModelId: "gpt-4.1", openAiNativeServiceTier: "flex" },
+			{ apiModelId: "gpt-4.1-mini", openAiNativeServiceTier: "flex" },
 			{ temperature: 0, max_output_tokens: expect.any(Number) },
 		],
 	])("%s", async (_label, options, expected) => {

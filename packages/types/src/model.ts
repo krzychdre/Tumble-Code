@@ -82,6 +82,8 @@ export const modelInfoSchema = z.object({
 	promptCacheRetention: z.enum(["in_memory", "24h"]).optional(),
 	// Capability flag to indicate whether the model supports an output verbosity parameter
 	supportsVerbosity: z.boolean().optional(),
+	// The verbosity the model's vendor client uses when the user picks none (Codex: `low`).
+	defaultVerbosity: verbosityLevelsSchema.optional(),
 	// Capability flag to indicate whether the model exposes a user-configurable max output
 	// tokens control in settings. When set, the settings UI surfaces a slider that persists
 	// `modelMaxTokens`; when the user leaves it unset, the default output clamp is used.
@@ -89,6 +91,9 @@ export const modelInfoSchema = z.object({
 	supportsReasoningBudget: z.boolean().optional(),
 	// Capability flag to indicate whether the model supports simple on/off binary reasoning
 	supportsReasoningBinary: z.boolean().optional(),
+	// The effort level is sent only while the reasoning toggle is on (Claude on OpenRouter), so the
+	// settings hide the effort select when the toggle is off.
+	effortRequiresReasoning: z.boolean().optional(),
 	// Capability flag to indicate whether the model supports temperature parameter
 	supportsTemperature: z.boolean().optional(),
 	defaultTemperature: z.number().optional(),
@@ -157,6 +162,10 @@ export const modelInfoSchema = z.object({
 })
 
 export type ModelInfo = z.infer<typeof modelInfoSchema>
+
+/** The verbosity to use: the user's choice, else the model's default, else the API default `medium`. */
+export const effectiveVerbosity = (info: ModelInfo, chosen: VerbosityLevel | undefined): VerbosityLevel =>
+	chosen ?? info.defaultVerbosity ?? "medium"
 
 export type ModelRecord = Record<string, ModelInfo>
 

@@ -282,6 +282,7 @@ export const parseOpenRouterModel = ({
 		modelInfo.supportsReasoningEffort = claude.supportsReasoningEffort
 		modelInfo.reasoningEffort = claude.reasoningEffort
 		modelInfo.supportsReasoningBinary = true
+		modelInfo.effortRequiresReasoning = true
 		modelInfo.supportsTemperature = false
 	}
 

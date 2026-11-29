@@ -18,6 +18,7 @@ export const openRouterDefaultModelInfo: ModelInfo = {
 	supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 	reasoningEffort: "medium",
 	supportsReasoningBinary: true,
+	effortRequiresReasoning: true,
 	supportsTemperature: false,
 	description:
 		"Claude Opus 5.5 succeeds Opus 5 for long-running agentic coding and knowledge work, at a lower price.",

@@ -1221,7 +1221,7 @@ exports[`Responses API handlers: request bodies > codex: gpt-5.6-sol with effort
   "store": false,
   "stream": true,
   "text": {
-    "verbosity": "medium",
+    "verbosity": "low",
   },
   "tool_choice": undefined,
   "tools": [
@@ -1367,7 +1367,7 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
   "store": false,
   "stream": true,
   "text": {
-    "verbosity": "medium",
+    "verbosity": "low",
   },
   "tool_choice": undefined,
   "tools": [
@@ -1513,7 +1513,7 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-terra with effo
   "store": false,
   "stream": true,
   "text": {
-    "verbosity": "medium",
+    "verbosity": "low",
   },
   "tool_choice": undefined,
   "tools": [
@@ -1653,6 +1653,7 @@ exports[`Responses API handlers: request bodies > native: gpt-5.4 with default s
   "max_output_tokens": 128000,
   "model": "gpt-5.4",
   "parallel_tool_calls": true,
+  "prompt_cache_retention": "24h",
   "reasoning": {
     "effort": "none",
     "summary": "auto",
@@ -1800,6 +1801,7 @@ exports[`Responses API handlers: request bodies > native: no tools, forced tool 
   "max_output_tokens": 128000,
   "model": "gpt-5.4",
   "parallel_tool_calls": false,
+  "prompt_cache_retention": "24h",
   "reasoning": {
     "effort": "none",
     "summary": "auto",
