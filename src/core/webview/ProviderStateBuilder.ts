@@ -78,6 +78,8 @@ const PASSTHROUGH_SETTING_KEYS = [
 	"enhancementApiConfigId",
 	"disabledTools",
 	"customCondensingPrompt",
+	// Unset means "follow the task's model" (resolveMaxInlineToolResultBytes).
+	"maxInlineToolResultBytes",
 ] as const satisfies readonly (keyof TumbleCodeSettings)[]
 
 /**
@@ -305,7 +307,6 @@ export class ProviderStateBuilder {
 			...hostDefaults,
 			allowedCommands: resolveCommandList("allowedCommands", settings.allowedCommands),
 			deniedCommands: resolveCommandList("deniedCommands", settings.deniedCommands),
-			maxInlineToolResultBytes: settings.maxInlineToolResultBytes,
 			pruneBeforeCondense: settings.pruneBeforeCondense,
 			pruneToolResultBudget: settings.pruneToolResultBudget,
 			codebaseIndexConfig: settings.codebaseIndexConfig,

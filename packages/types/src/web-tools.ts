@@ -12,10 +12,6 @@ export const WEB_TOOLS_DEFAULTS = {
 	MIN_SEARCH_RESULTS: 1,
 	MAX_SEARCH_RESULTS: 20,
 	DEFAULT_SEARCH_RESULTS: 5,
-	/** Bytes of converted markdown `web_fetch` returns before truncating. */
-	MIN_FETCH_BYTES: 4096,
-	MAX_FETCH_BYTES: 512 * 1024,
-	DEFAULT_FETCH_BYTES: 50 * 1024,
 	/** Per-request HTTP timeout for both tools. */
 	REQUEST_TIMEOUT_MS: 10_000,
 	/** Upper bound on how many queries a single `web_search` call may carry. */
@@ -80,15 +76,6 @@ export const webToolsSettingsSchema = z.object({
 		.max(WEB_TOOLS_DEFAULTS.MAX_SEARCH_RESULTS)
 		.optional(),
 	/**
-	 * Maximum bytes of markdown `web_fetch` returns before truncating.
-	 * @default 51200
-	 */
-	webFetchMaxBytes: z
-		.number()
-		.min(WEB_TOOLS_DEFAULTS.MIN_FETCH_BYTES)
-		.max(WEB_TOOLS_DEFAULTS.MAX_FETCH_BYTES)
-		.optional(),
-	/**
 	 * Which reader serves `web_fetch`.
 	 * @default "direct"
 	 */
@@ -113,7 +100,6 @@ export interface ResolvedWebToolsConfig {
 	backend: WebSearchBackend
 	searxngBaseUrl: string
 	maxResults: number
-	maxFetchBytes: number
 	fetchBackend: WebFetchBackend
 	crawl4aiBaseUrl: string
 	crawl4aiApiToken: string
@@ -127,7 +113,6 @@ export const resolveWebToolsConfig = (settings: WebToolsSettings | undefined): R
 	backend: settings?.webSearchBackend ?? "searxng",
 	searxngBaseUrl: (settings?.searxngBaseUrl ?? "").trim(),
 	maxResults: settings?.webSearchMaxResults ?? WEB_TOOLS_DEFAULTS.DEFAULT_SEARCH_RESULTS,
-	maxFetchBytes: settings?.webFetchMaxBytes ?? WEB_TOOLS_DEFAULTS.DEFAULT_FETCH_BYTES,
 	fetchBackend: settings?.webFetchBackend ?? "direct",
 	crawl4aiBaseUrl: (settings?.crawl4aiBaseUrl ?? "").trim(),
 	crawl4aiApiToken: (settings?.crawl4aiApiToken ?? "").trim(),

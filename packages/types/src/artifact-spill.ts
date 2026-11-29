@@ -12,8 +12,10 @@ export const ARTIFACT_SPILL_DEFAULTS = {
 	MIN_INLINE_TOOL_RESULT_BYTES: 4096,
 	/** Upper bound, mostly an escape hatch for users with huge context windows. */
 	MAX_INLINE_TOOL_RESULT_BYTES: 1024 * 1024,
-	/** Default inline budget for a single tool result: 24 KB. */
+	/** Inline budget for a single tool result when the model's context window is unknown: 24 KB. */
 	DEFAULT_INLINE_TOOL_RESULT_BYTES: 24 * 1024,
+	/** Budget per token of context window when the user set none: 4 bytes per token x 5%. */
+	INLINE_BYTES_PER_CONTEXT_TOKEN: 0.2,
 	/** Lines kept from the start of a spilled result. */
 	PREVIEW_HEAD_LINES: 60,
 	/** Lines kept from the end of a spilled result. */
@@ -31,8 +33,8 @@ export const artifactSpillSettingsSchema = z.object({
 	/**
 	 * Maximum bytes of a single tool result that stay inline in the
 	 * conversation. Larger results are saved as an artifact and replaced with a
-	 * head/tail preview that cites the artifact id.
-	 * @default 24576
+	 * head/tail preview that cites the artifact id. Unset means "follow the
+	 * model's context window" (`resolveMaxInlineToolResultBytes`).
 	 */
 	maxInlineToolResultBytes: z
 		.number()
@@ -44,19 +46,22 @@ export const artifactSpillSettingsSchema = z.object({
 export type ArtifactSpillSettings = z.infer<typeof artifactSpillSettingsSchema>
 
 /**
- * Resolves the inline budget with the default applied and the bounds clamped,
- * so callers never repeat the `?? DEFAULT` dance and a corrupted setting can
- * never disable the policy entirely.
+ * The inline budget for a task: the explicit setting when the user set one,
+ * otherwise 5% of the model's context window at about 4 bytes per token, and
+ * the default when the window is unknown (0). Always clamped to the bounds,
+ * so a corrupted setting can never disable the policy.
  */
-export const resolveMaxInlineToolResultBytes = (settings: ArtifactSpillSettings | undefined): number => {
-	const configured = settings?.maxInlineToolResultBytes
+export const resolveMaxInlineToolResultBytes = (configured: number | undefined, contextWindow: number): number => {
+	let bytes: number = ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES
 
-	if (typeof configured !== "number" || !Number.isFinite(configured)) {
-		return ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES
+	if (typeof configured === "number" && Number.isFinite(configured)) {
+		bytes = configured
+	} else if (contextWindow > 0) {
+		bytes = Math.round(contextWindow * ARTIFACT_SPILL_DEFAULTS.INLINE_BYTES_PER_CONTEXT_TOKEN)
 	}
 
 	return Math.min(
-		Math.max(configured, ARTIFACT_SPILL_DEFAULTS.MIN_INLINE_TOOL_RESULT_BYTES),
+		Math.max(bytes, ARTIFACT_SPILL_DEFAULTS.MIN_INLINE_TOOL_RESULT_BYTES),
 		ARTIFACT_SPILL_DEFAULTS.MAX_INLINE_TOOL_RESULT_BYTES,
 	)
 }

@@ -1,5 +1,4 @@
 import {
-	ARTIFACT_SPILL_DEFAULTS,
 	CODEBASE_INDEX_CONFIG_DEFAULTS,
 	DEFAULT_ENABLE_CHECKPOINTS,
 	DEFAULT_SOUND_ENABLED,
@@ -74,10 +73,17 @@ describe("resolveSettings", () => {
 	})
 
 	it("passes keys without a default through untouched", () => {
-		const resolved = resolveSettings({ customInstructions: "Be terse.", allowedMaxRequests: 3 })
+		const resolved = resolveSettings({
+			customInstructions: "Be terse.",
+			allowedMaxRequests: 3,
+			maxInlineToolResultBytes: 8192,
+		})
 		expect(resolved.customInstructions).toBe("Be terse.")
 		expect(resolved.allowedMaxRequests).toBe(3)
+		expect(resolved.maxInlineToolResultBytes).toBe(8192)
 		expect(resolveSettings({})).not.toHaveProperty("customInstructions")
+		// Unset means "follow the task's model", so the task must still see it unset.
+		expect(resolveSettings({})).not.toHaveProperty("maxInlineToolResultBytes")
 	})
 
 	it("hands out fresh containers, so a caller cannot change the table or another result", () => {
@@ -90,13 +96,7 @@ describe("resolveSettings", () => {
 		expect(SETTINGS_DEFAULTS.listApiConfigMeta).toEqual([])
 	})
 
-	it("applies the clamping resolvers of the spill and prune settings", () => {
-		expect(resolveSettings({}).maxInlineToolResultBytes).toBe(
-			ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES,
-		)
-		expect(resolveSettings({ maxInlineToolResultBytes: 1 }).maxInlineToolResultBytes).toBe(
-			ARTIFACT_SPILL_DEFAULTS.MIN_INLINE_TOOL_RESULT_BYTES,
-		)
+	it("applies the clamping resolvers of the prune settings", () => {
 		expect(resolveSettings({}).pruneBeforeCondense).toBe(true)
 		expect(resolveSettings({ pruneBeforeCondense: false }).pruneBeforeCondense).toBe(false)
 		expect(resolveSettings({}).pruneToolResultBudget).toBe(PRUNE_CONDENSE_DEFAULTS.DEFAULT_TOOL_RESULT_BUDGET)

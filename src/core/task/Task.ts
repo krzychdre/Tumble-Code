@@ -706,6 +706,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 */
 	private toolResultSpill?: ToolResultSpillContext
 
+	/** Bytes one tool result may keep inline, as `ensureToolResultSpill` last set it. */
+	get toolResultInlineBudget(): number {
+		return this.toolResultSpill?.maxInlineBytes ?? ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES
+	}
+
 	/** The task's artifact store; see `getArtifactStore`. */
 	private artifactStore?: ArtifactStore
 
@@ -752,7 +757,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 */
 	public async ensureToolResultSpill(maxInlineBytes: number): Promise<void> {
 		if (this.toolResultSpill) {
-			// The setting can change mid-task; the store never does.
+			// The budget can change mid-task (setting, model switch); the store never does.
 			this.toolResultSpill.maxInlineBytes = maxInlineBytes
 			return
 		}
@@ -801,12 +806,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		if (isCompactProfile(this.apiConfiguration)) {
 			const content =
 				typeof toolResult.content === "string"
-					? applyCompactToolResultCap(
-							toolResult.content,
-							options?.toolName,
-							this.toolResultSpill?.maxInlineBytes ??
-								ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES,
-						)
+					? applyCompactToolResultCap(toolResult.content, options?.toolName, this.toolResultInlineBudget)
 					: toolResult.content
 			this.insertToolResult(content === toolResult.content ? toolResult : { ...toolResult, content })
 			return true

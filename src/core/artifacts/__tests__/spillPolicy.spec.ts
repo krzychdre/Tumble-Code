@@ -219,21 +219,19 @@ describe("buildSpillPreview", () => {
 })
 
 describe("resolveMaxInlineToolResultBytes", () => {
-	it("defaults to 24 KB", async () => {
-		expect(resolveMaxInlineToolResultBytes(undefined)).toBe(24 * 1024)
-		expect(resolveMaxInlineToolResultBytes({})).toBe(ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES)
-	})
+	const { MIN_INLINE_TOOL_RESULT_BYTES: MIN, MAX_INLINE_TOOL_RESULT_BYTES: MAX } = ARTIFACT_SPILL_DEFAULTS
 
-	it("honors a configured value and clamps nonsense", async () => {
-		expect(resolveMaxInlineToolResultBytes({ maxInlineToolResultBytes: 8192 })).toBe(8192)
-		expect(resolveMaxInlineToolResultBytes({ maxInlineToolResultBytes: 1 })).toBe(
-			ARTIFACT_SPILL_DEFAULTS.MIN_INLINE_TOOL_RESULT_BYTES,
-		)
-		expect(resolveMaxInlineToolResultBytes({ maxInlineToolResultBytes: Number.MAX_SAFE_INTEGER })).toBe(
-			ARTIFACT_SPILL_DEFAULTS.MAX_INLINE_TOOL_RESULT_BYTES,
-		)
-		expect(resolveMaxInlineToolResultBytes({ maxInlineToolResultBytes: Number.NaN })).toBe(
-			ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES,
-		)
+	it.each([
+		["an unknown context window", undefined, 0, 24 * 1024],
+		["a 128K-token window", undefined, 128_000, 25_600],
+		["a 1M-token window", undefined, 1_000_000, 200_000],
+		["a tiny window, clamped up", undefined, 8_000, MIN],
+		["a huge window, clamped down", undefined, 10_000_000, MAX],
+		["an explicit setting over the window", 8192, 1_000_000, 8192],
+		["an explicit setting below the bounds", 1, 1_000_000, MIN],
+		["an explicit setting above the bounds", Number.MAX_SAFE_INTEGER, 0, MAX],
+		["a corrupted setting, as if unset", Number.NaN, 128_000, 25_600],
+	])("gives %s", (_label, configured, contextWindow, expected) => {
+		expect(resolveMaxInlineToolResultBytes(configured, contextWindow)).toBe(expected)
 	})
 })

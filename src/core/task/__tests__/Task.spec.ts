@@ -994,16 +994,17 @@ describe("pushToolResultToUserContent", () => {
 			expect(fs.existsSync(artifactsDirFor(task.taskId))).toBe(false)
 		})
 
-		it("on a compact profile cuts a text result in place and leaves block content alone", async () => {
+		it("on a compact profile cuts a text result in place to the task's budget and leaves block content alone", async () => {
 			const task = newTask(provider, { apiConfiguration: { ...apiConfig, compactProfile: true } })
 			const blocks = [{ type: "text" as const, text: hugeResult }]
+			await task.ensureToolResultSpill(8192)
 
 			task.pushToolResultToUserContent(result("text-id", hugeResult), { toolName: "some_mcp_tool" })
 			task.pushToolResultToUserContent(result("blocks-id", blocks), { toolName: "some_mcp_tool" })
 			await task.settlePendingToolResultSpills()
 
 			const [text, kept] = task.userMessageContent as Anthropic.ToolResultBlockParam[]
-			expect((text.content as string).length).toBeLessThan(hugeResult.length)
+			expect((text.content as string).length).toBeLessThanOrEqual(8192)
 			expect(text.content).toContain(hugeResult.slice(0, 80))
 			expect(kept.content).toBe(blocks)
 			expect(fs.existsSync(artifactsDirFor(task.taskId))).toBe(false)

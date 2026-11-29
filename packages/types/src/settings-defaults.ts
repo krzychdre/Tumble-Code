@@ -1,4 +1,3 @@
-import { resolveMaxInlineToolResultBytes } from "./artifact-spill.js"
 import type { CodebaseIndexConfig } from "./codebase-index.js"
 import {
 	type GlobalSettings,
@@ -66,7 +65,6 @@ const settingsDefaults = {
 	webSearchBackend: "searxng",
 	searxngBaseUrl: "",
 	webSearchMaxResults: WEB_TOOLS_DEFAULTS.DEFAULT_SEARCH_RESULTS,
-	webFetchMaxBytes: WEB_TOOLS_DEFAULTS.DEFAULT_FETCH_BYTES,
 	webFetchBackend: "direct",
 	crawl4aiBaseUrl: "",
 	crawl4aiApiToken: "",
@@ -133,9 +131,11 @@ const settingsDefaults = {
  * Not in the table, because their default is only known at runtime in the
  * extension host: `mode` (the first built-in mode), `language` (the VS Code
  * display language), `experiments` and `codebaseIndexModels` (built from
- * extension-side registries). Settings resolved by a clamping function are
- * handled in `resolveSettings` below (`maxInlineToolResultBytes`,
- * `pruneBeforeCondense`, `pruneToolResultBudget`, `codebaseIndexConfig`).
+ * extension-side registries), and `maxInlineToolResultBytes` (follows the
+ * task's model, see `resolveMaxInlineToolResultBytes`; it stays unset here so
+ * the task can tell an explicit value from none). Settings resolved by a
+ * clamping function are handled in `resolveSettings` below
+ * (`pruneBeforeCondense`, `pruneToolResultBudget`, `codebaseIndexConfig`).
  */
 export const SETTINGS_DEFAULTS: Readonly<typeof settingsDefaults> = deepFreeze(settingsDefaults)
 
@@ -187,7 +187,6 @@ export const resolveCodebaseIndexConfig = (config: CodebaseIndexConfig | undefin
 })
 
 type ResolvedDerivedSettings = {
-	maxInlineToolResultBytes: number
 	pruneBeforeCondense: boolean
 	pruneToolResultBudget: number
 	codebaseIndexConfig: ResolvedCodebaseIndexConfig
@@ -220,7 +219,6 @@ export function resolveSettings<T extends Partial<GlobalSettings>>(values: T): R
 		resolved[key] = source[key] ?? cloneDefault(SETTINGS_DEFAULTS[key])
 	}
 
-	resolved.maxInlineToolResultBytes = resolveMaxInlineToolResultBytes(values)
 	resolved.pruneBeforeCondense = isPruneBeforeCondenseEnabled(values)
 	resolved.pruneToolResultBudget = resolvePruneToolResultBudget(values)
 	resolved.codebaseIndexConfig = resolveCodebaseIndexConfig(values.codebaseIndexConfig)

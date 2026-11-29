@@ -110,7 +110,6 @@ export type ExtensionState = Pick<
 	| "webSearchBackend"
 	| "searxngBaseUrl"
 	| "webSearchMaxResults"
-	| "webFetchMaxBytes"
 	| "webFetchBackend"
 	| "crawl4aiBaseUrl"
 	| "crawl4aiApiToken"

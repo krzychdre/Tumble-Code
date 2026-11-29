@@ -116,7 +116,6 @@ export const SETTINGS_SCHEMA = {
 	// "" rather than undefined, so clearing the field clears it on the host.
 	searxngBaseUrl: { apply: "onSave", default: SETTINGS_DEFAULTS.searxngBaseUrl },
 	webSearchMaxResults: { apply: "onSave", default: SETTINGS_DEFAULTS.webSearchMaxResults },
-	webFetchMaxBytes: { apply: "onSave", default: SETTINGS_DEFAULTS.webFetchMaxBytes },
 	webFetchBackend: { apply: "onSave", default: SETTINGS_DEFAULTS.webFetchBackend },
 	crawl4aiBaseUrl: { apply: "onSave", default: SETTINGS_DEFAULTS.crawl4aiBaseUrl },
 	crawl4aiApiToken: { apply: "onSave", default: SETTINGS_DEFAULTS.crawl4aiApiToken },

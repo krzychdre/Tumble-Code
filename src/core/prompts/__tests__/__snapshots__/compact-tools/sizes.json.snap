@@ -10,8 +10,8 @@
   },
   "code": {
     "todayTools": 20,
-    "todayNativeChars": 37529,
-    "todaySentChars": 37605,
+    "todayNativeChars": 37498,
+    "todaySentChars": 37574,
     "compactTools": 9,
     "compactNativeChars": 4321,
     "compactSentChars": 4456,
@@ -28,8 +28,8 @@
   },
   "debug": {
     "todayTools": 20,
-    "todayNativeChars": 37529,
-    "todaySentChars": 37605,
+    "todayNativeChars": 37498,
+    "todaySentChars": 37574,
     "compactTools": 9,
     "compactNativeChars": 4321,
     "compactSentChars": 4456,
@@ -46,8 +46,8 @@
   },
   "vision": {
     "todayTools": 16,
-    "todayNativeChars": 32555,
-    "todaySentChars": 32599,
+    "todayNativeChars": 32524,
+    "todaySentChars": 32568,
     "compactTools": 7,
     "compactNativeChars": 3142,
     "compactSentChars": 3247,

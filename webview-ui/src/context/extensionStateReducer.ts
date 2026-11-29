@@ -105,7 +105,6 @@ const createInitialExtensionState = (): StoredExtensionState => ({
 	webSearchBackend: "searxng",
 	searxngBaseUrl: "",
 	webSearchMaxResults: WEB_TOOLS_DEFAULTS.DEFAULT_SEARCH_RESULTS,
-	webFetchMaxBytes: WEB_TOOLS_DEFAULTS.DEFAULT_FETCH_BYTES,
 	webFetchBackend: SETTINGS_DEFAULTS.webFetchBackend,
 	crawl4aiBaseUrl: SETTINGS_DEFAULTS.crawl4aiBaseUrl,
 	crawl4aiApiToken: SETTINGS_DEFAULTS.crawl4aiApiToken,
