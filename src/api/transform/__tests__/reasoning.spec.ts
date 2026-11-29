@@ -153,12 +153,6 @@ describe("getGeminiReasoning", () => {
 	const gemini3: ModelInfo = { ...base, supportsReasoningEffort: ["low", "high"], reasoningEffort: "high" }
 
 	it.each([
-		[
-			"a thinking budget for a budget model, even with an effort",
-			requiredBudget,
-			{ reasoningEffort: "low" },
-			{ thinkingBudget: 2000, includeThoughts: true },
-		],
 		// Explicitly chosen efforts count even with the legacy boolean toggle off.
 		[
 			"the chosen level",

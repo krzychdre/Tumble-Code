@@ -8,7 +8,7 @@
 `src/api/providers/fetchers/litellm.ts`, `src/api/providers/lite-llm.ts`, `src/api/providers/moonshot.ts`,
 `src/api/providers/base-openai-compatible-provider.ts` (return type of `getSamplingParams` only),
 `src/api/providers/zai.ts`, `packages/types/src/providers/zai.ts`, `src/api/providers/xai.ts`,
-`src/api/transform/model-params.ts` (`defaultTemperature` may be undefined), `packages/types/src/providers/gemini.ts`,
+`src/api/transform/model-params.ts` (`defaultTemperature` may be undefined), `src/api/transform/reasoning.ts` and `src/api/providers/gemini.ts` (Gemini budget path removed), `packages/types/src/providers/gemini.ts`,
 `packages/types/src/model.ts` (`isReasoningEffortExtended`, the level guard both fetchers use), their specs and
 fixtures.
 
@@ -169,6 +169,10 @@ Change:
   (`temperature`, `top_p`, `top_k`)". Gemini 3.1 Flash-Lite, 3.1 Pro preview and 3 Flash preview predate the change
   and keep their temperature.
 - The Vertex catalog spreads these entries, so Vertex Gemini follows (its own `gemini-3.5-flash` record is unchanged).
+- With the two aliases moved, no Gemini or Vertex Gemini entry uses a token budget (`VertexHandler` serves only the
+  Gemini family), so the legacy `thinkingBudget` branch of `getGeminiReasoning` and the budget-only use of
+  `modelMaxTokens` in `GeminiHandler.generationConfig` are removed. The `gemini-2.5-pro` budget rule in
+  `getModelParams` stays: OpenRouter still sends a budget for that id.
 
 Tests: `gemini.spec.ts`: an unset level sends Google's default for each changed model and the two aliases send a
 `thinkingLevel` (no budget). The Vertex request snapshots of `gemini-wire-characterization.spec.ts` (3.1 Pro preview)

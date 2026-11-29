@@ -187,8 +187,7 @@ describe("createMessage", () => {
 })
 
 describe("completePrompt", () => {
-	// The same thinking and output settings as createMessage: a budget model takes modelMaxTokens,
-	// an effort model keeps its own output limit.
+	// The same thinking and output settings as createMessage: the model keeps its own output limit.
 	it.each([
 		[
 			"an effort model with a thinking level",
@@ -196,9 +195,9 @@ describe("completePrompt", () => {
 			{ thinkingConfig: { thinkingLevel: "high", includeThoughts: true }, maxOutputTokens: 65_536 },
 		],
 		[
-			"a budget model with thinking off",
-			{ apiModelId: "gemini-flash-lite-latest", enableReasoningEffort: false, modelMaxTokens: 10_000 },
-			{ thinkingConfig: undefined, maxOutputTokens: 10_000 },
+			"a model with thinking off",
+			{ apiModelId: "gemini-flash-lite-latest", reasoningEffort: "disable" as const, modelMaxTokens: 10_000 },
+			{ thinkingConfig: undefined, maxOutputTokens: 65_536 },
 		],
 	])("sends the profile's settings for %s and returns the text with usage", async (_label, options, sent) => {
 		const { handler, models } = handlerFor({ ...options, modelTemperature: 0.4 })
