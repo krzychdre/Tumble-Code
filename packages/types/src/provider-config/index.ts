@@ -82,7 +82,7 @@ export const providerCredentialFields = {
 	xai: ["xaiApiKey"],
 	litellm: ["litellmApiKey"],
 	zai: ["zaiApiKey"],
-	"qwen-code": [],
+	"qwen-code": ["qwenCodeApiKey"],
 } as const satisfies { [K in KnownProviderId]: readonly string[] }
 
 /** A settings key that holds a provider credential. */

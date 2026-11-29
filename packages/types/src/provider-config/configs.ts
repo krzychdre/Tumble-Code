@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { serviceTierSchema } from "../model.js"
+import { QWEN_CODE_CHINA_BASE_URL, QWEN_CODE_INTERNATIONAL_BASE_URL } from "../providers/qwen-code.js"
 import { apiModelConfigSchema, openAiCompatibleConfigSchema } from "./shared.js"
 
 export const anthropicConfigSchema = apiModelConfigSchema.extend({
@@ -111,4 +112,6 @@ export const zaiApiLineSchema = z.enum(["international_coding", "china_coding", 
 export type ZaiApiLine = z.infer<typeof zaiApiLineSchema>
 
 export const zaiConfigSchema = apiModelConfigSchema.extend({ zaiApiLine: zaiApiLineSchema.optional() })
-export const qwenCodeConfigSchema = apiModelConfigSchema.extend({ qwenCodeOauthPath: z.string().optional() })
+export const qwenCodeConfigSchema = apiModelConfigSchema.extend({
+	qwenCodeBaseUrl: z.enum([QWEN_CODE_INTERNATIONAL_BASE_URL, QWEN_CODE_CHINA_BASE_URL]).optional(),
+})

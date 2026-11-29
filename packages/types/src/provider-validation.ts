@@ -4,8 +4,8 @@ import type { ProviderName, ProviderSettings } from "./provider-settings.js"
 
 /**
  * The settings field that holds a provider's API key, or null when the
- * provider has no single API key: it signs in with OAuth (openai-codex,
- * qwen-code), runs locally without one (lmstudio), borrows the
+ * provider has no single API key: it signs in with OAuth (openai-codex),
+ * runs locally without one (lmstudio), borrows the
  * editor's models (vscode-lm), is the test provider (fake-ai), or resolves a
  * credential set from its cloud SDK (bedrock: AWS access keys, profile or API
  * key; vertex: a service-account file or JSON).
@@ -35,7 +35,7 @@ export const providerApiKeyFields = {
 	minimax: "minimaxApiKey",
 	"openai-codex": null,
 	"openai-native": "openAiNativeApiKey",
-	"qwen-code": null,
+	"qwen-code": "qwenCodeApiKey",
 	vertex: null,
 	xai: "xaiApiKey",
 	zai: "zaiApiKey",
@@ -48,7 +48,6 @@ export type ProviderValidationMessage =
 	| "settings:validation.openAi"
 	| "settings:validation.modelId"
 	| "settings:validation.modelSelector"
-	| "settings:validation.qwenCodeOauthPath"
 
 /**
  * What a provider profile must fill in before it can be used: nothing, or a
@@ -101,11 +100,7 @@ export const providerValidationRegistry = {
 	minimax: apiKeyValidation("minimax"),
 	"openai-codex": noValidation,
 	"openai-native": apiKeyValidation("openai-native"),
-	"qwen-code": {
-		kind: "required-fields",
-		fields: ["qwenCodeOauthPath"],
-		message: "settings:validation.qwenCodeOauthPath",
-	},
+	"qwen-code": apiKeyValidation("qwen-code"),
 	vertex: {
 		kind: "required-fields",
 		fields: ["vertexProjectId", "vertexRegion"],

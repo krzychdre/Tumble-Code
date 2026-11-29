@@ -83,6 +83,7 @@ describe("PROVIDER_DESCRIPTORS", () => {
 			"moonshot",
 			"ollama",
 			"openai-native",
+			"qwen-code",
 			"xai",
 			"zai",
 		])

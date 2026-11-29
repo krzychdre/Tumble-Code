@@ -72,10 +72,10 @@ describe("checkExistKey", () => {
 		expect(checkExistKey(config)).toBe(true)
 	})
 
-	it("should return true for qwen-code provider without API key", () => {
+	it("should return false for qwen-code provider without API key", () => {
 		const config: ProviderSettings = {
 			apiProvider: "qwen-code",
 		}
-		expect(checkExistKey(config)).toBe(true)
+		expect(checkExistKey(config)).toBe(false)
 	})
 })

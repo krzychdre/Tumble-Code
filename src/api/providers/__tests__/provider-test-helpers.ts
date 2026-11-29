@@ -32,7 +32,7 @@ export const OPENAI_TEST_USAGE = { prompt_tokens: 10, completion_tokens: 5, tota
 /** The canonical usage pair the Anthropic-protocol mocks answer with. */
 export const ANTHROPIC_TEST_USAGE = { input_tokens: 10, output_tokens: 5 } as const
 
-// --- OpenAI protocol (openai, lm-studio, lite-llm, qwen-code, ...) ---
+// --- OpenAI protocol (openai, lm-studio, lite-llm, ...) ---
 
 /** Canonical non-streaming completion: "Test response", usage 10/5/15. */
 export const openAiCompletionResponse = () => ({
@@ -68,15 +68,11 @@ export const openAiClient = (create: unknown) => ({
 	},
 })
 
-/**
- * Body of `vi.mock("openai", () => ...)`: __esModule + default constructor.
- * `extraClientFields` covers specs whose handler reads fields off the client
- * itself (qwen-code: apiKey/baseURL).
- */
-export const openAiModuleMock = (create: unknown, extraClientFields: Record<string, unknown> = {}) => ({
+/** Body of `vi.mock("openai", () => ...)`: __esModule + default constructor. */
+export const openAiModuleMock = (create: unknown) => ({
 	__esModule: true,
 	default: vi.fn().mockImplementation(function () {
-		return { ...extraClientFields, ...openAiClient(create) }
+		return openAiClient(create)
 	}),
 })
 

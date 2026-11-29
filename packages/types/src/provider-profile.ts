@@ -64,6 +64,7 @@ export const REMOVED_PROVIDER_SETTINGS_KEYS = [
 	"anthropicBeta1MContext",
 	"vertex1MContext",
 	"awsBedrock1MContext",
+	"qwenCodeOauthPath",
 ] as const
 
 /**
@@ -78,6 +79,8 @@ export const REMOVED_PROVIDER_SETTINGS_KEYS = [
  *   nothing replaces them.
  * - `anthropicBeta1MContext`, `vertex1MContext` and `awsBedrock1MContext` sent the 1M context beta; no
  *   model in the Anthropic, Vertex or Bedrock table still takes it, so nothing replaces them.
+ * - `qwenCodeOauthPath` pointed Qwen Code at the Qwen OAuth credentials file; the provider takes a
+ *   Coding Plan API key (`qwenCodeApiKey`) instead, which the user pastes.
  */
 export const migrateRemovedProviderSettings = <T extends Record<string, unknown>>(settings: T): T => {
 	if (!REMOVED_PROVIDER_SETTINGS_KEYS.some((key) => Object.prototype.hasOwnProperty.call(settings, key))) {

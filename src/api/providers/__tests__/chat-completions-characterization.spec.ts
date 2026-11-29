@@ -1,7 +1,7 @@
 // cd src && ./node_modules/.bin/vitest run api/providers/__tests__/chat-completions-characterization.spec.ts
 //
 // API-7 characterization: golden OpenAI Chat Completions stream sequences
-// (the chunks an SSE stream decodes into) replayed through each of the eight
+// (the chunks an SSE stream decodes into) replayed through each of the seven
 // hand-written stream loops, pinning the exact chunk list each loop yields,
 // the error it throws and, for OpenRouter, the reasoning details it keeps.
 //
@@ -10,10 +10,10 @@
 // change to a snapshot entry is a deliberate behavior change and is listed in
 // the pull request that makes it.
 //
-// The eight loops:
+// The seven loops:
 // - OpenAI compatible, main path and o-series path (openai.ts)
-// - BaseOpenAiCompatibleProvider (Z.ai, Moonshot)
-// - DeepSeek, LM Studio, Qwen Code, OpenRouter, LiteLLM
+// - BaseOpenAiCompatibleProvider (Z.ai, Moonshot, Qwen Code)
+// - DeepSeek, LM Studio, OpenRouter, LiteLLM
 
 vi.mock("@tumble-code/telemetry", () => ({
 	TelemetryService: { instance: { captureException: vi.fn() } },
@@ -35,7 +35,6 @@ import { LiteLLMHandler } from "../lite-llm"
 import { LmStudioHandler } from "../lm-studio"
 import { OpenAiHandler } from "../openai"
 import { OpenRouterHandler } from "../openrouter"
-import { QwenCodeHandler } from "../qwen-code"
 import { ZAiHandler } from "../zai"
 import { logger } from "../../../utils/logging"
 
@@ -251,20 +250,6 @@ const LOOPS: LoopCase[] = [
 				lmStudioBaseUrl: "http://localhost:1234",
 			})
 			countByLength(handler)
-			Reflect.set(handler, "client", chatClient(chunks))
-			return handler
-		},
-	},
-	{
-		name: "Qwen Code",
-		build: (chunks) => {
-			const handler = new QwenCodeHandler({ apiModelId: "qwen3-coder-plus" })
-			Reflect.set(handler, "credentials", {
-				access_token: "t",
-				refresh_token: "r",
-				token_type: "Bearer",
-				expiry_date: Date.now() + 3_600_000,
-			})
 			Reflect.set(handler, "client", chatClient(chunks))
 			return handler
 		},

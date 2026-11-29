@@ -81,7 +81,7 @@ export const providerRegistry = [
 	{ id: "minimax", lifecycle: "active", label: "MiniMax", displayOrder: 9 },
 	{ id: "openai-codex", lifecycle: "active", label: "OpenAI - ChatGPT Plus/Pro", displayOrder: 13 },
 	{ id: "openai-native", lifecycle: "active", label: "OpenAI", displayOrder: 14 },
-	{ id: "qwen-code", lifecycle: "active", label: "Qwen Code", displayOrder: 18 },
+	{ id: "qwen-code", lifecycle: "active", label: "Qwen Code (Coding Plan)", displayOrder: 18 },
 	{ id: "vertex", lifecycle: "active", label: "GCP Vertex AI", displayOrder: 5 },
 	{ id: "xai", lifecycle: "active", label: "xAI (Grok)", displayOrder: 24 },
 	{ id: "zai", lifecycle: "active", label: "Z.ai", displayOrder: 25 },

@@ -283,13 +283,7 @@ const cases: HandlerCase[] = [
 	{
 		name: "Qwen Code",
 		build: (sdk) => {
-			const handler = new QwenCodeHandler({ apiModelId: "qwen3-coder-plus" })
-			Reflect.set(handler, "credentials", {
-				access_token: "t",
-				refresh_token: "r",
-				token_type: "Bearer",
-				expiry_date: Date.now() + 3_600_000,
-			})
+			const handler = new QwenCodeHandler({ apiModelId: "qwen3.5-plus", qwenCodeApiKey: "k" })
 			Reflect.set(handler, "client", chatClient(sdk))
 			return handler
 		},

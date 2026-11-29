@@ -5,6 +5,7 @@ import { getProviderModelDefinition } from "./provider-models.js"
 import type { ActiveProviderDefinition } from "./provider-registry.js"
 import type { ModelIdKey, ProviderSettings } from "./provider-settings.js"
 import { providerApiKeyFields } from "./provider-validation.js"
+import { QWEN_CODE_CHINA_BASE_URL, QWEN_CODE_INTERNATIONAL_BASE_URL } from "./providers/qwen-code.js"
 import { isZaiChinaLine, zaiApiLineConfigs } from "./providers/zai.js"
 
 /**
@@ -593,8 +594,32 @@ export const PROVIDER_DESCRIPTORS = {
 		service: { name: "OpenAI", url: "https://platform.openai.com" },
 	},
 	"qwen-code": {
-		form: custom,
-		service: { name: "Qwen Code", url: "https://dashscope.console.aliyun.com" },
+		form: {
+			kind: "fields",
+			fields: [
+				{
+					kind: "select",
+					key: "qwenCodeBaseUrl",
+					labelKey: "settings:providers.qwenCodeBaseUrl",
+					options: [
+						{ value: QWEN_CODE_INTERNATIONAL_BASE_URL, label: "coding-intl.dashscope.aliyuncs.com" },
+						{ value: QWEN_CODE_CHINA_BASE_URL, label: "coding.dashscope.aliyuncs.com" },
+					],
+				},
+				apiKey("settings:providers.qwenCodeApiKey", "settings:providers.getQwenCodeApiKey", {
+					field: "qwenCodeBaseUrl",
+					byValue: {
+						[QWEN_CODE_CHINA_BASE_URL]:
+							"https://bailian.console.aliyun.com/cn-beijing/subscription/coding-plan",
+					},
+					otherwise: "https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/coding-plan",
+				}),
+			],
+		},
+		service: {
+			name: "Alibaba Cloud Model Studio Coding Plan",
+			url: "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+		},
 	},
 	vertex: {
 		form: custom,

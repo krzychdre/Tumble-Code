@@ -127,13 +127,12 @@ describe("provider-aware API-key gate", () => {
 		expect(providerRequiresApiKey("ollama")).toBe(false)
 		expect(providerRequiresApiKey("lmstudio")).toBe(false)
 		expect(providerRequiresApiKey("bedrock")).toBe(false)
-		expect(providerRequiresApiKey("qwen-code")).toBe(false)
 		expect(providerRequiresApiKey("vertex")).toBe(false)
 		expect(providerRequiresApiKey("openai-codex")).toBe(false)
 	})
 
 	it("every keyless provider is listed in keylessProviders", () => {
-		for (const provider of ["ollama", "lmstudio", "bedrock", "qwen-code", "vertex", "openai-codex"]) {
+		for (const provider of ["ollama", "lmstudio", "bedrock", "vertex", "openai-codex"]) {
 			expect(keylessProviders).toContain(provider)
 		}
 	})

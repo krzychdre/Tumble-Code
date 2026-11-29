@@ -32,7 +32,10 @@ describe("providerModelConfig", () => {
 			"openai-codex": { serviceName: "openai-codex", serviceUrl: "" },
 			"openai-native": { serviceName: "OpenAI", serviceUrl: "https://platform.openai.com" },
 			openrouter: { serviceName: "openrouter", serviceUrl: "" },
-			"qwen-code": { serviceName: "Qwen Code", serviceUrl: "https://dashscope.console.aliyun.com" },
+			"qwen-code": {
+				serviceName: "Alibaba Cloud Model Studio Coding Plan",
+				serviceUrl: "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+			},
 			vertex: { serviceName: "GCP Vertex AI", serviceUrl: "https://console.cloud.google.com/vertex-ai" },
 			"vscode-lm": {
 				serviceName: "VS Code LM",
