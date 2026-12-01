@@ -24,7 +24,6 @@
 		"execa": "catalog:",
 		"ignore": "catalog:",
 		"json-stream-stringify": "^3.1.7",
-		"jsonc-parser": "^3.3.1",
 		"proper-lockfile": "catalog:",
 		"zod": "catalog:"
 	},
