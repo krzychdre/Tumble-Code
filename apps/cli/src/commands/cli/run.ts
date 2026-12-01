@@ -356,7 +356,7 @@ async function resolveRunOptions(
 	// the current working directory. The workspace is intentionally NEVER read
 	// from persisted settings: `tumble` must follow the directory it is run
 	// in, so a persisted workspace could never override pwd (decision A1 of
-	// ai_plans/2026-08-04_cli-bare-run-settings-sync.md).
+	// ai_plans/archive/2026-08/2026-08-04_cli-bare-run-settings-sync.md).
 	const effectiveWorkspacePath = flagOptions.workspace ? path.resolve(flagOptions.workspace) : process.cwd()
 	const legacyRequireApprovalFromSettings =
 		settings.requireApproval ??

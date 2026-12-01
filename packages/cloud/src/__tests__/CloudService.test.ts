@@ -239,6 +239,40 @@ describe("CloudService", () => {
 				"CloudService instance already created",
 			)
 		})
+
+		it("returns one instance to two concurrent calls", async () => {
+			let finishAuthInit: () => void = () => {}
+			mockAuthService.initialize.mockReturnValue(
+				new Promise<void>((resolve) => {
+					finishAuthInit = resolve
+				}),
+			)
+
+			const first = CloudService.createInstance(mockContext, () => [])
+			const second = CloudService.createInstance(mockContext, () => [])
+			finishAuthInit()
+
+			const [firstInstance, secondInstance] = await Promise.all([first, second])
+
+			expect(firstInstance).toBe(secondInstance)
+			expect(WebAuthService).toHaveBeenCalledTimes(1)
+			expect(mockAuthService.initialize).toHaveBeenCalledTimes(1)
+		})
+
+		it("lets a later call retry after a failed initialization", async () => {
+			mockAuthService.initialize.mockRejectedValueOnce(new Error("keyring unavailable"))
+
+			await expect(CloudService.createInstance(mockContext, () => [])).rejects.toThrow(
+				"Failed to initialize CloudService",
+			)
+			expect(CloudService.hasInstance()).toBe(false)
+
+			const instance = await CloudService.createInstance(mockContext, () => [])
+
+			expect(instance).toBeInstanceOf(CloudService)
+			expect(CloudService.hasInstance()).toBe(true)
+			expect(WebAuthService).toHaveBeenCalledTimes(2)
+		})
 	})
 
 	describe("authentication methods", () => {

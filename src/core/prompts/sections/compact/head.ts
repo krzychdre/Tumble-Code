@@ -1,6 +1,6 @@
 /**
  * The constant part of the compact system prompt (compact profile, workstream A,
- * ai_plans/2026-10-10_20-07_compact-a-prompt.md).
+ * ai_plans/archive/2026-10/2026-10-10_20-07_compact-a-prompt.md).
  *
  * Audience: a 4B model quantized to 4 bits, served by llama.cpp with a
  * 40,960-token window. It reads and answers well but gets lost in long

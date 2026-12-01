@@ -254,7 +254,8 @@ export class TaskAskSay {
 				// Without dedup, the second call falls through to the "new and complete
 				// message" branch and creates a duplicate UI card whose ts diverges from
 				// task.lastMessageTs — breaking executionId-based status routing for tools
-				// like execute_command (see ai_plans/2026-05-15_21-16).
+				// like execute_command (see
+				// ai_plans/archive/2026-05/2026-05-15_21-16_fix-duplicate-execute-command-cards.md).
 				//
 				// For ask:"tool" the placeholder emitted by a tool's handlePartial and the
 				// complete payload emitted by its requestApproval differ in text (read_file

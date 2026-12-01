@@ -9,6 +9,10 @@ const errorOf = (text: string) => {
 }
 
 describe("parseJsonFile", () => {
+	it("parses a file that starts with a UTF-8 byte-order mark", () => {
+		expect(parseJsonFile('\uFEFF{"a": 1}', "/x/settings.json")).toEqual({ a: 1 })
+	})
+
 	it("returns the parsed value", () => {
 		expect(parseJsonFile('{"a": [1, -2.5e3, true, null, "x\\n\\u0041"]}', "/x/settings.json")).toEqual({
 			a: [1, -2500, true, null, "x\nA"],

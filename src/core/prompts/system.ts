@@ -347,7 +347,7 @@ function buildCustomInstructionsSection(
 /**
  * Assemble the prompt for a compact profile (`isCompactProfile(settings)`):
  * a small model with a small window, see
- * ai_plans/2026-10-10_19-36_compact-small-model-profile.md.
+ * ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md.
  *
  * The user's own content is unchanged: the MODE section with the mode's role,
  * and USER'S CUSTOM INSTRUCTIONS (language, global and mode instructions, rule

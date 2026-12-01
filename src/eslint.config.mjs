@@ -6,7 +6,7 @@ export default [
 	{
 		rules: {
 			// TODO: Re-enable these once the existing violations are fixed. See
-			// ai_plans/2026-09-26_re-enable-eslint-rules.md for the measured
+			// ai_plans/archive/2026-09/2026-09-26_re-enable-eslint-rules.md for the measured
 			// violation counts and scope decision.
 			"@typescript-eslint/no-unused-vars": "off",
 			"@typescript-eslint/no-explicit-any": "off",

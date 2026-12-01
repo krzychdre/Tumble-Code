@@ -6,7 +6,7 @@
  * through the `theme` object via `import * as theme from "../theme.js"`
  * and `theme.brand`, `theme.text`, etc.
  *
- * See ai_plans/2026-08-05_cli-claude-code-style-ui-redesign.md (§4).
+ * See ai_plans/archive/2026-08/2026-08-05_cli-claude-code-style-ui-redesign.md (§4).
  */
 
 export const theme = {

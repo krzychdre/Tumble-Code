@@ -9,7 +9,7 @@
  * helpers in `@tumble-code/core` (D1).
  *
  * Extracted from: TaskApiLoop.ts (Phase 2A refactoring; error
- * dispatch moved in S3, see ai_plans/2026-09-28_s3-taskapiloop-error-dispatch.md)
+ * dispatch moved in S3, see ai_plans/archive/2026-09/2026-09-28_s3-taskapiloop-error-dispatch.md)
  */
 
 import delay from "delay"

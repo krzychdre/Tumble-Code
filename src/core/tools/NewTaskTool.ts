@@ -19,7 +19,7 @@ import type { ToolUse } from "../../shared/tools"
  * is 2-3 levels deep; 5 leaves headroom for an orchestrator inside an
  * orchestrator while still stopping a runaway chain, where every level costs a
  * full system prompt and context (38k-100k input tokens each in the incident of
- * ai_plans/2026-10-07_new-task-delegation-guard.md).
+ * ai_plans/archive/2026-10/2026-10-07_new-task-delegation-guard.md).
  */
 const MAX_DELEGATION_DEPTH = 5
 

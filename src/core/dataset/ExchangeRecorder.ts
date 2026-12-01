@@ -22,7 +22,7 @@ import { apiErrorBody } from "../diagnostics/errorReportFormat"
 /*
  * LLM exchange recording: every request the task loop sends to the model and its answer,
  * uploaded to the user's own cloud so a training dataset can be exported from real runs
- * and every request reconstructed exactly (ai_plans/2026-10-02_llm-exchange-dataset.md).
+ * and every request reconstructed exactly (ai_plans/archive/2026-10/2026-10-02_llm-exchange-dataset.md).
  *
  * Privacy rule: nothing is built unless the user is signed in to the cloud (the error
  * report gate) and has not switched recording off there. While the switch is still

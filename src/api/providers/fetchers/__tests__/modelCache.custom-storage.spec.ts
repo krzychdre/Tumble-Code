@@ -1,6 +1,6 @@
 // cd src && ./node_modules/.bin/vitest run api/providers/fetchers/__tests__/modelCache.custom-storage.spec.ts
 //
-// ai_plans/2026-09-28_model-cache-custom-storage-path.md: the model list is
+// ai_plans/archive/2026-09/2026-09-28_model-cache-custom-storage-path.md: the model list is
 // written through `getCacheDirectoryPath`, which honours the
 // `customStoragePath` setting, but the synchronous cold read in
 // `getModelsFromCache` (the first lookup of a provider after startup) looked

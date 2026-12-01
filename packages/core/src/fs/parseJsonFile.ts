@@ -4,13 +4,16 @@
  * text: JSON.parse's own message quotes it, and these files hold API keys.
  */
 export function parseJsonFile(text: string, filePath: string): unknown {
+	// A UTF-8 byte-order mark is not part of the JSON grammar.
+	const json = text.replace(/^\uFEFF/, "")
+
 	try {
-		return JSON.parse(text)
+		return JSON.parse(json)
 	} catch {
-		const offset = firstErrorOffset(text)
-		const line = text.slice(0, offset).split("\n").length
-		const column = offset - text.lastIndexOf("\n", offset - 1)
-		const what = offset < text.length ? "unexpected character" : "unexpected end"
+		const offset = firstErrorOffset(json)
+		const line = json.slice(0, offset).split("\n").length
+		const column = offset - json.lastIndexOf("\n", offset - 1)
+		const what = offset < json.length ? "unexpected character" : "unexpected end"
 		throw new Error(`${filePath} is not valid JSON: ${what} at line ${line} column ${column}`)
 	}
 }

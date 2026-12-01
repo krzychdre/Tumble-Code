@@ -157,7 +157,7 @@ describe("ArtifactStore", () => {
 	})
 
 	/**
-	 * P10 (ai_plans/2026-09-28_p10-async-file-io.md): the write runs off the
+	 * P10 (ai_plans/archive/2026-09/2026-09-28_p10-async-file-io.md): the write runs off the
 	 * extension host's event loop and is atomic, so a crash or an I/O error in
 	 * the middle of it can never leave a half-written file under an artifact id
 	 * (the model would read a truncated artifact and treat it as complete).

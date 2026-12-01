@@ -9,7 +9,7 @@ export type DeepSeekModelId = keyof typeof deepSeekModels
 export const deepSeekDefaultModelId: DeepSeekModelId = "deepseek-flash"
 
 // Catalog as documented on 2026-09-25 (see
-// ai_plans/2026-09-25_deepseek-catalog-refresh.md for the sources):
+// ai_plans/archive/2026-09/2026-09-25_deepseek-catalog-refresh.md for the sources):
 // https://api-docs.deepseek.com/quick_start/pricing and
 // https://api-docs.deepseek.com/api/list-models (context_window 1048576,
 // max_output_tokens 393216, input modalities).

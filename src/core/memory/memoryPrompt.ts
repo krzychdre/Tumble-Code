@@ -221,7 +221,7 @@ export function formatMemoryIndex(cwd: string, raw: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Compact profile variants (ai_plans/2026-10-10_19-36_compact-small-model-profile.md,
+// Compact profile variants (ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md,
 // "Memory (owner's choice: variant a)").
 //
 // The full prompt above is about 9.7k characters plus an index of up to 25,000

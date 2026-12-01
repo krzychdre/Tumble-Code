@@ -2,7 +2,7 @@ import type OpenAI from "openai"
 
 /**
  * Tool definitions for a profile with `compactProfile` on (see
- * ai_plans/2026-10-10_19-36_compact-small-model-profile.md, "Compact toolset").
+ * ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md, "Compact toolset").
  *
  * The profile is for small local models with a window of about 40k tokens. The
  * full definitions (`../*.ts`) cost about 30k characters in code mode, carry

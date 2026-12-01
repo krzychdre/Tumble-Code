@@ -1,5 +1,5 @@
 // The Vertex model family decides the handler (Claude on the Anthropic Vertex handler, the rest on the
-// Gemini-based one), the model info and the unknown-id stand-in. See ai_plans/2026-10-17_12-48_vertex-model-family.md.
+// Gemini-based one), the model info and the unknown-id stand-in. See ai_plans/archive/2026-10/2026-10-17_12-48_vertex-model-family.md.
 
 import type { ModelInfo } from "../model.js"
 import {
@@ -42,7 +42,7 @@ describe("vertexModelFamily", () => {
 })
 
 // Shut down by Google (Gemini API deprecations page and the Vertex model versions page, read 2026-10-24); see
-// ai_plans/2026-10-24_01-10_r4-fu-gemini-vertex-shut-down-models.md. Vertex also retired Gemini 2.5 on 2026-10-20.
+// ai_plans/archive/2026-10/2026-10-24_01-10_r4-fu-gemini-vertex-shut-down-models.md. Vertex also retired Gemini 2.5 on 2026-10-20.
 const SHUT_DOWN_GEMINI_ID = /^gemini-(1\.5|2\.0)-|^gemini-2\.5-.*(preview|exp)|^gemini-3-pro-preview$/
 
 describe("Gemini model tables", () => {

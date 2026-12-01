@@ -40,6 +40,10 @@ vi.mock("../../../utils/fs")
 vi.mock("../../../utils/path")
 vi.mock("../../../utils/globalContext")
 
+import * as fsSync from "fs"
+import * as os from "os"
+import * as nodePath from "path"
+
 vi.mock("../../mentions/resolveImageMentions", () => ({
 	resolveImageMentions: vi.fn(async ({ text, images }: { text: string; images?: string[] }) => ({
 		text,
@@ -96,6 +100,31 @@ describe("webviewMessageHandler - readFileContent path traversal prevention", ()
 		expect(mockProvider.postMessageToWebview).toHaveBeenCalledWith({
 			type: "fileContent",
 			fileContent: { path: text, content: "file content here" },
+		})
+	})
+
+	it("refuses a file reached through a symlink that leaves the cwd", async () => {
+		const root = fsSync.mkdtempSync(nodePath.join(os.tmpdir(), "roo-preview-"))
+		const cwd = nodePath.join(root, "workspace")
+		const outside = nodePath.join(root, "outside")
+		fsSync.mkdirSync(cwd)
+		fsSync.mkdirSync(outside)
+		fsSync.writeFileSync(nodePath.join(outside, "secret.txt"), "secret")
+		// A junction on Windows: creating a directory symlink there needs elevation.
+		fsSync.symlinkSync(outside, nodePath.join(cwd, "docs"), "junction")
+		vi.mocked(mockProvider.getCurrentTask).mockReturnValue({ cwd } as any)
+		vi.mocked(fs.readFile).mockResolvedValue("secret")
+
+		try {
+			await webviewMessageHandler(mockProvider, { type: "readFileContent", text: "docs/secret.txt" })
+		} finally {
+			fsSync.rmSync(root, { recursive: true, force: true })
+		}
+
+		expect(fs.readFile).not.toHaveBeenCalled()
+		expect(mockProvider.postMessageToWebview).toHaveBeenCalledWith({
+			type: "fileContent",
+			fileContent: expect.objectContaining({ content: null, error: "Path is outside workspace" }),
 		})
 	})
 

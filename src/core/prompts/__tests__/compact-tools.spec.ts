@@ -1,7 +1,7 @@
 // cd src && npx vitest run core/prompts/__tests__/compact-tools.spec.ts
 //
 // The compact tool arrays on the LIVE request path
-// (ai_plans/2026-10-10_19-36_compact-small-model-profile.md, budgets): for every
+// (ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md, budgets): for every
 // built-in mode, the native tools array ApiRequestBuilder.buildToolsArray builds
 // for a task whose own profile has `compactProfile` on, and the same array as the
 // OpenAI-compatible handler hands it to the SDK. Snapshots live in

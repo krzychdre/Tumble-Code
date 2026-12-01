@@ -173,6 +173,12 @@ export async function importSettingsFromPath(
 			} else if (idsInUse.has(id)) {
 				id = providerSettingsManager.generateId()
 			}
+			// Without an id the profile would be stored nameless, and a local
+			// profile it replaces would lose its id along with the secrets kept
+			// under it. Neither `newIds` entry applies: there was no imported id.
+			if (!id) {
+				id = providerSettingsManager.generateId()
+			}
 			if (profile.id && id && profile.id !== id) {
 				newIds[profile.id] = id
 			}

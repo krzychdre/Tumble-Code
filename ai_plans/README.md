@@ -39,27 +39,27 @@ plan. The vision mode is built in since 2026-10-13 (`DEFAULT_MODES` in `packages
 
 ## Open plans
 
-| Plan                                                                                                 | State                                                                                                          |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [`2026-10-10_19-36_compact-small-model-profile.md`](2026-10-10_19-36_compact-small-model-profile.md) | Proof of concept on the local branch `feat/compact-small-model-profile`, measured, not merged.                 |
-| [`2026-09-28_p8-measurement.md`](2026-09-28_p8-measurement.md)                                       | Parked: JSONL task persistence is not needed yet. The plan lists the measured thresholds that would reopen it. |
+| Plan                                                                                                                 | State                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [`2026-10-10_19-36_compact-small-model-profile.md`](archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md) | Proof of concept on the local branch `feat/compact-small-model-profile`, measured, not merged.                 |
+| [`2026-09-28_p8-measurement.md`](archive/2026-09/2026-09-28_p8-measurement.md)                                       | Parked: JSONL task persistence is not needed yet. The plan lists the measured thresholds that would reopen it. |
 
 ## Roadmaps
 
-- [`2026-09-27_simplification-roadmap.md`](2026-09-27_simplification-roadmap.md): what the 2026-09 refactor achieved
+- [`2026-09-27_simplification-roadmap.md`](archive/2026-09/2026-09-27_simplification-roadmap.md): what the 2026-09 refactor achieved
   and the R, D, P, S, F items that followed it (all done; P8 parked, see above).
-- [`2026-10-01_simplification-round-2.md`](2026-10-01_simplification-round-2.md): the next round, with the owner's
+- [`2026-10-01_simplification-round-2.md`](archive/2026-10/2026-10-01_simplification-round-2.md): the next round, with the owner's
   decisions. Done 2026-10-02: items A to E, one pull request each (#664 to #724); B11 cancelled by the owner, so
   the VS Code terminal path stays.
-- [`2026-10-23_17-20_maintenance-audit-round-4.md`](2026-10-23_17-20_maintenance-audit-round-4.md): round 4,
+- [`2026-10-23_17-20_maintenance-audit-round-4.md`](archive/2026-10/2026-10-23_17-20_maintenance-audit-round-4.md): round 4,
   dependency refresh (bot, GitHub Actions, planned majors, Python service) plus refactoring and test-hygiene
   items for the host, CLI, webview, cloud service and docs. Done 2026-10-23 (#918 to #996, final verification in
   #997); its "Follow-ups found during execution" section lists what is still open.
-- [`2026-10-25_00-26_test-refactor-round-5.md`](2026-10-25_00-26_test-refactor-round-5.md): round 5, test
+- [`2026-10-25_00-26_test-refactor-round-5.md`](archive/2026-10/2026-10-25_00-26_test-refactor-round-5.md): round 5, test
   suites pruned to tests of our own logic (no tests of mocks, libraries or impossible states), lane by lane, with
   coverage and mutation proof per family. Done 2026-10-25 (#1061 to #1139): about 89 000 spec lines fewer, `src`
   from 1.95x to 1.37x of its code, five bugs found and fixed on the way.
-- [`2026-09-27_ui-modernization.md`](2026-09-27_ui-modernization.md): UI proposals for the VS Code panel, the cloud
+- [`2026-09-27_ui-modernization.md`](archive/2026-09/2026-09-27_ui-modernization.md): UI proposals for the VS Code panel, the cloud
   web panel and the CLI; its progress logs record what landed in steps 1 to 5.
 - The 2026-09-24 refactor master plan (`ai_plans/2026-09-24_refactor/`) is intentionally kept on the unmerged
   branch `docs/refactor-plan-2026-09-24`; `docs/architecture.md` explains why, and `docs/plan-ids.md` says what

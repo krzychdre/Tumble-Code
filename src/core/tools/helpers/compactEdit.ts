@@ -1,6 +1,6 @@
 /**
  * Lenient matching of the `edit` tool under the compact profile (small local
- * models, see `ai_plans/2026-10-10_19-36_compact-small-model-profile.md`).
+ * models, see `ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md`).
  *
  * A 4B model copied the `  N | ` prefix of the old read_file output into its
  * edits and got whitespace wrong. The chain below keeps the strict rule first

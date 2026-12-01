@@ -12,7 +12,7 @@ import { openImage, parseImageDataUri, saveImage } from "../../../integrations/m
 import { openFile } from "../../../integrations/misc/open-file"
 import { selectImages } from "../../../integrations/misc/process-images"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../../utils/export"
-import { isPathWithin } from "../../../utils/pathUtils"
+import { isPathWithin, realPathOf } from "../../../utils/pathUtils"
 import { openMention } from "../../mentions"
 import { logger } from "../../../utils/logging"
 import type { DomainHandlerMap } from "./types"
@@ -102,7 +102,10 @@ export const filesAndCheckpointsHandlers: DomainHandlerMap<"filesAndCheckpoints"
 			const absPath = path.resolve(cwd, relPath)
 			// The task's own cwd is the boundary: a worktree task lives outside
 			// the workspace folders, so the workspace test would reject its files.
-			if (!isPathWithin(absPath, cwd)) {
+			// Both ends are resolved through symlinks: a link inside the cwd that
+			// points elsewhere (`docs -> /etc` in a cloned repository) must not read
+			// that target, and a cwd that is itself a link must not reject its own files.
+			if (!isPathWithin(realPathOf(absPath), realPathOf(cwd))) {
 				provider.postMessageToWebview({
 					type: "fileContent",
 					fileContent: { path: relPath, content: null, error: "Path is outside workspace" },

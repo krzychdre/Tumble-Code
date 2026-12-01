@@ -162,7 +162,7 @@ export function applySlimToolset(allowedTools: Set<string>, settings?: SlimTools
 /**
  * The compact toolset: the only tool names a profile with `compactProfile` on
  * may advertise, still subject to the mode's groups and the feature gates
- * (ai_plans/2026-10-10_19-36_compact-small-model-profile.md, "Compact toolset"):
+ * (ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md, "Compact toolset"):
  *
  * - read:     read_file, list_files, search_files
  * - edit:     edit (in place of apply_diff), write_to_file (new files, full rewrites)

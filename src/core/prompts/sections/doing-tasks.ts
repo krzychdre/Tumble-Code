@@ -1,6 +1,6 @@
 // Engineering defaults for the code the agent writes. Constant text with no
 // inputs, so it sits in the stable head and every mode shares its bytes (see
-// ai_plans/2026-10-20_23-30_engineering-principles-prompt.md). The first
+// ai_plans/archive/2026-10/2026-10-20_23-30_engineering-principles-prompt.md). The first
 // sentence is conditional, so the section stays true in modes that write no code.
 export function getDoingTasksSection(): string {
 	return `====

@@ -16,7 +16,7 @@ import { checkContextWindowExceededError } from "../context/context-management/c
  * The pure half of the error reports: classification, secret scrubbing,
  * truncation and the size cap. No task, no cloud, no vscode, so every rule
  * here is unit tested on plain values. ErrorReporter.ts reads the task and
- * sends; see ai_plans/2026-10-02_error-reports-extension.md.
+ * sends; see ai_plans/archive/2026-10/2026-10-02_error-reports-extension.md.
  */
 
 const TRUNCATION_MARK = " [truncated]"

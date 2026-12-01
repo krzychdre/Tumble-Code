@@ -197,7 +197,7 @@ type ExpectedWebviewMessageField =
 
 /**
  * The deprecated pre-S7 group aliases (legacy-groups.ts) were deleted on
- * 2026-09-28 (ai_plans/2026-09-28_delete-legacy-message-groups.md). Each line
+ * 2026-09-28 (ai_plans/archive/2026-09/2026-09-28_delete-legacy-message-groups.md). Each line
  * must be a type error; tsc fails with TS2578 if one of them is exported again.
  */
 type RemovedLegacyGroupExports = [
