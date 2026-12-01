@@ -2,7 +2,7 @@ import { ARTIFACT_SPILL_DEFAULTS, PROTOCOL_TOOL_NAMES } from "@tumble-code/types
 
 import { toolNamesWhere } from "../tools/toolDescriptors"
 
-import type { ArtifactStore } from "./ArtifactStore"
+import type { ArtifactStore, SavedArtifact } from "./ArtifactStore"
 import { logger } from "../../utils/logging"
 
 /**
@@ -25,6 +25,12 @@ export const SPILL_NOTICE_PREFIX = "[Tool result:"
  * the pruner and closing a cycle.
  */
 export const PRUNE_NOTICE_PREFIX = "[Pruned "
+
+/** Opens the notice of a result cut to the inline budget because its artifact could not be saved. */
+const UNSAVED_CUT_NOTICE_PREFIX = "[Tool result cut:"
+
+/** How to get the rest of a result that was cut in place. */
+const GENERIC_COMPACT_HINT = "Ask for a narrower result if you need the rest."
 
 /**
  * Byte allowance reserved for the notice line when judging whether a spill is
@@ -67,10 +73,11 @@ export const SPILL_BYPASS_TOOLS: ReadonlySet<string> = new Set<string>([
 
 /**
  * Everything the policy needs to spill: where to write and how much may stay
- * inline. Assembled once per task by `ensureToolResultSpill`.
+ * inline. Assembled by `ensureToolResultSpill`; `store` is undefined while the
+ * task's artifact store cannot be opened.
  */
 export interface ToolResultSpillContext {
-	store: ArtifactStore
+	store: ArtifactStore | undefined
 	maxInlineBytes: number
 	headLines?: number
 	tailLines?: number
@@ -81,8 +88,10 @@ export interface ToolResultSpillContext {
 export interface SpillOutcome {
 	/** Text that should go into the conversation. */
 	text: string
-	/** Set when the text was replaced by a preview. */
+	/** Set when the text was replaced by a preview that cites a saved artifact. */
 	artifactId?: string
+	/** Where that artifact was saved. */
+	artifactPath?: string
 	/** Byte size of the original text when it was spilled. */
 	originalBytes?: number
 }
@@ -192,11 +201,11 @@ export function buildSpillPreview(
  * bypass list, the full text is written to a `tool` artifact and the returned
  * text becomes a notice plus a head/tail preview that quotes the artifact id.
  *
- * Best effort by design: if the artifact cannot be written, the full text is
- * returned unchanged. A spill is an optimisation, and it must never turn a
- * successful tool call into an error or into a preview whose artifact does not
- * exist. The write is asynchronous, and the returned text cites the artifact
- * only once the file is on disk.
+ * Without a store, or when the write fails, the same preview stays with a note
+ * that the rest could not be saved: the result is still cut to the budget, and
+ * no preview ever cites an artifact that is not on disk. The write is
+ * asynchronous, and the returned text cites the artifact only once the file is
+ * on disk.
  *
  * It also has to be worth it: a text with few lines is clamped by bytes, so its
  * preview can approach the whole inline budget. Paying a disk write and a lost
@@ -205,7 +214,7 @@ export function buildSpillPreview(
  *
  * @param text - The tool result text as it would go into the conversation.
  * @param toolName - Canonical tool name, used for the bypass list.
- * @param context - Store plus limits; `undefined` disables the policy.
+ * @param context - Store plus limits; `undefined` (not prepared yet) disables the policy.
  */
 export async function applyToolResultSpill(
 	text: string,
@@ -238,24 +247,31 @@ export async function applyToolResultSpill(
 		return { text }
 	}
 
-	let artifactId: string
+	const unsaved = () => {
+		const notice =
+			`${UNSAVED_CUT_NOTICE_PREFIX} ${formatArtifactKb(bytes)}, showing first ${preview.headLines} and last ${preview.tailLines} lines. ` +
+			`The full output could not be saved, so the rest is gone and cannot be read later. ${GENERIC_COMPACT_HINT}]`
+		return { text: `${notice}\n${preview.body}` }
+	}
+
+	if (!context.store) {
+		return unsaved()
+	}
+
+	let saved: SavedArtifact
 	try {
-		const saved = await context.store.save("tool", text, context.now ? context.now() : Date.now())
-		artifactId = saved.id
+		saved = await context.store.save("tool", text, context.now ? context.now() : Date.now())
 	} catch (error) {
-		logger.warn(
-			`[spillPolicy] Keeping ${bytes} byte ${toolName ?? "tool"} result inline; artifact write failed:`,
-			error,
-		)
-		return { text }
+		logger.warn(`[spillPolicy] Cutting ${bytes} byte ${toolName ?? "tool"} result; artifact write failed:`, error)
+		return unsaved()
 	}
 
 	const notice =
 		`${SPILL_NOTICE_PREFIX} ${formatArtifactKb(bytes)}, showing first ${preview.headLines} and last ${preview.tailLines} lines. ` +
-		`Full output saved as artifact "${artifactId}". ` +
+		`Full output saved as artifact "${saved.id}". ` +
 		`Use read_artifact (search/offset/limit) to inspect the rest.]`
 
-	return { text: `${notice}\n${preview.body}`, artifactId, originalBytes: bytes }
+	return { text: `${notice}\n${preview.body}`, artifactId: saved.id, artifactPath: saved.path, originalBytes: bytes }
 }
 
 // --- Compact profile -------------------------------------------------------
@@ -289,8 +305,6 @@ const COMPACT_CAP_RULES: Readonly<Record<string, CompactCapRule>> = {
 		hint: "List a more specific subdirectory, or list without recursion.",
 	},
 }
-
-const GENERIC_COMPACT_HINT = "Ask for a narrower result if you need the rest."
 
 /** Lines from the start of `lines` whose joined length stays within `budget` (at least a slice of the first). */
 function takeHeadLines(lines: string[], budget: number): string[] {

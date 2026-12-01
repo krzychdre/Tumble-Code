@@ -330,11 +330,13 @@ export class WebFetchService {
 
 	/**
 	 * Asks the crawl4ai server for the page's main content as markdown. The
-	 * server fetches and renders the page itself, so no DNS check or redirect
-	 * handling happens here, and the server URL (usually on the LAN) is not
-	 * subject to the public-address guard.
+	 * target passes the same guard as a direct read; redirects are the server's
+	 * job, because `/md` does not report where the browser ended up. The server
+	 * URL (usually on the LAN) is not subject to the guard.
 	 */
 	private async fetchWithCrawl4ai(url: string, signal: AbortSignal): Promise<WebFetchResult> {
+		await this.assertAllowedTarget(new URL(url))
+
 		const base = this.config.crawl4aiBaseUrl.replace(/\/+$/, "")
 		const token = this.config.crawl4aiApiToken
 
@@ -463,11 +465,6 @@ export class WebFetchService {
 			throw new WebFetchError(
 				`web_fetch only supports http and https; "${trimmed}" uses "${parsed.protocol}". Retry with an http(s) URL.`,
 			)
-		}
-
-		const blocked = assertPublicHttpUrl(parsed)
-		if (blocked) {
-			throw refusal(parsed, blocked)
 		}
 
 		return parsed.toString()

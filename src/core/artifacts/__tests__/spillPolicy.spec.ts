@@ -110,23 +110,33 @@ describe("applyToolResultSpill", () => {
 		expect(outcome.text).toContain("\n...\n")
 	})
 
-	it("keeps the full result inline when the artifact write fails", async () => {
-		const { store } = createStore({
-			save: vi.fn(async () => {
-				throw new Error("EACCES")
-			}) as unknown as ArtifactStore["save"],
-		})
+	it.each([
+		[
+			"the artifact write fails",
+			createStore({
+				save: vi.fn(async () => {
+					throw new Error("EACCES")
+				}) as unknown as ArtifactStore["save"],
+			}).store,
+		],
+		["the task has no artifact store", undefined],
+	])("cuts the result to the inline budget when %s", async (_label, store) => {
 		const text = makeLines(400)
 		const warn = vi.spyOn(logger, "warn").mockImplementation(() => {})
 
-		const outcome = await applyToolResultSpill(text, "search_files", makeContext(store, 1024))
+		const outcome = await applyToolResultSpill(text, "search_files", { store, maxInlineBytes: 1024 })
 
-		expect(outcome.text).toBe(text)
 		expect(outcome.artifactId).toBeUndefined()
+		expect(outcome.text.split("\n")[0]).toBe(
+			"[Tool result cut: 39 KB, showing first 6 and last 6 lines. The full output could not be saved, so the rest is gone and cannot be read later. Ask for a narrower result if you need the rest.]",
+		)
+		expect(outcome.text).toContain(`${text.slice(0, 100)}\n`)
+		expect(outcome.text.endsWith(text.slice(-100))).toBe(true)
+		expect(Buffer.byteLength(outcome.text, "utf8")).toBeLessThan(1024 + 300)
 		warn.mockRestore()
 	})
 
-	it("keeps the result inline when no spill context is available", async () => {
+	it("keeps the result inline when the policy is not prepared yet", async () => {
 		const text = makeLines(400)
 		expect((await applyToolResultSpill(text, "search_files", undefined)).text).toBe(text)
 	})
