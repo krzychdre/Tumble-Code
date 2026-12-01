@@ -64,6 +64,14 @@ describe("getModelMaxOutputTokens", () => {
 			32_768,
 		],
 		[
+			"an enabled reasoning budget, a value carried over from another model capped at maxTokens",
+			"claude-opus-4-5",
+			hybrid,
+			{ enableReasoningEffort: true, modelMaxTokens: 131_072 },
+			"anthropic",
+			64_000,
+		],
+		[
 			"a hybrid model by Claude id, budget off",
 			"claude-sonnet-4",
 			hybrid,

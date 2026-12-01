@@ -116,6 +116,19 @@ export function getCatalogDefaultMaxTokens(model: ModelInfo): number | undefined
 	)
 }
 
+/**
+ * The user's `modelMaxTokens` within the model's `maxTokens`, or undefined without a positive
+ * value. A value carried over from another model (a 131072 slider on Grok) would otherwise reach
+ * a model with a lower ceiling and get a 400.
+ */
+function userMaxTokens(model: ModelInfo, settings: ProviderSettings | undefined): number | undefined {
+	const value = settings?.modelMaxTokens
+	if (!value || value <= 0) {
+		return undefined
+	}
+	return model.maxTokens ? Math.min(value, model.maxTokens) : value
+}
+
 export const getModelMaxOutputTokens = ({
 	modelId,
 	model,
@@ -130,7 +143,7 @@ export const getModelMaxOutputTokens = ({
 	const catalogDefault = getCatalogDefaultMaxTokens(model)
 
 	if (shouldUseReasoningBudget({ model, settings })) {
-		return settings?.modelMaxTokens || catalogDefault || DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS
+		return userMaxTokens(model, settings) || catalogDefault || DEFAULT_HYBRID_REASONING_MODEL_MAX_TOKENS
 	}
 
 	if (catalogDefault) {
@@ -167,8 +180,9 @@ export const getModelMaxOutputTokens = ({
 	// Models that expose a configurable max-output slider (e.g. Z.ai GLM) honor the user's
 	// explicit override instead of the default 20% context-window clamp, capped at the model's
 	// own ceiling. This keeps the runtime budget consistent with the value sent to the provider.
-	if (model.supportsMaxTokens && settings?.modelMaxTokens != null && settings.modelMaxTokens > 0) {
-		return model.maxTokens ? Math.min(settings.modelMaxTokens, model.maxTokens) : settings.modelMaxTokens
+	const userMax = userMaxTokens(model, settings)
+	if (model.supportsMaxTokens && userMax) {
+		return userMax
 	}
 
 	// If model has explicit maxTokens, clamp it to 20% of the context window

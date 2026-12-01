@@ -4,8 +4,7 @@
 //
 // Three copies of the strict-schema conversion existed: BaseProvider (Chat
 // Completions providers), OpenAiNativeHandler and OpenAiCodexHandler (Responses
-// API). They differ: only BaseProvider strips "null" from union types, and only
-// the Responses API handlers add additionalProperties: false to MCP schemas.
+// API). They differ: only BaseProvider strips "null" from union types.
 // The snapshots below were recorded against those three copies before they were
 // replaced by one shared function, so they prove the models keep receiving the
 // same schema bytes (descriptions aside, see withoutDescriptions). Every

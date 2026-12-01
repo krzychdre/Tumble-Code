@@ -167,7 +167,8 @@ by no source file. The unused-key scan is per tree: a host key counts as used on
    chunks to `StreamToolCallHandler` (partial/final tool_use blocks) which drives `presentAssistantMessage` (tool
    execution); `AssistantMessageAssembler` builds and saves the finished assistant message to API history.
    Claude's signed thinking blocks arrive as `thinking_block` chunks; whether they are stored and which of them a
-   later request sends back is decided in one place, by the model's catalog field `thinkingBlocks`, in
+   later request sends back is decided in one place, by the model's catalog field `thinkingBlocks` and whether the
+   request thinks (the same `getClaudeThinking` call the Claude handlers make), in
    `src/core/task/thinkingHistory.ts` (`ApiRequestBuilder.buildRequestMessages` applies it).
 3. `TaskAskSay` records the result as a `ClineMessage`; `TaskMessageLog.addToClineMessages` pushes a state update and
    `TaskMessageLog.updateClineMessage` sends a `messageUpdated` message for a streaming partial.

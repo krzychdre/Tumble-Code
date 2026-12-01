@@ -35,8 +35,8 @@ export interface ResponsesApiTool {
  * Converts the Chat Completions tool list of the request metadata to the Responses API
  * shape. A tool for which `isStrictTool` holds (the profile's `strictTools` is on, not
  * an MCP tool) is sent strict: every property required, additionalProperties: false,
- * `null` kept in union types. Every other tool is sent non-strict with its own required
- * list, but still gets additionalProperties: false, which the Responses API requires.
+ * `null` kept in union types. Every other tool keeps its own schema and is sent with
+ * `strict: false`, as on Chat Completions: the schema rules apply to strict mode only.
  */
 export function toResponsesApiTools(
 	tools: ApiHandlerCreateMessageMetadata["tools"],
@@ -50,7 +50,7 @@ export function toResponsesApiTools(
 				type: "function",
 				name: tool.function.name,
 				description: tool.function.description,
-				parameters: toStrictSchema(tool.function.parameters, { mcp: !strict }),
+				parameters: strict ? toStrictSchema(tool.function.parameters) : tool.function.parameters,
 				strict,
 			}
 		})

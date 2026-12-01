@@ -320,12 +320,12 @@ export class ApiRequestBuilder {
 		const messagesSinceLastSummary = getMessagesSinceLastSummary(effectiveHistory)
 		const mergedForApi = mergeConsecutiveApiMessages(messagesSinceLastSummary, { roles: ["user"] })
 		const messagesWithoutImages = maybeRemoveImageBlocks(mergedForApi, this.access.api)
-		const { info } = this.access.api.getModel()
+		const model = this.access.api.getModel()
 		const cleanMessages = this.buildCleanConversationHistory(
 			messagesWithoutImages as ApiMessage[],
-			info.preserveReasoning === true,
+			model.info.preserveReasoning === true,
 		)
-		return thinkingHistoryFor(info).prepare(cleanMessages, prefix)
+		return thinkingHistoryFor(model, this.access.apiConfiguration).prepare(cleanMessages, prefix)
 	}
 
 	/** The metadata the provider handler gets with the request. */
