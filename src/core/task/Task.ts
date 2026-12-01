@@ -103,7 +103,7 @@ import { SYSTEM_PROMPT } from "../prompts/system"
 import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
 
 // core modules
-import { ArtifactStore, artifactDirForKind } from "../artifacts/ArtifactStore"
+import { ArtifactStore } from "../artifacts/ArtifactStore"
 import { applyCompactToolResultCap, applyToolResultSpill, type ToolResultSpillContext } from "../artifacts/spillPolicy"
 import { ToolRepetitionDetector } from "../tools/ToolRepetitionDetector"
 import type { TaskToolStreamState } from "../tools/toolStreamState"
@@ -754,24 +754,20 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	/**
 	 * Prepares (or refreshes) the tool-result spill policy for this task.
 	 *
-	 * Called from the tool-dispatch path before any result is pushed. Failure is
-	 * not fatal: without a store the policy degrades to "keep everything
-	 * inline", which is exactly today's behavior.
+	 * Called from the tool-dispatch path before any result is pushed. Without a
+	 * store an oversized result is cut to the budget instead of spilled, and the
+	 * store is asked for again on the next call.
 	 *
 	 * @param maxInlineBytes - Byte budget a single tool result may occupy inline.
 	 */
 	public async ensureToolResultSpill(maxInlineBytes: number): Promise<void> {
-		if (this.toolResultSpill) {
+		if (this.toolResultSpill?.store) {
 			// The budget can change mid-task (setting, model switch); the store never does.
 			this.toolResultSpill.maxInlineBytes = maxInlineBytes
 			return
 		}
 
-		const store = await this.getArtifactStore()
-
-		if (store) {
-			this.toolResultSpill = { store, maxInlineBytes }
-		}
+		this.toolResultSpill = { store: await this.getArtifactStore(), maxInlineBytes }
 	}
 
 	/**
@@ -844,13 +840,13 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	/**
 	 * Runs the spill policy for a result that is already in `userMessageContent`
 	 * and, once the artifact file exists, replaces that block with the preview
-	 * that cites it.
+	 * that cites it (or with the cut text when nothing could be saved).
 	 *
 	 * The write is asynchronous so a large result does not block the extension
-	 * host. Until it settles the result simply stays inline, which is also the
-	 * outcome of a failed write: no preview ever cites an artifact that is not
-	 * on disk. Consumers that hand `userMessageContent` on (the next API request,
-	 * the flush to history) call `settlePendingToolResultSpills` first.
+	 * host. Until it settles the result simply stays inline: no preview ever
+	 * cites an artifact that is not on disk. Consumers that hand
+	 * `userMessageContent` on (the next API request, the flush to history) call
+	 * `settlePendingToolResultSpills` first.
 	 */
 	private spillToolResultInBackground(
 		block: Anthropic.ToolResultBlockParam,
@@ -860,7 +856,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	): void {
 		const pending = applyToolResultSpill(text, toolName, context)
 			.then((spilled) => {
-				if (!spilled.artifactId) {
+				if (spilled.text === text) {
 					return
 				}
 
@@ -868,20 +864,22 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				if (index === -1) {
 					// The block already left this turn (abort, reset): the preview
 					// has nowhere to go and the artifact would be an orphan.
-					const orphan = path.join(artifactDirForKind(context.store.getTaskDir(), "tool"), spilled.artifactId)
-					void fs
-						.unlink(orphan)
-						.catch((error) =>
-							logger.debug(`[Task] orphaned spill artifact not removed: ${String(error)}`, { orphan }),
+					const orphan = spilled.artifactPath
+					if (orphan) {
+						void fs.unlink(orphan).catch((error) =>
+							logger.debug(`[Task] orphaned spill artifact not removed: ${String(error)}`, {
+								orphan,
+							}),
 						)
+					}
 					return
 				}
 
 				this.userMessageContent[index] = { ...block, content: spilled.text }
 			})
 			.catch((error) => {
-				// applyToolResultSpill already turns a failed write into "keep
-				// inline"; anything else is a bug worth seeing, never a crash.
+				// applyToolResultSpill already turns a failed write into a cut
+				// result; anything else is a bug worth seeing, never a crash.
 				logger.warn(`[Task#${this.taskId}] tool-result spill failed, keeping the result inline:`, error)
 			})
 			.finally(() => {

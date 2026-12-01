@@ -18,7 +18,7 @@
  */
 
 /** Host suffixes that always mean "not the public internet". */
-const BLOCKED_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".intranet", ".home.arpa"]
+const BLOCKED_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".intranet", ".home.arpa", ".lan", ".corp"]
 
 /** Exact hostnames that always mean the local machine. */
 const BLOCKED_HOSTNAMES = new Set(["localhost", "ip6-localhost", "ip6-loopback"])
@@ -156,6 +156,27 @@ function expandIPv6(address: string): number[] | undefined {
 }
 
 /**
+ * The IPv4 address inside an IPv6 one, as four octets: IPv4-mapped
+ * (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), NAT64 (64:ff9b::a.b.c.d) and
+ * 6to4 (2002:aabb:ccdd::). `undefined` for any other address.
+ */
+function embeddedIPv4(groups: number[]): number[] | undefined {
+	const octetsOf = (high: number, low: number) => [high >> 8, high & 0xff, low >> 8, low & 0xff]
+	const zerosFrom = (start: number, end: number) => groups.slice(start, end).every((group) => group === 0)
+
+	if (zerosFrom(0, 5) && (groups[5] === 0xffff || groups[5] === 0)) {
+		return octetsOf(groups[6], groups[7])
+	}
+	if (groups[0] === 0x64 && groups[1] === 0xff9b && zerosFrom(2, 6)) {
+		return octetsOf(groups[6], groups[7])
+	}
+	if (groups[0] === 0x2002) {
+		return octetsOf(groups[1], groups[2])
+	}
+	return undefined
+}
+
+/**
  * Classifies an IPv6 literal, given WITHOUT the surrounding brackets and
  * already lowercased. Returns the reason it is blocked, or `undefined`.
  */
@@ -175,14 +196,11 @@ function blockedIPv6Reason(address: string): string | undefined {
 		return ":: is not a routable destination"
 	}
 
-	// IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) forms would
-	// sneak a blocked v4 address past the v6 rules, so decode and re-check.
-	const leadingZeros = groups.slice(0, 5).every((group) => group === 0)
-	const isV4Embedded = leadingZeros && (groups[5] === 0xffff || groups[5] === 0)
-
-	if (isV4Embedded) {
-		const octets = [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff]
-		const reason = blockedIPv4Reason(octets)
+	// Forms that carry an IPv4 address would sneak a blocked one past the v6
+	// rules, so decode and re-check.
+	const embedded = embeddedIPv4(groups)
+	if (embedded) {
+		const reason = blockedIPv4Reason(embedded)
 		if (reason) {
 			return reason
 		}

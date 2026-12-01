@@ -573,7 +573,7 @@
 		"strip-bom": "^5.0.0",
 		"tiktoken": "^1.0.22",
 		"tree-sitter-wasms": "^0.1.13",
-		"turndown": "^7.2.4",
+		"turndown": "^7.2.5",
 		"undici": "^7.30.1",
 		"uuid": "^14.0.3",
 		"vscode-material-icons": "catalog:",

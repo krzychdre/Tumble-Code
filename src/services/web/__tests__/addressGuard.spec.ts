@@ -69,6 +69,8 @@ describe("assertPublicHttpUrl", () => {
 			"http://build.intranet/",
 			"http://printer.local/",
 			"http://router.home.arpa/",
+			"http://searx.lan/",
+			"http://wiki.corp/",
 		])("%s", (url) => {
 			expect(check(url)).toMatch(/local or internal network names/)
 		})
@@ -79,6 +81,10 @@ describe("assertPublicHttpUrl", () => {
 			["http://[::ffff:127.0.0.1]/", /loopback/],
 			["http://[::ffff:169.254.169.254]/", /link-local/],
 			["http://[::ffff:10.0.0.1]/", /private network range/],
+			["http://[64:ff9b::127.0.0.1]/", /loopback/],
+			["http://[64:ff9b::a9fe:a9fe]/", /link-local/],
+			["http://[2002:c0a8:3262::1]/", /private network range/],
+			["http://[2002:7f00:1::]/", /loopback/],
 		])("%s", (url, pattern) => {
 			expect(check(url)).toMatch(pattern)
 		})
@@ -128,9 +134,12 @@ describe("blockedAddressReason (resolved addresses)", () => {
 		expect(blockedAddressReason(address)).toMatch(pattern)
 	})
 
-	it.each(["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"])("allows %s", (address) => {
-		expect(blockedAddressReason(address)).toBeUndefined()
-	})
+	it.each(["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c", "64:ff9b::5db8:d70e", "2002:5db8:d70e::1"])(
+		"allows %s",
+		(address) => {
+			expect(blockedAddressReason(address)).toBeUndefined()
+		},
+	)
 
 	it("tells literals from names", () => {
 		expect(isIpLiteral("127.0.0.1")).toBe(true)

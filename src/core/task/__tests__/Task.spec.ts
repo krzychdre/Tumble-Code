@@ -26,6 +26,7 @@ vi.mock("delay", () => ({
 import delay from "delay"
 import * as fsPromises from "fs/promises"
 import { logger } from "../../../utils/logging"
+import { getTaskDirectoryPath } from "../../../utils/storage"
 
 vi.mock("uuid", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("uuid")>()
@@ -965,7 +966,29 @@ describe("pushToolResultToUserContent", () => {
 			expect(fs.readFileSync(path.join(artifactsDirFor(task.taskId), artifactId!), "utf8")).toBe(hugeResult)
 		})
 
-		it("keeps the result inline when the artifact write fails", async () => {
+		it("deletes the artifact when its block left the turn before the write settled", async () => {
+			const task = newTask(provider)
+			await task.ensureToolResultSpill(1024)
+
+			task.pushToolResultToUserContent(result("gone-id", hugeResult), { toolName: "search_files" })
+			task.userMessageContent = []
+			await task.settlePendingToolResultSpills()
+
+			const [artifactId] = fs.readdirSync(artifactsDirFor(task.taskId))
+			expect(fsPromises.unlink).toHaveBeenCalledWith(path.join(artifactsDirFor(task.taskId), artifactId))
+		})
+
+		/** A result cut to a 1024-byte budget because its artifact could not be saved. */
+		const expectCutUnsaved = (content: string) => {
+			expect(content).toMatch(
+				/^\[Tool result cut: 32 KB, showing first \d+ and last \d+ lines\. The full output could not be saved, so the rest is gone/,
+			)
+			expect(content).not.toContain("read_artifact")
+			expect(content).toContain(hugeResult.slice(0, 80))
+			expect(Buffer.byteLength(content, "utf8")).toBeLessThan(1024 + 300)
+		}
+
+		it("cuts the result to the budget when the artifact write fails", async () => {
 			const task = newTask(provider)
 			const save = vi.fn().mockRejectedValue(new Error("ENOSPC: no space left on device"))
 			;(task as any).toolResultSpill = { store: { save }, maxInlineBytes: 1024 }
@@ -975,7 +998,27 @@ describe("pushToolResultToUserContent", () => {
 			await task.settlePendingToolResultSpills()
 
 			expect(save).toHaveBeenCalledTimes(1)
-			expect(pushedContent(task)).toBe(hugeResult)
+			expectCutUnsaved(pushedContent(task) as string)
+		})
+
+		it("cuts the result to the budget while the artifact store cannot be opened, and spills once it can", async () => {
+			const task = newTask(provider)
+			vi.mocked(getTaskDirectoryPath).mockRejectedValueOnce(new Error("EACCES: permission denied"))
+			vi.spyOn(logger, "warn").mockImplementation(() => {})
+
+			await task.ensureToolResultSpill(1024)
+			task.pushToolResultToUserContent(result("unsaved-id", hugeResult), { toolName: "web_fetch" })
+			await task.settlePendingToolResultSpills()
+
+			expectCutUnsaved(pushedContent(task) as string)
+
+			await task.ensureToolResultSpill(1024)
+			task.pushToolResultToUserContent(result("spilled-id", hugeResult), { toolName: "web_fetch" })
+			await task.settlePendingToolResultSpills()
+
+			expect((task.userMessageContent[1] as Anthropic.ToolResultBlockParam).content).toMatch(
+				/^\[Tool result: 32 KB, .* Full output saved as artifact "tool-\d+\.txt"/,
+			)
 		})
 
 		it.each([
