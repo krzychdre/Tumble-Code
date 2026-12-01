@@ -3,10 +3,8 @@ import path from "path"
 import ignore, { Ignore } from "ignore"
 import { analyzeCommand, type ShellWord } from "@tumble-code/core/browser"
 import { logger } from "../../utils/logging"
-import { realPathOf } from "../../utils/pathUtils"
+import { isPathWithin, realPathOf } from "../../utils/pathUtils"
 import { expandedPath, programName, unwrapCommand } from "../auto-approval/commandWrappers"
-
-export const SHIELD_SYMBOL = "\u{1F6E1}"
 
 /** Where else the protection applies, beyond the task's cwd. */
 export interface ProtectionScope {
@@ -76,7 +74,6 @@ export class RooProtectedController {
 		".roo/**",
 		".vscode/**",
 		"*.code-workspace",
-		".rooprotected", // For future use
 		"AGENTS.md",
 		"AGENT.md",
 	]
@@ -94,7 +91,7 @@ export class RooProtectedController {
 			"mcp_settings.json",
 			// Code writes a Windows path with `/` as often as with `\`.
 			...this.protectedDirectories.flatMap((dir) =>
-				[dir, ...(isWithin(dir, home) ? [path.relative(home, dir)] : [])].flatMap((marker) => [
+				[dir, ...(isPathWithin(dir, home) ? [path.relative(home, dir)] : [])].flatMap((marker) => [
 					...new Set([marker, marker.toPosix()]),
 				]),
 			),
@@ -113,7 +110,7 @@ export class RooProtectedController {
 		try {
 			const absolutePath = path.resolve(this.cwd, filePath)
 			for (const candidate of new Set([absolutePath, realPathOf(absolutePath)])) {
-				if (this.protectedDirectories.some((dir) => isWithin(candidate, dir))) {
+				if (this.protectedDirectories.some((dir) => isPathWithin(candidate, dir))) {
 					return true
 				}
 				for (const root of this.roots) {
@@ -205,57 +202,6 @@ export class RooProtectedController {
 		return false
 	}
 
-	/**
-	 * Get set of write-protected files from a list
-	 * @param paths - Array of paths to filter (relative to cwd)
-	 * @returns Set of protected file paths
-	 */
-	getProtectedFiles(paths: string[]): Set<string> {
-		const protectedFiles = new Set<string>()
-
-		for (const filePath of paths) {
-			if (this.isWriteProtected(filePath)) {
-				protectedFiles.add(filePath)
-			}
-		}
-
-		return protectedFiles
-	}
-
-	/**
-	 * Filter an array of paths, marking which ones are protected
-	 * @param paths - Array of paths to check (relative to cwd)
-	 * @returns Array of objects with path and protection status
-	 */
-	annotatePathsWithProtection(paths: string[]): Array<{ path: string; isProtected: boolean }> {
-		return paths.map((filePath) => ({
-			path: filePath,
-			isProtected: this.isWriteProtected(filePath),
-		}))
-	}
-
-	/**
-	 * Get display message for protected file operations
-	 */
-	getProtectionMessage(): string {
-		return "This is a Roo configuration file and requires approval for modifications"
-	}
-
-	/**
-	 * Get formatted instructions about protected files for the LLM
-	 * @returns Formatted instructions about file protection
-	 */
-	getInstructions(): string {
-		const patterns = RooProtectedController.PROTECTED_PATTERNS.join(", ")
-		return `# Protected Files\n\n(The following Roo configuration file patterns are write-protected and always require approval for modifications, regardless of autoapproval settings. When using list_files, you'll notice a ${SHIELD_SYMBOL} next to files that are write-protected.)\n\nProtected patterns: ${patterns}`
-	}
-
-	/**
-	 * Get the list of protected patterns (for testing/debugging)
-	 */
-	static getProtectedPatterns(): readonly string[] {
-		return RooProtectedController.PROTECTED_PATTERNS
-	}
 }
 
 /** `target` resolved in `directory`; null when either is only known when the command runs. */
@@ -264,9 +210,4 @@ function resolveIn(directory: string | null, target: string | null): string | nu
 		return null
 	}
 	return directory === null ? target : path.resolve(directory, target)
-}
-
-function isWithin(filePath: string, directory: string): boolean {
-	const relative = path.relative(directory, filePath)
-	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
 }

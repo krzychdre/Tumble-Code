@@ -20,7 +20,7 @@ type CurrentTask = NonNullable<ReturnType<HandlerContext["provider"]["getCurrent
  * this function prefers non-summary messages to ensure user operations
  * target the intended message rather than the summary.
  */
-const findMessageIndices = (messageTs: number, currentCline: any) => {
+const findMessageIndices = (messageTs: number, currentCline: CurrentTask) => {
 	// Find the exact message by timestamp, not the first one after a cutoff
 	const messageIndex = currentCline.clineMessages.findIndex((msg: ClineMessage) => msg.ts === messageTs)
 
@@ -54,7 +54,7 @@ const rewindKeepingCheckpoints = async (
 	const { provider } = ctx
 
 	// Store checkpoints from messages that will be preserved
-	const preservedCheckpoints = new Map<number, any>()
+	const preservedCheckpoints = new Map<number, NonNullable<ClineMessage["checkpoint"]>>()
 	for (let i = 0; i < keepBeforeIndex; i++) {
 		const msg = currentCline.clineMessages[i]
 		if (msg?.checkpoint && msg.ts) {
@@ -91,7 +91,7 @@ const rewindKeepingCheckpoints = async (
  */
 const handleDeleteOperation = async (ctx: HandlerContext, messageTs: number): Promise<void> => {
 	const { provider } = ctx
-	// Check if there's a checkpoint before this message
+	// Check if there's a checkpoint saved after this message
 	const currentCline = provider.getCurrentTask()
 	let hasCheckpoint = false
 
@@ -103,7 +103,7 @@ const handleDeleteOperation = async (ctx: HandlerContext, messageTs: number): Pr
 	const { messageIndex } = findMessageIndices(messageTs, currentCline)
 
 	if (messageIndex !== -1) {
-		// Find the last checkpoint before this message
+		// Find the first checkpoint saved after this message
 		hasCheckpoint = findNextCheckpoint(currentCline, messageTs) !== undefined
 	}
 
@@ -140,9 +140,9 @@ const handleDeleteMessageConfirm = async (
 	try {
 		const targetMessage = currentCline.clineMessages[messageIndex]
 
-		// If checkpoint restoration is requested, find and restore to the last checkpoint before this message
+		// If checkpoint restoration is requested, find and restore to the checkpoint saved after this message
 		if (restoreCheckpoint) {
-			// Find the last checkpoint before this message
+			// Find the first checkpoint saved after this message
 			const nextCheckpoint = findNextCheckpoint(currentCline, messageTs)
 
 			if (nextCheckpoint && nextCheckpoint.text) {
@@ -155,9 +155,9 @@ const handleDeleteMessageConfirm = async (
 					operation: "delete",
 				})
 			} else {
-				// No checkpoint found before this message
-				logger.info("[handleDeleteMessageConfirm] No checkpoint found before message")
-				vscode.window.showWarningMessage("No checkpoint found before this message")
+				// No checkpoint found after this message
+				logger.info("[handleDeleteMessageConfirm] No checkpoint found after message")
+				vscode.window.showWarningMessage("No checkpoint found after this message")
 			}
 		} else {
 			// For non-checkpoint deletes, preserve checkpoint associations for remaining messages.
@@ -184,13 +184,13 @@ const handleEditOperation = async (
 	images?: string[],
 ): Promise<void> => {
 	const { provider } = ctx
-	// Check if there's a checkpoint before this message
+	// Check if there's a checkpoint saved after this message
 	const currentCline = provider.getCurrentTask()
 	let hasCheckpoint = false
 	if (currentCline) {
 		const { messageIndex } = findMessageIndices(messageTs, currentCline)
 		if (messageIndex !== -1) {
-			// Find the last checkpoint before this message
+			// Find the first checkpoint saved after this message
 			hasCheckpoint = findNextCheckpoint(currentCline, messageTs) !== undefined
 		} else {
 			logger.info("[webviewMessageHandler] Edit - Message not found in clineMessages!")
@@ -239,9 +239,9 @@ const handleEditMessageConfirm = async (
 	try {
 		const targetMessage = currentCline.clineMessages[messageIndex]
 
-		// If checkpoint restoration is requested, find and restore to the last checkpoint before this message
+		// If checkpoint restoration is requested, find and restore to the checkpoint saved after this message
 		if (restoreCheckpoint) {
-			// Find the last checkpoint before this message
+			// Find the first checkpoint saved after this message
 			const nextCheckpoint = findNextCheckpoint(currentCline, messageTs)
 
 			if (nextCheckpoint && nextCheckpoint.text) {
@@ -262,9 +262,9 @@ const handleEditMessageConfirm = async (
 				// The pending edit will be processed in the reinitialized task
 				return
 			} else {
-				// No checkpoint found before this message
-				logger.info("[handleEditMessageConfirm] No checkpoint found before message")
-				vscode.window.showWarningMessage("No checkpoint found before this message")
+				// No checkpoint found after this message
+				logger.info("[handleEditMessageConfirm] No checkpoint found after message")
+				vscode.window.showWarningMessage("No checkpoint found after this message")
 				// Continue with non-checkpoint edit
 			}
 		}

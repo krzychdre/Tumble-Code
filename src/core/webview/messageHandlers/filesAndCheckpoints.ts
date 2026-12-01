@@ -8,11 +8,11 @@ import { checkoutDiffPayloadSchema, checkoutRestorePayloadSchema } from "@tumble
 import { isOpenableExternalUrl } from "@tumble-code/core/browser"
 import pWaitFor from "p-wait-for"
 import { t } from "../../../i18n"
-import { openImage, saveImage } from "../../../integrations/misc/image-handler"
+import { openImage, parseImageDataUri, saveImage } from "../../../integrations/misc/image-handler"
 import { openFile } from "../../../integrations/misc/open-file"
 import { selectImages } from "../../../integrations/misc/process-images"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../../utils/export"
-import { isPathOutsideWorkspace } from "../../../utils/pathUtils"
+import { isPathWithin } from "../../../utils/pathUtils"
 import { openMention } from "../../mentions"
 import { logger } from "../../../utils/logging"
 import type { DomainHandlerMap } from "./types"
@@ -36,14 +36,13 @@ export const filesAndCheckpointsHandlers: DomainHandlerMap<"filesAndCheckpoints"
 	saveImage: async (ctx, message) => {
 		const { provider } = ctx
 		if (message.dataUri) {
-			const matches = message.dataUri.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/)
-			if (!matches) {
-				// Let saveImage handle invalid URI error
-				saveImage(message.dataUri, vscode.Uri.file(""))
+			const parsed = parseImageDataUri(message.dataUri)
+			if (!parsed) {
+				// Let saveImage show its invalid-URI error.
+				await saveImage(message.dataUri, vscode.Uri.file(""))
 				return
 			}
-			const format = matches[1]
-			const defaultFileName = `img_${Date.now()}.${format}`
+			const defaultFileName = `img_${Date.now()}.${parsed.format}`
 
 			const defaultUri = await resolveDefaultSaveUri(
 				provider.contextProxy,
@@ -101,8 +100,9 @@ export const filesAndCheckpointsHandlers: DomainHandlerMap<"filesAndCheckpoints"
 				return
 			}
 			const absPath = path.resolve(cwd, relPath)
-			// Workspace-boundary validation: prevent path traversal attacks
-			if (isPathOutsideWorkspace(absPath)) {
+			// The task's own cwd is the boundary: a worktree task lives outside
+			// the workspace folders, so the workspace test would reject its files.
+			if (!isPathWithin(absPath, cwd)) {
 				provider.postMessageToWebview({
 					type: "fileContent",
 					fileContent: { path: relPath, content: null, error: "Path is outside workspace" },

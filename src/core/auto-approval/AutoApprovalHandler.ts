@@ -1,13 +1,22 @@
-import { GlobalState, ClineMessage, ClineAsk } from "@tumble-code/types"
+import { GlobalState, ClineMessage, ClineAsk, ClineAskResponse } from "@tumble-code/types"
 
 import { consolidateTokenUsage } from "@tumble-code/core/browser"
-import { ClineAskResponse } from "../../shared/WebviewMessage"
 
 export interface AutoApprovalResult {
 	shouldProceed: boolean
 	requiresApproval: boolean
 	approvalType?: "requests" | "cost"
 	approvalCount?: number | string
+}
+
+/** A budget the user set, and how the run's usage against it is measured and shown. */
+interface ApprovalLimit {
+	type: "requests" | "cost"
+	limit: number
+	/** Usage after the last approval, +1 for the request being checked where relevant. */
+	used: (sinceLastApproval: ClineMessage[]) => number
+	/** The limit as the approval dialog shows it. */
+	shown: (limit: number) => number | string
 }
 
 export class AutoApprovalHandler {
@@ -24,109 +33,40 @@ export class AutoApprovalHandler {
 			data: string,
 		) => Promise<{ response: ClineAskResponse; text?: string; images?: string[] }>,
 	): Promise<AutoApprovalResult> {
-		// Check request count limit
-		const requestResult = await this.checkRequestLimit(state, messages, askForApproval)
-		if (!requestResult.shouldProceed || requestResult.requiresApproval) {
-			return requestResult
-		}
+		// A limit of 0 (or none) means unlimited.
+		const limits: ApprovalLimit[] = [
+			{
+				type: "requests",
+				limit: state?.allowedMaxRequests || Infinity,
+				used: (messages) =>
+					messages.filter((msg) => msg.type === "say" && msg.say === "api_req_started").length + 1,
+				shown: (limit) => limit,
+			},
+			{
+				type: "cost",
+				limit: state?.allowedMaxCost || Infinity,
+				used: (messages) => consolidateTokenUsage(messages).totalCost,
+				shown: (limit) => limit.toFixed(2),
+			},
+		]
 
-		// Check cost limit
-		const costResult = await this.checkCostLimit(state, messages, askForApproval)
-		return costResult
-	}
+		// The request count is checked first, so the user is asked about it before the spend.
+		for (const { type, limit, used, shown } of limits) {
+			// Epsilon: a sum of small float costs lands a hair over the limit.
+			if (used(messages.slice(this.lastResetMessageIndex)) <= limit + 0.0001) {
+				continue
+			}
 
-	/**
-	 * Calculate request count and check if limit is exceeded
-	 */
-	private async checkRequestLimit(
-		state: GlobalState | undefined,
-		messages: ClineMessage[],
-		askForApproval: (
-			type: ClineAsk,
-			data: string,
-		) => Promise<{ response: ClineAskResponse; text?: string; images?: string[] }>,
-	): Promise<AutoApprovalResult> {
-		const maxRequests = state?.allowedMaxRequests || Infinity
+			const count = shown(limit)
+			const { response } = await askForApproval("auto_approval_max_req_reached", JSON.stringify({ count, type }))
+			const approved = response === "yesButtonClicked"
 
-		// Calculate request count from messages after the last reset point
-		const messagesAfterReset = messages.slice(this.lastResetMessageIndex)
-		// Count API request messages (simplified - you may need to adjust based on your message structure)
-		const requestCount =
-			messagesAfterReset.filter((msg) => msg.type === "say" && msg.say === "api_req_started").length + 1 // +1 for the current request being checked
-
-		if (requestCount > maxRequests) {
-			const { response } = await askForApproval(
-				"auto_approval_max_req_reached",
-				JSON.stringify({ count: maxRequests, type: "requests" }),
-			)
-
-			// If we get past the promise, it means the user approved and did not start a new task
-			if (response === "yesButtonClicked") {
-				// Reset tracking by recording the current message count
+			// Counting starts again from the moment the user approved.
+			if (approved) {
 				this.lastResetMessageIndex = messages.length
-				return {
-					shouldProceed: true,
-					requiresApproval: true,
-					approvalType: "requests",
-					approvalCount: maxRequests,
-				}
 			}
 
-			return {
-				shouldProceed: false,
-				requiresApproval: true,
-				approvalType: "requests",
-				approvalCount: maxRequests,
-			}
-		}
-
-		return { shouldProceed: true, requiresApproval: false }
-	}
-
-	/**
-	 * Calculate current cost and check if limit is exceeded
-	 */
-	private async checkCostLimit(
-		state: GlobalState | undefined,
-		messages: ClineMessage[],
-		askForApproval: (
-			type: ClineAsk,
-			data: string,
-		) => Promise<{ response: ClineAskResponse; text?: string; images?: string[] }>,
-	): Promise<AutoApprovalResult> {
-		const maxCost = state?.allowedMaxCost || Infinity
-
-		// Calculate total cost from messages after the last reset point
-		const messagesAfterReset = messages.slice(this.lastResetMessageIndex)
-		const cost = consolidateTokenUsage(messagesAfterReset).totalCost
-
-		// Use epsilon for floating-point comparison to avoid precision issues
-		const EPSILON = 0.0001
-		if (cost > maxCost + EPSILON) {
-			const { response } = await askForApproval(
-				"auto_approval_max_req_reached",
-				JSON.stringify({ count: maxCost.toFixed(2), type: "cost" }),
-			)
-
-			// If we get past the promise, it means the user approved and did not start a new task
-			if (response === "yesButtonClicked") {
-				// Reset tracking by recording the current message count
-				// Future calculations will only include messages after this point
-				this.lastResetMessageIndex = messages.length
-				return {
-					shouldProceed: true,
-					requiresApproval: true,
-					approvalType: "cost",
-					approvalCount: maxCost.toFixed(2),
-				}
-			}
-
-			return {
-				shouldProceed: false,
-				requiresApproval: true,
-				approvalType: "cost",
-				approvalCount: maxCost.toFixed(2),
-			}
+			return { shouldProceed: approved, requiresApproval: true, approvalType: type, approvalCount: count }
 		}
 
 		return { shouldProceed: true, requiresApproval: false }

@@ -14,6 +14,7 @@ import type {
 
 import { getApiErrorStatus } from "../../api/apiErrors"
 import type { WireRequest, WireRequestSink } from "../../api/providers/utils/wire-capture"
+import { errorMessageOf } from "../../utils/errors"
 import { logger } from "../../utils/logging"
 import { isErrorReportingActive, peekCapturedAnswer } from "../diagnostics/ErrorReporter"
 import { apiErrorBody } from "../diagnostics/errorReportFormat"
@@ -295,17 +296,6 @@ function responseOf(task: ExchangeTask): LlmExchange["response"] {
 		...(answer?.finishReason ? { finishReason: answer.finishReason } : {}),
 		...(usage ? { usage } : {}),
 	}
-}
-
-function errorMessageOf(error: unknown): string {
-	if (error instanceof Error) {
-		return error.message
-	}
-	if (typeof error === "string") {
-		return error
-	}
-	const message = (error as { message?: unknown } | null | undefined)?.message
-	return typeof message === "string" ? message : String(error)
 }
 
 function send(

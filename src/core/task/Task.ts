@@ -78,7 +78,7 @@ import {
 	consolidateCommands,
 } from "@tumble-code/core/browser"
 import { t } from "../../i18n"
-import { ClineAskResponse } from "../../shared/WebviewMessage"
+import type { ClineAskResponse } from "@tumble-code/types"
 import { defaultModeSlug, getModeBySlug } from "../../shared/modes"
 import { DiffStrategy, type ToolUse } from "../../shared/tools"
 

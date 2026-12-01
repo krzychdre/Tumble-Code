@@ -6,7 +6,6 @@ import fs from "fs/promises"
 import type { HistoryItem } from "@tumble-code/types"
 
 import { TaskHistoryStore, type TaskHistoryStoreHandle } from "../../task-persistence"
-import { ShadowCheckpointService } from "../../../services/checkpoints/ShadowCheckpointService"
 import { TaskHistoryGateway, type TaskHistoryGatewayHost } from "../TaskHistoryGateway"
 import { downloadTask } from "../../../integrations/misc/export-markdown"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../../utils/export"
@@ -26,9 +25,6 @@ vi.mock("../../../utils/storage", () => ({
 	getTaskDirectoryPath: vi.fn(async (_base: string, id: string) => `/storage/tasks/${id}`),
 }))
 
-vi.mock("../../../services/checkpoints/ShadowCheckpointService", () => ({
-	ShadowCheckpointService: { deleteTask: vi.fn().mockResolvedValue(undefined) },
-}))
 
 vi.mock("../../../integrations/misc/export-markdown", () => ({
 	getTaskFileName: vi.fn((ts: number) => `task-${ts}.md`),
@@ -435,11 +431,6 @@ describe("TaskHistoryGateway", () => {
 			await gateway.deleteTaskWithId("p")
 
 			expect(host.clearCurrentTask).toHaveBeenCalledTimes(1)
-			expect(ShadowCheckpointService.deleteTask).toHaveBeenCalledWith({
-				taskId: "c",
-				globalStorageDir: "/storage",
-				workspaceDir: "/workspace",
-			})
 			expect(fs.rm).toHaveBeenCalledWith("/storage/tasks/p", { recursive: true, force: true })
 			expect(fs.rm).toHaveBeenCalledWith("/storage/tasks/c", { recursive: true, force: true })
 			// Checkpoints live outside the task directory, so they need their own removal.
@@ -500,7 +491,6 @@ describe("TaskHistoryGateway", () => {
 
 			expect(store.delete).toHaveBeenCalledWith("never-existed", gateway.origin)
 			expect(store.deleteMany).not.toHaveBeenCalled()
-			expect(ShadowCheckpointService.deleteTask).not.toHaveBeenCalled()
 			expect(messagesOfType(host, "taskHistoryItemDeleted")).toEqual([
 				{ type: "taskHistoryItemDeleted", taskHistoryItemId: "never-existed" },
 			])

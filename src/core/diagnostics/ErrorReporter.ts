@@ -15,6 +15,7 @@ import type {
 import { ERROR_REPORT_MAX_MESSAGE_CHARS, ERROR_REPORT_MAX_TEXT_CHARS } from "@tumble-code/types"
 
 import { getApiErrorStatus } from "../../api/apiErrors"
+import { errorMessageOf } from "../../utils/errors"
 import { sanitizeToolUseId } from "../../utils/tool-id"
 import { logger } from "../../utils/logging"
 
@@ -410,17 +411,6 @@ function dispatch(task: ErrorReportTask, state: CaptureState, fields: ReportFiel
 }
 
 // ---- Entry points ------------------------------------------------------------------------
-
-function errorMessageOf(error: unknown): string {
-	if (error instanceof Error) {
-		return error.message
-	}
-	if (typeof error === "string") {
-		return error
-	}
-	const message = (error as { message?: unknown } | null | undefined)?.message
-	return typeof message === "string" ? message : String(error)
-}
 
 /**
  * A failed API request attempt. A context-length rejection is filed as `context_overflow`

@@ -33,7 +33,6 @@ function makeState(overrides: Record<string, unknown> = {}) {
 function makePolicy(state: Record<string, unknown> = {}) {
 	return buildSubagentApprovalPolicy({
 		getState: async () => makeState(state) as any,
-		worktreePath: WORKTREE,
 	})
 }
 

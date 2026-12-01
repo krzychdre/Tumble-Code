@@ -58,7 +58,7 @@ describe("relative imports that leave the workspace", () => {
 		const messages = await lint(
 			"webview-ui",
 			"src/components/example/Example.ts",
-			'import type { WebviewMessage } from "../../../../src/shared/WebviewMessage"\nexport type M = WebviewMessage\n',
+			'import type { Mode } from "../../../../src/shared/modes"\nexport type M = Mode\n',
 		)
 		assert.ok(ruleIds(messages).includes(BOUNDARY_RULE), JSON.stringify(messages))
 	})

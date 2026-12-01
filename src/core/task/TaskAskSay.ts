@@ -119,19 +119,16 @@ export class TaskAskSay {
 	 * message queued while a tool was running does not stay stuck in the queue.
 	 */
 	processQueuedMessages(): void {
-		try {
-			if (!this.access.messageQueueService.isEmpty()) {
-				const queued = this.access.messageQueueService.dequeueMessage()
-				if (queued) {
-					setTimeout(() => {
-						this.access
-							.submitUserMessage(queued.text, queued.images)
-							.catch((err) => logger.error(`[Task] Failed to submit queued message:`, err))
-					}, 0)
-				}
-			}
-		} catch (e) {
-			logger.error(`[Task] Queue processing error:`, e)
+		if (this.access.messageQueueService.isEmpty()) {
+			return
+		}
+		const queued = this.access.messageQueueService.dequeueMessage()
+		if (queued) {
+			setTimeout(() => {
+				this.access
+					.submitUserMessage(queued.text, queued.images)
+					.catch((err) => logger.error(`[Task] Failed to submit queued message:`, err))
+			}, 0)
 		}
 	}
 
