@@ -36,11 +36,9 @@ thread and no input cut.
 
 The converted markdown of a sample document is byte-identical between the two versions.
 
-**Test.** `WebFetchService.spec.ts` "converts a whole big page in time linear in its size": after a warm-up, the
-ratio of the 2 MB to the 0.5 MB conversion time must stay under 8 (linear gives about 3.4, quadratic about 13), and
-both outputs must end with the page's last line. Runs in about 1 s.
-
-**Mutation proof.** Installing turndown 7.2.4 again: the test failed with ratio 12.7; reinstalling 7.2.5 turned it green.
+**Test.** None on purpose: the fix is a dependency version, and a timing ratio would test the library and
+flake on loaded CI runners (Windows timing flakes are a known trap here). The measurement above is the evidence; a
+downgrade would show up in `pnpm-lock.yaml` review.
 
 ## 3.1 crawl4ai path checked only the URL's name, not what it resolves to
 
