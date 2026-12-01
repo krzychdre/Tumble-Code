@@ -189,8 +189,16 @@ export class ModeProfileBinding {
 	 * Switch to `newMode`: record it on the current task and in global state,
 	 * then apply the mode's provider settings. With no stored binding yet,
 	 * the current profile becomes the mode's binding.
+	 * An unknown slug (a model-written suggestion, say) is ignored and the
+	 * webview is pushed the unchanged mode: slugs end up in file paths.
 	 */
 	async handleModeSwitch(newMode: Mode) {
+		if (!getModeBySlug(newMode, await this.host.getCustomModes())) {
+			logger.warn(`Ignoring a switch to unknown mode '${newMode}'`)
+			await this.host.postStateToWebview()
+			return
+		}
+
 		const task = this.host.getCurrentTask()
 
 		if (task) {

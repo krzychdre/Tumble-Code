@@ -12,6 +12,7 @@ from src.database import dialect_insert
 from src.models.error_report import ErrorReport
 from src.models.llm_exchange import LlmBlob, LlmExchange
 from src.models.task import Task, TaskImage, TaskMessage, TaskShare
+from src.realtime.hub import registry
 from src.schemas.share import ShareResponse
 from src.services.share_policy import sharing_policy
 from src.services.task_tree import (
@@ -207,6 +208,7 @@ async def delete_tasks(
     await db.execute(delete(Task).where(Task.id.in_(owned)))
     await db.flush()
     await refresh_run_totals(db, above)
+    registry.forget_tasks(owned)
     # `task_relations` rows are deliberately kept. They are the durable record
     # of what telemetry said, they carry no foreign keys, and keeping them means
     # re-sharing a deleted task restores its place in the tree.

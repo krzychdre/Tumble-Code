@@ -17,7 +17,7 @@ import asyncio
 import json
 from unittest.mock import AsyncMock
 
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import pytest
 from sqlalchemy import select, func
@@ -48,10 +48,13 @@ from src.realtime.sio import (
 
 @pytest.fixture(autouse=True)
 def _clean_registry():
-    """The relay registry is a process singleton; reset it around each test."""
+    """The relay registry and the command limiter are process singletons;
+    reset them around each test."""
     registry.reset()
+    sio_module._command_limiter.storage.reset()
     yield
     registry.reset()
+    sio_module._command_limiter.storage.reset()
 
 
 @pytest.fixture
@@ -1143,6 +1146,27 @@ def test_registry_ignores_task_access_for_a_detached_socket():
 # --- one account's share of the pool ------------------------------------------
 
 
+async def one_session(user_id: str) -> None:
+    async with sio_module._user_session(user_id):
+        pass
+
+
+@asynccontextmanager
+async def flooded(user_id: str):
+    """``user_id`` holding USER_SESSIONS_MAX sessions with USER_WAITING_MAX
+    events waiting; yields the waiting events, which finish on exit."""
+    async with AsyncExitStack() as held:
+        for _ in range(sio_module.USER_SESSIONS_MAX):
+            await held.enter_async_context(sio_module._user_session(user_id))
+        waiting = [
+            asyncio.create_task(one_session(user_id))
+            for _ in range(sio_module.USER_WAITING_MAX)
+        ]
+        await asyncio.sleep(0)
+        yield waiting
+    await asyncio.wait_for(asyncio.gather(*waiting), timeout=1)
+
+
 async def test_one_account_holds_at_most_its_share_of_the_sessions(
     patch_session_factory,
 ):
@@ -1153,23 +1177,53 @@ async def test_one_account_holds_at_most_its_share_of_the_sessions(
     past USER_WAITING_MAX waiting events a flood is dropped (BridgeBusy, which
     the save logs). Another account's event never waits for them."""
 
-    async def one_session(user_id: str) -> None:
-        async with sio_module._user_session(user_id):
-            pass
-
-    async with AsyncExitStack() as held:
-        for _ in range(sio_module.USER_SESSIONS_MAX):
-            await held.enter_async_context(sio_module._user_session("flooder"))
-        waiting = [
-            asyncio.create_task(one_session("flooder"))
-            for _ in range(sio_module.USER_WAITING_MAX)
-        ]
-        await asyncio.sleep(0)
+    async with flooded("flooder") as waiting:
         assert not any(task.done() for task in waiting)
         with pytest.raises(sio_module.BridgeBusy):
             await asyncio.wait_for(one_session("flooder"), timeout=1)
-        assert await sio_module._user_owns_task("flooder", "any-task") is False
         await asyncio.wait_for(one_session("someone-else"), timeout=1)
 
-    await asyncio.wait_for(asyncio.gather(*waiting), timeout=1)
     await one_session("flooder")
+
+
+async def test_a_busy_account_is_told_busy_not_forbidden(
+    patch_session_factory, stub_emit
+):
+    """Past USER_WAITING_MAX waiting events the account's own join and command
+    get "busy": answering "forbidden" told the owner the task was not theirs."""
+    # Its own account: the slots of one are bound to the test's event loop.
+    registry.attach("br_busy", "browser", "busy-owner")
+    busy = {"success": False, "error": "busy"}
+    async with flooded("busy-owner"):
+        assert await sio_module.on_task_join("br_busy", {"taskId": "t"}) == busy
+        command = {"taskId": "t", "type": "stop_task"}
+        assert await sio_module.on_task_command("br_busy", command) == busy
+
+
+async def test_an_account_sends_at_most_its_commands_a_minute(
+    patch_session_factory, db_session, stub_emit
+):
+    """The bridge mount is outside the HTTP rate limit; every command opens
+    database sessions, so one account's tabs together get
+    USER_COMMANDS_PER_MINUTE of them. Another account is not held back."""
+    await _seed_user(db_session, "owner")
+    await _seed_user(db_session, "other", email="o@example.com")
+    db_session.add(Task(id="task-own", user_id="owner"))
+    db_session.add(Task(id="task-other", user_id="other"))
+    await db_session.commit()
+    for user_id in ("owner", "other"):
+        registry.attach(f"br_{user_id}", "browser", user_id)
+        registry.attach(f"ext_{user_id}", "extension", user_id)
+        registry.register_extension(f"ext_{user_id}", user_id)
+    registry.attach("br_owner_2", "browser", "owner")
+
+    command = {"taskId": "task-own", "type": "stop_task"}
+    for i in range(sio_module.USER_COMMANDS_PER_MINUTE):
+        tab = "br_owner" if i % 2 else "br_owner_2"
+        assert await sio_module.on_task_command(tab, command) == {"success": True}
+
+    limited = {"success": False, "error": "rate limited"}
+    assert await sio_module.on_task_command("br_owner", command) == limited
+    assert await sio_module.on_task_command("br_owner_2", command) == limited
+    other = {"taskId": "task-other", "type": "stop_task"}
+    assert await sio_module.on_task_command("br_other", other) == {"success": True}

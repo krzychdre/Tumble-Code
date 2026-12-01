@@ -319,13 +319,14 @@ export class BridgeOrchestrator {
 	 * server. The server upserts a message by (task, ts) and only lets it grow,
 	 * so a message it already has is a no-op. One message at a time, each
 	 * waiting for its ack: the server drops an account's events past a small
-	 * in-flight bound, and a long history sent at once would cross it.
+	 * in-flight bound, and a long history sent at once would cross it. A task
+	 * whose ack times out stops there; the next task is still replayed.
 	 */
 	private async replayLiveTasks(socket: Socket) {
 		const run = ++this.replayRun
 		const current = () => run === this.replayRun && this.socket === socket && socket.connected
-		try {
-			for (const { taskId, messages } of this.options.liveTasks()) {
+		for (const { taskId, messages } of this.options.liveTasks()) {
+			try {
 				for (const message of [...messages]) {
 					if (!current()) return
 					await socket
@@ -337,9 +338,9 @@ export class BridgeOrchestrator {
 				}
 				if (!current()) return
 				await this.pushInstanceState(taskId)
+			} catch (error) {
+				this.log(`replay of task ${taskId} stopped:`, error instanceof Error ? error.message : String(error))
 			}
-		} catch (error) {
-			this.log("replay stopped:", error instanceof Error ? error.message : String(error))
 		}
 	}
 

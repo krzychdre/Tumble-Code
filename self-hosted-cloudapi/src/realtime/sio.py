@@ -23,6 +23,9 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 import socketio
+from limits import RateLimitItemPerMinute
+from limits.storage import MemoryStorage
+from limits.strategies import MovingWindowRateLimiter
 
 from src.auth.jwt_issuer import decode_token
 from src.auth.network_access import client_allowed, scope_client
@@ -97,6 +100,13 @@ class BridgeBusy(Exception):
     """The account already has ``USER_WAITING_MAX`` events waiting."""
 
 
+# The bridge mount is outside the HTTP rate limit, and every task:command opens
+# database sessions; this bounds one account's commands, all its tabs together.
+USER_COMMANDS_PER_MINUTE = 60
+_command_rate = RateLimitItemPerMinute(USER_COMMANDS_PER_MINUTE)
+_command_limiter = MovingWindowRateLimiter(MemoryStorage())
+
+
 @asynccontextmanager
 async def _user_session(user_id: str):
     """A database session for one of ``user_id``'s bridge events."""
@@ -168,14 +178,16 @@ def _cookie_from_environ(environ: dict) -> Optional[str]:
     return None
 
 
-async def _user_owns_task(user_id: str, task_id: str) -> bool:
+async def _ownership_refusal(user_id: str, task_id: str) -> Optional[dict]:
+    """The reply refusing a browser ``task_id``, or None if ``user_id`` owns it."""
     if not task_id:
-        return False
+        return {"success": False, "error": "forbidden"}
     try:
         async with _user_session(user_id) as db:
-            return await task_owner(db, task_id) == user_id
+            owner = await task_owner(db, task_id)
     except BridgeBusy:
-        return False
+        return {"success": False, "error": "busy"}
+    return None if owner == user_id else {"success": False, "error": "forbidden"}
 
 
 async def _task_access(user_id: str, task_id: str) -> Optional[bool]:
@@ -473,8 +485,9 @@ async def on_task_join(sid, data):
     if meta["role"] == "browser" and not await _browser_session_live(sid):
         return {"success": False, "error": "unauthenticated"}
     task_id = (data or {}).get("taskId")
-    if not await _user_owns_task(meta["user_id"], task_id):
-        return {"success": False, "error": "forbidden"}
+    refusal = await _ownership_refusal(meta["user_id"], task_id)
+    if refusal:
+        return refusal
     await sio.enter_room(sid, _room(task_id))
     instance = registry.instance(meta["user_id"], task_id)
     return {
@@ -501,11 +514,14 @@ async def on_task_command(sid, data):
         return {"success": False, "error": "not a browser socket"}
     if not isinstance(data, dict):
         return {"success": False, "error": "bad payload"}
+    if not _command_limiter.hit(_command_rate, meta["user_id"]):
+        return {"success": False, "error": "rate limited"}
     if not await _browser_session_live(sid):
         return {"success": False, "error": "unauthenticated"}
     task_id = data.get("taskId")
-    if not await _user_owns_task(meta["user_id"], task_id):
-        return {"success": False, "error": "forbidden"}
+    refusal = await _ownership_refusal(meta["user_id"], task_id)
+    if refusal:
+        return refusal
     # The window that runs the task: with several windows open, the newest
     # one used to get every command, so Stop missed a task run elsewhere.
     ext_sid = registry.extension_sid(meta["user_id"], task_id)
