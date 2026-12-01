@@ -1,15 +1,14 @@
 /**
- * What a dream MERGE or CONFLICT answer writes, after the code checked it.
+ * What a dream MERGE, DROP or CONFLICT answer writes, after the code checked it.
  *
  * The small model only classifies a pair and copies sentences. The code
  * accepts a MERGE only when the merged text keeps the distinctive facts of
- * both notes, and a CONFLICT only when its two sentences really are in the
- * notes; the date it writes is the model's only when the newer note backs it.
+ * both notes, a DROP only when the kept note holds those of the dropped one,
+ * and a CONFLICT only when its two sentences really are in the notes; the
+ * date it writes is the model's only when the newer note backs it.
  * Every note edited in place is copied to `.archive/` first; a note outdated
  * as a whole moves there itself, with the reason on its first line.
  */
-
-import fs from "fs/promises"
 
 import { type DreamNote } from "./dreamCandidates"
 import {
@@ -18,6 +17,7 @@ import {
 	editIndexHook,
 	readDescription,
 	renderDescription,
+	replaceNoteKeepingAge,
 	rewriteMemoryBody,
 	setIndexHook,
 } from "./memoryFiles"
@@ -77,6 +77,13 @@ function keepsFacts(original: string, merged: string): boolean {
 	let kept = 0
 	for (const fact of facts) if (text.includes(fact)) kept++
 	return kept >= MIN_FACT_COVERAGE * facts.size
+}
+
+/** Why a DROP is refused, or undefined when the kept note holds the distinctive facts of the dropped one. */
+export function checkDrop(dropped: DreamNote, kept: DreamNote): string | undefined {
+	return keepsFacts(bodyOf(dropped), kept.content)
+		? undefined
+		: `${kept.header.filename} lacks facts of ${dropped.header.filename}`
 }
 
 /** Why a merge is refused, or undefined when it keeps the facts of both notes. */
@@ -169,9 +176,7 @@ function appendToDescription(head: string, suffix: string): string {
 async function editKeepingAge(note: DreamNote, edit: (head: string, body: string) => [string, string]): Promise<void> {
 	const head = FRONTMATTER_RE.exec(note.content)?.[0] ?? ""
 	const [newHead, newBody] = edit(head, note.content.slice(head.length))
-	const stat = await fs.stat(note.header.filePath)
-	await fs.writeFile(note.header.filePath, newHead + newBody, "utf-8")
-	await fs.utimes(note.header.filePath, stat.atime, stat.mtime)
+	await replaceNoteKeepingAge(note.header.filePath, note.content, newHead + newBody)
 }
 
 /**

@@ -11,6 +11,7 @@ import {
 	syncMemoryIndex,
 } from "../memoryFiles"
 import { scanMemoryFiles } from "../memoryScan"
+import { writeStateEntries } from "../stateFile"
 import { DREAM_SYSTEM_PROMPT, consolidateMemories } from "../autoDream"
 import { FILLERS, writeNotes } from "./dreamFixtures"
 
@@ -63,6 +64,46 @@ describe("memoryFiles", () => {
 			"- [A](feedback_a.md) - my own hook\n- [feedback_b](feedback_b.md) - Rule B\n",
 		)
 		expect(await syncMemoryIndex(memDir, await scanMemoryFiles(memDir))).toBe(0)
+	})
+
+	it("syncMemoryIndex keeps lines that link a path, a URL or a document outside the memory dir", async () => {
+		const index = [
+			"- [Plan](../ai_plans/plan.md) - the plan",
+			"- [Guide](https://example.com/guide.md) - upstream guide",
+			"- [Docs](docs/a.md) - repo docs",
+			"- [Gone](feedback_gone.md) - removed",
+		].join("\n")
+		await fs.writeFile(path.join(memDir, "MEMORY.md"), `${index}\n`)
+		expect(await syncMemoryIndex(memDir, [])).toBe(1)
+		expect(await fs.readFile(path.join(memDir, "MEMORY.md"), "utf-8")).toBe(
+			`${index.split("\n").slice(0, 3).join("\n")}\n`,
+		)
+	})
+
+	// A reader or a crash mid-write sees the old or the new file, never a cut one.
+	it("replaces MEMORY.md and the state files instead of rewriting them in place", async () => {
+		const inode = (file: string) => fs.stat(path.join(memDir, file), { bigint: true }).then((s) => s.ino)
+		await fs.writeFile(path.join(memDir, "MEMORY.md"), "- [Gone](feedback_gone.md) - removed\n")
+		await fs.writeFile(path.join(memDir, ".dream-pairs.json"), "{}")
+		const [index, state] = [await inode("MEMORY.md"), await inode(".dream-pairs.json")]
+		await syncMemoryIndex(memDir, [])
+		await writeStateEntries(memDir, ".dream-pairs.json", { a: 1 })
+		expect(await inode("MEMORY.md")).not.toBe(index)
+		expect(await inode(".dream-pairs.json")).not.toBe(state)
+	})
+
+	it("indexes every note when several are saved at once (extraction and dream of other windows too)", async () => {
+		const drafts = ["alpha", "beta", "gamma", "delta"].map((name) => ({
+			type: "project" as const,
+			name,
+			description: `About ${name}`,
+			body: name,
+		}))
+		await Promise.all(drafts.map((d) => saveMemoryDraft(memDir, d, [], "2026-12-01")))
+		const index = await fs.readFile(path.join(memDir, "MEMORY.md"), "utf-8")
+		expect(index.trimEnd().split("\n").sort()).toEqual(
+			drafts.map((d) => `- [${d.name}](project_${d.name}.md) - About ${d.name}`).sort(),
+		)
 	})
 
 	it("archived memories disappear from the scan but stay on disk", async () => {

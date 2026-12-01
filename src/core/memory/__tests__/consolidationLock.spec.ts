@@ -6,6 +6,8 @@ import {
 	readLastConsolidatedAt,
 	tryAcquireConsolidationLock,
 	rollbackConsolidationLock,
+	holdConsolidationLock,
+	HEARTBEAT_MS,
 	HOLDER_STALE_MS,
 } from "../consolidationLock"
 
@@ -62,6 +64,21 @@ describe("consolidationLock", () => {
 			expect(prior).not.toBe(null)
 			const body = await fs.readFile(path.join(tmpDir, ".consolidate-lock"), "utf8")
 			expect(body.trim()).toBe(String(process.pid))
+		})
+
+		it("is not taken over from a live run that holds it longer than HOLDER_STALE_MS", async () => {
+			vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+			try {
+				await tryAcquireConsolidationLock(tmpDir)
+				const release = holdConsolidationLock(tmpDir)
+				const started = (Date.now() - HOLDER_STALE_MS - 60_000) / 1000
+				await fs.utimes(path.join(tmpDir, ".consolidate-lock"), started, started)
+				await vi.advanceTimersByTimeAsync(HEARTBEAT_MS)
+				await release()
+				expect(await tryAcquireConsolidationLock(tmpDir)).toBe(null)
+			} finally {
+				vi.useRealTimers()
+			}
 		})
 
 		it("HOLDER_STALE_MS is 1 hour (PID-reuse guard)", () => {

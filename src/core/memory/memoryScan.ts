@@ -47,46 +47,56 @@ async function readHeadAndMtime(
 	return { content, mtimeMs: stat.mtimeMs }
 }
 
+/** Whether `e` is the error code of a file system call. */
+function hasCode(e: unknown, ...codes: string[]): boolean {
+	return codes.includes((e as NodeJS.ErrnoException).code ?? "")
+}
+
 /**
  * Scan the memory directory for topic `.md` files (skipping `MEMORY.md`),
  * parse frontmatter, and return every header sorted by mtime descending.
  *
- * Per-file errors are swallowed (`Promise.allSettled` filter) — a corrupt
- * memory file shouldn't break recall for the rest.
+ * A missing directory has no notes. Every other error rejects: the dream
+ * repairs MEMORY.md from this list, so a list cut short by a failed read
+ * would drop the index lines of notes that are still there.
  */
 export async function scanAllMemoryFiles(memoryDir: string, signal?: AbortSignal): Promise<MemoryHeader[]> {
+	let entries: string[]
 	try {
-		const entries = await fs.readdir(memoryDir, { recursive: true })
-		// Dot directories (the writers' `.archive/`) hold retired memories.
-		const mdFiles = (entries as string[]).filter(
-			(f) =>
-				f.endsWith(".md") &&
-				basename(f) !== "MEMORY.md" &&
-				!f.split(/[\\/]/).some((part) => part.startsWith(".")),
-		)
-
-		const headerResults = await Promise.allSettled(
-			mdFiles.map(async (relativePath): Promise<MemoryHeader> => {
-				const filePath = join(memoryDir, relativePath)
-				const { content, mtimeMs } = await readHeadAndMtime(filePath, FRONTMATTER_MAX_LINES, signal)
-				const { data } = parseFrontmatter(content, filePath)
-				return {
-					filename: relativePath,
-					filePath,
-					mtimeMs,
-					description: data.description ?? null,
-					type: parseMemoryType(data.type),
-				}
-			}),
-		)
-
-		return headerResults
-			.filter((r): r is PromiseFulfilledResult<MemoryHeader> => r.status === "fulfilled")
-			.map((r) => r.value)
-			.sort((a, b) => b.mtimeMs - a.mtimeMs)
-	} catch {
-		return []
+		entries = await fs.readdir(memoryDir, { recursive: true })
+	} catch (e) {
+		if (hasCode(e, "ENOENT")) return []
+		throw e
 	}
+	// Dot directories (the writers' `.archive/`) hold retired memories.
+	const mdFiles = entries.filter(
+		(f) =>
+			f.endsWith(".md") && basename(f) !== "MEMORY.md" && !f.split(/[\\/]/).some((part) => part.startsWith(".")),
+	)
+
+	const headers = await Promise.all(
+		mdFiles.map(async (relativePath): Promise<MemoryHeader | undefined> => {
+			const filePath = join(memoryDir, relativePath)
+			let read: { content: string; mtimeMs: number }
+			try {
+				read = await readHeadAndMtime(filePath, FRONTMATTER_MAX_LINES, signal)
+			} catch (e) {
+				// Archived since the listing, or a directory named `*.md`: not a note.
+				if (hasCode(e, "ENOENT", "EISDIR")) return undefined
+				throw e
+			}
+			const { data } = parseFrontmatter(read.content, filePath)
+			return {
+				filename: relativePath,
+				filePath,
+				mtimeMs: read.mtimeMs,
+				description: data.description ?? null,
+				type: parseMemoryType(data.type),
+			}
+		}),
+	)
+
+	return headers.filter((h): h is MemoryHeader => h !== undefined).sort((a, b) => b.mtimeMs - a.mtimeMs)
 }
 
 /** The `MAX_MEMORY_FILES` most recent headers, the manifest the recall and extraction prompts show. */

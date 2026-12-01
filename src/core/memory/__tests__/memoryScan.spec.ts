@@ -50,16 +50,23 @@ describe("scanMemoryFiles", () => {
 		expect(result[1].filename).toBe("old.md")
 	})
 
-	it("swallows per-file errors (a corrupt file doesn't break the rest)", async () => {
-		// A directory named *.md will fail frontmatter parsing but shouldn't
-		// throw — it's caught by Promise.allSettled's fulfilled filter via the
-		// inner try/catch. Use a non-readable file path trick: a subdirectory.
+	it("skips a directory named like a note", async () => {
 		await fs.mkdir(path.join(memDir, "weird.md"))
 		await fs.writeFile(path.join(memDir, "good.md"), "---\ntype: user\n---\nbody")
 		const result = await scanMemoryFiles(memDir)
-		// weird.md is a directory → read fails → excluded; good.md survives.
-		expect(result.some((m) => m.filename === "good.md")).toBe(true)
-		expect(result.some((m) => m.filename === "weird.md")).toBe(false)
+		expect(result.map((m) => m.filename)).toEqual(["good.md"])
+	})
+
+	// The dream rebuilds MEMORY.md from this list: a list cut short would drop live index lines.
+	it("rejects when the directory cannot be listed", async () => {
+		const notADir = path.join(memDir, "file")
+		await fs.writeFile(notADir, "")
+		await expect(scanMemoryFiles(notADir)).rejects.toMatchObject({ code: "ENOTDIR" })
+	})
+
+	it("rejects when a note cannot be read", async () => {
+		await fs.writeFile(path.join(memDir, "good.md"), "---\ntype: user\n---\nbody")
+		await expect(scanMemoryFiles(memDir, AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" })
 	})
 })
 

@@ -29,9 +29,11 @@ import { createHash } from "crypto"
 import fs from "fs/promises"
 import { join } from "path"
 
+import { safeWriteJson } from "@tumble-code/core/fs"
+
 import { logger } from "../../utils/logging"
 import { type CommandRunner, type DefaultBranch, resolveDefaultBranch, runCommand } from "./claimEvidence"
-import { copyToArchive } from "./memoryFiles"
+import { copyToArchive, replaceNoteKeepingAge } from "./memoryFiles"
 import { type MemoryHeader } from "./memoryScan"
 
 /** The remembered "then" side, next to the memories (the scan reads `.md` files only). */
@@ -342,11 +344,7 @@ async function readState(memoryDir: string): Promise<DriftState> {
 }
 
 async function writeState(memoryDir: string, state: DriftState): Promise<void> {
-	await fs.writeFile(
-		join(memoryDir, DRIFT_STATE_FILE),
-		`${JSON.stringify({ version: 1, notes: state }, null, "\t")}\n`,
-		"utf-8",
-	)
+	await safeWriteJson(join(memoryDir, DRIFT_STATE_FILE), { version: 1, notes: state }, { prettyPrint: true })
 }
 
 // --- The pass -----------------------------------------------------------------
@@ -521,12 +519,11 @@ export async function checkSnapshotDrift(params: {
 		const wanted = facts.length > 0 ? renderFacts(facts) : undefined
 		if (current === wanted) continue
 		const body = withCheckLine(note.body, facts, snapshot.branch.name, today, isoDate(note.mtimeMs))
-		const stat = await fs.stat(note.filePath)
 		await copyToArchive(memoryDir, note.filePath)
-		await fs.writeFile(note.filePath, note.head + body, "utf-8")
 		// Keep the snapshot day: the rest of the memory is as old as before.
-		await fs.utimes(note.filePath, stat.atime, stat.mtime)
-		changed.push(note.filePath)
+		if (await replaceNoteKeepingAge(note.filePath, note.head + note.body, note.head + body)) {
+			changed.push(note.filePath)
+		}
 	}
 
 	await writeState(memoryDir, state)

@@ -24,7 +24,15 @@ import { basename, join } from "path"
 
 import { logger } from "../../utils/logging"
 import { type ClaimEvidenceLookup } from "./claimEvidence"
-import { copyToArchive, findIndexEntry, readDescription, renderDescription } from "./memoryFiles"
+import {
+	type IndexEntry,
+	copyToArchive,
+	editIndexEntry,
+	findIndexEntry,
+	readDescription,
+	renderDescription,
+	replaceNoteKeepingAge,
+} from "./memoryFiles"
 import { ENTRYPOINT_NAME } from "./memoryPrompt"
 import { type MemoryHeader } from "./memoryScan"
 import { type SideQuery } from "./relevance"
@@ -353,8 +361,16 @@ async function backUp(run: RunState, filePath: string): Promise<void> {
 	run.backedUp.add(filePath)
 }
 
-/** Apply a DONE verdict to one memory; returns whether anything changed. */
-async function resolveClause(run: RunState, memory: LoadedMemory, clause: string, note: string): Promise<boolean> {
+/**
+ * Apply a DONE verdict to one memory; returns whether anything changed, or
+ * undefined when the memory changed since it was read (nothing written).
+ */
+async function resolveClause(
+	run: RunState,
+	memory: LoadedMemory,
+	clause: string,
+	note: string,
+): Promise<boolean | undefined> {
 	let changed = false
 	const { head, body } = splitFile(memory.content)
 	let newHead = head
@@ -369,30 +385,27 @@ async function resolveClause(run: RunState, memory: LoadedMemory, clause: string
 	const newBody = annotateBody(body, clause, note)
 	if (newHead !== head || newBody !== body) {
 		await backUp(run, memory.filePath)
-		const stat = await fs.stat(memory.filePath)
-		memory.content = newHead + newBody
-		await fs.writeFile(memory.filePath, memory.content, "utf-8")
 		// Keep the note's age: the rest of it is as old as before, and a fresh
 		// mtime would hide the newer notes that could settle its other clauses.
-		await fs.utimes(memory.filePath, stat.atime, stat.mtime)
+		if (!(await replaceNoteKeepingAge(memory.filePath, memory.content, newHead + newBody))) return undefined
+		memory.content = newHead + newBody
 		changed = true
 	}
 
-	if (run.index !== undefined) {
-		const lines = run.index.split("\n")
-		const entry = findIndexEntry(lines, memory.filename)
-		if (entry) {
-			const title = dropResolvedClause(entry.title, clause) || entry.title
-			let hook = dropResolvedClause(entry.hook, clause)
-			if (hook === "" && entry.hook !== "") hook = annotateClause(entry.hook, clause, note)
-			const line = entry.lead + title + entry.link + entry.sep + hook
-			if (line !== lines[entry.lineNo]) {
-				await backUp(run, run.indexPath)
-				lines[entry.lineNo] = line
-				run.index = lines.join("\n")
-				await fs.writeFile(run.indexPath, run.index, "utf-8")
-				changed = true
-			}
+	const resolvedLine = (entry: IndexEntry) => {
+		const title = dropResolvedClause(entry.title, clause) || entry.title
+		let hook = dropResolvedClause(entry.hook, clause)
+		if (hook === "" && entry.hook !== "") hook = annotateClause(entry.hook, clause, note)
+		return entry.lead + title + entry.link + entry.sep + hook
+	}
+	const lines = run.index?.split("\n") ?? []
+	const entry = findIndexEntry(lines, memory.filename)
+	if (entry && resolvedLine(entry) !== lines[entry.lineNo]) {
+		await backUp(run, run.indexPath)
+		const index = await editIndexEntry(run.memoryDir, memory.filename, resolvedLine)
+		if (index !== undefined) {
+			run.index = index
+			changed = true
 		}
 	}
 	return changed
@@ -521,14 +534,13 @@ export async function verifyTimeBoundClaims(params: {
 				const verdict = parseClaimVerdict(
 					await query(CLAIM_CHECK_SYSTEM_PROMPT, buildQuestion(memory, clause, facts, now), signal),
 				)
+				const resolved =
+					verdict === "done" && (await resolveClause(run, memory, clause, resolutionNote(today, git, newer)))
+				// Changed since it was read: asked again next run, with its new text.
+				if (resolved === undefined) continue outer
 				checks[key] = { at: today, verdict }
 				stateDirty = true
-				if (
-					verdict === "done" &&
-					(await resolveClause(run, memory, clause, resolutionNote(today, git, newer)))
-				) {
-					changed.add(memory.filePath)
-				}
+				if (resolved) changed.add(memory.filePath)
 			}
 		}
 	} finally {

@@ -10,7 +10,9 @@
  *   on re-read.
  * - **Dead-PID reclaim**: if the holder PID is no longer running, reclaim.
  * - **Stale-PID reclaim**: even if the PID is live, if the lock is older than
- *   `HOLDER_STALE_MS` (1h), reclaim (guards against PID reuse).
+ *   `HOLDER_STALE_MS` (1h), reclaim (guards against PID reuse). A run keeps
+ *   its lock fresh ({@link holdConsolidationLock}), so only a holder that
+ *   stopped looks stale.
  * - **Rollback clears the PID body**: on fork failure, rewind the mtime to the
  *   pre-acquire value so the time-gate re-passes, AND clear the PID body so our
  *   still-running process doesn't look like a holder. `priorMtime === 0` →
@@ -26,6 +28,8 @@ import { logger } from "../../utils/logging"
 const LOCK_FILE = ".consolidate-lock"
 /** Stale past this even if the PID is live (PID reuse guard). */
 export const HOLDER_STALE_MS = 60 * 60 * 1000 // 1 hour
+/** How often a running dream re-stamps its lock, well inside {@link HOLDER_STALE_MS}. */
+export const HEARTBEAT_MS = 5 * 60 * 1000
 
 function lockPath(memoryDir: string): string {
 	return join(memoryDir, LOCK_FILE)
@@ -120,6 +124,27 @@ export async function rollbackConsolidationLock(memoryDir: string, priorMtime: n
 				e instanceof Error ? e.message : String(e)
 			}`,
 		)
+	}
+}
+
+/**
+ * Keep the lock fresh while a run holds it: re-stamp its mtime every
+ * {@link HEARTBEAT_MS}, so another process never takes over a long live run.
+ * Returns the release, to be awaited before a rollback rewinds the mtime.
+ */
+export function holdConsolidationLock(memoryDir: string): () => Promise<void> {
+	const path = lockPath(memoryDir)
+	let stamping = Promise.resolve()
+	const timer = setInterval(() => {
+		const now = Date.now() / 1000
+		stamping = fs.utimes(path, now, now).catch((e) => {
+			logger.error(`[memory] consolidation lock heartbeat failed: ${e instanceof Error ? e.message : String(e)}`)
+		})
+	}, HEARTBEAT_MS)
+	timer.unref?.()
+	return async () => {
+		clearInterval(timer)
+		await stamping
 	}
 }
 
