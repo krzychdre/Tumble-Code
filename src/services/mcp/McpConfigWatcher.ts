@@ -1,4 +1,5 @@
 import * as path from "path"
+import { McpConfigStore } from "./McpConfigStore"
 
 import * as vscode from "vscode"
 
@@ -141,10 +142,11 @@ export class McpConfigWatcher {
 	}
 
 	private debounce(filePath: string, source: McpConfigSource): void {
-		// The hub's own write of this file: handling it would update the servers a second time.
-		if (this.isWriteGuardUp(filePath)) {
-			return
-		}
+		// Inside the write guard the event is usually the hub's own echo, but an
+		// edit from another window can land there too: defer instead of dropping.
+		const delay = this.isWriteGuardUp(filePath)
+			? McpConfigStore.WRITE_GUARD_MS + McpConfigWatcher.DEBOUNCE_MS
+			: McpConfigWatcher.DEBOUNCE_MS
 
 		const key = `${source}-${filePath}`
 		const existingTimer = this.debounceTimers.get(key)
@@ -154,7 +156,7 @@ export class McpConfigWatcher {
 		const timer = setTimeout(() => {
 			this.debounceTimers.delete(key)
 			this.listener.onConfigFileChanged(filePath, source).catch((error) => logger.error(error))
-		}, McpConfigWatcher.DEBOUNCE_MS)
+		}, delay)
 		this.debounceTimers.set(key, timer)
 	}
 }

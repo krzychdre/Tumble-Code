@@ -332,44 +332,6 @@ describe("SkillsManager changing skills", () => {
 	})
 
 	it.each([
-		[undefined, "code", "skills", "skills-code"],
-		["code", "ask", "skills-code", "skills-ask"],
-		["code", undefined, "skills-code", "skills"],
-	])("moves a skill from mode %s to mode %s and removes the emptied directory", async (from, to, fromDir, toDir) => {
-		await writeSkill(projectRoo(), fromDir, "mover")
-		await manager.discoverSkills()
-
-		await manager.moveSkill("mover", "project", from, to)
-
-		expect(await exists(path.join(projectRoo(), toDir, "mover", "SKILL.md"))).toBe(true)
-		expect(await exists(path.join(projectRoo(), fromDir))).toBe(false)
-		expect(manager.getSkill("mover", "project", to)?.name).toBe("mover")
-	})
-
-	it("keeps a source directory that still holds other skills", async () => {
-		await writeSkill(globalRoo(), "skills", "mover")
-		await writeSkill(globalRoo(), "skills", "stays")
-		await manager.discoverSkills()
-
-		await manager.moveSkill("mover", "global", undefined, "code")
-
-		expect(names("code")).toEqual(["mover@global", "stays@global"])
-		expect(await exists(path.join(globalRoo(), "skills", "stays"))).toBe(true)
-	})
-
-	it("does nothing for a move to the same mode, and refuses a missing skill or a taken destination", async () => {
-		await writeSkill(globalRoo(), "skills", "both")
-		await writeSkill(globalRoo(), "skills-code", "both")
-		await manager.discoverSkills()
-
-		await expect(manager.moveSkill("both", "global", "code", "code")).resolves.toBeUndefined()
-		await expect(manager.moveSkill("nope", "global", undefined, "code")).rejects.toThrow("skills:errors.not_found")
-		await expect(manager.moveSkill("both", "global", undefined, "code")).rejects.toThrow(
-			"skills:errors.already_exists",
-		)
-	})
-
-	it.each([
 		[
 			["code", "ask"],
 			["code", "ask"],

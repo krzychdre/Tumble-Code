@@ -33,12 +33,10 @@ import {
 	getProjectAgentsDirectoryForCwd,
 	directoryExists,
 	fileExists,
-	readFileIfExists,
 	getRooDirectoriesForCwd,
 	getAllRooDirectoriesForCwd,
 	getAgentsDirectoriesForCwd,
 	discoverSubfolderRooDirectories,
-	loadConfiguration,
 	invalidateRooDirectoryCache,
 	ROO_DIRECTORY_DISCOVERY_LIMIT,
 	ROO_DIRECTORY_CACHE_TTL_MS,
@@ -193,55 +191,6 @@ describe("RooConfigService", () => {
 		})
 	})
 
-	describe("readFileIfExists", () => {
-		it("should return file content for existing file", async () => {
-			mockReadFile.mockResolvedValue("file content")
-
-			const result = await readFileIfExists("/some/file.txt")
-
-			expect(result).toBe("file content")
-			expect(mockReadFile).toHaveBeenCalledWith("/some/file.txt", "utf-8")
-		})
-
-		it("should return null for non-existing file", async () => {
-			const error = new Error("ENOENT") as any
-			error.code = "ENOENT"
-			mockReadFile.mockRejectedValue(error)
-
-			const result = await readFileIfExists("/non/existing/file.txt")
-
-			expect(result).toBe(null)
-		})
-
-		it("should return null for ENOTDIR error", async () => {
-			const error = new Error("ENOTDIR") as any
-			error.code = "ENOTDIR"
-			mockReadFile.mockRejectedValue(error)
-
-			const result = await readFileIfExists("/not/a/directory/file.txt")
-
-			expect(result).toBe(null)
-		})
-
-		it("should return null for EISDIR error", async () => {
-			const error = new Error("EISDIR") as any
-			error.code = "EISDIR"
-			mockReadFile.mockRejectedValue(error)
-
-			const result = await readFileIfExists("/is/a/directory")
-
-			expect(result).toBe(null)
-		})
-
-		it("should throw unexpected errors", async () => {
-			const error = new Error("Permission denied") as any
-			error.code = "EACCES"
-			mockReadFile.mockRejectedValue(error)
-
-			await expect(readFileIfExists("/permission/denied/file.txt")).rejects.toThrow("Permission denied")
-		})
-	})
-
 	describe("getRooDirectoriesForCwd", () => {
 		it("should return directories for given cwd", () => {
 			const cwd = "/custom/project/path"
@@ -249,90 +198,6 @@ describe("RooConfigService", () => {
 			const result = getRooDirectoriesForCwd(cwd)
 
 			expect(result).toEqual([path.join("/mock/home", ".roo"), path.join(cwd, ".roo")])
-		})
-	})
-
-	describe("loadConfiguration", () => {
-		it("should load global configuration only when project does not exist", async () => {
-			const error = new Error("ENOENT") as any
-			error.code = "ENOENT"
-			mockReadFile.mockResolvedValueOnce("global content").mockRejectedValueOnce(error)
-
-			const result = await loadConfiguration("rules/rules.md", "/project/path")
-
-			expect(result).toEqual({
-				global: "global content",
-				project: null,
-				merged: "global content",
-			})
-		})
-
-		it("should load project configuration only when global does not exist", async () => {
-			const error = new Error("ENOENT") as any
-			error.code = "ENOENT"
-			mockReadFile.mockRejectedValueOnce(error).mockResolvedValueOnce("project content")
-
-			const result = await loadConfiguration("rules/rules.md", "/project/path")
-
-			expect(result).toEqual({
-				global: null,
-				project: "project content",
-				merged: "project content",
-			})
-		})
-
-		it("should merge global and project configurations with project overriding global", async () => {
-			mockReadFile.mockResolvedValueOnce("global content").mockResolvedValueOnce("project content")
-
-			const result = await loadConfiguration("rules/rules.md", "/project/path")
-
-			expect(result).toEqual({
-				global: "global content",
-				project: "project content",
-				merged: "global content\n\n# Project-specific rules (override global):\n\nproject content",
-			})
-		})
-
-		it("should return empty merged content when neither exists", async () => {
-			const error = new Error("ENOENT") as any
-			error.code = "ENOENT"
-			mockReadFile.mockRejectedValueOnce(error).mockRejectedValueOnce(error)
-
-			const result = await loadConfiguration("rules/rules.md", "/project/path")
-
-			expect(result).toEqual({
-				global: null,
-				project: null,
-				merged: "",
-			})
-		})
-
-		it("should propagate unexpected errors from global file read", async () => {
-			const error = new Error("Permission denied") as any
-			error.code = "EACCES"
-			mockReadFile.mockRejectedValueOnce(error)
-
-			await expect(loadConfiguration("rules/rules.md", "/project/path")).rejects.toThrow("Permission denied")
-		})
-
-		it("should propagate unexpected errors from project file read", async () => {
-			const globalError = new Error("ENOENT") as any
-			globalError.code = "ENOENT"
-			const projectError = new Error("Permission denied") as any
-			projectError.code = "EACCES"
-
-			mockReadFile.mockRejectedValueOnce(globalError).mockRejectedValueOnce(projectError)
-
-			await expect(loadConfiguration("rules/rules.md", "/project/path")).rejects.toThrow("Permission denied")
-		})
-
-		it("should use correct file paths", async () => {
-			mockReadFile.mockResolvedValue("content")
-
-			await loadConfiguration("rules/rules.md", "/project/path")
-
-			expect(mockReadFile).toHaveBeenCalledWith(path.join("/mock/home", ".roo", "rules/rules.md"), "utf-8")
-			expect(mockReadFile).toHaveBeenCalledWith(path.join("/project/path", ".roo", "rules/rules.md"), "utf-8")
 		})
 	})
 

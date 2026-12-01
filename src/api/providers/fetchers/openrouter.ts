@@ -241,19 +241,16 @@ export const parseOpenRouterModel = ({
 		modelInfo.requiredReasoningBudget = true
 	}
 
-	// Set claude-sonnet-4.6 model to use the correct configuration
-	if (id === "anthropic/claude-sonnet-4.6") {
-		modelInfo.maxTokens = anthropicModels["claude-sonnet-4-6"].maxTokens
+	// OpenRouter caps output lower than the model does for these ids; take the
+	// real limit from the Anthropic catalog entry.
+	const anthropicMaxTokensOverrides: Record<string, keyof typeof anthropicModels> = {
+		"anthropic/claude-sonnet-4.6": "claude-sonnet-4-6",
+		"anthropic/claude-opus-4.5": "claude-opus-4-5-20251101",
+		"anthropic/claude-opus-4.6": "claude-opus-4-6",
 	}
-
-	// Set claude-opus-4.5 model to use the correct configuration
-	if (id === "anthropic/claude-opus-4.5") {
-		modelInfo.maxTokens = anthropicModels["claude-opus-4-5-20251101"].maxTokens
-	}
-
-	// Set claude-opus-4.6 model to use the correct configuration
-	if (id === "anthropic/claude-opus-4.6") {
-		modelInfo.maxTokens = anthropicModels["claude-opus-4-6"].maxTokens
+	const anthropicMaxTokensOverride = anthropicMaxTokensOverrides[id]
+	if (anthropicMaxTokensOverride) {
+		modelInfo.maxTokens = anthropicModels[anthropicMaxTokensOverride].maxTokens
 	}
 
 	// Opus 4.7, Opus 4.8 and the Claude 5 family use the adaptive-thinking contract

@@ -1,5 +1,7 @@
 import { WEB_TOOLS_DEFAULTS, type ResolvedWebToolsConfig } from "@tumble-code/types"
 
+import { readBodyCapped } from "./boundedBody"
+
 /**
  * A single search hit, normalized across backends.
  */
@@ -157,52 +159,17 @@ export class SearxngBackend implements WebSearchBackendClient {
 			)
 		}
 
-		const body = response.body
+		const { text, stoppedEarly } = await readBodyCapped(response, MAX_SEARCH_RESPONSE_BYTES)
 
-		if (!body || typeof body.getReader !== "function") {
-			const text = await response.text()
-			if (Buffer.byteLength(text, "utf8") > MAX_SEARCH_RESPONSE_BYTES) {
-				throw new WebSearchError(
-					`web_search backend at ${this.endpoint} returned more than ${MAX_SEARCH_RESPONSE_BYTES} bytes; ask the user to check the SearXNG configuration, or continue without web data`,
-				)
-			}
-			return text
+		// Truncated JSON cannot be parsed, so this is a hard error rather than
+		// a partial result.
+		if (stoppedEarly) {
+			throw new WebSearchError(
+				`web_search backend at ${this.endpoint} returned more than ${MAX_SEARCH_RESPONSE_BYTES} bytes; ask the user to check the SearXNG configuration, or continue without web data`,
+			)
 		}
 
-		const reader = body.getReader()
-		const chunks: Uint8Array[] = []
-		let received = 0
-
-		try {
-			for (;;) {
-				const { done, value } = await reader.read()
-
-				if (done) {
-					break
-				}
-
-				if (value) {
-					chunks.push(value)
-					received += value.byteLength
-				}
-
-				if (received > MAX_SEARCH_RESPONSE_BYTES) {
-					// Truncated JSON cannot be parsed, so this is a hard error
-					// rather than a partial result.
-					throw new WebSearchError(
-						`web_search backend at ${this.endpoint} returned more than ${MAX_SEARCH_RESPONSE_BYTES} bytes; ask the user to check the SearXNG configuration, or continue without web data`,
-					)
-				}
-			}
-		} finally {
-			try {
-				await reader.cancel()
-			} catch {
-				// Ignore - the body is discarded either way.
-			}
-		}
-
-		return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8")
+		return text
 	}
 }
 

@@ -461,7 +461,7 @@ export class ClineProvider
 		})
 
 		// Initialize MCP Hub through the singleton manager
-		McpServerManager.getInstance(this.context, this)
+		McpServerManager.getInstance(this)
 			.then((hub) => {
 				this.mcpHub = hub
 				this.mcpHub.registerClient(this)

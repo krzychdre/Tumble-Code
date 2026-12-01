@@ -1,4 +1,3 @@
-import * as vscode from "vscode"
 import { McpHub, type McpHubProvider } from "./McpHub"
 
 /**
@@ -7,7 +6,6 @@ import { McpHub, type McpHubProvider } from "./McpHub"
  */
 export class McpServerManager {
 	private static instance: McpHub | null = null
-	private static readonly GLOBAL_STATE_KEY = "mcpHubInstanceId"
 	private static initializationPromise: Promise<McpHub> | null = null
 
 	/**
@@ -15,7 +13,7 @@ export class McpServerManager {
 	 * Creates a new instance if one doesn't exist.
 	 * Thread-safe implementation using a promise-based lock.
 	 */
-	static async getInstance(context: vscode.ExtensionContext, provider: McpHubProvider): Promise<McpHub> {
+	static async getInstance(provider: McpHubProvider): Promise<McpHub> {
 		// If we already have an instance, return it
 		if (this.instance) {
 			return this.instance
@@ -35,8 +33,6 @@ export class McpServerManager {
 					// Wait for all MCP servers to finish connecting (or timing out)
 					await hub.waitUntilReady()
 					this.instance = hub
-					// Store a unique identifier in global state to track the primary instance
-					await context.globalState.update(this.GLOBAL_STATE_KEY, Date.now().toString())
 				}
 				return this.instance
 			} finally {
@@ -51,11 +47,10 @@ export class McpServerManager {
 	/**
 	 * Clean up the singleton instance and all its resources.
 	 */
-	static async cleanup(context: vscode.ExtensionContext): Promise<void> {
+	static async cleanup(): Promise<void> {
 		if (this.instance) {
 			await this.instance.dispose()
 			this.instance = null
-			await context.globalState.update(this.GLOBAL_STATE_KEY, undefined)
 		}
 	}
 }

@@ -59,7 +59,7 @@ export class McpConfigStore {
 			// written its config since the check above. That file must win over the empty stub,
 			// so EEXIST counts as success instead of being overwritten.
 			try {
-				await fs.writeFile(settingsPath, EMPTY_SETTINGS_FILE, { flag: "wx" })
+				await fs.writeFile(settingsPath, EMPTY_SETTINGS_FILE, { flag: "wx", mode: 0o600 })
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
 					throw error
@@ -160,7 +160,8 @@ export class McpConfigStore {
 		// No timer while writing: the guard stays up until the write ends.
 		this.writeGuards.set(key, undefined)
 		try {
-			await safeWriteJson(filePath, config, { prettyPrint: true })
+			// The file holds each server's env block and remote Authorization header.
+			await safeWriteJson(filePath, config, { prettyPrint: true, mode: 0o600 })
 		} finally {
 			// Lower the guard once the watcher's debounce window has passed (non-blocking).
 			const timer = setTimeout(() => {
