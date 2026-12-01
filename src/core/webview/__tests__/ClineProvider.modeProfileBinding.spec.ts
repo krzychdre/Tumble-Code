@@ -648,6 +648,19 @@ describe("ClineProvider - mode to profile binding (characterization)", () => {
 			}
 		})
 
+		it("an unknown mode is not set on the task or the panel, and the panel is re-pushed", async () => {
+			const { task, updateTaskHistory } = await openTask(true)
+			vi.mocked(getModeBySlug).mockReturnValueOnce(undefined)
+			const postState = vi.spyOn(provider, "postStateToWebview")
+
+			await provider.handleModeSwitch("../../etc")
+
+			expect(task.setTaskMode).not.toHaveBeenCalled()
+			expect(updateTaskHistory).not.toHaveBeenCalled()
+			expect(mockContext.globalState.get("mode")).toBe("code")
+			expect(postState).toHaveBeenCalled()
+		})
+
 		it("a mode the task's history cannot record is not set on the task or the panel", async () => {
 			const { task, updateTaskHistory } = await openTask(true)
 			updateTaskHistory.mockRejectedValueOnce(new Error("Update failed"))

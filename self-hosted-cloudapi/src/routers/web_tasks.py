@@ -222,7 +222,7 @@ async def task_detail(
         owner_share=_owner_share(share),
         live=live,
         can_delete=True,
-        delete_blocked=task_id in registry.live_tasks(user["user_id"]),
+        delete_blocked=_delete_blocked(user["user_id"], task_id),
         # A conversation is prose, so the page switches to the reading
         # measure instead of the wider scanning column the list uses.
         read_measure=True,
@@ -230,6 +230,12 @@ async def task_detail(
         # Where render.js asks for the images the messages point to by path.
         image_base=f"/app/tasks/{task_id}/images",
     )
+
+
+def _delete_blocked(user_id: str, task_id: str) -> bool:
+    """A live task is not deleted: its next message would create the row again
+    with only what follows (realtime/sio.py, on_task_event)."""
+    return task_id in registry.live_tasks(user_id)
 
 
 def _owner_share(share: TaskShare | None) -> dict | None:
@@ -275,8 +281,11 @@ async def delete_task(
 
     Owner-only; a non-owner / unknown id is a silent no-op (see
     ``delete_tasks``). Always redirects back to the task list, which opens on
-    the view last looked at, so the POST is idempotent and refresh-safe.
+    the view last looked at, so the POST is idempotent and refresh-safe. A
+    live task is kept and the task page shown again, which says to stop it.
     """
+    if _delete_blocked(web["user"]["user_id"], task_id):
+        return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
     form = await request.form()
     await delete_tasks(
         web["db"],

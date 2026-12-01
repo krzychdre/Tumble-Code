@@ -143,10 +143,15 @@ class ConnectionRegistry:
                 self._ext_sids_by_user.pop(uid, None)
         # The window is gone, so its tasks' snapshots (isRunning, the pending
         # ask) no longer describe anything live.
-        for task_id in [t for t, owner in self._task_sid.items() if owner == sid]:
-            del self._task_sid[task_id]
-            self._task_state.pop(task_id, None)
+        self.forget_tasks([t for t, owner in self._task_sid.items() if owner == sid])
         return meta
+
+    def forget_tasks(self, task_ids: list[str]) -> None:
+        """Drop the snapshots and windows of tasks that are gone (their window
+        detached, or they were deleted)."""
+        for task_id in task_ids:
+            self._task_sid.pop(task_id, None)
+            self._task_state.pop(task_id, None)
 
     # --- task ownership cache ---------------------------------------------
 

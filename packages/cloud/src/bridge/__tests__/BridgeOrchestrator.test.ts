@@ -51,10 +51,15 @@ class FakeEmitter {
 	}
 	/** When set, each acked emit waits until the test calls the resolver it pushes here. */
 	holdAcks: Array<() => void> | null = null
+	/** An acked emit of a task in this set times out, as socket.io's `timeout()` rejects. */
+	timedOutTasks = new Set<string>()
 	timeout(_ms: number) {
 		return {
 			emitWithAck: (event: string, data?: any) => {
 				this.emitted.push({ event, data })
+				if (this.timedOutTasks.has(data?.taskId)) {
+					return Promise.reject(new Error("operation has timed out"))
+				}
 				const held = this.holdAcks
 				return held ? new Promise<void>((resolve) => held.push(resolve)) : Promise.resolve()
 			},
@@ -230,6 +235,19 @@ describe("BridgeOrchestrator", () => {
 			acks.shift()!()
 			await settle()
 			expect(sent()).toHaveLength(2)
+		})
+
+		it("stops a task whose ack timed out and still replays the next task", async () => {
+			socket.timedOutTasks.add("a")
+			const orch = build({ liveTasks: () => TASKS })
+			await orch.start()
+			socket.fire("connect")
+			await settle()
+			expect(sent()).toEqual([
+				[TaskBridgeEventName.Message, "a", 1],
+				[TaskBridgeEventName.Message, "b", 3],
+				[TaskBridgeEventName.InstanceState, "b", null],
+			])
 		})
 
 		it("replays again on a reconnect and stops a replay whose connection dropped", async () => {

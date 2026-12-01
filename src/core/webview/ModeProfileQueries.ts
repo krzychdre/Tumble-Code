@@ -7,6 +7,7 @@ import {
 
 import type { ContextProxy } from "../config/ContextProxy"
 import type { ProviderState } from "./ProviderStateBuilder"
+import { logger } from "../../utils/logging"
 
 /**
  * What {@link ModeProfileQueries} needs from its host (ClineProvider),
@@ -63,8 +64,15 @@ export class ModeProfileQueries {
 		return mode
 	}
 
-	/** Persists a new current mode (the webview refresh is driven by the ContextProxy change, not here). */
+	/**
+	 * Persists a new current mode (the webview refresh is driven by the ContextProxy change, not here).
+	 * An unknown slug is ignored, as in ModeProfileBinding.handleModeSwitch.
+	 */
 	async setMode(mode: string): Promise<void> {
+		if (!(await this.getModes()).some((known) => known.slug === mode)) {
+			logger.warn(`Ignoring a switch to unknown mode '${mode}'`)
+			return
+		}
 		await this.host.setValues({ mode })
 	}
 

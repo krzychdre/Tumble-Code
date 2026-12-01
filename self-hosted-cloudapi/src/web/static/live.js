@@ -603,14 +603,18 @@
 	}
 
 	// --- command emitters ----------------------------------------------------
+	// The server's task:command refusals (realtime/sio.py) that say more than "failed".
+	var COMMAND_ERRORS = {
+		"extension offline": "Extension offline",
+		busy: "Server busy, try again",
+		"rate limited": "Too many commands, try again in a minute",
+	}
+
 	function sendCommand(type, extra) {
 		var payload = Object.assign({ type: type, taskId: taskId, timestamp: Date.now() }, extra || {})
 		socket.emit("task:command", payload, function (res) {
 			if (!res || !res.success) {
-				setStatus(
-					(res && res.error) === "extension offline" ? "Extension offline" : "Command failed",
-					"offline",
-				)
+				setStatus(COMMAND_ERRORS[res && res.error] || "Command failed", "offline")
 			}
 		})
 	}

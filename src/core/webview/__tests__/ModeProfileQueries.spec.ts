@@ -80,10 +80,16 @@ describe("ModeProfileQueries", () => {
 		expect(await new ModeProfileQueries(host).getMode()).toBe("code")
 	})
 
-	test("setMode persists through setValues", async () => {
+	test.each(["architect", "custom"])("setMode persists the known mode %s through setValues", async (mode) => {
 		const { host, setValues } = makeHost()
-		await new ModeProfileQueries(host).setMode("architect")
-		expect(setValues).toHaveBeenCalledWith({ mode: "architect" })
+		await new ModeProfileQueries(host).setMode(mode)
+		expect(setValues).toHaveBeenCalledWith({ mode })
+	})
+
+	test("setMode ignores an unknown slug, which would reach the rules-<mode> path", async () => {
+		const { host, setValues } = makeHost()
+		await new ModeProfileQueries(host).setMode("../../etc")
+		expect(setValues).not.toHaveBeenCalled()
 	})
 
 	test("getProviderProfiles maps entries to name/provider", async () => {

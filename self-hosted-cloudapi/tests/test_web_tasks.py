@@ -406,7 +406,15 @@ async def test_delete_task_removes_task_messages_and_share(
     client, db_session, session_factory
 ):
     """Owner deleting a task wipes the Task row and everything hanging off it -
-    messages and share rows - from the DB, and redirects back to the list."""
+    messages and share rows - from the DB, and the bridge's snapshot of it
+    (still open, idle, in a window), and redirects back to the list."""
+    from src.realtime.hub import EVT_INSTANCE_STATE, registry
+
+    registry.reset()
+    registry.attach("ext", "extension", "user_test")
+    registry.note_task_event(
+        "ext", "task-del", {"type": EVT_INSTANCE_STATE, "isRunning": False}
+    )
     await _seed_user(db_session)
     async with session_factory() as s:
         s.add(Task(id="task-del", user_id="user_test"))
@@ -452,6 +460,9 @@ async def test_delete_task_removes_task_messages_and_share(
         assert tasks == 0
         assert msgs == 0
         assert shares == 0
+    assert "task-del" not in registry._task_state
+    assert "task-del" not in registry._task_sid
+    registry.reset()
 
 
 async def test_delete_task_non_owner_is_noop(client, db_session, session_factory):
@@ -478,6 +489,38 @@ async def test_delete_task_non_owner_is_noop(client, db_session, session_factory
             await s.execute(select(func.count(Task.id)).where(Task.id == "task-keep"))
         ).scalar_one()
         assert tasks == 1
+
+
+async def test_delete_task_keeps_a_live_task(client, db_session, session_factory):
+    """The page disables Delete while the task is live; a POST sent anyway
+    (a stale page, a crafted form) keeps the task and shows its page again."""
+    from src.realtime.hub import EVT_INSTANCE_STATE, registry
+
+    await _seed_user(db_session)
+    async with session_factory() as s:
+        s.add(Task(id="task-live", user_id="user_test"))
+        await s.commit()
+    registry.reset()
+    registry.attach("ext", "extension", "user_test")
+    registry.note_task_event(
+        "ext",
+        "task-live",
+        {"type": EVT_INSTANCE_STATE, "taskId": "task-live", "isRunning": True},
+    )
+
+    from src.main import app
+
+    _override_web_user(app)
+    try:
+        resp = client.post("/app/tasks/task-live/delete", follow_redirects=False)
+    finally:
+        app.dependency_overrides.pop(get_web_user_optional, None)
+        registry.reset()
+
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/app/tasks/task-live"
+    async with session_factory() as s:
+        assert await s.get(Task, "task-live") is not None
 
 
 async def test_delete_task_requires_session(client):
