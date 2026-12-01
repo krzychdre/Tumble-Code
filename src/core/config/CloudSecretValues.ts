@@ -2,7 +2,7 @@ import { type TumbleCodeSettings, SECRET_STATE_KEYS } from "@tumble-code/types"
 
 import { logger } from "../../utils/logging"
 import type { ContextProxy } from "./ContextProxy"
-import type { ProviderSettingsManager } from "./ProviderSettingsManager"
+import { onDidChangeStoredProfiles, type ProviderSettingsManager } from "./ProviderSettingsManager"
 
 /** The credentials and custom header values of one settings object. */
 function secretValuesOf(settings: Partial<TumbleCodeSettings>): string[] {
@@ -15,10 +15,12 @@ function secretValuesOf(settings: Partial<TumbleCodeSettings>): string[] {
  * The values the cloud must never receive: the credentials and custom header values of
  * the live settings and of every stored provider profile, and the code-index keys. The
  * cloud reads `get` on every send, so the list is kept in memory and read again whenever
- * the extension's secret storage changes (the profiles are stored there too).
+ * the stored profiles change (the settings file, also when edited by hand) and, by the
+ * caller, whenever the extension's secret storage changes (the code-index keys).
  */
 export class CloudSecretValues {
 	private values: readonly string[] = []
+	private readonly profilesSubscription = onDidChangeStoredProfiles(() => void this.refresh())
 
 	constructor(
 		private readonly contextProxy: ContextProxy,
@@ -26,6 +28,10 @@ export class CloudSecretValues {
 	) {}
 
 	readonly get = (): readonly string[] => this.values
+
+	dispose() {
+		this.profilesSubscription.dispose()
+	}
 
 	/** Never throws: on a failed read the previous values stay. */
 	async refresh(): Promise<void> {

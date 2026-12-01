@@ -57,7 +57,9 @@ a string literal. `packages/vscode-shim` still reads two `globalThis` slots by l
 ## CLI provider keys (`packages/types/src/provider-validation.ts`)
 
 In the CLI runtime `buildApiHandler` (`src/api/index.ts`) fills the empty API key field of a provider profile from the
-provider's key variable (`providerApiKeyEnvVars`, applied by `withApiKeyFromEnv`); a key in the profile wins, and the
+provider's key variable (`providerApiKeyEnvVars`, applied by `withApiKeyFromEnv`); a key in the profile wins. A
+profile that sets its provider's base URL field (`providerBaseUrlFields`) takes no key from a variable: the key was
+issued for the provider's own server, so such a profile carries its own key. The
 CLI's start check (`apps/cli/src/commands/cli/run.ts`) applies the same fallback before it reports a missing key. Key
 vars: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (openai-native only: an OpenAI-compatible `openai` profile can point at
 any server, so it needs its own key in the profile), `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`,
@@ -160,5 +162,5 @@ cloud URLs are the one family where both exist. `src/activate/cloud-urls.ts` pus
 `@tumble-code/cloud` runtime overrides, which win over the env vars: setting → env var → production default. The CLI
 keeps its config in `~/.roo/settings.json`, next to the provider profiles it shares with the extension. In the CLI
 runtime `buildApiHandler` (`src/api/index.ts`) fills an empty API key of a profile from the provider's key variable
-(`providerApiKeyEnvVars` in `packages/types/src/provider-validation.ts`), so a server or CI keeps keys out of the
-file; the extension in VS Code reads none of them. The CLI reads no base-URL variables.
+(`providerApiKeyEnvVars` in `packages/types/src/provider-validation.ts`), unless the profile sets its own base URL, so
+a server or CI keeps keys out of the file; the extension in VS Code reads none of them. The CLI reads no base-URL variables.

@@ -4,6 +4,7 @@ import * as vscode from "vscode"
 import type { ExtensionContext } from "vscode"
 import { z, ZodError } from "zod"
 import deepEqual from "fast-deep-equal"
+import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc-parser"
 
 import {
 	classifyProvider,
@@ -26,6 +27,7 @@ import {
 	type ProviderName,
 	TelemetryEventName,
 	readCliRuntimeEnv,
+	sameKeyDestination,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 import {
@@ -91,9 +93,21 @@ async function readSettingsFile(): Promise<Record<string, unknown>> {
 	}
 	try {
 		return JSON.parse(text)
-	} catch (error) {
-		throw new Error(`${SETTINGS_PATH} is not valid JSON: ${error instanceof Error ? error.message : error}`)
+	} catch {
+		throw new Error(`${SETTINGS_PATH} is not valid JSON: ${jsonSyntaxError(text)}`)
 	}
+}
+
+/** What is wrong with `text` and where, without quoting it: JSON.parse's message quotes the file, keys included. */
+function jsonSyntaxError(text: string): string {
+	const errors: ParseError[] = []
+	parseJsonc(text, errors, { disallowComments: true, allowTrailingComma: false })
+	const [first] = errors
+	if (!first) {
+		return "syntax error"
+	}
+	const lines = text.slice(0, first.offset).split("\n")
+	return `${printParseErrorCode(first.error)} at line ${lines.length} column ${lines[lines.length - 1].length + 1}`
 }
 
 /** The keys VS Code kept by profile id; a record that is not a JSON object moves no keys. */
@@ -111,6 +125,31 @@ function fileAfter({ file, profiles, reset }: ProfilesTransaction): Record<strin
 	return reset
 		? otherSections
 		: { ...file, profiles: writeProfilesSection(profiles!.data, profiles!.secrets, profiles!.skipped) }
+}
+
+/** The profiles section as a manager of this process last read or wrote it, as JSON. */
+let lastProfilesSection: string | undefined
+const storedProfilesListeners = new Set<() => void>()
+
+/**
+ * Calls `listener` when a manager of this process (each panel has one) reads
+ * or writes a profiles section other than the one last seen: a write, or a
+ * hand edit of the file found by the next read.
+ */
+export function onDidChangeStoredProfiles(listener: () => void): { dispose(): void } {
+	storedProfilesListeners.add(listener)
+	return { dispose: () => storedProfilesListeners.delete(listener) }
+}
+
+function noteProfilesSection(section: unknown) {
+	const json = JSON.stringify(section)
+	if (json === lastProfilesSection) {
+		return
+	}
+	lastProfilesSection = json
+	for (const listener of storedProfilesListeners) {
+		listener()
+	}
 }
 
 /** Problems shown in this process already: the file is read by every operation. */
@@ -170,6 +209,7 @@ export class ProviderSettingsManager {
 		const next = this._lock.then(() =>
 			withLockedJsonTransaction(SETTINGS_PATH, SETTINGS_PATH, async (writeJson) => {
 				const transaction: ProfilesTransaction = { file: await readSettingsFile(), changed: false }
+				noteProfilesSection(transaction.file.profiles)
 				this.transaction = transaction
 				try {
 					const result = await cb()
@@ -177,6 +217,7 @@ export class ProviderSettingsManager {
 					if (JSON.stringify(file) !== JSON.stringify(transaction.file)) {
 						// The file holds API keys: only the user may read it.
 						await writeJson(file, { prettyPrint: true, mode: 0o600 })
+						noteProfilesSection(file.profiles)
 					}
 					if (transaction.movedFromSecretStorage) {
 						await this.context.globalState.update(MOVED_FLAG, true)
@@ -468,6 +509,31 @@ export class ProviderSettingsManager {
 		}
 	}
 
+	/** Gives a profile another name; its id, its keys and the modes bound to it stay. */
+	public async renameConfig(oldName: string, newName: string) {
+		try {
+			return await this.lock(async () => {
+				const providerProfiles = await this.load()
+				const profile = providerProfiles.apiConfigs[oldName]
+				if (!profile) {
+					throw new Error(`Config '${oldName}' not found`)
+				}
+				if (providerProfiles.apiConfigs[newName]) {
+					throw new Error(`Config '${newName}' already exists`)
+				}
+
+				delete providerProfiles.apiConfigs[oldName]
+				providerProfiles.apiConfigs[newName] = profile
+				if (providerProfiles.currentApiConfigName === oldName) {
+					providerProfiles.currentApiConfigName = newName
+				}
+				await this.store(providerProfiles)
+			})
+		} catch (error) {
+			throw new Error(`Failed to rename config: ${error}`)
+		}
+	}
+
 	/**
 	 * Check if a config exists by name.
 	 */
@@ -756,14 +822,14 @@ export class ProviderSettingsManager {
 						const isActiveProfile = existingName === currentActiveProfileName
 
 						// Merge settings, preserving secret keys
-						const updatedProfile = createKnownPersistedProviderProfile({
-							...(await this.toProviderSettings(existingProfile)),
-							...cloudProfile,
-						})
-						const runtimeChanged = !deepEqual(await this.toProviderSettings(existingProfile), {
-							...(await this.toProviderSettings(existingProfile)),
-							...cloudProfile,
-						})
+						const existingSettings = await this.toProviderSettings(existingProfile)
+						const mergedSettings = { ...existingSettings, ...cloudProfile }
+						const updatedProfile = createKnownPersistedProviderProfile(mergedSettings)
+						const runtimeChanged = !deepEqual(existingSettings, mergedSettings)
+						// The keys were issued for the server the profile used to name.
+						if (!sameKeyDestination(existingSettings, mergedSettings)) {
+							await this.deleteProfileSecrets(cloudProfile.id)
+						}
 
 						// Check if the profile actually changed using deepEqual
 						const profileChanged = !deepEqual(existingProfile, updatedProfile)

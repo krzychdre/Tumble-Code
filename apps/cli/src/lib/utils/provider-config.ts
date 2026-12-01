@@ -6,8 +6,8 @@
 
 import { profilesSectionSchema, readProfilesSection, toFlatProfile, type ProfilesSection } from "@tumble-code/core"
 import {
+	apiKeyEnvVarFor,
 	openAiModelInfoSaneDefaults,
-	providerApiKeyEnvVars,
 	withApiKeyFromEnv,
 	type ProviderSettings,
 } from "@tumble-code/types"
@@ -89,7 +89,7 @@ export function findProfileProblem(settings: ProviderSettings, label: string): s
 	if (providerRequiresApiKey(provider)) {
 		const keyField = getApiKeyField(provider)!
 		if (!(withApiKeyFromEnv(settings, process.env) as Record<string, unknown>)[keyField]) {
-			const variable = providerApiKeyEnvVars[provider]
+			const variable = apiKeyEnvVarFor(settings)
 			return [
 				`${label} has no API key for ${provider}.`,
 				`Set ${keyField} in the profile in ${getSettingsPath()}${variable ? `, or set ${variable}` : ""}.`,

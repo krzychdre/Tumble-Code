@@ -250,6 +250,36 @@ describe("importExport", () => {
 			await expect(providerSettingsManager.getProfile({ id: "imported-id" })).rejects.toThrow()
 		})
 
+		it.each<[string, ProviderSettingsWithId]>([
+			["another provider", { apiProvider: "anthropic", id: "imported-id" }],
+			[
+				"another base URL",
+				{ apiProvider: "openai", id: "imported-id", openAiBaseUrl: "https://other.example/v1" },
+			],
+			["another base URL under the local id", { apiProvider: "openai", id: "local-id" }],
+		])("gives a same-name imported profile of %s an id without the local key", async (_case, imported) => {
+			await providerSettingsManager.saveConfig("shared-name", {
+				apiProvider: "openai",
+				id: "local-id",
+				openAiBaseUrl: "https://local.example/v1",
+				openAiApiKey: "local-secret",
+			})
+			settingsFile({
+				providerProfiles: v2File({
+					currentApiConfigName: "shared-name",
+					apiConfigs: { "shared-name": imported },
+					modeApiConfigs: { code: imported.id! },
+				}),
+			})
+
+			expect((await runImport()).success).toBe(true)
+
+			const profile = await providerSettingsManager.getProfile({ name: "shared-name" })
+			expect(profile.id).not.toBe("local-id")
+			expect(profile.openAiApiKey).toBeUndefined()
+			expect(await providerSettingsManager.getModeConfigId("code")).toBe(profile.id)
+		})
+
 		it("keeps the local cloud profile ids", async () => {
 			await providerSettingsManager.syncCloudProfiles({ cloud: { id: "cloud-id", apiProvider: "openai" } })
 			settingsFile({

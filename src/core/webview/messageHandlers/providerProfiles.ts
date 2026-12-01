@@ -132,7 +132,7 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 
 	renameApiConfiguration: async (ctx, message) => {
 		const { provider } = ctx
-		if (message.values && message.apiConfiguration) {
+		if (message.values) {
 			try {
 				const { oldName, newName } = message.values
 
@@ -140,14 +140,7 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 					return
 				}
 
-				// Load the old configuration to get its ID.
-				const { id } = await provider.providerSettingsManager.getProfile({ name: oldName })
-
-				// Create a new configuration with the new name and old ID.
-				await provider.providerSettingsManager.saveConfig(newName, { ...message.apiConfiguration, id })
-
-				// Delete the old configuration.
-				await provider.providerSettingsManager.deleteConfig(oldName)
+				await provider.providerSettingsManager.renameConfig(oldName, newName)
 
 				// Re-activate to update the global settings related to the
 				// currently activated provider profile.

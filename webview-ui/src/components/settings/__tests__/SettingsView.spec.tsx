@@ -447,7 +447,6 @@ describe("SettingsView provider profiles", () => {
 			{
 				type: "renameApiConfiguration",
 				values: { oldName: "default", newName: "renamed" },
-				apiConfiguration: { apiProvider: "anthropic", apiModelId: "live-model" },
 			},
 		],
 		[

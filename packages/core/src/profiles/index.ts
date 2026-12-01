@@ -112,16 +112,21 @@ export function readProfilesSection(section: ProfilesSection): ReadProfiles {
 	const secrets: ProfileSecrets = {}
 	const skipped: SkippedEntries = { list: {}, modes: {} }
 	const problems: string[] = []
+	// Keys are kept by id: a second profile with an id would share the first one's keys.
+	const nameOfId = new Map<string, string>()
 
 	for (const [name, entry] of Object.entries(section.list)) {
-		const problem = problemOf(entry)
+		const id = typeof entry.id === "string" ? entry.id : name
+		const problem =
+			problemOf(entry) ??
+			(nameOfId.has(id) ? `its id "${id}" is the id of profile "${nameOfId.get(id)}"` : undefined)
 		if (problem) {
 			skipped.list[name] = entry
 			problems.push(`profile "${name}": ${problem}`)
 			continue
 		}
 
-		const id = typeof entry.id === "string" ? entry.id : name
+		nameOfId.set(id, name)
 		apiConfigs[name] = toPersistedProfile({ ...entry, id })
 		const profileSecrets = Object.fromEntries(
 			profileCredentialKeys(entry.apiProvider)

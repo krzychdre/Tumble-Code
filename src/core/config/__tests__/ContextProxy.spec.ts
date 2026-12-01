@@ -277,9 +277,15 @@ describe("ContextProxy", () => {
 	})
 
 	describe("provider settings", () => {
-		it("replaces the previous provider's values and keys, keeping an empty headers object", async () => {
+		it("replaces the previous provider's values, zero and false too, and keys, keeping an empty headers object", async () => {
 			const { proxy } = await startProxy(
-				{ apiModelId: "old-model", openAiBaseUrl: "https://old-url.com", modelTemperature: 0.7 },
+				{
+					apiModelId: "old-model",
+					openAiBaseUrl: "https://old-url.com",
+					modelTemperature: 0,
+					consecutiveMistakeLimit: 0,
+					todoListEnabled: false,
+				},
 				{ openAiApiKey: "old-key" },
 			)
 
@@ -293,6 +299,8 @@ describe("ContextProxy", () => {
 			expect(proxy.getValue("openAiHeaders")).toEqual({})
 			expect(proxy.getValue("openAiBaseUrl")).toBeUndefined()
 			expect(proxy.getValue("modelTemperature")).toBeUndefined()
+			expect(proxy.getValue("consecutiveMistakeLimit")).toBeUndefined()
+			expect(proxy.getValue("todoListEnabled")).toBeUndefined()
 			expect(proxy.getValue("openAiApiKey")).toBeUndefined()
 		})
 

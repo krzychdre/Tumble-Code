@@ -290,7 +290,10 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Every payload for the cloud is redacted with these values (provider keys of all profiles).
 	const cloudSecretValues = new CloudSecretValues(contextProxy, provider.providerSettingsManager)
-	context.subscriptions.push(context.secrets.onDidChange(() => void cloudSecretValues.refresh()))
+	context.subscriptions.push(
+		cloudSecretValues,
+		context.secrets.onDidChange(() => void cloudSecretValues.refresh()),
+	)
 
 	authStateChangedHandler = async () => {
 		postStateListener()

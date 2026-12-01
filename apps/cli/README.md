@@ -530,8 +530,9 @@ bound to a mode in VS Code is the one the CLI runs, and the other way round.
   current mode (see [Usage](#usage)).
 - A profile without a key runs with the key in the provider's environment
   variable (see [Environment Variables](#environment-variables)): `claude`
-  above reads `ANTHROPIC_API_KEY`. An `openai` (OpenAI-compatible) profile
-  reads no variable: its server can be anyone's, so it needs its own key.
+  above reads `ANTHROPIC_API_KEY`. A profile that sets a base URL (its own
+  server, or `--base-url`) and an `openai` (OpenAI-compatible) profile read no
+  variable: the server can be anyone's, so they need their own key.
 - An entry the extension cannot read (an unknown or misspelled field, a mode
   bound to a profile that is not in `list`) is skipped with a warning that
   names it, by the CLI and by VS Code alike.
@@ -696,9 +697,10 @@ fails to start is reported once: a notice in the terminal interface, and a
 The CLI supports the same inference providers as the VS Code extension. A
 profile without an API key runs with the key in the provider's environment
 variable below, so a server or CI can keep keys out of the settings file; a
-key in the profile wins. An `openai` (OpenAI-compatible) profile is the
-exception: its base URL can point at any server, so it reads no variable and
-needs its own key in the profile. There is no command-line option for the key, because
+key in the profile wins. A profile that sets its provider's base URL (in the
+profile or with `--base-url`) and an `openai` (OpenAI-compatible) profile are
+the exception: a base URL can point at any server, so they read no variable and
+need their own key in the profile. There is no command-line option for the key, because
 every user of the machine can read a process's arguments. Keyless providers
 (lmstudio, bedrock, vertex, openai-codex) run without any API key;
 OAuth-backed providers still require their corresponding login. Ollama runs

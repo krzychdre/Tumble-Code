@@ -6,10 +6,8 @@
  *  - the API-key settings field (`providerApiKeyFields`),
  *  - whether a run needs the key (`providerRequiresApiKey`, the rule the
  *    settings UI validates profiles with),
- *  - the model-id settings field (`providerModelDefinitions`).
- *
- * Only CLI data is written here: the base-url field the `--base-url` flag
- * writes.
+ *  - the model-id settings field (`providerModelDefinitions`),
+ *  - the base-url field the `--base-url` flag writes (`providerBaseUrlFields`).
  *
  * Persisted aliases:
  *  - "tumble": the cloud provider id shipped by BR-09 (rebrand). The CLI has
@@ -19,6 +17,7 @@
 import {
 	activeProviderIds,
 	getProviderApiKeyField,
+	providerBaseUrlFields,
 	providerModelDefinitions,
 	providerRequiresApiKey as sharedProviderRequiresApiKey,
 	providerRequiresModelId as sharedProviderRequiresModelId,
@@ -75,29 +74,6 @@ export function isSupportedProvider(provider: string): provider is SupportedProv
 }
 
 /**
- * The settings field the `--base-url` flag writes, where the provider's
- * schema has one.
- */
-const providerBaseUrlFields: Partial<Record<SupportedProvider, string>> = {
-	anthropic: "anthropicBaseUrl",
-	"openai-native": "openAiNativeBaseUrl",
-	gemini: "googleGeminiBaseUrl",
-	openrouter: "openRouterBaseUrl",
-	litellm: "litellmBaseUrl",
-	deepseek: "deepSeekBaseUrl",
-	ollama: "ollamaBaseUrl",
-	lmstudio: "lmStudioBaseUrl",
-	openai: "openAiBaseUrl",
-	bedrock: "awsBedrockEndpoint",
-	// None for mistral: the schema's mistralCodestralUrl is read only for
-	// codestral-* models (src/api/providers/mistral.ts), so a base URL mapped
-	// there was silently ignored for every other Mistral model.
-	moonshot: "moonshotBaseUrl",
-	minimax: "minimaxBaseUrl",
-	"qwen-code": "qwenCodeBaseUrl",
-}
-
-/**
  * True when a run needs the provider's API key: the rule the settings UI
  * validates profiles with (`providerValidationRegistry` in @tumble-code/types).
  */
@@ -115,9 +91,12 @@ export function getApiKeyField(provider: SupportedProvider): string | null {
 	return getProviderApiKeyField(provider)
 }
 
-/** The extension settings field for the provider's base URL (undefined if none). */
+/** The extension settings field the `--base-url` flag writes (undefined if none). */
 export function getBaseUrlField(provider: SupportedProvider): string | undefined {
-	return providerBaseUrlFields[provider]
+	// Not mistral's: the Mistral handler reads mistralCodestralUrl only for
+	// codestral-* models (src/api/providers/mistral.ts), so every other model
+	// would silently ignore the flag.
+	return provider === "mistral" ? undefined : providerBaseUrlFields[provider]
 }
 
 /** The extension settings field for the provider's model id (the one its handler reads). */

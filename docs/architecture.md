@@ -67,7 +67,8 @@ graph TD
 cloud passes before it is sent (`TelemetryClient.ts`, `LlmExchangeClient.ts`, `bridge/BridgeOrchestrator.ts`). The
 secret values it replaces come from the extension: `CloudService.createInstance` takes a `() => string[]` hook,
 which `src/extension.ts` fills from `CloudSecretValues` (`src/core/config/CloudSecretValues.ts`, every profile's
-keys and custom header values, read again on each secret-storage change). `core` must therefore never import `cloud`.
+keys and custom header values, read again on each change of the stored profiles or the secret storage). `core` must
+therefore never import `cloud`.
 
 Three checks enforce this (PKG-2, CORE-R10):
 
