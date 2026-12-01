@@ -70,13 +70,14 @@ vi.mock("../../../utils/storage", () => ({
 
 vi.mock("@tumble-code/core/fs", async (importOriginal) => {
 	const { withRealSettingsTransactions } = await import("../../../__tests__/helpers/settingsFileMocks")
+	const original = await importOriginal<typeof import("@tumble-code/core/fs")>()
 	const write = vi.fn().mockResolvedValue(undefined)
 	return {
+		...original,
 		safeWriteJson: write,
 		writeFileAtomic: vi.fn().mockResolvedValue(undefined),
-		withLockedJsonTransaction: withRealSettingsTransactions(
-			await importOriginal(),
-			async (_lockTarget, _destination, body) => body((data) => write(data)),
+		withLockedJsonTransaction: withRealSettingsTransactions(original, async (_lockTarget, _destination, body) =>
+			body((data) => write(data)),
 		),
 	}
 })
