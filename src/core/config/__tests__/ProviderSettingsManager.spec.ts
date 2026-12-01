@@ -990,7 +990,7 @@ describe("ProviderSettingsManager", () => {
 
 		const error = await providerSettingsManager.listConfig().catch((error: Error) => error)
 
-		expect(String(error)).toContain(`${SETTINGS_PATH} is not valid JSON: InvalidSymbol at line 2 column 44`)
+		expect(String(error)).toContain(`${SETTINGS_PATH} is not valid JSON: unexpected character at line 2 column 44`)
 		expect(String(error)).not.toContain("sk-")
 	})
 })
