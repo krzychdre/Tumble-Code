@@ -108,25 +108,20 @@ export function getModelParams({
 		const defaultThinkingTokens = isGemini25Pro
 			? GEMINI_25_PRO_MIN_THINKING_TOKENS
 			: DEFAULT_HYBRID_REASONING_MODEL_THINKING_TOKENS
-		reasoningBudget = customMaxThinkingTokens ?? defaultThinkingTokens
-
-		// Reasoning cannot exceed 80% of the `maxTokens` value.
-		// maxTokens should always be defined for reasoning budget models, but add a guard just in case
-		if (maxTokens && reasoningBudget > Math.floor(maxTokens * 0.8)) {
-			reasoningBudget = Math.floor(maxTokens * 0.8)
-		}
-
-		// Reasoning cannot be less than minimum tokens.
-		// For Gemini 2.5 Pro models, the minimum is 128 tokens
-		// For other models, the minimum is 1024 tokens
 		const minThinkingTokens = isGemini25Pro ? GEMINI_25_PRO_MIN_THINKING_TOKENS : 1024
-		if (reasoningBudget < minThinkingTokens) {
-			reasoningBudget = minThinkingTokens
+		// At most 80% of maxTokens (the budget path always has one), at least the minimum. Anthropic
+		// requires budget_tokens >= 1024 and < max_tokens; at a maxTokens of 1024 or less no budget
+		// fits, so the request runs without thinking.
+		const budget = Math.max(
+			minThinkingTokens,
+			Math.min(customMaxThinkingTokens ?? defaultThinkingTokens, Math.floor(maxTokens! * 0.8)),
+		)
+		if (budget < maxTokens!) {
+			reasoningBudget = budget
+			// Let's assume that "Hybrid" reasoning models require a temperature of
+			// 1.0 since Anthropic does.
+			temperature = 1.0
 		}
-
-		// Let's assume that "Hybrid" reasoning models require a temperature of
-		// 1.0 since Anthropic does.
-		temperature = 1.0
 	} else if (shouldUseReasoningEffort({ model, settings })) {
 		// "Traditional" reasoning models use the `reasoningEffort` parameter.
 		// Only fallback to model default if user hasn't explicitly set a value.

@@ -2,12 +2,15 @@ import { createHash } from "crypto"
 import type { Anthropic } from "@anthropic-ai/sdk"
 import type OpenAI from "openai"
 
-import type { ModelInfo } from "@tumble-code/types"
+import type { ModelInfo, ProviderSettings } from "@tumble-code/types"
+
+import { getModelParams } from "../../api/transform/model-params"
+import { claudeThinks, getClaudeThinking } from "../../api/transform/reasoning"
 
 /**
  * What happens to Claude's signed thinking blocks in the history, per model. The model's
- * catalog field `thinkingBlocks` picks the strategy in `thinkingHistoryFor`; nothing else
- * looks at the provider or the model id. See ai_plans/2026-11-29_claude-thinking-signatures.md.
+ * catalog field `thinkingBlocks` picks the strategy in `thinkingHistoryFor`, for a request that
+ * thinks; nothing else looks at the provider or the model id. See ai_plans/2026-11-29_claude-thinking-signatures.md.
  *
  * - No field (every model but Claude): the task stores reasoning as plain text, as before,
  *   and a request carries no thinking block (a mode switch away from Claude included).
@@ -130,8 +133,29 @@ const strategies: Record<NonNullable<ModelInfo["thinkingBlocks"]>, ThinkingHisto
 	preserved: preservedThinking,
 }
 
-export function thinkingHistoryFor(info: ModelInfo): ThinkingHistory {
-	return info.thinkingBlocks ? strategies[info.thinkingBlocks] : plainReasoning
+/**
+ * The strategy for this request. A Claude request that does not think sends no thinking block:
+ * outside a tool loop that runs with thinking, earlier turns' blocks may be left out (thinking
+ * page, Thinking encryption), and toggling thinking invalidates the prompt cache anyway. The
+ * blocks stay in the history, so a later request that thinks sends them again.
+ */
+export function thinkingHistoryFor(
+	{ id, info }: { id: string; info: ModelInfo },
+	settings: ProviderSettings,
+): ThinkingHistory {
+	return info.thinkingBlocks && requestThinks(id, info, settings) ? strategies[info.thinkingBlocks] : plainReasoning
+}
+
+/** Decided by the same calls the Claude handlers (Anthropic, Vertex, Bedrock) make for the request. */
+function requestThinks(modelId: string, model: ModelInfo, settings: ProviderSettings): boolean {
+	const { reasoningBudget } = getModelParams({
+		format: "anthropic",
+		modelId,
+		model,
+		settings,
+		defaultTemperature: undefined,
+	})
+	return claudeThinks(model, getClaudeThinking({ model, settings, reasoningBudget }))
 }
 
 /**

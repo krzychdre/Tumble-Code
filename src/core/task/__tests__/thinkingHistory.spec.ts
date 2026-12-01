@@ -6,7 +6,7 @@
 import type { Anthropic } from "@anthropic-ai/sdk"
 import type OpenAI from "openai"
 
-import { type ModelInfo, anthropicModels, geminiModels } from "@tumble-code/types"
+import { type ModelInfo, type ProviderSettings, anthropicModels, geminiModels } from "@tumble-code/types"
 
 import type { ApiMessage } from "../../task-persistence"
 import { ApiRequestBuilder, type ApiRequestBuilderAccess } from "../ApiRequestBuilder"
@@ -24,6 +24,7 @@ vi.mock("../../task-persistence", () => ({
 const SIGNED = anthropicModels["claude-opus-4-8"]
 const PRESERVED = anthropicModels["claude-opus-5-5"]
 const NOT_CLAUDE: ModelInfo = geminiModels["gemini-2.5-flash"]
+const THINKING_ON: ProviderSettings = { enableReasoningEffort: true }
 
 const readTool: OpenAI.Chat.ChatCompletionTool = {
 	type: "function",
@@ -56,6 +57,7 @@ function makeTask(info: ModelInfo) {
 		microcompactedIds: new Set<string>(),
 		api: { getModel: () => ({ id: "model", info: access.info }) },
 		info,
+		apiConfiguration: THINKING_ON,
 	}
 	const log = new TaskMessageLog(access as unknown as TaskMessageLogAccess)
 	const builder = new ApiRequestBuilder(access as unknown as ApiRequestBuilderAccess)
@@ -165,6 +167,43 @@ describe("Claude thinking blocks in the history", () => {
 		await task.turn(oneToolTurn("t2"))
 
 		expect(sentThinking(task.nextRequest(prefix))).toEqual(expected)
+	})
+
+	it("sends no block while a request does not think, and all of them again once it does", async () => {
+		const task = await startTask(SIGNED)
+		await task.turn(oneToolTurn("t1"))
+
+		task.access.apiConfiguration = { enableReasoningEffort: false }
+		expect(sentThinking(await task.turn(oneToolTurn("t2")))).toEqual([[]])
+		expect(sentThinking(task.access.apiConversationHistory)).toEqual([["t1"], []])
+
+		task.access.apiConfiguration = THINKING_ON
+		expect(sentThinking(task.nextRequest())).toEqual([["t1"], []])
+	})
+
+	// Whether a request thinks comes from the request's own thinking value (getClaudeThinking).
+	it.each<[string, ModelInfo, ProviderSettings, boolean]>([
+		["Sonnet 5, toggle unset (adaptive by default)", anthropicModels["claude-sonnet-5"], {}, true],
+		[
+			"Sonnet 5, toggle off (disabled)",
+			anthropicModels["claude-sonnet-5"],
+			{ enableReasoningEffort: false },
+			false,
+		],
+		["Opus 4.8, toggle unset (off by default)", SIGNED, {}, false],
+		["Opus 4.5, budget on", anthropicModels["claude-opus-4-5-20251101"], THINKING_ON, true],
+		[
+			"Opus 4.5, budget on but no budget below max_tokens",
+			anthropicModels["claude-opus-4-5-20251101"],
+			{ ...THINKING_ON, modelMaxTokens: 1024 },
+			false,
+		],
+	])("on %s, sends the stored blocks: %s", async (_label, info, settings, sends) => {
+		const task = await startTask(info)
+		await task.turn(oneToolTurn("t1"))
+		task.access.apiConfiguration = settings
+
+		expect(sentThinking(task.nextRequest())).toEqual([sends ? ["t1"] : []])
 	})
 
 	it("stores the blocks of a model with preserved thinking but sends none of them", async () => {

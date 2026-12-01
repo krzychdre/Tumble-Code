@@ -1237,7 +1237,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-5.6-sol with effort
       "description": "Run a command",
       "name": "execute_command",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "command": {
             "type": "string",
@@ -1249,7 +1248,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-5.6-sol with effort
             ],
           },
           "env": {
-            "additionalProperties": false,
             "properties": {
               "name": {
                 "type": "string",
@@ -1270,7 +1268,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-5.6-sol with effort
       "description": "Search GitHub",
       "name": "mcp--github--search",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "limit": {
             "type": "number",
@@ -1391,7 +1388,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
       "description": "Run a command",
       "name": "execute_command",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "command": {
             "type": "string",
@@ -1403,7 +1399,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
             ],
           },
           "env": {
-            "additionalProperties": false,
             "properties": {
               "name": {
                 "type": "string",
@@ -1424,7 +1419,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
       "description": "Search GitHub",
       "name": "mcp--github--search",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "limit": {
             "type": "number",
@@ -1545,7 +1539,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-terra with effo
       "description": "Run a command",
       "name": "execute_command",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "command": {
             "type": "string",
@@ -1557,7 +1550,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-terra with effo
             ],
           },
           "env": {
-            "additionalProperties": false,
             "properties": {
               "name": {
                 "type": "string",
@@ -1578,7 +1570,6 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-terra with effo
       "description": "Search GitHub",
       "name": "mcp--github--search",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "limit": {
             "type": "number",
@@ -1693,7 +1684,6 @@ exports[`Responses API handlers: request bodies > native: gpt-5.4 with default s
       "description": "Run a command",
       "name": "execute_command",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "command": {
             "type": "string",
@@ -1705,7 +1695,6 @@ exports[`Responses API handlers: request bodies > native: gpt-5.4 with default s
             ],
           },
           "env": {
-            "additionalProperties": false,
             "properties": {
               "name": {
                 "type": "string",
@@ -1726,7 +1715,6 @@ exports[`Responses API handlers: request bodies > native: gpt-5.4 with default s
       "description": "Search GitHub",
       "name": "mcp--github--search",
       "parameters": {
-        "additionalProperties": false,
         "properties": {
           "limit": {
             "type": "number",

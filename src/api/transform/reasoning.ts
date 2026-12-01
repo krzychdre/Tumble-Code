@@ -55,21 +55,26 @@ export const getOpenRouterReasoning = ({
 		return effort ? { effort } : { enabled: true }
 	}
 
-	return shouldUseReasoningBudget({ model, settings })
-		? { max_tokens: reasoningBudget }
-		: shouldUseReasoningEffort({ model, settings })
-			? reasoningEffort && reasoningEffort !== "disable"
-				? { effort: reasoningEffort as ReasoningEffortExtended }
-				: undefined
+	if (shouldUseReasoningBudget({ model, settings })) {
+		return reasoningBudget === undefined ? undefined : { max_tokens: reasoningBudget }
+	}
+
+	return shouldUseReasoningEffort({ model, settings })
+		? reasoningEffort && reasoningEffort !== "disable"
+			? { effort: reasoningEffort as ReasoningEffortExtended }
 			: undefined
+		: undefined
 }
 
+/** A budget only where `getModelParams` found one that fits below max_tokens. */
 export const getAnthropicReasoning = ({
 	model,
 	reasoningBudget,
 	settings,
 }: GetModelReasoningOptions): AnthropicReasoningParams | undefined =>
-	shouldUseReasoningBudget({ model, settings }) ? { type: "enabled", budget_tokens: reasoningBudget! } : undefined
+	shouldUseReasoningBudget({ model, settings }) && reasoningBudget !== undefined
+		? { type: "enabled", budget_tokens: reasoningBudget }
+		: undefined
 
 /** The effort levels the Anthropic Messages API accepts in `output_config.effort`. */
 const ANTHROPIC_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const
@@ -155,6 +160,16 @@ export const getClaudeThinking = ({
 		ANTHROPIC_EFFORT_LEVELS.indexOf(effort) > ANTHROPIC_EFFORT_LEVELS.indexOf(off.maxEffort)
 	return { thinking: { type: off.type }, effort: aboveCap ? off.maxEffort : effort }
 }
+
+/**
+ * Whether a Claude request with this `thinking` value thinks, so its conversation carries thinking
+ * blocks: any value but "disabled" ("between_tools" still returns progress updates as thinking
+ * blocks). An omitted value runs the model's default, which is thinking exactly where the catalog
+ * has a `thinkingOff` value; on Opus 4.6 to 4.8 and the budget models it is off (thinking page,
+ * Configuring thinking, column "No `thinking` field").
+ */
+export const claudeThinks = (model: ModelInfo, { thinking }: ClaudeThinking): boolean =>
+	thinking ? thinking.type !== "disabled" : model.thinkingOff !== undefined
 
 export const getOpenAiReasoning = ({
 	model,

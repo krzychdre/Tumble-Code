@@ -222,11 +222,16 @@ describe("createMessage", () => {
 		},
 	}
 
-	// The Responses API wants additionalProperties: false either way; only strict forces every property required.
+	// The same schema as Chat Completions and xAI: the strict rules apply to strict mode only.
 	it.each([
-		["off by default", {}, false, ["arg1"]],
-		["on with strictTools", { strictTools: true }, true, ["arg1", "arg2"]],
-	])("sends tools strict %s", async (_name, options, strict, required) => {
+		["off by default", {}, false, optionalArgTool.function.parameters],
+		[
+			"on with strictTools",
+			{ strictTools: true },
+			true,
+			{ ...optionalArgTool.function.parameters, required: ["arg1", "arg2"], additionalProperties: false },
+		],
+	])("sends tools strict %s", async (_name, options, strict, parameters) => {
 		mocks.create.mockResolvedValueOnce(sdkStream([]))
 		await drain(
 			handlerFor(options).createMessage("You are a coder.", [{ role: "user", content: "Hi" }], {
@@ -241,7 +246,7 @@ describe("createMessage", () => {
 				type: "function",
 				name: "test_tool",
 				description: "A test tool",
-				parameters: { ...optionalArgTool.function.parameters, required, additionalProperties: false },
+				parameters,
 				strict,
 			},
 		])

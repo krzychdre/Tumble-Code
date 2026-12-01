@@ -59,6 +59,18 @@ describe("thinking budget", () => {
 		expect(result.maxTokens).toBe(modelMaxTokens)
 	})
 
+	// Anthropic: budget_tokens >= 1024 and < max_tokens.
+	it.each(["anthropic", "openrouter"] as const)(
+		"is none in the %s format where no budget fits below max_tokens",
+		(format) => {
+			const result = params(format, budgetModel, { modelMaxTokens: 1024, modelTemperature: 0.2 })
+			expect(result.maxTokens).toBe(1024)
+			expect(result.reasoningBudget).toBeUndefined()
+			expect(result.reasoning).toBeUndefined()
+			expect(result.temperature).toBe(0.2)
+		},
+	)
+
 	it("is not used for an optional budget with the toggle off", () => {
 		const result = params("anthropic", { ...base, supportsReasoningBudget: true }, { modelMaxThinkingTokens: 3000 })
 		expect(result.reasoningBudget).toBeUndefined()

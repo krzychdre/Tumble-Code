@@ -103,37 +103,6 @@ describe("toStrictSchema", () => {
 		})
 	})
 
-	it("mcp: only closes objects, keeping the server's required list and types", () => {
-		expect(toStrictSchema(schema(), { mcp: true })).toEqual({
-			type: "object",
-			additionalProperties: false,
-			properties: {
-				command: { type: "string" },
-				cwd: { type: ["string", "null"] },
-				either: { type: ["string", "number", "null"] },
-				nested: {
-					type: ["object", "null"],
-					properties: { inner: { type: ["number", "null"] } },
-				},
-				plain: {
-					type: "object",
-					properties: { leaf: { type: ["boolean", "null"] } },
-					required: [],
-					additionalProperties: false,
-				},
-				list: {
-					type: "array",
-					items: {
-						type: "object",
-						properties: { mode: { type: ["string", "null"] } },
-						additionalProperties: false,
-					},
-				},
-			},
-			required: ["command"],
-		})
-	})
-
 	it("keeps the key order of the input (the schema bytes are part of the cached prompt prefix)", () => {
 		const result = toStrictSchema(schema(), { stripNull: true })
 
@@ -150,7 +119,6 @@ describe("toStrictSchema", () => {
 	it.each([
 		["stripNull", { stripNull: true }],
 		["default", {}],
-		["mcp", { mcp: true }],
 	])("does not mutate its input (%s)", (_name, options) => {
 		const input = schema()
 		const before = structuredClone(input)

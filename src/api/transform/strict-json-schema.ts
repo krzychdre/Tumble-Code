@@ -11,21 +11,13 @@ export interface StrictSchemaOptions {
 	 * (openai-native, openai-codex) do not.
 	 */
 	stripNull?: boolean
-	/**
-	 * Non-strict schema (an MCP tool, or any tool while the profile's
-	 * `strictTools` is off): only add additionalProperties: false to every object
-	 * schema. The tool's own required list and property types are kept, because
-	 * the tool is sent with strict: false and its optional parameters must stay
-	 * optional. stripNull is ignored in this mode.
-	 */
-	mcp?: boolean
 }
 
 /**
  * Converts a tool parameter JSON schema to the shape OpenAI's strict mode
  * expects:
  * - every object schema gets additionalProperties: false,
- * - every property of an object schema is listed in required (not for MCP),
+ * - every property of an object schema is listed in required,
  * - with stripNull, "null" is removed from union types,
  * - nested objects and arrays of objects are processed recursively.
  *
@@ -39,12 +31,11 @@ export function toStrictSchema(schema: any, options: StrictSchemaOptions = {}): 
 		return schema
 	}
 
-	const mcp = options.mcp === true
-	const stripNull = options.stripNull === true && !mcp
+	const stripNull = options.stripNull === true
 
 	const result = { ...schema }
 
-	// OpenAI Responses API requires additionalProperties: false on all object schemas.
+	// Strict mode requires additionalProperties: false on every object schema.
 	// Only set it when it is not already false, so an existing key keeps its position.
 	if (result.additionalProperties !== false) {
 		result.additionalProperties = false
@@ -52,10 +43,8 @@ export function toStrictSchema(schema: any, options: StrictSchemaOptions = {}): 
 
 	if (result.properties) {
 		const allKeys = Object.keys(result.properties)
-		if (!mcp) {
-			// Strict mode requires ALL properties to be in the required array.
-			result.required = allKeys
-		}
+		// Strict mode requires ALL properties to be in the required array.
+		result.required = allKeys
 
 		const newProps = { ...result.properties }
 		for (const key of allKeys) {
