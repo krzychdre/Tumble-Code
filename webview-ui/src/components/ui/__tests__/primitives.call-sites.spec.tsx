@@ -80,7 +80,6 @@ describe("Mermaid toolbar icon buttons", () => {
 			onCopy: vi.fn(),
 			onSave: vi.fn(),
 			onViewCode: vi.fn(),
-			onClose: vi.fn(),
 		}
 		render(<MermaidActionButtons {...handlers} copyFeedback={false} />)
 
@@ -91,7 +90,6 @@ describe("Mermaid toolbar icon buttons", () => {
 			"codicon codicon-code",
 			"codicon codicon-copy",
 			"codicon codicon-save",
-			"codicon codicon-close",
 		])
 
 		buttons.forEach((b) => fireEvent.click(b))
@@ -99,7 +97,6 @@ describe("Mermaid toolbar icon buttons", () => {
 		expect(handlers.onViewCode).toHaveBeenCalledTimes(1)
 		expect(handlers.onCopy).toHaveBeenCalledTimes(1)
 		expect(handlers.onSave).toHaveBeenCalledTimes(1)
-		expect(handlers.onClose).toHaveBeenCalledTimes(1)
 	})
 
 	it("shows the check glyph while the copy feedback is on", () => {

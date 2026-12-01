@@ -45,6 +45,13 @@ function isExtensionMessage(data: unknown): data is ExtensionMessage {
 }
 
 function dispatch(event: MessageEvent) {
+	// A post from an embedded frame or another window must not drive the chat:
+	// the host talks to this window only. A post with no source is trusted
+	// (the host's own posts, and specs that dispatch on `window` directly).
+	if (event.source && event.source !== window) {
+		return
+	}
+
 	const message = event.data
 	if (!isExtensionMessage(message)) {
 		return

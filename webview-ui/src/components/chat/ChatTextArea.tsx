@@ -12,7 +12,7 @@ import { cn } from "@src/lib/utils"
 import { convertToMentionPath } from "@src/utils/path-mentions"
 
 import Thumbnails from "../common/Thumbnails"
-import { MAX_IMAGES_PER_MESSAGE } from "./ChatView"
+import { MAX_IMAGES_PER_MESSAGE } from "./hooks/useChatHostMessages"
 import ContextMenu from "./ContextMenu"
 import { ComposerActionButtons } from "./ComposerActionButtons"
 import { ComposerToolbar } from "./ComposerToolbar"

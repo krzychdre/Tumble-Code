@@ -5,7 +5,7 @@ import { LRUCache } from "lru-cache"
 import { getCostBreakdownIfNeeded } from "@src/utils/costFormatting"
 import { useDebounceEffect } from "@src/utils/useDebounceEffect"
 
-import type { ClineMessage } from "@tumble-code/types"
+import type { ClineMessage, QueuedMessage } from "@tumble-code/types"
 
 import { consolidateTokenUsage, consolidateApiRequests, consolidateCommands } from "@tumble-code/core/browser"
 import { ProfileValidator } from "@shared/ProfileValidator"
@@ -48,7 +48,8 @@ import { MAX_IMAGES_PER_MESSAGE, useChatHostMessages } from "./hooks/useChatHost
 import { useCheckpointNavigation } from "./hooks/useCheckpointNavigation"
 import { useModeSwitchShortcuts } from "./hooks/useModeSwitchShortcuts"
 
-export { MAX_IMAGES_PER_MESSAGE }
+/** A stable empty queue for `useExtensionSelector`: a fresh `[]` re-renders on every commit. */
+const NO_MESSAGES: QueuedMessage[] = []
 
 export interface ChatViewProps {
 	isHidden: boolean
@@ -92,7 +93,7 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 	const soundEnabled = useExtensionSelector((s) => s.soundEnabled)
 	const soundVolume = useExtensionSelector((s) => s.soundVolume)
 	const customSoundUris = useExtensionSelector((s) => s.customSoundUris)
-	const messageQueue = useExtensionSelector((s) => s.messageQueue) ?? []
+	const messageQueue = useExtensionSelector((s) => s.messageQueue) ?? NO_MESSAGES
 	const showWorktreesInHomeScreen = useExtensionSelector((s) => s.showWorktreesInHomeScreen)
 	const subagents = useExtensionSelector((s) => s.subagents)
 	const currentTaskId = useExtensionSelector((s) => s.currentTaskId)
