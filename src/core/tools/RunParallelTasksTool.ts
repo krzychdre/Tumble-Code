@@ -393,7 +393,6 @@ async function runOneSubtask({
 			// user is denied (a headless child has no user to ask).
 			autoApprovalOverride: buildSubagentApprovalPolicy({
 				getState: () => provider.getState(),
-				worktreePath,
 			}),
 			// History placement: the parent's cwd, not the worktree, so the
 			// history list (filtered by workspace) shows the subagent.

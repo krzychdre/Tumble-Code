@@ -24,11 +24,10 @@ export function realPathOf(absolutePath: string): string {
 	}
 }
 
-function isWithin(filePath: string, folderPath: string): boolean {
-	return (
-		filePath === folderPath ||
-		filePath.startsWith(folderPath.endsWith(path.sep) ? folderPath : folderPath + path.sep)
-	)
+/** Whether `filePath` is `directory` itself or lies below it. */
+export function isPathWithin(filePath: string, directory: string): boolean {
+	const relative = path.relative(path.resolve(directory), path.resolve(filePath))
+	return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))
 }
 
 /**
@@ -52,10 +51,10 @@ export function isPathOutsideWorkspace(filePath: string): boolean {
 	const folders = vscode.workspace.workspaceFolders.map((folder) => folder.uri.fsPath)
 
 	// Path is inside a workspace if it equals the workspace path or is a subfolder
-	if (!folders.some((folderPath) => isWithin(absolutePath, folderPath))) {
+	if (!folders.some((folderPath) => isPathWithin(absolutePath, folderPath))) {
 		return true
 	}
 
 	const resolved = realPathOf(absolutePath)
-	return !folders.some((folderPath) => isWithin(resolved, realPathOf(path.resolve(folderPath))))
+	return !folders.some((folderPath) => isPathWithin(resolved, realPathOf(path.resolve(folderPath))))
 }

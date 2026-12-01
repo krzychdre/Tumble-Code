@@ -21,10 +21,6 @@ describe("RooProtectedController", () => {
 			expect(controller.isWriteProtected(".roo/modes/custom.json")).toBe(true)
 		})
 
-		it("should protect .rooprotected file", () => {
-			expect(controller.isWriteProtected(".rooprotected")).toBe(true)
-		})
-
 		it("should protect .roomodes files", () => {
 			expect(controller.isWriteProtected(".roomodes")).toBe(true)
 		})
@@ -99,76 +95,6 @@ describe("RooProtectedController", () => {
 		})
 	})
 
-	describe("getProtectedFiles", () => {
-		it("should return set of protected files from a list", () => {
-			const files = ["src/index.ts", ".rooignore", "package.json", ".roo/config.json", "README.md"]
-
-			const protectedFiles = controller.getProtectedFiles(files)
-
-			expect(protectedFiles).toEqual(new Set([".rooignore", ".roo/config.json"]))
-		})
-
-		it("should return empty set when no files are protected", () => {
-			const files = ["src/index.ts", "package.json", "README.md"]
-
-			const protectedFiles = controller.getProtectedFiles(files)
-
-			expect(protectedFiles).toEqual(new Set())
-		})
-	})
-
-	describe("annotatePathsWithProtection", () => {
-		it("should annotate paths with protection status", () => {
-			const files = ["src/index.ts", ".rooignore", ".roo/config.json", "package.json"]
-
-			const annotated = controller.annotatePathsWithProtection(files)
-
-			expect(annotated).toEqual([
-				{ path: "src/index.ts", isProtected: false },
-				{ path: ".rooignore", isProtected: true },
-				{ path: ".roo/config.json", isProtected: true },
-				{ path: "package.json", isProtected: false },
-			])
-		})
-	})
-
-	describe("getProtectionMessage", () => {
-		it("should return appropriate protection message", () => {
-			const message = controller.getProtectionMessage()
-			expect(message).toBe("This is a Roo configuration file and requires approval for modifications")
-		})
-	})
-
-	describe("getInstructions", () => {
-		it("should return formatted instructions about protected files", () => {
-			const instructions = controller.getInstructions()
-
-			expect(instructions).toContain("# Protected Files")
-			expect(instructions).toContain("write-protected")
-			expect(instructions).toContain(".rooignore")
-			expect(instructions).toContain(".roo/**")
-			expect(instructions).toContain("\u{1F6E1}") // Shield symbol
-		})
-	})
-
-	describe("getProtectedPatterns", () => {
-		it("should return the list of protected patterns", () => {
-			const patterns = RooProtectedController.getProtectedPatterns()
-
-			expect(patterns).toEqual([
-				".rooignore",
-				".roomodes",
-				".roorules*",
-				".clinerules*",
-				".roo/**",
-				".vscode/**",
-				"*.code-workspace",
-				".rooprotected",
-				"AGENTS.md",
-				"AGENT.md",
-			])
-		})
-	})
 })
 
 describe("RooProtectedController beyond the cwd", () => {

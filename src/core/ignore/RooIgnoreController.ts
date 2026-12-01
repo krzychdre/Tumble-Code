@@ -7,6 +7,7 @@ import ignore, { Ignore } from "ignore"
 import * as vscode from "vscode"
 import { logger } from "../../utils/logging"
 import { analyzeCommand, type ShellWord } from "@tumble-code/core/browser"
+import { isPathWithin } from "../../utils/pathUtils"
 import { expandedPath, programName, unwrapCommand } from "../auto-approval/commandWrappers"
 
 export const LOCK_TEXT_SYMBOL = "\u{1F512}"
@@ -345,21 +346,23 @@ export class RooIgnoreController {
 	 * Load custom patterns from .rooignore if it exists
 	 */
 	private async loadRooIgnore(): Promise<void> {
+		const ignorePath = path.join(this.cwd, ".rooignore")
+		let content: string | undefined
+
 		try {
-			// Reset ignore instance to prevent duplicate patterns
-			this.ignoreInstance = ignore()
-			const ignorePath = path.join(this.cwd, ".rooignore")
-			if (await fileExistsAtPath(ignorePath)) {
-				const content = await fs.readFile(ignorePath, "utf8")
-				this.rooIgnoreContent = content
-				this.ignoreInstance.add(content)
-				this.ignoreInstance.add(".rooignore")
-			} else {
-				this.rooIgnoreContent = undefined
-			}
+			content = (await fileExistsAtPath(ignorePath)) ? await fs.readFile(ignorePath, "utf8") : undefined
 		} catch (error) {
-			// Should never happen: reading file failed even though it exists
+			// Keep the rules already loaded: an empty matcher would let every path through.
 			logger.error("Unexpected error loading .rooignore:", error)
+			return
+		}
+
+		// Matcher and content are assigned together, so the two never disagree.
+		this.rooIgnoreContent = content
+		this.ignoreInstance = ignore()
+		if (content !== undefined) {
+			this.ignoreInstance.add(content)
+			this.ignoreInstance.add(".rooignore")
 		}
 	}
 
@@ -518,8 +521,8 @@ export class RooIgnoreController {
 	 */
 	private holdsIgnoredPath(directory: string): boolean {
 		// A directory above the cwd holds the cwd.
-		const start = isWithin(this.cwd, directory) ? this.cwd : directory
-		if (!isWithin(start, this.cwd)) {
+		const start = isPathWithin(this.cwd, directory) ? this.cwd : directory
+		if (!isPathWithin(start, this.cwd)) {
 			return false
 		}
 		const queue = [start]
@@ -587,9 +590,4 @@ export class RooIgnoreController {
 
 		return `# .rooignore\n\n(The following is provided by a root-level .rooignore file where the user has specified files and directories that should not be accessed. When using list_files, you'll notice a ${LOCK_TEXT_SYMBOL} next to files that are blocked. Attempting to access the file's contents e.g. through read_file will result in an error.)\n\n${this.rooIgnoreContent}\n.rooignore`
 	}
-}
-
-function isWithin(filePath: string, directory: string): boolean {
-	const relative = path.relative(directory, filePath)
-	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
 }

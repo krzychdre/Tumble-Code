@@ -43,12 +43,6 @@ export type ApprovalState = Pick<ExtensionState, AutoApprovalState | AutoApprova
 export interface SubagentApprovalOptions {
 	/** Accessor for the live extension state (delegated asks consult it). */
 	getState: () => Promise<ApprovalState>
-	/**
-	 * Absolute path of the child's worktree. Kept for interface stability
-	 * (callers identify the child's sandbox); containment no longer grants
-	 * write approval — the user's settings decide.
-	 */
-	worktreePath: string
 }
 
 /**

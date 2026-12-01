@@ -5,7 +5,6 @@ import crypto from "crypto"
 import EventEmitter from "events"
 
 import { simpleGit, SimpleGit, SimpleGitOptions } from "simple-git"
-import pWaitFor from "p-wait-for"
 import * as vscode from "vscode"
 
 import { fileExistsAtPath } from "../../utils/fs"
@@ -498,73 +497,5 @@ export class ShadowCheckpointService extends EventEmitter {
 		workspaceDir: string
 	}) {
 		return path.join(globalStorageDir, "checkpoints", this.hashWorkspaceDir(workspaceDir))
-	}
-
-	public static async deleteTask({
-		taskId,
-		globalStorageDir,
-		workspaceDir,
-	}: {
-		taskId: string
-		globalStorageDir: string
-		workspaceDir: string
-	}) {
-		const workspaceRepoDir = this.workspaceRepoDir({ globalStorageDir, workspaceDir })
-		const branchName = `roo-${taskId}`
-		const git = createSanitizedGit(workspaceRepoDir)
-		const success = await this.deleteBranch(git, branchName)
-
-		if (success) {
-			logger.info(`[${this.name}#deleteTask.${taskId}] deleted branch ${branchName}`)
-		} else {
-			logger.error(`[${this.name}#deleteTask.${taskId}] failed to delete branch ${branchName}`)
-		}
-	}
-
-	public static async deleteBranch(git: SimpleGit, branchName: string) {
-		const branches = await git.branchLocal()
-
-		if (!branches.all.includes(branchName)) {
-			logger.error(`[${this.constructor.name}#deleteBranch] branch ${branchName} does not exist`)
-			return false
-		}
-
-		const currentBranch = await git.revparse(["--abbrev-ref", "HEAD"])
-
-		if (currentBranch === branchName) {
-			const worktree = await git.getConfig("core.worktree")
-
-			try {
-				await git.raw(["config", "--unset", "core.worktree"])
-				await git.reset(["--hard"])
-				await git.clean("f", ["-d"])
-				const defaultBranch = branches.all.includes("main") ? "main" : "master"
-				await git.checkout([defaultBranch, "--force"])
-
-				await pWaitFor(
-					async () => {
-						const newBranch = await git.revparse(["--abbrev-ref", "HEAD"])
-						return newBranch === defaultBranch
-					},
-					{ interval: 500, timeout: 2_000 },
-				)
-
-				await git.branch(["-D", branchName])
-				return true
-			} catch (error) {
-				logger.error(
-					`[${this.constructor.name}#deleteBranch] failed to delete branch ${branchName}: ${error instanceof Error ? error.message : String(error)}`,
-				)
-
-				return false
-			} finally {
-				if (worktree.value) {
-					await git.addConfig("core.worktree", worktree.value)
-				}
-			}
-		} else {
-			await git.branch(["-D", branchName])
-			return true
-		}
 	}
 }

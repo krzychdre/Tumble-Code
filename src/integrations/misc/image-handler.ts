@@ -89,13 +89,19 @@ export async function openImage(dataUriOrPath: string, options?: { values?: { ac
 	}
 }
 
-export async function saveImage(dataUri: string, defaultUri: vscode.Uri): Promise<vscode.Uri | undefined> {
+/** The image format and payload of a `data:image/...` URI; undefined when the URI is not one. */
+export function parseImageDataUri(dataUri: string): { format: string; base64Data: string } | undefined {
 	const matches = dataUri.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/)
-	if (!matches) {
+	return matches ? { format: matches[1], base64Data: matches[2] } : undefined
+}
+
+export async function saveImage(dataUri: string, defaultUri: vscode.Uri): Promise<vscode.Uri | undefined> {
+	const parsed = parseImageDataUri(dataUri)
+	if (!parsed) {
 		vscode.window.showErrorMessage(t("common:errors.invalid_data_uri"))
 		return undefined
 	}
-	const [, format, base64Data] = matches
+	const { format, base64Data } = parsed
 	const imageBuffer = Buffer.from(base64Data, "base64")
 
 	// Show save dialog

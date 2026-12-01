@@ -1,5 +1,6 @@
 import {
 	type ClineAsk,
+	type ClineAskResponse,
 	type ClineSayTool,
 	type McpServerUse,
 	type FollowUpData,
@@ -8,8 +9,6 @@ import {
 	isNonBlockingAsk,
 	SETTINGS_DEFAULTS,
 } from "@tumble-code/types"
-
-import { ClineAskResponse } from "../../shared/WebviewMessage"
 
 import { getToolActionApprovalCategory } from "./tools"
 import { isMcpToolAlwaysAllowed } from "./mcp"

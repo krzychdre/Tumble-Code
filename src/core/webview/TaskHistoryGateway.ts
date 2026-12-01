@@ -10,7 +10,6 @@ import { GlobalFileNames } from "../../shared/globalFileNames"
 import { downloadTask, getTaskFileName } from "../../integrations/misc/export-markdown"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../utils/export"
 import { fileExistsAtPath } from "../../utils/fs"
-import { ShadowCheckpointService } from "../../services/checkpoints/ShadowCheckpointService"
 import { getTaskCheckpointsDir } from "../../services/checkpoints/paths"
 
 import type { ContextProxy } from "../config/ContextProxy"
@@ -613,23 +612,12 @@ export class TaskHistoryGateway {
 				}
 			}
 
-			// Delete associated shadow repositories or branches and task directories
-			const globalStorageDir = this.host.contextProxy.globalStorageUri.fsPath
-			const workspaceDir = this.host.cwd
+			// Delete the task directory and the task's checkpoints, which live in
+			// ~/.roo/checkpoints/<taskId> rather than inside the task directory.
 			const { getTaskDirectoryPath } = await import("../../utils/storage")
 			const globalStoragePath = this.host.contextProxy.globalStorageUri.fsPath
 
 			for (const taskId of allIdsToDelete) {
-				try {
-					await ShadowCheckpointService.deleteTask({ taskId, globalStorageDir, workspaceDir })
-				} catch (error) {
-					logger.error(
-						`[deleteTaskWithId${taskId}] failed to delete associated shadow repository or branch: ${error instanceof Error ? error.message : String(error)}`,
-					)
-				}
-
-				// Delete the task directory and the task's checkpoints, which live in
-				// ~/.roo/checkpoints/<taskId> rather than inside the task directory.
 				try {
 					const dirPath = await getTaskDirectoryPath(globalStoragePath, taskId)
 					await fs.rm(dirPath, { recursive: true, force: true })
