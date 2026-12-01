@@ -161,12 +161,15 @@ export class CloudAPI {
 	}
 
 	private async handleErrorResponse(response: Response, endpoint: string): Promise<never> {
-		let responseBody: unknown
+		// Read the body once: `json()` consumes it, so a `text()` after a failed
+		// parse rejects with "Body is unusable" and the status is lost.
+		const raw = await response.text()
+		let responseBody: unknown = raw
 
 		try {
-			responseBody = await response.json()
+			responseBody = JSON.parse(raw)
 		} catch {
-			responseBody = await response.text()
+			responseBody = raw
 		}
 
 		switch (response.status) {

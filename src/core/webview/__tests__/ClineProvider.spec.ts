@@ -1389,7 +1389,7 @@ describe("ClineProvider", () => {
 
 			expect(html).toContain("<title>Tumble Code</title>")
 			expect(html).toContain('src="vscode-resource:/ext/webview-ui/build/assets/index.js"')
-			expect(html).toContain("https://router.example.com https://api.requesty.ai;")
+			expect(html).toContain("https://router.example.com;")
 			expect(axios.get).not.toHaveBeenCalled()
 		})
 

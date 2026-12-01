@@ -230,6 +230,13 @@ class Settings(BaseSettings):
         _check_secret("AUTHENTIK_API_TOKEN", self.authentik_api_token)
         if self.jwt_algorithm.upper().startswith("HS"):
             _check_secret("JWT_SECRET", self.jwt_secret)
+        else:
+            # RS* signs with the private key and verifies with the public one;
+            # without both, every sign-in either raises or verifies nothing.
+            if not self.jwt_private_key or not self.jwt_public_key:
+                raise ValueError(
+                    f"JWT_ALGORITHM={self.jwt_algorithm} needs JWT_PRIVATE_KEY and JWT_PUBLIC_KEY"
+                )
         return self
 
     @field_validator("web_allowed_networks")

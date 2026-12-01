@@ -329,6 +329,6 @@ async def test_the_retention_sweep_removes_images_and_counts_their_bytes(
     assert plan.task_ids == ["t-img"]
     assert plan.message_bytes >= len(PNG)
 
-    await apply_sweep(db_session, "user_test", policy, plan=plan, now=later)
+    await apply_sweep(db_session, "user_test", policy, now=later)
     await db_session.commit()
     assert await db_session.scalar(select(func.count(TaskImage.id))) == 0

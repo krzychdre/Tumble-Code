@@ -155,14 +155,14 @@ export class CloudTelemetryClient implements TelemetryClient {
 		} catch (error) {
 			console.error(`[TelemetryClient#post] Network error for POST ${path}: ${error}`)
 
-			// Queue for retry on network failures (typically TypeError with "fetch failed" message)
-			// These are transient network issues that may succeed on retry
-			if (
-				this.retryQueue &&
-				allowQueueing &&
-				error instanceof TypeError &&
-				error.message.includes("fetch failed")
-			) {
+			// Queue when the request never got an answer: no connection ("fetch
+			// failed") or too slow (AbortSignal.timeout raises TimeoutError).
+			// A CloudAPIError means the server answered, so retrying will not help.
+			const noAnswer =
+				(error instanceof TypeError && error.message.includes("fetch failed")) ||
+				(error instanceof Error && error.name === "TimeoutError")
+
+			if (this.retryQueue && allowQueueing && noAnswer) {
 				await this.retryQueue.enqueue(url, fetchOptions, "telemetry")
 			}
 

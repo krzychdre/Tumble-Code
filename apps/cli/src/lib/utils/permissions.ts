@@ -2,21 +2,7 @@ import type { TumbleCodeSettings } from "@tumble-code/types"
 
 export type PermissionMode = "ask" | "allow"
 
-type AllowPermissionSettings = Pick<
-	TumbleCodeSettings,
-	| "autoApprovalEnabled"
-	| "autoApprovalMode"
-	| "alwaysAllowReadOnly"
-	| "alwaysAllowReadOnlyOutsideWorkspace"
-	| "alwaysAllowWrite"
-	| "alwaysAllowWriteOutsideWorkspace"
-	| "alwaysAllowWriteProtected"
-	| "alwaysAllowMcp"
-	| "alwaysAllowModeSwitch"
-	| "alwaysAllowSubtasks"
-	| "alwaysAllowExecute"
-	| "allowedCommands"
->
+type AllowPermissionSettings = Pick<TumbleCodeSettings, "autoApprovalEnabled" | "autoApprovalMode">
 
 export type CliPermissionSettings = Partial<AllowPermissionSettings> & Pick<TumbleCodeSettings, "autoApprovalEnabled">
 
@@ -34,23 +20,10 @@ const ASK_PERMISSION_SETTINGS: CliPermissionSettings = {
 
 const ALLOW_PERMISSION_SETTINGS: CliPermissionSettings = {
 	autoApprovalEnabled: true,
-	// "Allow" has to cover every action, and only the bypass tier does: in the
-	// default tier an MCP tool is approved only when it is on its server's
-	// alwaysAllow list, and anything else waits for an answer the CLI never
-	// gives in this mode, so the task hangs. Bypass still asks followup
-	// questions and keeps the plan-approval gate. It also ignores
-	// deniedCommands, which the CLI never sets.
+	// Bypass approves every action before any toggle is read, which is what
+	// "allow" means for a session nobody is watching. It still asks followup
+	// questions and keeps the plan-approval gate.
 	autoApprovalMode: "bypass",
-	alwaysAllowReadOnly: true,
-	alwaysAllowReadOnlyOutsideWorkspace: true,
-	alwaysAllowWrite: true,
-	alwaysAllowWriteOutsideWorkspace: true,
-	alwaysAllowWriteProtected: true,
-	alwaysAllowMcp: true,
-	alwaysAllowModeSwitch: true,
-	alwaysAllowSubtasks: true,
-	alwaysAllowExecute: true,
-	allowedCommands: ["*"],
 }
 
 export type PermissionArgumentResult =
@@ -71,9 +44,7 @@ export function describePermissionMode(mode: PermissionMode): string {
 }
 
 export function getPermissionSettings(mode: PermissionMode): CliPermissionSettings {
-	const settings = mode === "allow" ? ALLOW_PERMISSION_SETTINGS : ASK_PERMISSION_SETTINGS
-
-	return settings.allowedCommands ? { ...settings, allowedCommands: [...settings.allowedCommands] } : { ...settings }
+	return { ...(mode === "allow" ? ALLOW_PERMISSION_SETTINGS : ASK_PERMISSION_SETTINGS) }
 }
 
 export function getPermissionsCommandHelp(currentMode: PermissionMode): string {

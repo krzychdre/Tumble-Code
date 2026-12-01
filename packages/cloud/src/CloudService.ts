@@ -445,9 +445,12 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 			throw new Error("CloudService instance already created")
 		}
 
-		this._instance = new CloudService(context, secretValues, log)
+		const instance = new CloudService(context, secretValues, log)
 
-		await this._instance.initialize()
+		// Assigned only once the service works: a failed start must not leave a
+		// half-built singleton that blocks every later attempt.
+		await instance.initialize()
+		this._instance = instance
 
 		if (eventHandlers) {
 			for (const [event, handler] of Object.entries(eventHandlers)) {

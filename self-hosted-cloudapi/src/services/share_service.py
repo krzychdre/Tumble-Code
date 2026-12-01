@@ -14,6 +14,7 @@ from src.models.llm_exchange import LlmBlob, LlmExchange
 from src.models.task import Task, TaskImage, TaskMessage, TaskShare
 from src.realtime.hub import registry
 from src.schemas.share import ShareResponse
+from src.services.problems.base import chunks
 from src.services.share_policy import sharing_policy
 from src.services.task_tree import (
     descendant_ids,
@@ -216,10 +217,17 @@ async def delete_tasks(
 
 
 async def _owned_ids(db: AsyncSession, task_ids: list[str], user_id: str) -> list[str]:
-    result = await db.execute(
-        select(Task.id).where(Task.id.in_(task_ids), Task.user_id == user_id)
-    )
-    return [row[0] for row in result.all()]
+    owned: list[str] = []
+
+    # A bulk-delete form posts a list of any length; SQLite and asyncpg cap the
+    # parameters of one statement, so the IN list goes in chunks.
+    for chunk in chunks(task_ids):
+        result = await db.execute(
+            select(Task.id).where(Task.id.in_(chunk), Task.user_id == user_id)
+        )
+        owned.extend(row[0] for row in result.all())
+
+    return owned
 
 
 async def _with_descendants(

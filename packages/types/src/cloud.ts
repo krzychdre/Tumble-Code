@@ -265,7 +265,6 @@ export interface AuthService extends EventEmitter<AuthServiceEvents> {
 	getState(): AuthState
 	isAuthenticated(): boolean
 	hasActiveSession(): boolean
-	hasOrIsAcquiringActiveSession(): boolean
 
 	// Token and user info
 	getSessionToken(): string | undefined
