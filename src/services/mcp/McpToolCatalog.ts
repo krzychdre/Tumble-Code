@@ -101,6 +101,7 @@ export class McpToolCatalog {
 			const response = await connection.client.request({ method: "resources/list" }, ListResourcesResultSchema)
 			return response?.resources || []
 		} catch (error) {
+			logger.error(`Failed to fetch resources for ${serverName}:`, error)
 			return []
 		}
 	}
@@ -117,6 +118,7 @@ export class McpToolCatalog {
 			)
 			return response?.resourceTemplates || []
 		} catch (error) {
+			logger.error(`Failed to fetch resource templates for ${serverName}:`, error)
 			return []
 		}
 	}

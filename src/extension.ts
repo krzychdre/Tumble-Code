@@ -565,7 +565,7 @@ export async function deactivate() {
 		}
 	}
 
-	await McpServerManager.cleanup(extensionContext)
+	await McpServerManager.cleanup()
 	TelemetryService.instance.shutdown()
 	Terminal.setTerminalProfile(undefined)
 	TerminalRegistry.cleanup()

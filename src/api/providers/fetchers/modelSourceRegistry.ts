@@ -40,7 +40,9 @@ const getCachedModels = async (request: ModelSourceRequest, context: ModelSource
 								baseUrl: request.options?.baseUrl,
 								apiKey: request.options?.apiKey,
 							}
-						: { provider: sourceId }
+						: // A profile with its own OpenRouter address must list that
+							// proxy's models, not openrouter.ai's.
+							{ provider: sourceId, baseUrl: context.apiConfiguration.openRouterBaseUrl }
 
 	if (request.refresh) {
 		await flushModels(options, true)

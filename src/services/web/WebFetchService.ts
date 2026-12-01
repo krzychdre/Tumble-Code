@@ -7,6 +7,7 @@ import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } fr
 import { readCliRuntimeEnv, WEB_TOOLS_DEFAULTS, type ResolvedWebToolsConfig } from "@tumble-code/types"
 
 import { assertPublicHttpUrl, blockedAddressReason, isIpLiteral } from "./addressGuard"
+import { declaredCharset, readBodyCapped, type BodyReadResult } from "./boundedBody"
 
 /**
  * Raised when the fetch cannot produce readable text (bad URL, blocked target,
@@ -133,74 +134,6 @@ const DIRECT_BODY_CAP_LABEL = `${MAX_DIRECT_BODY_BYTES / (1024 * 1024)} MB`
 /** Ends the markdown of a page whose download stopped at the cap. */
 const DOWNLOAD_CAP_NOTICE = `\n\n[Truncated: the page is larger than the ${DIRECT_BODY_CAP_LABEL} web_fetch downloads, so this is only its beginning. Fetch a more specific URL if you need the rest.]`
 
-/** What `readUpTo` managed to read, and whether it gave up early. */
-interface BodyReadResult {
-	text: string
-	/** True when the read budget was hit before the server said "done". */
-	stoppedEarly: boolean
-}
-
-/**
- * Reads the response body, stopping once the raw bytes reach `budget` and
- * reporting whether it stopped early. Falls back to `response.text()` when the
- * body is not a readable stream (some fetch mocks and polyfills).
- */
-async function readUpTo(response: Response, budget: number): Promise<BodyReadResult> {
-	const body = response.body
-
-	if (!body || typeof body.getReader !== "function") {
-		const text = await response.text()
-		const buffer = Buffer.from(text, "utf8")
-
-		if (buffer.byteLength <= budget) {
-			return { text, stoppedEarly: false }
-		}
-
-		return {
-			text: buffer.subarray(0, budget).toString("utf8").replace(/�$/, ""),
-			stoppedEarly: true,
-		}
-	}
-
-	const reader = body.getReader()
-	const chunks: Uint8Array[] = []
-	let received = 0
-	let stoppedEarly = false
-
-	try {
-		for (;;) {
-			const { done, value } = await reader.read()
-
-			if (done) {
-				break
-			}
-
-			if (value) {
-				chunks.push(value)
-				received += value.byteLength
-			}
-
-			if (received >= budget) {
-				// The server still had more to send; record that so the
-				// caller can say the page is incomplete.
-				stoppedEarly = true
-				break
-			}
-		}
-	} finally {
-		// Best-effort: an already-closed reader throws on cancel.
-		try {
-			await reader.cancel()
-		} catch {
-			// Ignore - the body is discarded either way.
-		}
-	}
-
-	return {
-		text: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8"),
-		stoppedEarly,
-	}
-}
 
 const isAbort = (error: unknown): boolean =>
 	error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")
@@ -353,7 +286,7 @@ export class WebFetchService {
 				},
 				body: JSON.stringify({ url, f: "fit" }),
 			})
-			reply = await readUpTo(response, MAX_CRAWL4AI_REPLY_BYTES)
+			reply = await readBodyCapped(response, MAX_CRAWL4AI_REPLY_BYTES)
 		} catch (error) {
 			throw new WebFetchError(
 				`web_fetch failed: the crawl4ai server at ${base} did not answer for ${url}, the request ${describeFailure(error)}; tell the user or continue without the page contents`,
@@ -570,6 +503,8 @@ export class WebFetchService {
 			)
 		}
 
-		return readUpTo(response, MAX_DIRECT_BODY_BYTES)
+		// A page's declared charset is honoured: a Polish page served as
+		// iso-8859-2 would otherwise reach the model as replacement characters.
+		return readBodyCapped(response, MAX_DIRECT_BODY_BYTES, declaredCharset(response.headers.get("content-type")))
 	}
 }

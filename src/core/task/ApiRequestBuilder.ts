@@ -179,7 +179,7 @@ export class ApiRequestBuilder {
 				throw new Error("Provider reference lost during view transition")
 			}
 
-			mcpHub = await McpServerManager.getInstance(provider.context, provider)
+			mcpHub = await McpServerManager.getInstance(provider)
 
 			if (!mcpHub) {
 				throw new Error("Failed to get MCP hub from server manager")

@@ -395,7 +395,7 @@ export class TaskContextManager {
 				return { enabledToolCount: 0, enabledServerCount: 0 }
 			}
 
-			const mcpHub = await McpServerManager.getInstance(provider.context, provider)
+			const mcpHub = await McpServerManager.getInstance(provider)
 			if (!mcpHub) {
 				return { enabledToolCount: 0, enabledServerCount: 0 }
 			}
