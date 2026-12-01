@@ -116,7 +116,7 @@ export const providerValidationRegistry = {
  * Providers without a single API key have none, and so has `openai`: its base
  * URL can point at any server, so each of its profiles carries its own key.
  */
-export const providerApiKeyEnvVars: Partial<Record<ProviderName, string>> = {
+const providerApiKeyEnvVars: Partial<Record<ProviderName, string>> = {
 	anthropic: "ANTHROPIC_API_KEY",
 	deepseek: "DEEPSEEK_API_KEY",
 	gemini: "GOOGLE_API_KEY",
@@ -133,14 +133,52 @@ export const providerApiKeyEnvVars: Partial<Record<ProviderName, string>> = {
 	zai: "ZAI_API_KEY",
 }
 
-/** `settings` with its empty API key field filled from the provider's environment variable, when that is set. */
+/**
+ * The settings field that sends a provider's requests, and so its API key, to
+ * a server the profile names instead of the provider's own. The CLI's
+ * `--base-url` flag writes it.
+ */
+export const providerBaseUrlFields: Partial<Record<ProviderName, keyof ProviderSettings>> = {
+	anthropic: "anthropicBaseUrl",
+	"openai-native": "openAiNativeBaseUrl",
+	gemini: "googleGeminiBaseUrl",
+	openrouter: "openRouterBaseUrl",
+	litellm: "litellmBaseUrl",
+	deepseek: "deepSeekBaseUrl",
+	ollama: "ollamaBaseUrl",
+	lmstudio: "lmStudioBaseUrl",
+	openai: "openAiBaseUrl",
+	bedrock: "awsBedrockEndpoint",
+	mistral: "mistralCodestralUrl",
+	moonshot: "moonshotBaseUrl",
+	minimax: "minimaxBaseUrl",
+	"qwen-code": "qwenCodeBaseUrl",
+}
+
+/** True when a key issued for `a`'s server may serve `b`: same provider and same base URL. */
+export function sameKeyDestination(a: ProviderSettings, b: ProviderSettings): boolean {
+	const field = a.apiProvider ? providerBaseUrlFields[a.apiProvider as ProviderName] : undefined
+	return a.apiProvider === b.apiProvider && (!field || (a[field] || undefined) === (b[field] || undefined))
+}
+
+/**
+ * The environment variable `settings` may take its API key from: none when
+ * the profile names its own server, which the variable's key was not issued for.
+ */
+export function apiKeyEnvVarFor(settings: ProviderSettings): string | undefined {
+	const provider = settings.apiProvider as ProviderName | undefined
+	const baseUrlField = provider ? providerBaseUrlFields[provider] : undefined
+	return provider && !(baseUrlField && settings[baseUrlField]) ? providerApiKeyEnvVars[provider] : undefined
+}
+
+/** `settings` with its empty API key field filled from its environment variable (`apiKeyEnvVarFor`), when that is set. */
 export function withApiKeyFromEnv(
 	settings: ProviderSettings,
 	env: Readonly<Record<string, string | undefined>>,
 ): ProviderSettings {
 	const provider = settings.apiProvider as ProviderName | undefined
 	const field = provider ? providerApiKeyFields[provider] : undefined
-	const variable = provider ? providerApiKeyEnvVars[provider] : undefined
+	const variable = apiKeyEnvVarFor(settings)
 	const value = variable ? env[variable] : undefined
 	return field && value && !settings[field] ? { ...settings, [field]: value } : settings
 }

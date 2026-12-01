@@ -74,19 +74,23 @@ describe("profiles section", () => {
 	it("skips and reports an unreadable profile and the modes bound to it, and writes them back as written", () => {
 		const typo = { apiProvider: "openai", openAiModelId: "GLM-5.3-NVFP4", openAiBaseURL: "http://x/v1" }
 		const badValue = { apiProvider: "openai", openAiModelId: 5 }
+		// A copy that kept the id: its key must not become Haiku's.
+		const copy = { apiProvider: "openai", openAiModelId: "m", openAiApiKey: "sk-copy", id: "id-haiku" }
 		const section: ProfilesSection = {
 			current: "Haiku",
 			modes: { code: "Typo", ask: "Missing", debug: "Haiku" },
-			list: { Typo: typo, BadValue: badValue, Haiku: { apiProvider: "anthropic", id: "id-haiku" } },
+			list: { Typo: typo, BadValue: badValue, Haiku: { apiProvider: "anthropic", id: "id-haiku" }, Copy: copy },
 		}
 
 		const read = readProfilesSection(section)
 
 		expect(Object.keys(read.data.apiConfigs)).toEqual(["Haiku"])
 		expect(read.data.modeApiConfigs).toEqual({ debug: "id-haiku" })
+		expect(read.secrets).toEqual({})
 		expect(read.problems).toEqual([
 			'profile "Typo": unknown key openAiBaseURL',
 			'profile "BadValue": openAiModelId: Invalid input: expected string, received number',
+			'profile "Copy": its id "id-haiku" is the id of profile "Haiku"',
 			'mode "code": its profile "Typo" is skipped',
 			'mode "ask": no profile named "Missing"',
 		])

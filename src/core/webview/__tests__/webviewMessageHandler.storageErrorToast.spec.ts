@@ -57,17 +57,13 @@ describe("webviewMessageHandler - error toasts carry the underlying cause", () =
 	it("renameApiConfiguration toast contains the failure message", async () => {
 		const provider = makeProvider({
 			providerSettingsManager: {
-				saveConfig: vi.fn(),
-				listConfig: vi.fn().mockResolvedValue([]),
-				getProfile: vi.fn().mockRejectedValue(new Error("profile locked")),
-				deleteConfig: vi.fn(),
+				renameConfig: vi.fn().mockRejectedValue(new Error("profile locked")),
 			},
 		})
 
 		await webviewMessageHandler(provider, {
 			type: "renameApiConfiguration",
 			values: { oldName: "old", newName: "new" },
-			apiConfiguration: {} as any,
 		})
 
 		expect(showErrorMessage).toHaveBeenCalledTimes(1)

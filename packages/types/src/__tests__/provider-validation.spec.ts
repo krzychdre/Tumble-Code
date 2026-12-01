@@ -9,6 +9,7 @@ import {
 	SECRET_STATE_KEYS,
 	type ProviderName,
 	withApiKeyFromEnv,
+	sameKeyDestination,
 } from "../index.js"
 
 import { discriminatorMap } from "./helpers/discriminated-union.js"
@@ -85,7 +86,7 @@ describe("providerRequiresModelId", () => {
 })
 
 describe("withApiKeyFromEnv", () => {
-	const env = { OPENAI_API_KEY: "sk-env", ANTHROPIC_API_KEY: "" }
+	const env = { OPENAI_API_KEY: "sk-env", ANTHROPIC_API_KEY: "", MISTRAL_API_KEY: "sk-env" }
 
 	it.each([
 		[
@@ -95,10 +96,38 @@ describe("withApiKeyFromEnv", () => {
 		],
 		["keeps the profile's key", { apiProvider: "openai-native", openAiNativeApiKey: "sk-own" }, null],
 		["leaves an OpenAI-compatible profile, whose server may be anyone's", { apiProvider: "openai" }, null],
+		[
+			"leaves a profile that names its own server",
+			{ apiProvider: "openai-native", openAiNativeBaseUrl: "https://proxy.example/v1" },
+			null,
+		],
+		[
+			"leaves a Mistral profile that names its own Codestral server",
+			{ apiProvider: "mistral", mistralCodestralUrl: "https://proxy.example" },
+			null,
+		],
 		["leaves a provider whose variable is empty", { apiProvider: "anthropic" }, null],
 		["leaves a provider without a single key", { apiProvider: "bedrock" }, null],
 		["leaves settings without a provider", {}, null],
 	] as const)("%s", (_, settings, expected) => {
 		expect(withApiKeyFromEnv(settings, env)).toEqual(expected ?? settings)
+	})
+})
+
+describe("sameKeyDestination", () => {
+	const local = { apiProvider: "openai-native", openAiNativeBaseUrl: "https://local.example/v1" } as const
+
+	it.each([
+		["the same provider and base URL", local, { ...local, apiModelId: "other" }, true],
+		[
+			"no base URL and an empty one",
+			{ apiProvider: "anthropic" },
+			{ apiProvider: "anthropic", anthropicBaseUrl: "" },
+			true,
+		],
+		["another base URL", local, { ...local, openAiNativeBaseUrl: "https://other.example/v1" }, false],
+		["another provider", local, { apiProvider: "openai", openAiBaseUrl: "https://local.example/v1" }, false],
+	] as const)("%s", (_, a, b, expected) => {
+		expect(sameKeyDestination(a, b)).toBe(expected)
 	})
 })

@@ -30,6 +30,15 @@ describe("loadSettings", () => {
 		fs.writeFileSync(path.join(tempDir, "settings.json"), JSON.stringify({ mode: "architect" }))
 		await expect(loadSettings()).resolves.toEqual({ mode: "architect" })
 	})
+
+	it("reports a broken file without quoting the keys in it", async () => {
+		fs.writeFileSync(getSettingsPath(), '{ "apiKey": sk-ant-secret }')
+
+		const error = String(await loadSettings().catch((error: Error) => error))
+
+		expect(error).toContain(`${getSettingsPath()} is not valid JSON`)
+		expect(error).not.toContain("sk-")
+	})
 })
 
 describe.skipIf(process.platform === "win32")("isSettingsFileReadableByOthers", () => {

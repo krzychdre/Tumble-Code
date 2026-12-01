@@ -1,18 +1,24 @@
 // npx vitest run core/config/__tests__/CloudSecretValues.spec.ts
 
+import fs from "fs"
+
 import type { ExtensionContext } from "vscode"
 
 import { CloudSecretValues } from "../CloudSecretValues"
 import type { ContextProxy } from "../ContextProxy"
 import { ProviderSettingsManager } from "../ProviderSettingsManager"
+import { SETTINGS_PATH } from "../profilesFile"
+
+const newManager = () =>
+	new ProviderSettingsManager({
+		secrets: { get: async () => undefined },
+		// The profiles moved out of secret storage already.
+		globalState: { get: () => true },
+	} as unknown as ExtensionContext)
 
 describe("CloudSecretValues", () => {
 	it("holds the keys and header values of the live settings and of every stored profile", async () => {
-		const manager = new ProviderSettingsManager({
-			secrets: { get: async () => undefined },
-			// The profiles moved out of secret storage already.
-			globalState: { get: () => true },
-		} as unknown as ExtensionContext)
+		const manager = newManager()
 		await manager.saveConfig("active", { apiProvider: "anthropic", apiKey: "sk-TEST-LEAK-123" })
 		await manager.saveConfig("other", {
 			apiProvider: "openai",
@@ -54,5 +60,25 @@ describe("CloudSecretValues", () => {
 		await secrets.refresh()
 
 		expect(secrets.get()).toEqual(["free-form-key-7f3a9c"])
+	})
+
+	it("learns a key saved by a manager, or written into the settings file by hand once any manager reads it", async () => {
+		const manager = newManager()
+		const listProfileSettings = vi.spyOn(manager, "listProfileSettings")
+		const secrets = new CloudSecretValues({ getValues: () => ({}) } as unknown as ContextProxy, manager)
+		const list = { a: { apiProvider: "openai", openAiApiKey: "hand-key-9d2e", id: "a" } }
+		fs.writeFileSync(SETTINGS_PATH, JSON.stringify({ profiles: { current: "a", list } }))
+
+		await newManager().listConfig()
+
+		await vi.waitFor(() => expect(secrets.get()).toEqual(["hand-key-9d2e"]))
+		// Its own read finds the section it saw: no second refresh.
+		await manager.listConfig()
+		expect(listProfileSettings).toHaveBeenCalledTimes(1)
+
+		await newManager().saveConfig("b", { apiProvider: "anthropic", apiKey: "saved-key-11c4" })
+
+		await vi.waitFor(() => expect(secrets.get()).toEqual(["hand-key-9d2e", "saved-key-11c4"]))
+		secrets.dispose()
 	})
 })

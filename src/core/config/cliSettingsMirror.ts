@@ -8,7 +8,7 @@ import {
 	type GlobalSettings,
 	type SecretState,
 } from "@tumble-code/types"
-import { withLockedJsonTransaction } from "@tumble-code/core"
+import { parseJsonFile, withLockedJsonTransaction } from "@tumble-code/core"
 
 import { logger } from "../../utils/logging"
 import type { ContextProxy } from "./ContextProxy"
@@ -129,14 +129,15 @@ export function buildVscodeSection(contextProxy: Pick<ContextProxy, "getValue" |
 /** Replace the `vscode` section of the settings file, keeping every other key; no write when nothing changed. */
 export async function writeVscodeSection(settingsPath: string, section: VscodeSection): Promise<void> {
 	await withLockedJsonTransaction(settingsPath, settingsPath, async (writeJson) => {
-		let existing: Record<string, unknown> = {}
+		let text = "{}"
 		try {
-			existing = JSON.parse(await fs.readFile(settingsPath, "utf-8"))
+			text = await fs.readFile(settingsPath, "utf-8")
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
 				throw error
 			}
 		}
+		const existing = parseJsonFile(text, settingsPath) as Record<string, unknown>
 		if (JSON.stringify(existing.vscode) !== JSON.stringify(section)) {
 			// The file may hold an API key: only the user may read it.
 			await writeJson({ ...existing, vscode: section }, { prettyPrint: true, mode: 0o600 })

@@ -236,6 +236,41 @@ describe("ProviderSettingsManager", () => {
 		})
 	})
 
+	describe("RenameConfig", () => {
+		beforeEach(() => {
+			seedProfiles({
+				current: "old",
+				modes: { code: "old" },
+				list: {
+					old: { apiProvider: "anthropic", apiKey: "old-key", id: "old-id" },
+					other: { apiProvider: "anthropic", id: "other-id" },
+				},
+			})
+		})
+
+		it("keeps the profile's id, its key, the current profile and the modes bound to it", async () => {
+			await providerSettingsManager.renameConfig("old", "new")
+
+			expect(writtenProfiles()).toEqual({
+				current: "new",
+				modes: { code: "new" },
+				list: {
+					other: { apiProvider: "anthropic", id: "other-id" },
+					new: { apiProvider: "anthropic", apiKey: "old-key", id: "old-id" },
+				},
+			})
+		})
+
+		it("refuses a name another profile has and writes nothing", async () => {
+			const before = settingsText()
+
+			await expect(providerSettingsManager.renameConfig("old", "other")).rejects.toThrow(
+				"Config 'other' already exists",
+			)
+			expect(settingsText()).toBe(before)
+		})
+	})
+
 	describe("LoadConfig", () => {
 		it("activates a profile with its key and writes the new current profile only", async () => {
 			seedProfiles({
@@ -675,6 +710,27 @@ describe("ProviderSettingsManager", () => {
 			expect(result).toEqual({ hasChanges: true, activeProfileChanged: false, activeProfileId: "local-id" })
 		})
 
+		it.each([
+			["keeps the key of a cloud profile whose server stays", { apiModelId: "claude-haiku-5-5" }, "org-key"],
+			[
+				"drops the key of a cloud profile that names another server",
+				{ anthropicBaseUrl: "https://proxy.example" },
+				undefined,
+			],
+		])("%s", async (_case, change, apiKey) => {
+			seedProfiles({
+				current: "org",
+				list: { org: { id: "cloud-id", apiProvider: "anthropic", apiKey: "org-key" } },
+				cloudProfileIds: ["cloud-id"],
+			})
+
+			await providerSettingsManager.syncCloudProfiles({
+				org: { id: "cloud-id", apiProvider: "anthropic", ...change },
+			})
+
+			expect(writtenProfiles().list.org.apiKey).toBe(apiKey)
+		})
+
 		it("leaves the file as the user wrote it when a sync changes nothing", async () => {
 			const handWritten = JSON.stringify(
 				{
@@ -927,5 +983,14 @@ describe("ProviderSettingsManager", () => {
 
 		await expect(call(providerSettingsManager)).rejects.toThrow(`${prefix}${SETTINGS_PATH} is not valid JSON: `)
 		expect(settingsText()).toBe("{ not json")
+	})
+
+	it("says where the settings file stops being JSON without quoting the keys in it", async () => {
+		fs.writeFileSync(SETTINGS_PATH, '{\n  "profiles": { "list": { "a": { "apiKey": sk-ant-secret } } }\n}')
+
+		const error = await providerSettingsManager.listConfig().catch((error: Error) => error)
+
+		expect(String(error)).toContain(`${SETTINGS_PATH} is not valid JSON: InvalidSymbol at line 2 column 44`)
+		expect(String(error)).not.toContain("sk-")
 	})
 })

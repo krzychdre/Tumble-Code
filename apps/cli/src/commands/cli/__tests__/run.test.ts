@@ -253,6 +253,20 @@ describe("run start provider", () => {
 		expect(mockHost.lastOptions).toBeUndefined()
 	})
 
+	it.each<[string, Record<string, unknown>, Partial<FlagOptions>]>([
+		["in the profile", { anthropicBaseUrl: "https://proxy.example" }, {}],
+		["with --base-url", {}, { baseUrl: "https://proxy.example" }],
+	])("stops on a profile whose base URL is set %s: the key variable is not sent there", async (_, own, flags) => {
+		vi.stubEnv("ANTHROPIC_API_KEY", "sk-env")
+		writeSettings({ profiles: { current: "a", list: { a: { apiProvider: "anthropic", ...own } } } })
+
+		const { failed, errors } = await start(flags)
+
+		expect(failed).toBe(true)
+		expect(errors[0]).toContain("has no API key for anthropic.")
+		expect(errors[1]).toBe(`[CLI] Set apiKey in the profile in ${getSettingsPath()}.`)
+	})
+
 	it("names the key variable a profile without a key can use", async () => {
 		writeSettings({ profiles: { current: "a", list: { a: { apiProvider: "anthropic" } } } })
 

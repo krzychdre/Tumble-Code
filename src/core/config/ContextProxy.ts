@@ -397,9 +397,12 @@ export class ContextProxy {
 		const profileValues = Object.fromEntries(Object.entries(values).filter(([key]) => !CODE_INDEX_KEYS.has(key)))
 		await this.setValues({
 			// Keys too: a profile without one must not run on the previous profile's key.
+			// A stored 0 or false is a value as well.
 			...PROVIDER_SETTINGS_KEYS.filter((key) => !CODE_INDEX_KEYS.has(key))
 				.filter((key) =>
-					isSecretStateKey(key) ? !!this.secretCache[key] : !!this.stateCache[key as keyof GlobalState],
+					isSecretStateKey(key)
+						? !!this.secretCache[key]
+						: this.stateCache[key as keyof GlobalState] !== undefined,
 				)
 				.reduce((acc, key) => ({ ...acc, [key]: undefined }), {} as ProviderSettings),
 			...profileValues,

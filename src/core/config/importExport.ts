@@ -1,3 +1,4 @@
+import { toFlatProfile } from "@tumble-code/core"
 import { safeWriteJson } from "@tumble-code/core/fs"
 import os from "os"
 import * as path from "path"
@@ -10,6 +11,7 @@ import {
 	classifyProvider,
 	globalSettingsSchema,
 	parseProviderProfilesEnvelope,
+	sameKeyDestination,
 	type GlobalSettings,
 	type PersistedProviderProfile,
 	TelemetryEventName,
@@ -147,8 +149,11 @@ export async function importSettingsFromPath(
 		const warnings: string[] = []
 		const validApiConfigs: Record<string, PersistedProviderProfile> = {}
 		// An imported profile that replaces a local one of the same name keeps the
-		// local id, so the secrets stored for that id stay attached to it.
-		const localIds: Record<string, string> = {}
+		// local id, so the secrets stored for that id stay attached to it, but only
+		// when it sends them to the same server. Otherwise it gets an id no local
+		// profile holds, and no key.
+		const newIds: Record<string, string> = {}
+		const idsInUse = new Set(Object.values(previousProviderProfiles.apiConfigs).map(({ id }) => id))
 
 		for (const [configName, profile] of Object.entries(importedProfiles.apiConfigs)) {
 			const { providerId } = profile.provider
@@ -161,11 +166,17 @@ export async function importSettingsFromPath(
 					`Profile "${configName}": Unknown provider "${providerId}" was preserved but cannot be used by this version.`,
 				)
 			}
-			const localId = previousProviderProfiles.apiConfigs[configName]?.id
-			if (localId && profile.id && profile.id !== localId) {
-				localIds[profile.id] = localId
+			const local = previousProviderProfiles.apiConfigs[configName]
+			let id = profile.id
+			if (local && sameKeyDestination(toFlatProfile(local, undefined), toFlatProfile(profile, undefined))) {
+				id = local.id
+			} else if (idsInUse.has(id)) {
+				id = providerSettingsManager.generateId()
 			}
-			validApiConfigs[configName] = localId ? { ...profile, id: localId } : profile
+			if (profile.id && id && profile.id !== id) {
+				newIds[profile.id] = id
+			}
+			validApiConfigs[configName] = { ...profile, id }
 		}
 
 		// If no valid configs were imported and there were issues, report them
@@ -195,7 +206,7 @@ export async function importSettingsFromPath(
 		}
 
 		const importedModeApiConfigs = Object.fromEntries(
-			Object.entries(importedProfiles.modeApiConfigs ?? {}).map(([mode, id]) => [mode, localIds[id] ?? id]),
+			Object.entries(importedProfiles.modeApiConfigs ?? {}).map(([mode, id]) => [mode, newIds[id] ?? id]),
 		)
 
 		const providerProfiles = {
