@@ -401,7 +401,10 @@ describe("ExtensionHost", () => {
 			expect(settings.autoCondenseContextPercent).toBe(80)
 			expect(settings.commandExecutionTimeout).toBe(600)
 			expect(settings.enableCheckpoints).toBe(false)
-			expect(settings.alwaysAllowExecute).toBe(true)
+			// "allow" is the bypass tier, so a command runs without approval even
+			// though the editor's own alwaysAllowExecute is off.
+			expect(settings.autoApprovalMode).toBe("bypass")
+			expect(settings.alwaysAllowExecute).toBe(false)
 			expect(settings.experiments).toEqual({ deferredTools: true, customTools: true })
 		})
 	})
