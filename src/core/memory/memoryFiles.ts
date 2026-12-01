@@ -17,6 +17,8 @@
 import fs from "fs/promises"
 import { basename, join } from "path"
 
+import { withLockedJsonTransaction, writeFileAtomic } from "@tumble-code/core/fs"
+
 import { type MemoryType } from "./memoryTypes"
 import { type MemoryHeader } from "./memoryScan"
 import { ENTRYPOINT_NAME } from "./memoryPrompt"
@@ -126,26 +128,46 @@ export function indexLine(filename: string, title: string, description: string):
 	return `- [${title}](${filename}) - ${oneLine(description, 150)}`
 }
 
-async function readIndex(memoryDir: string): Promise<string> {
+async function readIndex(indexPath: string): Promise<string> {
 	try {
-		return await fs.readFile(join(memoryDir, ENTRYPOINT_NAME), "utf-8")
-	} catch {
-		return ""
+		return await fs.readFile(indexPath, "utf-8")
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return ""
+		throw e
 	}
 }
 
+/**
+ * Read-modify-write MEMORY.md under an inter-process lock and replace it
+ * atomically: the extraction and the dream of other windows and of the CLI
+ * edit it too. `edit` gets the current text and returns the new one. Returns
+ * the new text, or undefined when `edit` changed nothing.
+ */
+async function updateIndex(memoryDir: string, edit: (index: string) => string): Promise<string | undefined> {
+	const indexPath = join(memoryDir, ENTRYPOINT_NAME)
+	return withLockedJsonTransaction(indexPath, indexPath, async () => {
+		const current = await readIndex(indexPath)
+		const next = edit(current)
+		if (next === current) return undefined
+		await writeFileAtomic(indexPath, next)
+		return next
+	})
+}
+
 async function appendIndexLine(memoryDir: string, filename: string, title: string, description: string) {
-	const current = await readIndex(memoryDir)
-	if (linkedFiles(current).has(filename)) return
-	const separator = current.length === 0 || current.endsWith("\n") ? "" : "\n"
-	await fs.writeFile(
-		join(memoryDir, ENTRYPOINT_NAME),
-		`${current}${separator}${indexLine(filename, title, description)}\n`,
-		"utf-8",
-	)
+	await updateIndex(memoryDir, (current) => {
+		if (linkedFiles(current).has(filename)) return current
+		const separator = current.length === 0 || current.endsWith("\n") ? "" : "\n"
+		return `${current}${separator}${indexLine(filename, title, description)}\n`
+	})
 }
 
 const INDEX_LINK_RE = /\]\(([^)\s]+\.md)\)/
+
+/** A link to a note of the memory dir: a bare file name, not a path, URL or other document. */
+function isNoteLink(link: string): boolean {
+	return !/[\\/:]/.test(link)
+}
 
 function linkedFiles(index: string): Set<string> {
 	const files = new Set<string>()
@@ -157,32 +179,34 @@ function linkedFiles(index: string): Set<string> {
 }
 
 /**
- * Keep MEMORY.md in step with the files: drop index lines whose file is gone
- * and add a line for each memory the index does not mention. Lines are never
- * rewritten, so hand-written hooks survive. Returns the number of lines
- * removed plus added.
+ * Keep MEMORY.md in step with the files: drop the list lines that link a note
+ * of the memory dir that is gone and add a line for each memory the index does
+ * not mention. Lines are never rewritten, so hand-written hooks survive, and a
+ * line linking anything else (`../plan.md`, `docs/a.md`, a URL) stays. Returns
+ * the number of lines removed plus added.
  */
 export async function syncMemoryIndex(memoryDir: string, memories: ReadonlyArray<MemoryHeader>): Promise<number> {
-	const current = await readIndex(memoryDir)
 	const present = new Set(memories.map((m) => m.filename))
 	let changes = 0
-	const kept = current.split("\n").filter((line) => {
-		const m = /^\s*[-*]\s/.test(line) ? INDEX_LINK_RE.exec(line) : null
-		if (m && !present.has(m[1])) {
-			changes++
-			return false
-		}
-		return true
+	await updateIndex(memoryDir, (current) => {
+		const kept = current.split("\n").filter((line) => {
+			const m = /^\s*[-*]\s/.test(line) ? INDEX_LINK_RE.exec(line) : null
+			if (m && isNoteLink(m[1]) && !present.has(m[1])) {
+				changes++
+				return false
+			}
+			return true
+		})
+		const linked = linkedFiles(current)
+		const missing = memories
+			.filter((m) => !linked.has(m.filename))
+			.map((m) => indexLine(m.filename, basename(m.filename, ".md"), m.description ?? ""))
+		changes += missing.length
+		if (changes === 0) return current
+		let text = kept.join("\n").replace(/\n+$/, "")
+		if (missing.length > 0) text = `${text}${text ? "\n" : ""}${missing.join("\n")}`
+		return `${text}\n`
 	})
-	const linked = linkedFiles(current)
-	const missing = memories
-		.filter((m) => !linked.has(m.filename))
-		.map((m) => indexLine(m.filename, basename(m.filename, ".md"), m.description ?? ""))
-	changes += missing.length
-	if (changes === 0) return 0
-	let text = kept.join("\n").replace(/\n+$/, "")
-	if (missing.length > 0) text = `${text}${text ? "\n" : ""}${missing.join("\n")}`
-	await fs.writeFile(join(memoryDir, ENTRYPOINT_NAME), `${text}\n`, "utf-8")
 	return changes
 }
 
@@ -285,28 +309,54 @@ export function findIndexEntry(lines: ReadonlyArray<string>, filename: string): 
 }
 
 /**
- * Rewrite a memory's MEMORY.md hook (the text after the link). Returns whether
- * the index changed; a memory without a line is left to {@link syncMemoryIndex}.
+ * Rewrite a memory's MEMORY.md line; `edit` returns the new line. Returns the
+ * new index text, or undefined when it did not change; a memory without a line
+ * is left to {@link syncMemoryIndex}.
  */
+export function editIndexEntry(
+	memoryDir: string,
+	filename: string,
+	edit: (entry: IndexEntry) => string,
+): Promise<string | undefined> {
+	return updateIndex(memoryDir, (index) => {
+		const lines = index.split("\n")
+		const entry = findIndexEntry(lines, filename)
+		if (!entry) return index
+		lines[entry.lineNo] = edit(entry)
+		return lines.join("\n")
+	})
+}
+
+/** Rewrite a memory's MEMORY.md hook (the text after the link). */
 export async function editIndexHook(
 	memoryDir: string,
 	filename: string,
 	edit: (hook: string) => string,
-): Promise<boolean> {
-	const index = await readIndex(memoryDir)
-	const lines = index.split("\n")
-	const entry = findIndexEntry(lines, filename)
-	if (!entry) return false
-	const line = entry.lead + entry.title + entry.link + (entry.sep || " - ") + edit(entry.hook)
-	if (line === lines[entry.lineNo]) return false
-	lines[entry.lineNo] = line
-	await fs.writeFile(join(memoryDir, ENTRYPOINT_NAME), lines.join("\n"), "utf-8")
-	return true
+): Promise<void> {
+	await editIndexEntry(
+		memoryDir,
+		filename,
+		(entry) => entry.lead + entry.title + entry.link + (entry.sep || " - ") + edit(entry.hook),
+	)
 }
 
 /** Give a memory's MEMORY.md line a new one-line hook. */
-export function setIndexHook(memoryDir: string, filename: string, hook: string): Promise<boolean> {
+export function setIndexHook(memoryDir: string, filename: string, hook: string): Promise<void> {
 	return editIndexHook(memoryDir, filename, () => oneLine(hook, 150))
+}
+
+/**
+ * Replace a note read as `seen` with `next`, keeping its mtime (the drift check
+ * reads the note's day from it). Writes nothing and returns false when the note
+ * changed since it was read: an extraction, here or in another window, may have
+ * appended to it meanwhile. A later run sees the new text.
+ */
+export async function replaceNoteKeepingAge(filePath: string, seen: string, next: string): Promise<boolean> {
+	if ((await fs.readFile(filePath, "utf-8")) !== seen) return false
+	const stat = await fs.stat(filePath)
+	await writeFileAtomic(filePath, next)
+	await fs.utimes(filePath, stat.atime, stat.mtime)
+	return true
 }
 
 /** Overwrite a memory's body, keeping its frontmatter unless a new description is given. */

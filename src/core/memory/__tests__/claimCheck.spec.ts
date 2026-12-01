@@ -256,6 +256,20 @@ describe("verifyTimeBoundClaims", () => {
 		expect(Object.values((await readState()).checks)).toEqual([{ at: "2026-10-01", verdict: "done" }])
 	})
 
+	it("leaves a note that changed while the model answered, and does not remember the answer", async () => {
+		const filePath = await writeMemory("project_tokens.md", memory("Tokens", "VSIX rebuild still owed."), 5)
+		await writeMemory("project_audit.md", memory("Audit", "VSIX rebuilt from main."), 3)
+		const update = "\nUpdate 2026-10-01: the icon changed too.\n"
+		const { calls, query } = stubQuery(() => {
+			fsSync.appendFileSync(filePath, update)
+			return "DONE"
+		})
+		expect(await run(query)).toEqual([])
+		expect(calls).toHaveLength(1)
+		expect(await fs.readFile(filePath, "utf-8")).toBe(memory("Tokens", "VSIX rebuild still owed.") + update)
+		await expect(fs.access(path.join(dir, CHECK_STATE_FILE))).rejects.toThrow()
+	})
+
 	it("does not let a merged PR settle a rebuild, or a merge of a different change", async () => {
 		await writeMemory(
 			"project_ui.md",

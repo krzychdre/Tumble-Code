@@ -7,6 +7,8 @@
 import fs from "fs/promises"
 import { join } from "path"
 
+import { safeWriteJson } from "@tumble-code/core/fs"
+
 const DAY_MS = 86_400_000
 
 /** The valid entries of a state file; a missing or corrupt file is an empty state. */
@@ -29,11 +31,7 @@ export async function readStateEntries<T>(
 }
 
 export async function writeStateEntries<T>(memoryDir: string, file: string, entries: Record<string, T>): Promise<void> {
-	await fs.writeFile(
-		join(memoryDir, file),
-		`${JSON.stringify({ version: 1, checks: entries }, null, "\t")}\n`,
-		"utf-8",
-	)
+	await safeWriteJson(join(memoryDir, file), { version: 1, checks: entries }, { prettyPrint: true })
 }
 
 /** A `YYYY-MM-DD` day string. */

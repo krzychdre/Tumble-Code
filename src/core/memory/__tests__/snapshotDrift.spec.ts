@@ -197,6 +197,28 @@ describe.skipIf(!hasGit)("checkSnapshotDrift", () => {
 		expect(JSON.parse(fs.readFileSync(path.join(memDir, DRIFT_STATE_FILE), "utf-8")).version).toBe(1)
 	})
 
+	it("leaves a memory that changed while git was asked", async () => {
+		const memory = await writeNote("project_x.md", note("Calls `oldName`."), "2026-09-05")
+		const update = "\nUpdate 2026-10-01: added meanwhile.\n"
+		const run: CommandRunner = (file, args, options) => {
+			if (args.includes("grep") && !fs.readFileSync(memory.filePath, "utf-8").includes(update)) {
+				fs.appendFileSync(memory.filePath, update)
+			}
+			return runCommand(file, args, options)
+		}
+		expect(await check([memory], run)).toEqual([])
+		expect(fs.readFileSync(memory.filePath, "utf-8")).toBe(note("Calls `oldName`.") + update)
+	})
+
+	it("replaces its state file instead of rewriting it in place", async () => {
+		const memory = await writeNote("project_x.md", note("Calls `oldName`."), "2026-09-05")
+		const inode = () => fs.statSync(path.join(memDir, DRIFT_STATE_FILE), { bigint: true }).ino
+		await check([memory])
+		const first = inode()
+		await check([memory])
+		expect(inode()).not.toBe(first)
+	})
+
 	it("drops the line once the memory is newer than the change", async () => {
 		const memory = await writeNote("project_x.md", note("Calls `oldName`."), "2026-09-05")
 		await check([memory])

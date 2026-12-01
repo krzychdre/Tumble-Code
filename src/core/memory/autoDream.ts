@@ -11,10 +11,9 @@
  * 4. **Lock**: `tryAcquireConsolidationLock` (cross-process mutual exclusion).
  *
  * The scan throttle (10 min) prevents re-scanning every turn while the
- * session-gate is pending. On failure (non-abort), the lock mtime is rolled
- * back so the time-gate re-passes immediately; the scan throttle becomes the
- * effective backoff. On abort (user kill), no double-rollback — the killer
- * already rolled back.
+ * session-gate is pending. A run that fails or is aborted (shutdown drain)
+ * rolls the lock mtime back, once, so the time-gate re-passes immediately;
+ * the scan throttle becomes the effective backoff.
  *
  * The consolidation itself is small and mostly deterministic, so it works on
  * small local models (the earlier design ran a 10-turn agent that re-sent a
@@ -39,11 +38,18 @@
  * never deleted, and a file the dream edits in place is copied there first.
  */
 
+import fs from "fs/promises"
+
 import { listClaudeSessions, samePath } from "@tumble-code/agent-interchange"
 
 import { logger } from "../../utils/logging"
 import { getAutoMemPath, isAutoMemoryEnabled, sharesMemoryWithClaudeCode } from "./paths"
-import { readLastConsolidatedAt, tryAcquireConsolidationLock, rollbackConsolidationLock } from "./consolidationLock"
+import {
+	holdConsolidationLock,
+	readLastConsolidatedAt,
+	rollbackConsolidationLock,
+	tryAcquireConsolidationLock,
+} from "./consolidationLock"
 import { drainInFlight } from "./extractMemories"
 import { scanAllMemoryFiles } from "./memoryScan"
 import { archiveMemory, syncMemoryIndex } from "./memoryFiles"
@@ -51,6 +57,7 @@ import {
 	type ConflictAnswer,
 	type MergeAnswer,
 	checkConflict,
+	checkDrop,
 	checkMerge,
 	isSettledConflict,
 	writeConflict,
@@ -264,6 +271,21 @@ export function parseDreamVerdict(answer: string): DreamVerdict {
 	return { kind: "unanswered" }
 }
 
+/**
+ * Whether a note of the pair changed while the model read it: an extraction,
+ * here or in another window, may have appended to it. Writing the answer would
+ * lose that text, so the pair is asked again next run.
+ */
+async function changedMeanwhile(pair: [DreamNote, DreamNote]): Promise<boolean> {
+	for (const note of pair) {
+		if ((await fs.readFile(note.header.filePath, "utf-8")) !== note.content) {
+			logger.info(`[memory] autoDream skipped ${note.header.filename}: it changed while the model read it`)
+			return true
+		}
+	}
+	return false
+}
+
 /** `outdated` is a CONFLICT of SCOPE WHOLE: the older note moved to the archive. */
 type PairOutcome = "drop" | "merge" | "conflict" | "outdated" | "unanswered" | PairVerdict
 
@@ -284,19 +306,24 @@ async function decidePair(
 		].join("\n")
 	const answer = await query(DREAM_SYSTEM_PROMPT, `${show(1, pair[0], bodyA)}\n\n${show(2, pair[1], bodyB)}`, signal)
 	const verdict = parseDreamVerdict(answer)
+	const unanswered = { outcome: "unanswered" as const, changed: [] }
 	const refuse = (reason: string) => {
 		logger.info(`[memory] autoDream refused an answer about ${a.filename} and ${b.filename}: ${reason}`)
 		return { outcome: "refused" as const, changed: [] }
 	}
 	if (verdict.kind === "refused") return refuse(verdict.reason)
 	if (verdict.kind === "drop") {
-		const dropped = verdict.which === 1 ? a : b
-		await archiveMemory(memoryDir, dropped)
-		return { outcome: "drop", changed: [dropped.filePath] }
+		const [dropped, kept] = verdict.which === 1 ? pair : [pair[1], pair[0]]
+		const lost = checkDrop(dropped, kept)
+		if (lost) return refuse(lost)
+		if (await changedMeanwhile(pair)) return unanswered
+		await archiveMemory(memoryDir, dropped.header)
+		return { outcome: "drop", changed: [dropped.header.filePath] }
 	}
 	if (verdict.kind === "merge") {
 		const lost = checkMerge(pair, verdict)
 		if (lost) return refuse(lost)
+		if (await changedMeanwhile(pair)) return unanswered
 		return { outcome: "merge", changed: await writeMerge(memoryDir, pair, verdict, today) }
 	}
 	if (verdict.kind === "conflict") {
@@ -309,12 +336,13 @@ async function decidePair(
 			signal,
 		)
 		if (!/^\W*YES\b/i.test(answerText(confirm))) return refuse("the newer sentence does not replace the older one")
+		if (await changedMeanwhile(pair)) return unanswered
 		const changed = await writeConflict(memoryDir, pair, verdict, checked.boundary)
 		return { outcome: verdict.scope === "whole" ? "outdated" : "conflict", changed }
 	}
 	if (verdict.kind === "unanswered") {
 		logger.info(`[memory] autoDream got no usable answer about ${a.filename} and ${b.filename}`)
-		return { outcome: "unanswered", changed: [] }
+		return unanswered
 	}
 	return { outcome: "keep", changed: [] }
 }
@@ -444,26 +472,28 @@ export async function executeAutoDream(context: AutoDreamContext): Promise<void>
 	// Declare the promise holder first so the `finally` can deregister itself
 	// without a use-before-assignment error.
 	const run: Promise<void> | undefined = (async () => {
+		const release = holdConsolidationLock(memoryDir)
+		let finished = false
 		try {
 			const evidence = context.evidence ?? createGitClaimEvidenceLookup(context.cwd)
 			const changed = await consolidateMemories(memoryDir, context.query, controller.signal, {
 				evidence,
 				cwd: context.cwd,
 			})
+			finished = true
 			if (changed.length > 0 && context.onImproved) {
 				context.onImproved(changed.length, changed)
 			}
 		} catch (e) {
-			if (controller.signal.aborted) {
-				// Killed (e.g. by drainPendingDreams or a UI kill action).
-				// Do NOT double-rollback — the killer already handled cleanup.
-				return
+			// An abort (drainPendingDreams at shutdown) is no failure worth a log line.
+			if (!controller.signal.aborted) {
+				logger.error(`[memory] autoDream failed: ${e instanceof Error ? e.message : String(e)}`)
 			}
-			logger.error(`[memory] autoDream failed: ${e instanceof Error ? e.message : String(e)}`)
-			// Roll back the lock mtime so the time-gate re-passes; the scan
-			// throttle becomes the effective backoff (next attempt ≥ 10 min later).
-			await rollbackConsolidationLock(memoryDir, priorMtime)
 		} finally {
+			await release()
+			// Not finished: roll the lock mtime back so the time-gate re-passes;
+			// the scan throttle becomes the effective backoff (next attempt ≥ 10 min later).
+			if (!finished) await rollbackConsolidationLock(memoryDir, priorMtime)
 			activeDreamDirs.delete(memoryDir)
 			if (run) inFlightDreams.delete(run)
 			inFlightDreamControllers.delete(controller)

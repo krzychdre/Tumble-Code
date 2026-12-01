@@ -189,8 +189,8 @@ export async function loadMemoryPrompt(cwd: string): Promise<string> {
 	// tests, or before extension activation) treat memory as disabled rather
 	// than throw — a missing init must never break the system prompt.
 	if (!isMemoryPathsInitialized() || !isAutoMemoryEnabled()) return ""
+	await ensureMemoryDirExists(cwd)
 	const autoDir = getAutoMemPath(cwd)
-	await ensureMemoryDirExists(autoDir)
 	return buildMemoryLines("auto memory", autoDir, cwd).join("\n")
 }
 
@@ -335,8 +335,8 @@ export function truncateCompactMemoryIndex(raw: string, memoryDir?: string): str
  */
 export async function loadCompactMemoryPrompt(cwd: string): Promise<string> {
 	if (!isMemoryPathsInitialized() || !isAutoMemoryEnabled()) return ""
+	await ensureMemoryDirExists(cwd)
 	const autoDir = getAutoMemPath(cwd)
-	await ensureMemoryDirExists(autoDir)
 	return buildCompactMemoryInstruction(autoDir)
 }
 

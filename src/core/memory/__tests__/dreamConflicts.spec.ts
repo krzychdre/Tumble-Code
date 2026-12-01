@@ -234,6 +234,44 @@ describe("dream MERGE and CONFLICT writes", () => {
 		expect(await read(CHANGESETS_OLD)).toContain(`(see [[${CHANGESETS_NEW.file.replace(/\.md$/, "")}]])`)
 	})
 
+	it("a DROP of a note with facts the other lacks is refused", async () => {
+		const originals = await dream([CHANGESETS_OLD, CHANGESETS_NEW], "DROP 2")
+		expect([await read(CHANGESETS_OLD), await read(CHANGESETS_NEW)]).toEqual(originals)
+		expect(await archived()).toEqual([])
+	})
+
+	it.each([
+		{ kind: "MERGE", pair: [ASR_SERVER, ASR_TRIALS], answer: `MERGE\nasr\n${ASR_SERVER.body}\n${ASR_TRIALS.body}` },
+		{
+			kind: "DROP",
+			pair: [FILLERS[0], { ...FILLERS[0], file: "project_copy.md", mtime: "2026-11-01" }],
+			answer: "DROP 2",
+		},
+		{
+			kind: "CONFLICT",
+			pair: [CHANGESETS_OLD, CHANGESETS_NEW],
+			answer: conflict("PART", OLD_RELEASE, NEW_RELEASE, "2026-10-25"),
+		},
+	] as Array<{ kind: string; pair: [FixtureNote, FixtureNote]; answer: string }>)(
+		"a $kind is not written over text an extraction added while the model read the notes",
+		async ({ pair, answer }) => {
+			await writeNotes(memDir, [...pair, ...FILLERS.filter((f) => f.file !== pair[0].file)])
+			const update = "\n\nUpdate 2026-12-01: added meanwhile.\n"
+			const query = vi.fn(async (system: string) => {
+				if (system === CONFLICT_CONFIRM_PROMPT) return "YES"
+				await fs.appendFile(path.join(memDir, pair[1].file), update)
+				return answer
+			})
+			await consolidateMemories(memDir, query, signal)
+			expect(await read(pair[1])).toContain(update)
+			expect(await archived()).toEqual([])
+			// Asked again next run, with the new text.
+			const again = answering("KEEP")
+			await consolidateMemories(memDir, again, signal)
+			expect(pairQuestions(again)).toHaveLength(1)
+		},
+	)
+
 	it("a settled conflict is not asked again, even without the remembered answers", async () => {
 		await dream([CHANGESETS_OLD, CHANGESETS_NEW], conflict("PART", OLD_RELEASE, NEW_RELEASE, "2026-10-25"))
 		await fs.rm(path.join(memDir, PAIR_STATE_FILE), { force: true })

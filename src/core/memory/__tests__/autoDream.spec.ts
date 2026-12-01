@@ -12,6 +12,7 @@ import {
 import { CLAIM_CHECK_SYSTEM_PROMPT } from "../claimCheck"
 import { getAutoMemPath, initMemoryPaths, resetMemoryPaths } from "../paths"
 import * as lock from "../consolidationLock"
+import { readLastConsolidatedAt } from "../consolidationLock"
 import { PAIR_STATE_FILE } from "../dreamCandidates"
 import { ONE_PAIR_STORE, writeNotes } from "./dreamFixtures"
 
@@ -494,6 +495,31 @@ describe("drainPendingDreams (MEM-2)", () => {
 
 		acquireSpy.mockRestore()
 		rollbackSpy.mockRestore()
+	})
+
+	it("an aborted dream rolls the lock back, so the time gate passes again", async () => {
+		const lastAt = Date.now() - 48 * 3_600_000
+		const memDir = await setup(lastAt)
+		resetAutoDreamState()
+		const runner = vi.fn(
+			(_system: string, _user: string, signal: AbortSignal) =>
+				new Promise<string>((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(new Error("aborted")))
+				}),
+		)
+		await executeAutoDream({
+			cwd,
+			isMainAgent: true,
+			config: baseConfig,
+			taskHistory: sessionsIn(cwd, 10, Date.now() - 1000),
+			currentTaskId: "current",
+			query: runner,
+		})
+		await vi.waitFor(() => expect(runner).toHaveBeenCalled())
+
+		await drainPendingDreams(20)
+
+		expect(Math.floor((await readLastConsolidatedAt(memDir)) / 1000)).toBe(Math.floor(lastAt / 1000))
 	})
 
 	it("never hangs forever: drain returns even if a promise never settles after abort", async () => {

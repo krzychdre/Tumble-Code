@@ -1,5 +1,8 @@
+import fs from "fs"
+import os from "os"
 import * as path from "path"
 import {
+	ensureMemoryDirExists,
 	initMemoryPaths,
 	resetMemoryPaths,
 	isAutoMemoryEnabled,
@@ -102,6 +105,40 @@ describe("memory paths", () => {
 			initMemoryPaths(GLOBAL_STORAGE, () => ({}))
 			const entry = getAutoMemEntrypoint(CWD)
 			expect(entry.endsWith(path.join("memory", "MEMORY.md"))).toBe(true)
+		})
+	})
+
+	describe("two workspaces whose paths give the same directory name", () => {
+		let storage: string
+		beforeEach(() => {
+			storage = fs.mkdtempSync(path.join(os.tmpdir(), "roo-mem-owner-"))
+			initMemoryPaths(storage, () => ({}))
+		})
+		afterEach(() => fs.rmSync(storage, { recursive: true, force: true }))
+
+		const projectDir = (cwd: string) => path.dirname(getAutoMemPath(cwd))
+
+		it("get separate memory dirs, the first one keeping the plain name", async () => {
+			const [dotted, underscored] = [path.join(storage, "ws", "a.b"), path.join(storage, "ws", "a_b")]
+			expect(sanitizeCwd(dotted)).toBe(sanitizeCwd(underscored))
+			await ensureMemoryDirExists(dotted)
+			await ensureMemoryDirExists(underscored)
+
+			expect(path.basename(projectDir(dotted))).toBe(sanitizeCwd(dotted))
+			expect(path.basename(projectDir(underscored))).toMatch(new RegExp(`^${sanitizeCwd(dotted)}-[0-9a-f]{8}$`))
+			expect(fs.existsSync(getAutoMemPath(underscored))).toBe(true)
+			expect(fs.readFileSync(path.join(projectDir(dotted), ".workspace"), "utf-8")).toBe(dotted)
+		})
+
+		it("an existing memory dir without an owner is kept by the first workspace that uses it", async () => {
+			const cwd = path.join(storage, "ws", "proj")
+			const existing = path.join(storage, "memory", "projects", sanitizeCwd(cwd), "memory")
+			fs.mkdirSync(existing, { recursive: true })
+			fs.writeFileSync(path.join(existing, "MEMORY.md"), "- [a](a.md) - a\n")
+			expect(getAutoMemPath(cwd)).toBe(existing + path.sep)
+			await ensureMemoryDirExists(cwd)
+			expect(getAutoMemPath(cwd)).toBe(existing + path.sep)
+			expect(fs.readFileSync(path.join(projectDir(cwd), ".workspace"), "utf-8")).toBe(cwd)
 		})
 	})
 

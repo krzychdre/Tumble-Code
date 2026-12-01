@@ -1,7 +1,10 @@
+import { createHash } from "crypto"
+import { readFileSync } from "fs"
+import fs from "fs/promises"
 import * as path from "path"
 import { homedir } from "os"
 
-import { claudeConfigDir, claudeProjectCwds, claudeSlug } from "@tumble-code/agent-interchange"
+import { claudeConfigDir, claudeProjectCwds, claudeSlug, samePath } from "@tumble-code/agent-interchange"
 import { SETTINGS_DEFAULTS } from "@tumble-code/types"
 
 import { logger } from "../../utils/logging"
@@ -25,6 +28,8 @@ import { logger } from "../../utils/logging"
 
 const AUTO_MEM_DIRNAME = "memory"
 const AUTO_MEM_ENTRYPOINT_NAME = "MEMORY.md"
+/** In an isolated project dir: the path of the workspace that owns it. */
+const OWNER_FILE = ".workspace"
 
 /**
  * The subset of global settings the memory module cares about. Kept narrow so
@@ -71,6 +76,7 @@ export function resetMemoryPaths(): void {
 	_state = undefined
 	getAutoMemPathCache.clear()
 	collisionResults.clear()
+	projectOwners.clear()
 }
 
 function requireState(): MemoryPathsState {
@@ -147,7 +153,7 @@ const getAutoMemPathCache = new Map<string, string>()
 
 /**
  * The per-workspace memory directory, WITH a trailing separator, NFC-normalized.
- * `<memoryBase>/projects/<sanitizedCwd>/memory/`.
+ * `<memoryBase>/projects/<sanitizedCwd>/memory/` (see {@link isolatedProjectName}).
  *
  * With `autoMemoryShareWithClaudeCode` on, it is Claude Code's directory for the
  * same workspace instead — `<claudeConfigDir>/projects/<claudeSlug(cwd)>/memory/`
@@ -173,7 +179,38 @@ function memorySegmentsFor(cwd: string): [string, string, string] {
 		return [claudeConfigDir(), "projects", claudeSlug(cwd)]
 	}
 
-	return [getMemoryBaseDir(), "projects", sanitizeCwd(cwd)]
+	const base = getMemoryBaseDir()
+	return [base, "projects", isolatedProjectName(base, cwd)]
+}
+
+/**
+ * The isolated project dir name. {@link sanitizeCwd} is lossy (`a.b`, `a_b`
+ * and `a b` give one name), so the dir records the workspace that owns it
+ * ({@link ensureMemoryDirExists}) and another workspace with the same name
+ * gets `<name>-<hash of its path>`. A dir without the record belongs to the
+ * first workspace that claims it, so existing memories stay where they are.
+ */
+function isolatedProjectName(base: string, cwd: string): string {
+	const name = sanitizeCwd(cwd)
+	const owner = projectOwner(path.join(base, "projects", name))
+	if (owner === undefined || samePath(owner, cwd)) return name
+	return `${name}-${createHash("sha256").update(cwd).digest("hex").slice(0, 8)}`
+}
+
+// An owner never changes once recorded; an unclaimed dir is read again.
+const projectOwners = new Map<string, string>()
+
+function projectOwner(projectDir: string): string | undefined {
+	const cached = projectOwners.get(projectDir)
+	if (cached !== undefined) return cached
+	try {
+		const owner = readFileSync(path.join(projectDir, OWNER_FILE), "utf-8")
+		projectOwners.set(projectDir, owner)
+		return owner
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined
+		throw e
+	}
 }
 
 /** Whether the memory dir for `cwd` is Claude Code's own directory for that workspace. */
@@ -304,18 +341,24 @@ export function validateMemoryPath(candidate: string): string {
 	return withSep.normalize("NFC")
 }
 
-/** Ensure the memory dir for `cwd` exists. Swallows EEXIST; logs real errors. */
-export async function ensureMemoryDirExists(memoryDir: string): Promise<void> {
-	const fs = await import("fs/promises")
+/**
+ * Ensure the memory dir for `cwd` exists. In the isolated layout, first record
+ * `cwd` as the owner of its project dir unless another workspace already is.
+ * Logs errors: the prompt is built without memory rather than not at all.
+ */
+export async function ensureMemoryDirExists(cwd: string): Promise<void> {
 	try {
-		await fs.mkdir(memoryDir, { recursive: true })
+		if (!sharesMemoryWithClaudeCode(cwd)) {
+			const projectDir = path.join(getMemoryBaseDir(), "projects", sanitizeCwd(cwd))
+			await fs.mkdir(projectDir, { recursive: true })
+			await fs.writeFile(path.join(projectDir, OWNER_FILE), cwd, { flag: "wx" }).catch((e) => {
+				if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e
+			})
+		}
+		await fs.mkdir(getAutoMemPath(cwd), { recursive: true })
 	} catch (error) {
-		const code = (error as NodeJS.ErrnoException)?.code
-		if (code === "EEXIST") return
 		logger.error(
-			`[memory] ensureMemoryDirExists failed for ${memoryDir}: ${
-				error instanceof Error ? error.message : String(error)
-			}`,
+			`[memory] ensureMemoryDirExists failed for ${cwd}: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
 }
