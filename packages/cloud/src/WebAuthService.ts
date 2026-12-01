@@ -411,15 +411,6 @@ export class WebAuthService extends EventEmitter<AuthServiceEvents> implements A
 	}
 
 	/**
-	 * Check if the user has an active session or is currently attempting to acquire one
-	 *
-	 * @returns True if the user has an active session or is attempting to get one
-	 */
-	public hasOrIsAcquiringActiveSession(): boolean {
-		return this.state === "active-session" || this.state === "attempting-session"
-	}
-
-	/**
 	 * Refresh the session
 	 *
 	 * This method refreshes the session token using the client token.

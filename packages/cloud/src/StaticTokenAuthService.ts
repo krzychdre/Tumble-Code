@@ -126,10 +126,6 @@ export class StaticTokenAuthService extends EventEmitter<AuthServiceEvents> impl
 		return this.isAuthenticated()
 	}
 
-	public hasOrIsAcquiringActiveSession(): boolean {
-		return this.isAuthenticated()
-	}
-
 	public getUserInfo(): CloudUserInfo | null {
 		return this.userInfo
 	}

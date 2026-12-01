@@ -3,6 +3,8 @@ import fs from "fs"
 
 import { readCliRuntimeEnv } from "@tumble-code/types"
 
+import { getCliPackageRoot } from "./cli-root.js"
+
 /**
  * Get the default path to the extension bundle.
  * This assumes the CLI is installed alongside the built extension.
@@ -19,26 +21,13 @@ export function getDefaultExtensionPath(dirname: string): string {
 		}
 	}
 
-	// Find the CLI package root (apps/cli) by walking up to the nearest package.json.
-	// This works whether called from dist/ (bundled) or src/commands/cli/ (tsx dev).
-	let packageRoot = dirname
-
-	while (packageRoot !== path.dirname(packageRoot)) {
-		if (fs.existsSync(path.join(packageRoot, "package.json"))) {
-			break
-		}
-
-		packageRoot = path.dirname(packageRoot)
-	}
-
-	// The extension is at ../../src/dist relative to apps/cli (monorepo/src/dist)
-	const monorepoPath = path.resolve(packageRoot, "../../src/dist")
+	// The extension is at ../../src/dist relative to the CLI package root (apps/cli).
+	const monorepoPath = path.resolve(getCliPackageRoot(dirname), "../../src/dist")
 
 	if (fs.existsSync(path.join(monorepoPath, "extension.js"))) {
 		return monorepoPath
 	}
 
 	// Fallback: when installed via curl script, extension is at apps/cli/extension
-	const packagePath = path.resolve(packageRoot, "extension")
-	return packagePath
+	return path.resolve(getCliPackageRoot(dirname), "extension")
 }

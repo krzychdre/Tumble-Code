@@ -142,7 +142,15 @@ export async function startLoopbackListener({
 	callback.catch(() => {})
 
 	const server = http.createServer((request, response) => {
-		const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`)
+		// The request target is raw bytes off the socket: a local process can
+		// send "//[" and make URL throw, which would end the whole process.
+		let url: URL
+		try {
+			url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`)
+		} catch {
+			send(response, 400, "Bad request", "This address only receives the Tumble Code sign-in.")
+			return
+		}
 
 		if (request.method !== "GET") {
 			send(response, 405, "Method not allowed", "This address only receives the Tumble Code sign-in.")

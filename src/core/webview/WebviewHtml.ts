@@ -66,7 +66,7 @@ export function getProductionHtml(options: WebviewHtmlOptions): string {
 	const scriptUri = getUri(webview, extensionUri, ["webview-ui", "build", "assets", "index.js"])
 	const nonce = getNonce()
 	const csp = webview.cspSource
-	const connectSrc = [csp, ...connectOrigins, "https://api.requesty.ai"].join(" ")
+	const connectSrc = [csp, ...connectOrigins].join(" ")
 	const planReviewFlag = planReviewMode ? "\n\t\t\t\t\twindow.PLAN_REVIEW_MODE = true" : ""
 
 	// Tip: Install the es6-string-html VS Code extension to enable code highlighting below

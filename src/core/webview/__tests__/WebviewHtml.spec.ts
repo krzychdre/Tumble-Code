@@ -47,11 +47,11 @@ describe("WebviewHtml", () => {
 	})
 
 	describe("getProductionHtml", () => {
-		it("builds the CSP with the extra connect origins before the Requesty origin", () => {
+		it("builds the CSP from the webview source and the extra connect origins", () => {
 			expect(cspOf(getProductionHtml({ ...base, connectOrigins: ["https://openrouter.ai"] }))).toBe(
-				"default-src 'none'; font-src CSP data:; style-src CSP 'unsafe-inline'; img-src CSP https://storage.googleapis.com https://img.clerk.com data:; media-src CSP; script-src CSP 'wasm-unsafe-eval' 'nonce-NONCE' 'strict-dynamic'; connect-src CSP https://openrouter.ai https://api.requesty.ai;",
+				"default-src 'none'; font-src CSP data:; style-src CSP 'unsafe-inline'; img-src CSP https://storage.googleapis.com https://img.clerk.com data:; media-src CSP; script-src CSP 'wasm-unsafe-eval' 'nonce-NONCE' 'strict-dynamic'; connect-src CSP https://openrouter.ai;",
 			)
-			expect(cspOf(getProductionHtml(base))).toContain("connect-src CSP https://api.requesty.ai;")
+			expect(cspOf(getProductionHtml(base))).toContain("connect-src CSP;")
 		})
 
 		it("loads the built bundle with the nonce and sets the title", () => {

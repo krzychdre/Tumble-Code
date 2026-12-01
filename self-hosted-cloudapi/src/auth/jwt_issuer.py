@@ -16,17 +16,21 @@ TOKEN_VERSION = 1
 
 
 def get_jwt_key() -> str:
-    """Get the signing key based on the configured algorithm."""
-    if settings.jwt_algorithm == "RS256":
-        return settings.jwt_private_key or settings.jwt_secret
-    return settings.jwt_secret or settings.jwt_private_key
+    """The signing key: the private key for RS*, the shared secret for HS*.
+
+    Settings refuses to start if the key the algorithm needs is missing, so
+    the fallback below is never a silent downgrade to the HMAC secret.
+    """
+    if settings.jwt_algorithm.upper().startswith("HS"):
+        return settings.jwt_secret or settings.jwt_private_key
+    return settings.jwt_private_key or settings.jwt_secret
 
 
 def get_jwt_verify_key() -> str:
-    """Get the verification key based on the configured algorithm."""
-    if settings.jwt_algorithm == "RS256":
-        return settings.jwt_public_key or settings.jwt_secret
-    return settings.jwt_secret or settings.jwt_public_key
+    """The verification key: the public key for RS*, the shared secret for HS*."""
+    if settings.jwt_algorithm.upper().startswith("HS"):
+        return settings.jwt_secret or settings.jwt_public_key
+    return settings.jwt_public_key or settings.jwt_secret
 
 
 def issue_session_token(

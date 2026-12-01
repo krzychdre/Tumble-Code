@@ -289,17 +289,15 @@ async def apply_sweep(
     db: AsyncSession,
     user_id: str,
     policy: RetentionPolicy,
-    plan: Optional[RetentionPlan] = None,
     now: Optional[datetime] = None,
 ) -> RetentionPlan:
-    """Delete exactly what ``plan_sweep`` selected, and record that it ran.
+    """Delete what ``plan_sweep`` selects, and record that it ran.
 
-    Accepts a pre-computed plan so a caller that has already shown one to the
-    user acts on that same plan rather than recomputing and possibly deleting
-    something the user never saw.
+    ``now`` fixes the cut-off, so a caller that showed a plan to the user can
+    pass the instant it planned with and the sweep acts on the same selection.
     """
     now = now or datetime.now(timezone.utc)
-    plan = plan or await plan_sweep(db, user_id, policy, now=now)
+    plan = await plan_sweep(db, user_id, policy, now=now)
 
     if plan.task_ids:
         # Reuses the ownership-checked delete: a retention sweep must obey the

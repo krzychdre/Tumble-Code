@@ -89,7 +89,6 @@ describe("StaticTokenAuthService", () => {
 			expect(service.getState()).toBe(active ? "active-session" : "inactive-session")
 			expect(service.isAuthenticated()).toBe(active)
 			expect(service.hasActiveSession()).toBe(active)
-			expect(service.hasOrIsAcquiringActiveSession()).toBe(active)
 		}
 
 		it("starts inactive with a token that has already expired", async () => {

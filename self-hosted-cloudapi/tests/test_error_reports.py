@@ -318,7 +318,7 @@ async def test_the_telemetry_sweep_takes_old_reports_and_counts_them(db_session)
     assert (plan.report_count, plan.event_count) == (1, 1)
     assert plan.event_bytes > 0
 
-    await apply_sweep(db_session, "user_test", policy, plan=plan, now=now)
+    await apply_sweep(db_session, "user_test", policy, now=now)
     await db_session.commit()
 
     left = set((await db_session.scalars(select(ErrorReport.id))).all())

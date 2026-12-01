@@ -397,7 +397,7 @@ export function useTaskSubmit({
 
 	const handleSuggestion = useCallback(
 		(suggestion: UsableSuggestion, manual: boolean) => {
-			// "allow" turns on alwaysAllowModeSwitch (getPermissionSettings).
+			// "allow" auto-approves every ask, a mode switch among them.
 			const mode = suggestionModeToSwitch(suggestion, {
 				manual,
 				alwaysAllowModeSwitch: permissionMode === "allow",

@@ -18,20 +18,10 @@ describe("CLI permissions", () => {
 		})
 	})
 
-	it("builds the complete auto-approval profile", () => {
+	it("turns on auto-approval in the bypass tier", () => {
 		expect(getPermissionSettings("allow")).toEqual({
 			autoApprovalEnabled: true,
 			autoApprovalMode: "bypass",
-			alwaysAllowReadOnly: true,
-			alwaysAllowReadOnlyOutsideWorkspace: true,
-			alwaysAllowWrite: true,
-			alwaysAllowWriteOutsideWorkspace: true,
-			alwaysAllowWriteProtected: true,
-			alwaysAllowMcp: true,
-			alwaysAllowModeSwitch: true,
-			alwaysAllowSubtasks: true,
-			alwaysAllowExecute: true,
-			allowedCommands: ["*"],
 		})
 	})
 
@@ -65,10 +55,10 @@ describe("CLI permissions", () => {
 		})
 	})
 
-	it("returns fresh command arrays so callers cannot mutate the shared profile", () => {
+	it("returns a fresh profile so a caller cannot mutate the shared one", () => {
 		const first = getPermissionSettings("allow")
-		first.allowedCommands?.push("echo")
+		first.autoApprovalEnabled = false
 
-		expect(getPermissionSettings("allow").allowedCommands).toEqual(["*"])
+		expect(getPermissionSettings("allow").autoApprovalEnabled).toBe(true)
 	})
 })
