@@ -62,11 +62,13 @@ export function useGroupedTasks(tasks: HistoryItem[], searchQuery: string): Grou
 			return []
 		}
 
-		// Build children map: parentId -> direct children[]
+		// Build children map: parentId -> direct children[]. A task naming itself
+		// as parent (corrupt or legacy data) would otherwise be its own child,
+		// reachable from no root, and vanish from the list.
 		const childrenMap = new Map<string, HistoryItem[]>()
 
 		for (const task of tasks) {
-			if (task.parentTaskId && taskMap.has(task.parentTaskId)) {
+			if (task.parentTaskId && task.parentTaskId !== task.id && taskMap.has(task.parentTaskId)) {
 				const siblings = childrenMap.get(task.parentTaskId) || []
 				siblings.push(task)
 				childrenMap.set(task.parentTaskId, siblings)
@@ -74,9 +76,11 @@ export function useGroupedTasks(tasks: HistoryItem[], searchQuery: string): Grou
 		}
 
 		// Identify root tasks - tasks that either:
-		// 1. Have no parentTaskId
+		// 1. Have no parentTaskId, or name themselves
 		// 2. Have a parentTaskId that doesn't exist in our task list (orphans promoted to root)
-		const rootTasks = tasks.filter((task) => !task.parentTaskId || !taskMap.has(task.parentTaskId))
+		const rootTasks = tasks.filter(
+			(task) => !task.parentTaskId || task.parentTaskId === task.id || !taskMap.has(task.parentTaskId),
+		)
 
 		// Build groups from root tasks with recursively nested subtask trees
 		const taskGroups: TaskGroup[] = rootTasks.map((parent) => {
@@ -104,7 +108,7 @@ export function useGroupedTasks(tasks: HistoryItem[], searchQuery: string): Grou
 
 		return tasks.map((task) => ({
 			...task,
-			isSubtask: !!task.parentTaskId && taskMap.has(task.parentTaskId),
+			isSubtask: !!task.parentTaskId && task.parentTaskId !== task.id && taskMap.has(task.parentTaskId),
 		})) as DisplayHistoryItem[]
 	}, [tasks, taskMap, isSearchMode])
 

@@ -42,6 +42,8 @@ interface MermaidBlockProps {
 
 export default function MermaidBlock({ code }: MermaidBlockProps) {
 	const containerRef = useRef<HTMLDivElement>(null)
+	/** The render in flight; a result of an older generation is dropped. */
+	const renderGeneration = useRef(0)
 	const [isLoading, setIsLoading] = useState(true)
 	const [error, setError] = useState<string | null>(null)
 	const [isErrorExpanded, setIsErrorExpanded] = useState(false)
@@ -59,6 +61,10 @@ export default function MermaidBlock({ code }: MermaidBlockProps) {
 	// 2) Debounce the actual parse/render
 	useDebounceEffect(
 		() => {
+			// The debounce cancels the timer, not a render already running: an
+			// older chain must not overwrite the newer diagram or its spinner.
+			const generation = ++renderGeneration.current
+
 			if (containerRef.current) {
 				containerRef.current.innerHTML = ""
 			}
@@ -70,16 +76,21 @@ export default function MermaidBlock({ code }: MermaidBlockProps) {
 					return mermaid.render(id, code)
 				})
 				.then(({ svg }) => {
-					if (containerRef.current) {
+					if (generation === renderGeneration.current && containerRef.current) {
 						containerRef.current.innerHTML = svg
 					}
 				})
 				.catch((err) => {
+					if (generation !== renderGeneration.current) {
+						return
+					}
 					console.warn("Mermaid parse/render failed:", err)
 					setError(err.message || "Failed to render Mermaid diagram")
 				})
 				.finally(() => {
-					setIsLoading(false)
+					if (generation === renderGeneration.current) {
+						setIsLoading(false)
+					}
 				})
 		},
 		500, // Delay 500ms

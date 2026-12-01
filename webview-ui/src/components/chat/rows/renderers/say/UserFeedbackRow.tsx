@@ -13,7 +13,7 @@ import Thumbnails from "@src/components/common/Thumbnails"
 import { Mention } from "@src/components/chat/Mention"
 import { ChatTextArea } from "@src/components/chat/ChatTextArea"
 import { useReadOnlyRows } from "@src/components/chat/rows/ReadOnlyRowsContext"
-import { MAX_IMAGES_PER_MESSAGE } from "@src/components/chat/ChatView"
+import { MAX_IMAGES_PER_MESSAGE } from "@src/components/chat/hooks/useChatHostMessages"
 
 import { headerStyle } from "../shared"
 import type { RowRendererProps } from "../types"
