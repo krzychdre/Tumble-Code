@@ -1,6 +1,7 @@
 import fs from "fs"
 import os from "os"
 import * as path from "path"
+import { logger } from "../../../utils/logging"
 import {
 	ensureMemoryDirExists,
 	initMemoryPaths,
@@ -128,6 +129,19 @@ describe("memory paths", () => {
 			expect(path.basename(projectDir(underscored))).toMatch(new RegExp(`^${sanitizeCwd(dotted)}-[0-9a-f]{8}$`))
 			expect(fs.existsSync(getAutoMemPath(underscored))).toBe(true)
 			expect(fs.readFileSync(path.join(projectDir(dotted), ".workspace"), "utf-8")).toBe(dotted)
+		})
+
+		it("treats an unreadable owner record as no record instead of failing", () => {
+			// A directory where the owner record belongs: readFileSync fails with EISDIR.
+			const cwd = path.join(storage, "ws", "proj")
+			const project = path.join(storage, "memory", "projects", sanitizeCwd(cwd))
+			fs.mkdirSync(path.join(project, ".workspace"), { recursive: true })
+			const warn = vi.spyOn(logger, "warn").mockImplementation(() => {})
+
+			expect(getAutoMemPath(cwd)).toBe(path.join(project, "memory") + path.sep)
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("cannot read the owner record"))
+
+			warn.mockRestore()
 		})
 
 		it("an existing memory dir without an owner is kept by the first workspace that uses it", async () => {

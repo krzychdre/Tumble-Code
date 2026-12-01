@@ -5,7 +5,7 @@
 // error, and the client saw an answer with no text and no tool call. The retry sent
 // the identical content, so the model made the identical call. The retry now
 // carries a note naming the tools the model can call.
-// See ai_plans/2026-10-07_18-42_empty-response-retry-hint.md.
+// See ai_plans/archive/2026-10/2026-10-07_18-42_empty-response-retry-hint.md.
 
 import { TaskApiLoop } from "../TaskApiLoop"
 import { formatResponse } from "../../prompts/responses"

@@ -372,7 +372,7 @@ export const globalSettingsSchema = z.object({
 	 */
 	enterBehavior: z.enum(["send", "newline"]).optional(),
 	/**
-	 * Chat spacing density (§2.1, ai_plans/2026-09-27_ui-modernization.md).
+	 * Chat spacing density (§2.1, ai_plans/archive/2026-09/2026-09-27_ui-modernization.md).
 	 * - "comfortable": the default 8px/12px row and block spacing
 	 * - "compact": 4px/8px, for narrow sidebars
 	 * @default "comfortable"

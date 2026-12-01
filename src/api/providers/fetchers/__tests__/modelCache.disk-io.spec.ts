@@ -1,6 +1,6 @@
 // cd src && ./node_modules/.bin/vitest run api/providers/fetchers/__tests__/modelCache.disk-io.spec.ts
 //
-// P10 (ai_plans/2026-09-28_p10-async-file-io.md): `getModelsFromCache` is
+// P10 (ai_plans/archive/2026-09/2026-09-28_p10-async-file-io.md): `getModelsFromCache` is
 // synchronous because `getModel()` / `resolveModel()` are, and they run on every
 // API request. On a memory miss it used to read (or at least stat) the disk
 // cache file synchronously, which happened again after every 5 minute memory

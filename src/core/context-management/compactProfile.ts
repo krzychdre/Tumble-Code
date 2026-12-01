@@ -1,5 +1,5 @@
 // Context-management rules of the compact profile (small local models, see
-// ai_plans/2026-10-10_19-36_compact-small-model-profile.md). Kept out of index.ts so the
+// ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md). Kept out of index.ts so the
 // specs that stub the whole context-management module do not have to stub these too.
 
 /**

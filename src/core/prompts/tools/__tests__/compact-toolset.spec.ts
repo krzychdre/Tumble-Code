@@ -1,6 +1,6 @@
 // cd src && npx vitest run core/prompts/tools/__tests__/compact-toolset.spec.ts
 //
-// The compact toolset (ai_plans/2026-10-10_19-36_compact-small-model-profile.md):
+// The compact toolset (ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md):
 // which tools a profile with `compactProfile` on may advertise, and how that
 // interacts with the mode's groups, slim, MCP, the model and the feature gates.
 

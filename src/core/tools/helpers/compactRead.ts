@@ -1,6 +1,6 @@
 /**
  * `read_file` output for the compact profile (small local models, see
- * `ai_plans/2026-10-10_19-36_compact-small-model-profile.md`).
+ * `ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md`).
  *
  * The default output puts `  N | ` in front of every line. A 4B model copied
  * that prefix into the text of its edits, so under compact the lines come back

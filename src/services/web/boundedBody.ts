@@ -26,22 +26,19 @@ function decodeBody(bytes: Buffer, charset: string | undefined): string {
 
 /**
  * Reads the response body, stopping once the raw bytes reach `budget` and
- * reporting whether it stopped early. Falls back to `response.text()` when the
- * body is not a readable stream (some fetch mocks and polyfills).
+ * reporting whether it stopped early. A body of exactly `budget` bytes is whole,
+ * not stopped: one more read tells the two cases apart. Falls back to
+ * `response.arrayBuffer()` when the body is not a readable stream (some fetch
+ * mocks and polyfills).
  */
-export async function readBodyCapped(
-	response: Response,
-	budget: number,
-	charset?: string,
-): Promise<BodyReadResult> {
+export async function readBodyCapped(response: Response, budget: number, charset?: string): Promise<BodyReadResult> {
 	const body = response.body
 
 	if (!body || typeof body.getReader !== "function") {
-		const text = await response.text()
-		const buffer = Buffer.from(text, "utf8")
+		const buffer = Buffer.from(await response.arrayBuffer())
 
 		if (buffer.byteLength <= budget) {
-			return { text, stoppedEarly: false }
+			return { text: decodeBody(buffer, charset), stoppedEarly: false }
 		}
 
 		return {
@@ -68,10 +65,17 @@ export async function readBodyCapped(
 				received += value.byteLength
 			}
 
-			if (received >= budget) {
-				// The server still had more to send; record that so the
-				// caller can say the page is incomplete.
+			if (received > budget) {
+				// Already past the cap; the server had more to send.
 				stoppedEarly = true
+				break
+			}
+
+			if (received === budget) {
+				// At the cap: only a further chunk means the server had more, so a
+				// body of exactly `budget` bytes is reported whole. The probe chunk
+				// is dropped, which keeps the text at the cap.
+				stoppedEarly = !(await reader.read()).done
 				break
 			}
 		}

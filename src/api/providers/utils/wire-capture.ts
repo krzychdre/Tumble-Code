@@ -16,7 +16,7 @@ const sinks = new AsyncLocalStorage<WireRequestSink>()
  * Run `fn` with `sink` receiving every request body that `wireCaptureFetch` sends
  * from inside it (including the awaits it starts). Used by the task loop around
  * the call that starts a provider stream, so the recorder of the LLM exchange gets
- * the exact request (ai_plans/2026-10-02_llm-exchange-dataset.md).
+ * the exact request (ai_plans/archive/2026-10/2026-10-02_llm-exchange-dataset.md).
  */
 export function runWithWireCapture<T>(sink: WireRequestSink, fn: () => T): T {
 	return sinks.run(sink, fn)

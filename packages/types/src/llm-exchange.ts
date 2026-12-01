@@ -17,7 +17,7 @@ import { clientKindSchema } from "./telemetry.js"
  * full snapshot.
  *
  * The wire shape is fixed with the cloud API (camelCase, optional fields
- * omitted, never null). See ai_plans/2026-10-02_llm-exchange-dataset.md.
+ * omitted, never null). See ai_plans/archive/2026-10/2026-10-02_llm-exchange-dataset.md.
  */
 
 /** Largest gzip-compressed body the server accepts, in bytes. */

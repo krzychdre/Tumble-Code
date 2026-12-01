@@ -18,9 +18,9 @@ Start at the top and stop reading as soon as you know enough. Each level assumes
 
 Plans and proposals live in `ai_plans/`. The current ones:
 
-- [`ai_plans/2026-09-27_simplification-roadmap.md`](../ai_plans/2026-09-27_simplification-roadmap.md): what the
+- [`ai_plans/archive/2026-09/2026-09-27_simplification-roadmap.md`](../ai_plans/archive/2026-09/2026-09-27_simplification-roadmap.md): what the
   2026-09 refactor achieved, and the ranked list of what to simplify, speed up and harden next.
-- [`ai_plans/2026-09-27_ui-modernization.md`](../ai_plans/2026-09-27_ui-modernization.md): UI proposals for the
+- [`ai_plans/archive/2026-09/2026-09-27_ui-modernization.md`](../ai_plans/archive/2026-09/2026-09-27_ui-modernization.md): UI proposals for the
   VS Code panel, the cloud web panel and the CLI.
 
 Code comments sometimes name a plan item (`CORE-R1`, `DEF-S8`, `P9`); [plan-ids.md](plan-ids.md) says what each one

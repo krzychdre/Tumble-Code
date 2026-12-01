@@ -784,7 +784,7 @@ describe("advertised tool array order", () => {
 describe("compact profile: its own stable head", () => {
 	/**
 	 * A compact profile (`compactProfile: true`, see
-	 * ai_plans/2026-10-10_20-07_compact-a-prompt.md) builds a different, much
+	 * ai_plans/archive/2026-10/2026-10-10_20-07_compact-a-prompt.md) builds a different, much
 	 * shorter prompt. It differs from the long prompt from the first byte, which
 	 * costs nothing: one profile always gets the same kind of prompt. What matters
 	 * is the same contract as above, inside the compact family: the compact head

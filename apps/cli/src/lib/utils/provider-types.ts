@@ -111,7 +111,7 @@ export function getModelField(provider: SupportedProvider): string {
  * provider-specific model id fields).
  *
  * Throws when a `baseUrl` is given for a provider whose settings schema has
- * no base-url field (decision 5 of ai_plans/2026-08-04_cli-provider-parity.md),
+ * no base-url field (decision 5 of ai_plans/archive/2026-08/2026-08-04_cli-provider-parity.md),
  * instead of silently dropping it.
  */
 export function getProviderSettings(

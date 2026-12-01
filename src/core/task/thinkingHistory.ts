@@ -10,7 +10,8 @@ import { claudeThinks, getClaudeThinking } from "../../api/transform/reasoning"
 /**
  * What happens to Claude's signed thinking blocks in the history, per model. The model's
  * catalog field `thinkingBlocks` picks the strategy in `thinkingHistoryFor`, for a request that
- * thinks; nothing else looks at the provider or the model id. See ai_plans/2026-11-29_claude-thinking-signatures.md.
+ * thinks; nothing else looks at the provider or the model id. See
+ * ai_plans/archive/2026-11/2026-11-29_claude-thinking-signatures.md.
  *
  * - No field (every model but Claude): the task stores reasoning as plain text, as before,
  *   and a request carries no thinking block (a mode switch away from Claude included).

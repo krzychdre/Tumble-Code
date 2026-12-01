@@ -1,6 +1,6 @@
 // cd src && npx vitest run core/task/__tests__/TaskApiLoop.cycle-state-snapshot.spec.ts
 
-// P5 (ai_plans/2026-09-27_simplification-roadmap.md): one request cycle used to
+// P5 (ai_plans/archive/2026-09/2026-09-27_simplification-roadmap.md): one request cycle used to
 // call provider.getState() six to eight times (rate-limit wait, cycle read,
 // environment details, the request generator, and twice in the system-prompt
 // builder), each reading settings, custom modes, cloud facts and command lists.

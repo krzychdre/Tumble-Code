@@ -3,12 +3,14 @@ import os from "os"
 import path from "path"
 
 import {
+	DREAM_SYSTEM_PROMPT,
 	executeAutoDream,
 	drainPendingDreams,
 	resetAutoDreamState,
 	_inFlightDreamsCount,
 	type AutoDreamConfig,
 } from "../autoDream"
+import { logger } from "../../../utils/logging"
 import { CLAIM_CHECK_SYSTEM_PROMPT } from "../claimCheck"
 import { getAutoMemPath, initMemoryPaths, resetMemoryPaths } from "../paths"
 import * as lock from "../consolidationLock"
@@ -207,6 +209,44 @@ describe("autoDream gate cascade", () => {
 			onImproved: (n) => (improved = n),
 		})
 		expect(improved).toBe(0)
+	})
+
+	it("skips a pair whose note vanished during the model call, without failing the run", async () => {
+		const now = Date.now()
+		vi.setSystemTime(now)
+		const memDir = await setup(now - 48 * 3_600_000)
+		resetAutoDreamState()
+		const [older, newer] = ONE_PAIR_STORE
+		const keptBefore = await fs.readFile(path.join(memDir, newer.file), "utf-8")
+		const runner = vi.fn(async (system: string) => {
+			if (system !== DREAM_SYSTEM_PROMPT) return "KEEP"
+			// Another window archives the older note while the model reads the pair.
+			await fs.rm(path.join(memDir, older.file))
+			return ["MERGE", "pnpm rules", older.body, newer.body].join("\n")
+		})
+		const loggerError = vi.spyOn(logger, "error").mockImplementation(() => {})
+		const loggerInfo = vi.spyOn(logger, "info").mockImplementation(() => {})
+		let improved = 0
+
+		await executeAutoDream({
+			cwd,
+			isMainAgent: true,
+			config: baseConfig,
+			taskHistory: sessionsIn(cwd, 10, now - 1000),
+			currentTaskId: "current",
+			query: runner,
+			onImproved: (n) => (improved = n),
+		})
+		await drainPendingDreams(1000)
+
+		expect(runner.mock.calls.filter(([system]) => system === DREAM_SYSTEM_PROMPT)).toHaveLength(1)
+		expect(loggerError).not.toHaveBeenCalled()
+		expect(improved).toBe(0)
+		expect(await fs.readFile(path.join(memDir, newer.file), "utf-8")).toBe(keptBefore)
+		expect(loggerInfo).toHaveBeenCalledWith(expect.stringContaining("deleted or archived"))
+
+		loggerError.mockRestore()
+		loggerInfo.mockRestore()
 	})
 
 	it("rolls back the lock when the model call fails (non-abort)", async () => {

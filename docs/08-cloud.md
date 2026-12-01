@@ -225,8 +225,8 @@ SHA-256), both reading the same filters as the page; "Copy for agent" puts eithe
 
 ### The dataset
 
-The "Dataset" section of the web panel has four tabs (ai_plans/2026-10-02_llm-exchange-dataset.md,
-ai_plans/2026-10-27_10-40_cloud-web-dataset-tabs.md): `/app/dataset` counts the recorded exchanges per model and per
+The "Dataset" section of the web panel has four tabs (ai_plans/archive/2026-10/2026-10-02_llm-exchange-dataset.md,
+ai_plans/archive/2026-10/2026-10-27_10-40_cloud-web-dataset-tabs.md): `/app/dataset` counts the recorded exchanges per model and per
 issue, `/app/dataset/export` holds the export form, `/app/dataset/tasks` pages the recorded tasks, and
 `/app/dataset/recording` holds the recording switch, the user's own anonymization terms and deleting recordings.
 

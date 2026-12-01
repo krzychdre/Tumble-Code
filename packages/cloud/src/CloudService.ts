@@ -39,6 +39,7 @@ type SettingsPayload = CloudServiceEvents["settings-updated"][0]
 
 export class CloudService extends EventEmitter<CloudServiceEvents> implements Disposable {
 	private static _instance: CloudService | null = null
+	private static _initializing: Promise<CloudService> | null = null
 
 	private context: ExtensionContext
 
@@ -445,6 +446,28 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 			throw new Error("CloudService instance already created")
 		}
 
+		// A concurrent call awaits the start already in flight instead of
+		// building a second instance (and its services) that would be dropped.
+		if (this._initializing) {
+			return this._initializing
+		}
+
+		this._initializing = this.startInstance(context, secretValues, log, eventHandlers)
+		try {
+			return await this._initializing
+		} finally {
+			this._initializing = null
+		}
+	}
+
+	private static async startInstance(
+		context: ExtensionContext,
+		secretValues: () => readonly string[],
+		log?: (...args: unknown[]) => void,
+		eventHandlers?: Partial<{
+			[K in keyof CloudServiceEvents]: (...args: CloudServiceEvents[K]) => void
+		}>,
+	): Promise<CloudService> {
 		const instance = new CloudService(context, secretValues, log)
 
 		// Assigned only once the service works: a failed start must not leave a
@@ -455,7 +478,7 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 		if (eventHandlers) {
 			for (const [event, handler] of Object.entries(eventHandlers)) {
 				if (handler) {
-					this._instance.on(
+					instance.on(
 						event as keyof CloudServiceEvents,
 						handler as (...args: CloudServiceEvents[keyof CloudServiceEvents]) => void,
 					)
@@ -463,9 +486,9 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 			}
 		}
 
-		await this._instance.authService?.broadcast()
+		await instance.authService?.broadcast()
 
-		return this._instance
+		return instance
 	}
 
 	static hasInstance(): boolean {

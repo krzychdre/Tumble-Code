@@ -200,6 +200,11 @@ function isolatedProjectName(base: string, cwd: string): string {
 // An owner never changes once recorded; an unclaimed dir is read again.
 const projectOwners = new Map<string, string>()
 
+/**
+ * The workspace recorded as the owner of `projectDir`, or undefined when there
+ * is no record. Any read failure (ENOENT, EACCES, EIO) is "no recorded owner":
+ * path resolution is filesystem-optional, so a broken record must not fail it.
+ */
 function projectOwner(projectDir: string): string | undefined {
 	const cached = projectOwners.get(projectDir)
 	if (cached !== undefined) return cached
@@ -208,8 +213,13 @@ function projectOwner(projectDir: string): string | undefined {
 		projectOwners.set(projectDir, owner)
 		return owner
 	} catch (e) {
-		if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined
-		throw e
+		const message = e instanceof Error ? e.message : String(e)
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+			logger.debug(`[memory] no owner record in ${projectDir}: ${message}`)
+		} else {
+			logger.warn(`[memory] cannot read the owner record in ${projectDir}: ${message}`)
+		}
+		return undefined
 	}
 }
 

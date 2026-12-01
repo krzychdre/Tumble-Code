@@ -280,6 +280,29 @@ describe("importExport", () => {
 			expect(await providerSettingsManager.getModeConfigId("code")).toBe(profile.id)
 		})
 
+		it("gives an imported profile that carries no id a generated one, not the profile name", async () => {
+			await providerSettingsManager.saveConfig("shared-name", {
+				apiProvider: "openai",
+				id: "local-id",
+				openAiBaseUrl: "https://local.example/v1",
+				openAiApiKey: "local-secret",
+			})
+			settingsFile({
+				providerProfiles: v2File({
+					currentApiConfigName: "shared-name",
+					apiConfigs: { "shared-name": { apiProvider: "openai", openAiBaseUrl: "https://other.example/v1" } },
+				}),
+			})
+
+			expect((await runImport()).success).toBe(true)
+
+			// Stored without an id, the profile would come back under its name as the id.
+			const stored = await storedProfiles()
+			expect(stored.apiConfigs["shared-name"].id).toBeTruthy()
+			expect(stored.apiConfigs["shared-name"].id).not.toBe("shared-name")
+			expect(stored.apiConfigs["shared-name"].id).not.toBe("local-id")
+		})
+
 		it("keeps the local cloud profile ids", async () => {
 			await providerSettingsManager.syncCloudProfiles({ cloud: { id: "cloud-id", apiProvider: "openai" } })
 			settingsFile({

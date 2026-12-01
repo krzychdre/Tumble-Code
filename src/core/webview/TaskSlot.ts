@@ -8,7 +8,7 @@ import { logger } from "../../utils/logging"
  * The host seam of {@link TaskSlot}: everything the slot needs from the
  * provider, as constructor-injected callbacks instead of a back-reference to
  * the ClineProvider class (S1, extracted from ClineProvider; see
- * ai_plans/2026-09-28_s1-clineprovider-split.md).
+ * ai_plans/archive/2026-09/2026-09-28_s1-clineprovider-split.md).
  */
 export interface TaskSlotHost {
 	/** The provider's settings state; the set path validates its mode. */

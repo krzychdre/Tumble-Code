@@ -10,7 +10,7 @@ import { clientKindSchema } from "./telemetry.js"
  *
  * The wire shape is fixed with the cloud API (camelCase, optional fields
  * omitted, never null); the limits below are the ones the extension enforces
- * before sending. See ai_plans/2026-10-02_error-reports-extension.md.
+ * before sending. See ai_plans/archive/2026-10/2026-10-02_error-reports-extension.md.
  */
 
 export const ERROR_REPORT_CATEGORIES = [

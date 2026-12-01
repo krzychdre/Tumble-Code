@@ -95,8 +95,8 @@ that work, plus the panel's live parallel subagents) gives each panel's own work
 reaches every webview as `runningTasks`, which the history rows show as a spinner or an attention icon. A task
 event in any panel (and the start of a panel's dispose) asks every panel to post `runningTasksUpdated` when its
 view holds a different map. Only the display is shared: which panel owns a task stays with its `TaskSlot`.
-See `ai_plans/2026-10-07_12-31_keep-tasks-running-in-background.md` and
-`ai_plans/2026-10-14_16-02_running-tasks-across-panels.md`.
+See `ai_plans/archive/2026-10/2026-10-07_12-31_keep-tasks-running-in-background.md` and
+`ai_plans/archive/2026-10/2026-10-14_16-02_running-tasks-across-panels.md`.
 
 ### Several panels at once
 
@@ -110,7 +110,7 @@ before its async dispose ends. A click in a tab's webview (`focusPanelRequest`) 
 in one panel only: `showTaskWithId` for a task that another panel runs shows it there (`findTaskHost`) instead of
 building a second `Task` with the same id. The task history is one shared `TaskHistoryStore`: a write
 through one panel's `TaskHistoryGateway` (a new task, a pin, a delete) is echoed by the store to the other panels'
-gateways, which push it to their webviews as `taskHistoryItemUpdated` / `taskHistoryItemDeleted`. See `ai_plans/2026-10-14_14-45_multiple-editor-tabs.md`.
+gateways, which push it to their webviews as `taskHistoryItemUpdated` / `taskHistoryItemDeleted`. See `ai_plans/archive/2026-10/2026-10-14_14-45_multiple-editor-tabs.md`.
 
 ### Getting state to the panel
 

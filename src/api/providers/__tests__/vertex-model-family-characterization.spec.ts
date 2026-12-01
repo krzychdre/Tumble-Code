@@ -3,7 +3,7 @@
 // For every model id in the Vertex table: the handler of its family runs it, under its own id and its own
 // table record, and the registry and the settings UI resolve it to the same id. A full snapshot of
 // getModel() proved the model-family refactor changed nothing for known ids
-// (ai_plans/2026-10-17_12-48_vertex-model-family.md); this keeps the rule without pinning every price.
+// (ai_plans/archive/2026-10/2026-10-17_12-48_vertex-model-family.md); this keeps the rule without pinning every price.
 
 import { type ProviderSettings, resolveProviderModelSelection, vertexModels } from "@tumble-code/types"
 

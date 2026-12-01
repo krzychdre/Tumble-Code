@@ -2,7 +2,7 @@
 // wall-clock time and the UTC bounds of the local day ready-made: asked to add an
 // offset to a UTC stamp itself, a model takes the UTC date as "today" (e.g. counts
 // a 00:30 Warsaw event as yesterday). See
-// ai_plans/2026-10-05_10-18_local-timezone-presentation.md (D5).
+// ai_plans/archive/2026-10/2026-10-05_10-18_local-timezone-presentation.md (D5).
 
 interface WallClock {
 	year: number

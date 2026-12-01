@@ -42,7 +42,7 @@ import {
  * Safety rule: reporting never throws into the task loop and never blocks it. Each entry
  * point catches everything, reads what it needs synchronously and sends in the background.
  *
- * One owner per failure (see ai_plans/2026-10-02_error-reports-extension.md):
+ * One owner per failure (see ai_plans/archive/2026-10/2026-10-02_error-reports-extension.md):
  * - a failed API request: TaskApiLoop (first chunk in attemptApiRequest, mid-stream in
  *   handleStreamError; the same error object is never reported twice);
  * - a tool call: the tool-call probe around one complete block in presentAssistantMessage;

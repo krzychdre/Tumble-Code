@@ -86,7 +86,7 @@ describe("apiMessages.readApiMessages", () => {
 	})
 
 	// The Cline-era claude_messages.json read path was deleted
-	// (ai_plans/2026-09-28_delete-old-config-migrations.md): the file is neither read nor removed.
+	// (ai_plans/archive/2026-09/2026-09-28_delete-old-config-migrations.md): the file is neither read nor removed.
 	it("ignores a Cline-era claude_messages.json and leaves it on disk", async () => {
 		const taskId = "task-cline-era"
 		const taskDir = path.join(tmpBaseDir, "tasks", taskId)

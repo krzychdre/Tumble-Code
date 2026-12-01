@@ -69,10 +69,13 @@ export interface McpConfigWatcherListener {
 /**
  * Watches the global and the project MCP settings files and the workspace
  * folders, and reports changes to its listener. A burst of change events for
- * one file becomes one report DEBOUNCE_MS after the last event; events while
- * `isWriteGuardUp(filePath)` holds for that file are dropped, because they are
- * the echo of the hub's own write of it (see McpConfigStore). The guard is
- * asked per file, so the hub's write of one file never hides an edit of the other.
+ * one file becomes one report DEBOUNCE_MS after the last event. A report that
+ * arrives while `isWriteGuardUp(filePath)` holds for that file is delayed past
+ * the guard (WRITE_GUARD_MS plus DEBOUNCE_MS) instead of dropped, so an edit
+ * from another window that lands inside the guard still reaches the listener;
+ * the echo of the hub's own write is reported late and changes nothing (see
+ * McpConfigStore). The guard is asked per file, so the hub's write of one file
+ * never hides an edit of the other.
  */
 export class McpConfigWatcher {
 	static readonly DEBOUNCE_MS = 500

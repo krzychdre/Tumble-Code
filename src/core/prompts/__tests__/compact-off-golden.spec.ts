@@ -1,6 +1,6 @@
 // cd src && npx vitest run core/prompts/__tests__/compact-off-golden.spec.ts
 //
-// GOLDEN GUARD for the compact profile (ai_plans/2026-10-10_19-36_compact-small-model-profile.md).
+// GOLDEN GUARD for the compact profile (ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md).
 //
 // Invariant: with the `compactProfile` flag absent or false, everything the model
 // sees is byte-identical to the code before the compact profile landed. This file

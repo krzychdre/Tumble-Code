@@ -1,7 +1,7 @@
 // cd src && npx vitest run core/prompts/__tests__/compact-profile-prompt.spec.ts
 //
 // The compact system prompt (compact profile, workstream A,
-// ai_plans/2026-10-10_20-07_compact-a-prompt.md). It is written for a 4B model
+// ai_plans/archive/2026-10/2026-10-10_20-07_compact-a-prompt.md). It is written for a 4B model
 // with a 40,960-token window, so its size is a budget, not a style choice:
 //
 //   - at most 4,000 characters without the user's own content (language,

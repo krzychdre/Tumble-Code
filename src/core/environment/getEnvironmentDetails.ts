@@ -431,7 +431,7 @@ export async function getEnvironmentDetails(
 // tokens per second on the target GPU). The compact block keeps what the model
 // acts on and drops the rest. Budgets, measured on the returned string: at most
 // 2,500 characters on a first turn, at most 200 on a later turn in a quiet
-// workspace (ai_plans/2026-10-10_19-36_compact-small-model-profile.md).
+// workspace (ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md).
 
 /** Paths shown at most per one-line list (visible files, open tabs, recently modified files). */
 export const COMPACT_MAX_LISTED_PATHS = 5

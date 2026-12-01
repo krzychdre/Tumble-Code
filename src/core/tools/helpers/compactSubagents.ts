@@ -1,6 +1,6 @@
 /**
  * Subagents under the compact profile (small local models, see
- * `ai_plans/2026-10-10_19-36_compact-small-model-profile.md`).
+ * `ai_plans/archive/2026-10/2026-10-10_19-36_compact-small-model-profile.md`).
  *
  * The compact toolset does not offer `new_task` or `run_parallel_tasks`, but
  * dispatch is tolerant: a hidden tool the model calls anyway still runs. The

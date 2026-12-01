@@ -1,6 +1,7 @@
 /**
  * Process guards: the one SIGINT/SIGTERM/uncaughtException/unhandledRejection
- * shutdown path for both CLI modes (plan: R6, ai_plans/2026-09-27).
+ * shutdown path for both CLI modes (plan: R6,
+ * ai_plans/archive/2026-09/2026-09-27_simplification-roadmap.md).
  *
  * Print mode used to install its own four handlers inline in run.ts; the Ink
  * mode installed none, so a crash or `kill` left the terminal in raw mode (no

@@ -273,12 +273,23 @@ export function parseDreamVerdict(answer: string): DreamVerdict {
 
 /**
  * Whether a note of the pair changed while the model read it: an extraction,
- * here or in another window, may have appended to it. Writing the answer would
- * lose that text, so the pair is asked again next run.
+ * here or in another window, may have appended to it, or another dream may
+ * have archived or deleted it. Writing the answer would lose that text, so the
+ * pair is asked again next run.
  */
 async function changedMeanwhile(pair: [DreamNote, DreamNote]): Promise<boolean> {
 	for (const note of pair) {
-		if ((await fs.readFile(note.header.filePath, "utf-8")) !== note.content) {
+		let current: string
+		try {
+			current = await fs.readFile(note.header.filePath, "utf-8")
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e
+			logger.info(
+				`[memory] autoDream skipped ${note.header.filename}: it was deleted or archived while the model read it`,
+			)
+			return true
+		}
+		if (current !== note.content) {
 			logger.info(`[memory] autoDream skipped ${note.header.filename}: it changed while the model read it`)
 			return true
 		}
