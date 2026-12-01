@@ -110,7 +110,8 @@ describe("webviewMessageHandler - readFileContent path traversal prevention", ()
 		fsSync.mkdirSync(cwd)
 		fsSync.mkdirSync(outside)
 		fsSync.writeFileSync(nodePath.join(outside, "secret.txt"), "secret")
-		fsSync.symlinkSync(outside, nodePath.join(cwd, "docs"))
+		// A junction on Windows: creating a directory symlink there needs elevation.
+		fsSync.symlinkSync(outside, nodePath.join(cwd, "docs"), "junction")
 		vi.mocked(mockProvider.getCurrentTask).mockReturnValue({ cwd } as any)
 		vi.mocked(fs.readFile).mockResolvedValue("secret")
 
