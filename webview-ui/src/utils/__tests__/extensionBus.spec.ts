@@ -18,6 +18,11 @@ function send(data: unknown) {
 	window.dispatchEvent(new MessageEvent("message", { data }))
 }
 
+/** What VS Code actually delivers: posted from the outer frame, so it carries the hosting window's origin. */
+function sendFromHost(data: unknown) {
+	window.dispatchEvent(new MessageEvent("message", { data, origin: window.location.origin }))
+}
+
 describe("extensionBus", () => {
 	const cleanups: Array<() => void> = []
 	const track = (unsubscribe: () => void) => {
@@ -60,6 +65,29 @@ describe("extensionBus", () => {
 			send({ type: "state" })
 
 			expect(seen).toEqual(["invoke", "mcpServers"])
+		})
+
+		it("delivers a message posted by the host with the page's own origin", () => {
+			const handler = vi.fn()
+			track(onExtensionMessage("mcpServers", handler))
+
+			sendFromHost({ type: "mcpServers", text: "{}" })
+
+			expect(handler).toHaveBeenCalledTimes(1)
+		})
+
+		it("ignores a message from another origin", () => {
+			const handler = vi.fn()
+			track(onExtensionMessage("mcpServers", handler))
+
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: { type: "mcpServers", text: "{}" },
+					origin: "https://evil.example",
+				}),
+			)
+
+			expect(handler).not.toHaveBeenCalled()
 		})
 
 		it("stops delivering after unsubscribe", () => {

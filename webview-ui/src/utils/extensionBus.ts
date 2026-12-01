@@ -45,10 +45,14 @@ function isExtensionMessage(data: unknown): data is ExtensionMessage {
 }
 
 function dispatch(event: MessageEvent) {
-	// A post from an embedded frame or another window must not drive the chat:
-	// the host talks to this window only. A post with no source is trusted
-	// (the host's own posts, and specs that dispatch on `window` directly).
-	if (event.source && event.source !== window) {
+	// A post from another origin must not drive the chat. The host's posts cannot
+	// be identified by `event.source`: VS Code renders the app in a nested frame
+	// and its injected API script shadows `window.parent`, `window.top` and
+	// `window.frameElement`, so the outer frame's `WindowProxy` compares equal to
+	// nothing in scope (comparing it to `window` drops every host message). The
+	// origin is the webview's own for the host's posts; an empty origin is a
+	// message dispatched in-process, which specs do.
+	if (event.origin && event.origin !== window.location.origin) {
 		return
 	}
 
