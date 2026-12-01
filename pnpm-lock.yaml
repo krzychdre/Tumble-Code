@@ -580,6 +580,9 @@ importers:
       json-stream-stringify:
         specifier: ^3.1.7
         version: 3.1.7
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
       proper-lockfile:
         specifier: 'catalog:'
         version: 4.1.2
@@ -782,9 +785,6 @@ importers:
       isbinaryfile:
         specifier: ^5.0.7
         version: 5.0.7
-      jsonc-parser:
-        specifier: ^3.3.1
-        version: 3.3.1
       lodash.debounce:
         specifier: ^4.0.8
         version: 4.0.8

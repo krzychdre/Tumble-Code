@@ -4,7 +4,6 @@ import * as vscode from "vscode"
 import type { ExtensionContext } from "vscode"
 import { z, ZodError } from "zod"
 import deepEqual from "fast-deep-equal"
-import { parse as parseJsonc, printParseErrorCode, type ParseError } from "jsonc-parser"
 
 import {
 	classifyProvider,
@@ -32,6 +31,7 @@ import {
 import { TelemetryService } from "@tumble-code/telemetry"
 import {
 	addMovedProfiles,
+	parseJsonFile,
 	profilesSectionSchema,
 	readProfilesSection,
 	toFlatProfile,
@@ -91,23 +91,7 @@ async function readSettingsFile(): Promise<Record<string, unknown>> {
 		}
 		throw error
 	}
-	try {
-		return JSON.parse(text)
-	} catch {
-		throw new Error(`${SETTINGS_PATH} is not valid JSON: ${jsonSyntaxError(text)}`)
-	}
-}
-
-/** What is wrong with `text` and where, without quoting it: JSON.parse's message quotes the file, keys included. */
-function jsonSyntaxError(text: string): string {
-	const errors: ParseError[] = []
-	parseJsonc(text, errors, { disallowComments: true, allowTrailingComma: false })
-	const [first] = errors
-	if (!first) {
-		return "syntax error"
-	}
-	const lines = text.slice(0, first.offset).split("\n")
-	return `${printParseErrorCode(first.error)} at line ${lines.length} column ${lines[lines.length - 1].length + 1}`
+	return parseJsonFile(text, SETTINGS_PATH) as Record<string, unknown>
 }
 
 /** The keys VS Code kept by profile id; a record that is not a JSON object moves no keys. */

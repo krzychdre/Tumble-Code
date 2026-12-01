@@ -1,6 +1,8 @@
 import fs from "fs/promises"
 import path from "path"
 
+import { parseJsonFile } from "@tumble-code/core"
+
 import type { CliSettings } from "@/types/index.js"
 
 import { getConfigDir } from "./index.js"
@@ -10,10 +12,10 @@ export function getSettingsPath(): string {
 }
 
 export async function loadSettings(): Promise<CliSettings> {
+	const settingsPath = getSettingsPath()
+	let data: string
 	try {
-		const settingsPath = getSettingsPath()
-		const data = await fs.readFile(settingsPath, "utf-8")
-		return JSON.parse(data) as CliSettings
+		data = await fs.readFile(settingsPath, "utf-8")
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
 			return {}
@@ -21,6 +23,7 @@ export async function loadSettings(): Promise<CliSettings> {
 
 		throw error
 	}
+	return parseJsonFile(data, settingsPath) as CliSettings
 }
 
 /**

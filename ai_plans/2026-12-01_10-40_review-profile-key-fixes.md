@@ -106,18 +106,19 @@ Problem: `readSettingsFile` (`ProviderSettingsManager.ts:92`) put V8's message i
 token it quotes about 20 characters of the file (`Unexpected token 's', ..."apiKey": sk-ant-sec"...`), which
 reaches the logger and a toast.
 
-Fix: the message names the file, the error kind and line/column from `jsonc-parser` (strict: no comments, no
-trailing commas), never the text. `jsonc-parser` (MIT, Microsoft) is a new direct dependency of `src`; it was in
-the lockfile already as a transitive one. V8's message has no position for the token error, so it could not be
-cut down instead.
+Fix: one helper `parseJsonFile(text, filePath)` in `packages/core/src/fs/parseJsonFile.ts` parses with
+`JSON.parse` and, on a syntax error, names the file, the error kind and line/column from `jsonc-parser` (strict: no
+comments, no trailing commas), never the text. V8's message has no position for the token error, so it could not be
+cut down instead. `jsonc-parser` (MIT, Microsoft) is a new direct dependency of `packages/core`; it was in the
+lockfile already as a transitive one. All three readers of `~/.roo/settings.json` use it:
+`readSettingsFile` (ProviderSettingsManager), `writeVscodeSection` (`src/core/config/cliSettingsMirror.ts`) and the
+CLI's `loadSettings` (`apps/cli/src/lib/storage/settings.ts`).
 
-Test: `ProviderSettingsManager.spec.ts` "says where the settings file stops being JSON". Proof: red before the fix
-(the received message contained `sk-ant-sec`).
+Tests: `parseJsonFile.spec.ts` (message and position), plus one case per reader that a broken file with a key is
+reported without `sk-`: `ProviderSettingsManager.spec.ts`, `cliSettingsMirror.spec.ts` (the file is also left
+untouched), `apps/cli/.../settings.test.ts`. Proof: red before the fix (the received message contained `sk-ant-sec`).
 
 ## Not done
 
 - The other 2.7 bullets, as instructed: `ExtensionApi.setConfiguration(getConfiguration())` deleting the active
   profile's keys, and `migrate-cli-settings.ts:87` overwriting the older `.bak` and dropping the `vscode` section.
-- Two other readers of the same file still put `JSON.parse`'s message (with a file excerpt) into their errors:
-  `writeVscodeSection` in `src/core/config/cliSettingsMirror.ts:134` and `loadSettings` in
-  `apps/cli/src/lib/storage/settings.ts:16`. Same class as 2.7; left for a follow-up to keep this change scoped.

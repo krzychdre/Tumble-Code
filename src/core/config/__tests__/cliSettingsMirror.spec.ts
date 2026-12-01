@@ -113,6 +113,16 @@ describe("writeVscodeSection", () => {
 		}
 	})
 
+	it("reports a broken file without quoting the keys in it and leaves it alone", async () => {
+		await fs.writeFile(file, '{ "apiKey": sk-ant-secret }')
+
+		const error = String(await writeVscodeSection(file, section(80)).catch((error: Error) => error))
+
+		expect(error).toContain(`${file} is not valid JSON`)
+		expect(error).not.toContain("sk-")
+		expect(await fs.readFile(file, "utf-8")).toBe('{ "apiKey": sk-ant-secret }')
+	})
+
 	it("replaces only the vscode section and leaves an unchanged file alone", async () => {
 		await fs.writeFile(file, JSON.stringify({ provider: "openai", model: "GLM", vscode: section(1) }))
 
