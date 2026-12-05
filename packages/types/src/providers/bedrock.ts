@@ -76,6 +76,8 @@ export const bedrockModels = {
 		cacheWritesPrice: 0,
 		cacheReadsPrice: 0.0825,
 		...NOVA_CACHE_POINTS,
+		// Extended thinking is off unless a level is sent.
+		supportsReasoningEffort: ["disable", "low", "medium", "high"],
 		description: "Amazon Nova 2 Lite - Comparable to Claude Haiku 4.5",
 	},
 	"amazon.nova-micro-v1:0": {
@@ -208,6 +210,9 @@ export const bedrockModels = {
 		contextWindow: 128_000,
 		supportsImages: false,
 		supportsPromptCache: false,
+		supportsReasoningEffort: ["low", "medium", "high"],
+		// The default of OpenAI's Chat Completions `reasoning_effort`, which these models take on Bedrock.
+		reasoningEffort: "medium",
 		inputPrice: 0.07,
 		outputPrice: 0.3,
 		description: "GPT-OSS 20B - Optimized for low latency and local/specialized use cases",
@@ -217,6 +222,9 @@ export const bedrockModels = {
 		contextWindow: 128_000,
 		supportsImages: false,
 		supportsPromptCache: false,
+		supportsReasoningEffort: ["low", "medium", "high"],
+		// The default of OpenAI's Chat Completions `reasoning_effort`, which these models take on Bedrock.
+		reasoningEffort: "medium",
 		inputPrice: 0.15,
 		outputPrice: 0.6,
 		description: "GPT-OSS 120B - Production-ready, general-purpose, high-reasoning model",
@@ -329,6 +337,9 @@ export const bedrockModels = {
 		// Cache points through Converse are unverified for GLM; the cache prices bill the cache tokens the
 		// usage reports.
 		supportsPromptCache: false,
+		// Always reasons; AWS names the top level "highest" (BEDROCK_REASONING_REQUESTS) and runs it by default.
+		supportsReasoningEffort: ["low", "high", "max"],
+		reasoningEffort: "max",
 		inputPrice: 1.4,
 		outputPrice: 4.4,
 		cacheWritesPrice: 1.75,
@@ -567,6 +578,27 @@ export const BEDROCK_REGIONS = [
 	{ value: "us-gov-east-1", label: "us-gov-east-1" },
 	{ value: "us-gov-west-1", label: "us-gov-west-1" },
 ].sort((a, b) => a.value.localeCompare(b.value))
+
+// The additionalModelRequestFields member that carries a non-Claude model's reasoning level.
+export type BedrockReasoningField = "reasoningConfig" | "reasoning_effort"
+
+export interface BedrockReasoningRequest {
+	field: BedrockReasoningField
+	/** The model's name for one of our levels, where it differs. */
+	levelNames?: Partial<Record<string, string>>
+}
+
+// How the non-Claude models with documented reasoning controls take the level chosen in the settings (their
+// `supportsReasoningEffort`). Claude models use thinking and output_config instead.
+// Nova 2: docs.aws.amazon.com/nova/latest/nova2-userguide/extended-thinking.html (`reasoningConfig`).
+// GPT-OSS: the OpenAI request body page sends Chat Completions fields (`reasoning_effort`) in
+// additionalModelRequestFields. GLM 5.4: model card, "Converse API: `reasoning_effort` in additionalModelRequestFields".
+export const BEDROCK_REASONING_REQUESTS: Partial<Record<BedrockModelId, BedrockReasoningRequest>> = {
+	"amazon.nova-2-lite-v1:0": { field: "reasoningConfig" },
+	"openai.gpt-oss-20b-1:0": { field: "reasoning_effort" },
+	"openai.gpt-oss-120b-1:0": { field: "reasoning_effort" },
+	"zai.glm-5.4": { field: "reasoning_effort", levelNames: { max: "highest" } },
+}
 
 // Amazon Bedrock Service Tier types
 export type BedrockServiceTier = "STANDARD" | "FLEX" | "PRIORITY"

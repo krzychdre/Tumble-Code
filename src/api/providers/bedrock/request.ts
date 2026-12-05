@@ -22,7 +22,9 @@ import {
 	type ProviderSettings,
 	type BedrockModelId,
 	type BedrockServiceTier,
+	type BedrockReasoningField,
 	BEDROCK_INFERENCE_PROFILES,
+	BEDROCK_REASONING_REQUESTS,
 	BEDROCK_REGION_NAME_GEO_PREFIXES,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
 	bedrockModels,
@@ -36,7 +38,7 @@ import type { CachePointPlacement, ModelInfo as CacheModelInfo } from "../../tra
 import { convertToBedrockConverseMessages as sharedConverter } from "../../transform/bedrock-converse-format"
 
 export interface BedrockInferenceConfig {
-	maxTokens: number
+	maxTokens?: number
 	temperature?: number
 }
 
@@ -47,6 +49,8 @@ export interface BedrockAdditionalModelFields {
 		effort: string
 	}
 	anthropic_beta?: string[]
+	reasoningConfig?: { type: "enabled"; maxReasoningEffort: string }
+	reasoning_effort?: string
 	[key: string]: any // Index signature to be compatible with DocumentType
 }
 
@@ -196,20 +200,20 @@ export function convertToConverseMessages(options: {
 
 export function buildInferenceConfig(
 	model: Pick<BedrockRequestModel, "info" | "maxTokens" | "temperature">,
-	options: { thinkingOn: boolean },
+	reasoning: Pick<BedrockReasoning, "omitTemperature" | "omitMaxTokens">,
 	fallbackTemperature: number,
 ): BedrockInferenceConfig {
 	return {
-		maxTokens: model.maxTokens || (model.info.maxTokens as number),
+		...(reasoning.omitMaxTokens ? {} : { maxTokens: model.maxTokens || (model.info.maxTokens as number) }),
 		// Claude 4.7 and later (and GPT-6) reject temperature; older Claude models reject it with thinking on.
-		...(options.thinkingOn || model.info.supportsTemperature === false
+		...(reasoning.omitTemperature || model.info.supportsTemperature === false
 			? {}
 			: { temperature: model.temperature ?? fallbackTemperature }),
 	}
 }
 
 /** Thinking and effort fields (getClaudeThinking), or undefined when neither applies. */
-export function buildThinkingFields(
+function buildThinkingFields(
 	model: BedrockRequestModel,
 	settings: ProviderSettings,
 ): BedrockAdditionalModelFields | undefined {
@@ -231,8 +235,53 @@ export function buildThinkingFields(
 }
 
 /** Thinking on (adaptive or a budget), which older Claude models do not combine with temperature. */
-export function isThinkingOn(fields: BedrockAdditionalModelFields | undefined): boolean {
+function isThinkingOn(fields: BedrockAdditionalModelFields | undefined): boolean {
 	return fields?.thinking?.type === "adaptive" || fields?.thinking?.type === "enabled"
+}
+
+/** The reasoning part of a request and the inferenceConfig members the model rejects with it. */
+export interface BedrockReasoning {
+	fields: BedrockAdditionalModelFields | undefined
+	omitTemperature: boolean
+	omitMaxTokens: boolean
+}
+
+/** The request for a level of a non-Claude model, per BEDROCK_REASONING_REQUESTS field. */
+const LEVEL_REQUESTS: Record<BedrockReasoningField, (level: string) => BedrockReasoning> = {
+	// Nova 2 rejects temperature, topP and maxTokens with the "high" level.
+	reasoningConfig: (level) => ({
+		fields: { reasoningConfig: { type: "enabled", maxReasoningEffort: level } },
+		omitTemperature: level === "high",
+		omitMaxTokens: level === "high",
+	}),
+	reasoning_effort: (level) => ({
+		fields: { reasoning_effort: level },
+		omitTemperature: false,
+		omitMaxTokens: false,
+	}),
+}
+
+/**
+ * The reasoning fields for the model whose catalog id is `catalogModelId`. A model in BEDROCK_REASONING_REQUESTS
+ * gets the level the user chose, if the model lists it; an unset level sends nothing, so the model's default
+ * applies. Every other model gets Claude's thinking and effort.
+ */
+export function buildReasoning(
+	model: BedrockRequestModel,
+	catalogModelId: string,
+	settings: ProviderSettings,
+): BedrockReasoning {
+	const request = BEDROCK_REASONING_REQUESTS[catalogModelId as BedrockModelId]
+	if (!request) {
+		const fields = buildThinkingFields(model, settings)
+		return { fields, omitTemperature: isThinkingOn(fields), omitMaxTokens: false }
+	}
+	const level = settings.reasoningEffort
+	const levels = model.info.supportsReasoningEffort as readonly string[]
+	if (!level || level === "disable" || !levels.includes(level)) {
+		return { fields: undefined, omitTemperature: false, omitMaxTokens: false }
+	}
+	return LEVEL_REQUESTS[request.field](request.levelNames?.[level] ?? level)
 }
 
 /** The additionalModelRequestFields entry, plus the top-level anthropic_version that thinking needs. */
@@ -328,18 +377,13 @@ export function buildConverseStreamPayload(options: {
 	/** model id without cross-region or global prefix */
 	baseModelId: string
 	settings: ProviderSettings
+	reasoning: BedrockReasoning
 	formatted: { system: SystemContentBlock[]; messages: Message[] }
 	toolConfig: ToolConfiguration
 }): BedrockPayloadWithServiceTier {
-	const { model, baseModelId, settings, formatted, toolConfig } = options
+	const { model, baseModelId, settings, reasoning, formatted, toolConfig } = options
 
-	const thinkingFields = buildThinkingFields(model, settings)
-
-	const inferenceConfig = buildInferenceConfig(
-		model,
-		{ thinkingOn: isThinkingOn(thinkingFields) },
-		settings.modelTemperature as number,
-	)
+	const inferenceConfig = buildInferenceConfig(model, reasoning, settings.modelTemperature as number)
 
 	const serviceTier = resolveServiceTier(baseModelId, settings.awsBedrockServiceTier)
 	if (serviceTier) {
@@ -358,7 +402,7 @@ export function buildConverseStreamPayload(options: {
 		system: formatted.system,
 		inferenceConfig,
 		...additionalFieldsPayload(
-			anthropicBetas.length > 0 ? { ...thinkingFields, anthropic_beta: anthropicBetas } : thinkingFields,
+			anthropicBetas.length > 0 ? { ...reasoning.fields, anthropic_beta: anthropicBetas } : reasoning.fields,
 		),
 		toolConfig,
 		...(serviceTier && { serviceTier: { type: SERVICE_TIER_TYPES[serviceTier] } }),

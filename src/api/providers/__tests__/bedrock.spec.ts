@@ -51,6 +51,7 @@ const NOVA_PRO = "amazon.nova-pro-v1:0"
 const OPUS_55 = "anthropic.claude-opus-5-5"
 const GPT_OSS_120B = "openai.gpt-oss-120b-1:0"
 const UNKNOWN_MODEL = "mistral.some-new-model-v1:0"
+const NOVA_2_LITE = "amazon.nova-2-lite-v1:0"
 const FINE_GRAINED = "fine-grained-tool-streaming-2025-05-14"
 
 const baseSettings: ProviderSettings = {
@@ -432,6 +433,27 @@ describe("createMessage request", () => {
 			},
 		],
 		[
+			"Nova 2 Lite's high reasoning level without temperature and max tokens",
+			{ apiModelId: NOVA_2_LITE, reasoningEffort: "high" },
+			{
+				modelId: `us.${NOVA_2_LITE}`,
+				inferenceConfig: {},
+				additionalModelRequestFields: { reasoningConfig: { type: "enabled", maxReasoningEffort: "high" } },
+			},
+		],
+		[
+			"the reasoning level of the model a custom ARN names",
+			{
+				awsCustomArn: `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.${NOVA_2_LITE}`,
+				reasoningEffort: "low",
+			},
+			{
+				modelId: `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.${NOVA_2_LITE}`,
+				inferenceConfig: { maxTokens: expect.any(Number), temperature: 0.3 },
+				additionalModelRequestFields: { reasoningConfig: { type: "enabled", maxReasoningEffort: "low" } },
+			},
+		],
+		[
 			"a supported service tier as the top-level serviceTier",
 			{ apiModelId: NOVA_PRO, awsBedrockServiceTier: "FLEX" },
 			{
@@ -684,6 +706,15 @@ describe("completePrompt", () => {
 				modelId: "us.anthropic.claude-opus-4-8",
 				inferenceConfig: { maxTokens: expect.any(Number) },
 				additionalModelRequestFields: { output_config: { effort: "low" } },
+			},
+		],
+		[
+			"GLM 5.4's top level under its AWS name",
+			{ apiModelId: "zai.glm-5.4", reasoningEffort: "max" },
+			{
+				modelId: "us.zai.glm-5.4",
+				inferenceConfig: { maxTokens: expect.any(Number), temperature: 0.3 },
+				additionalModelRequestFields: { reasoning_effort: "highest" },
 			},
 		],
 	])("sends the prompt as one user message with %s", async (_label, settings, expected) => {

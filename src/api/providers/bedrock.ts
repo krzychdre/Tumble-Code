@@ -40,11 +40,12 @@ import { handleProviderError } from "./utils/error-handler"
 import { createRequestAbortController } from "./utils/request-abort"
 import {
 	additionalFieldsPayload,
+	type BedrockReasoning,
+	type BedrockRequestModel,
 	buildConversationId,
 	buildConverseStreamPayload,
 	buildInferenceConfig,
-	buildThinkingFields,
-	isThinkingOn,
+	buildReasoning,
 	convertToConverseMessages,
 	convertToolChoiceForBedrock,
 	convertToolsForBedrock,
@@ -170,6 +171,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			// Without cross-region inference prefixes, for the 1M context and service tier lists
 			baseModelId: this.parseBaseModelId(modelConfig.id),
 			settings: this.options,
+			reasoning: this.reasoningFor(modelConfig),
 			formatted,
 			toolConfig: {
 				tools: this.convertToolsForBedrock(metadata?.tools ?? []),
@@ -242,11 +244,11 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
 		try {
 			const modelConfig = this.getModel()
-			const thinkingFields = buildThinkingFields(modelConfig, this.options)
+			const reasoning = this.reasoningFor(modelConfig)
 
 			const inferenceConfig = buildInferenceConfig(
 				modelConfig,
-				{ thinkingOn: isThinkingOn(thinkingFields) },
+				reasoning,
 				this.options.modelTemperature as number,
 			)
 
@@ -268,7 +270,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 					conversationId,
 				).messages,
 				inferenceConfig,
-				...additionalFieldsPayload(thinkingFields),
+				...additionalFieldsPayload(reasoning.fields),
 			}
 
 			const command = new ConverseCommand(payload)
@@ -333,6 +335,12 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		}
 
 		return { system: result.system, messages: result.messages }
+	}
+
+	// A custom ARN names the catalog model in arnInfo; the model id is then the ARN itself.
+	private reasoningFor(model: BedrockRequestModel): BedrockReasoning {
+		const catalogModelId = this.options.awsCustomArn ? this.arnInfo.modelId : this.parseBaseModelId(model.id)
+		return buildReasoning(model, catalogModelId, this.options)
 	}
 
 	/************************************************************************************
