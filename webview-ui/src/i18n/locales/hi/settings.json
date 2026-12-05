@@ -333,6 +333,7 @@
 		"awsSessionToken": "AWS सत्र टोकन",
 		"awsRegion": "AWS क्षेत्र",
 		"awsCrossRegion": "क्रॉस-क्षेत्र अनुमान का उपयोग करें",
+		"awsCrossRegionDescription": "हर अनुरोध को आपके क्षेत्र के भूगोल के अनुमान प्रोफ़ाइल से भेजता है। बंद होने पर यह प्रोफ़ाइल केवल उन मॉडलों के लिए उपयोग होती है जिन्हें आपका क्षेत्र सीधे उपलब्ध नहीं कराता।",
 		"awsGlobalInference": "वैश्विक अनुमान का उपयोग करें (स्वचालित रूप से श्रेष्ठ AWS क्षेत्र चुनें)",
 		"awsServiceTier": "सेवा स्तर",
 		"awsServiceTierStandard": "Standard",

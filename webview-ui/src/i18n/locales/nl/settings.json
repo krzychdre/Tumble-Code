@@ -333,6 +333,7 @@
 		"awsSessionToken": "AWS-sessietoken",
 		"awsRegion": "AWS-regio",
 		"awsCrossRegion": "Gebruik cross-region inference",
+		"awsCrossRegionDescription": "Stuurt elk verzoek via het inferentieprofiel van de geografie van je regio. Als dit uit staat, wordt dat profiel alleen gebruikt voor modellen die je regio niet rechtstreeks aanbiedt.",
 		"awsGlobalInference": "Gebruik wereldwijde inferentie (automatische selectie van optimale AWS-regio)",
 		"awsServiceTier": "Servicelaag",
 		"awsServiceTierStandard": "Standard",

@@ -380,27 +380,163 @@ export const BEDROCK_MAX_TOKENS = 4096
 
 export const BEDROCK_DEFAULT_CONTEXT = 128_000
 
-// Amazon Bedrock Inference Profile mapping based on official documentation
-// https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-support.html
-// This mapping is pre-ordered by pattern length (descending) to ensure more specific patterns match first
-export const AWS_INFERENCE_PROFILE_MAPPING: Array<[string, string]> = [
-	// Australia regions (Sydney and Melbourne) → au. inference profile (most specific - 14 chars)
-	["ap-southeast-2", "au."],
-	["ap-southeast-4", "au."],
-	// Japan regions (Tokyo and Osaka) → jp. inference profile (13 chars)
-	["ap-northeast-", "jp."],
-	// US Government Cloud → ug. inference profile (7 chars)
-	["us-gov-", "ug."],
-	// Americas regions → us. inference profile (3 chars)
-	["us-", "us."],
-	// Europe regions → eu. inference profile (3 chars)
-	["eu-", "eu."],
-	// Asia Pacific regions → apac. inference profile (3 chars)
-	["ap-", "apac."],
-	// Canada regions → ca. inference profile (3 chars)
-	["ca-", "ca."],
-	// South America regions → sa. inference profile (3 chars)
-	["sa-", "sa."],
+// Prefixes of the geographic cross-Region inference profile ids (`us.anthropic.claude-opus-5-5`).
+export const BEDROCK_GEO_PREFIXES = ["us", "us-gov", "ca", "eu", "apac", "au", "jp", "in"] as const
+
+export type BedrockGeoPrefix = (typeof BEDROCK_GEO_PREFIXES)[number]
+
+export interface BedrockInferenceProfiles {
+	/** Regions that serve the bare model id on bedrock-runtime (In-Region). */
+	inRegion?: readonly string[]
+	/** Geographic profiles and the source Regions that may call them; the first one listing a Region wins. */
+	geo?: Partial<Record<BedrockGeoPrefix, readonly string[]>>
+	/** A `global.` profile exists. */
+	global?: true
+}
+
+const US = ["us-east-1", "us-east-2", "us-west-1", "us-west-2"]
+const US_NO_CALIFORNIA = ["us-east-1", "us-east-2", "us-west-2"]
+const CA = ["ca-central-1", "ca-west-1"]
+const US_CA = [...US, ...CA]
+const EU = [
+	"eu-central-1",
+	"eu-central-2",
+	"eu-north-1",
+	"eu-south-1",
+	"eu-south-2",
+	"eu-west-1",
+	"eu-west-2",
+	"eu-west-3",
+]
+// The EU profiles of the Nova models leave out Zurich and London; Nova 1 adds Tel Aviv as a source Region.
+const NOVA_EU = ["eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-3"]
+const NOVA_1_EU = [...NOVA_EU, "il-central-1"]
+const NOVA_APAC = [
+	"ap-east-2",
+	"ap-northeast-1",
+	"ap-northeast-2",
+	"ap-south-1",
+	"ap-southeast-1",
+	"ap-southeast-2",
+	"ap-southeast-3",
+	"ap-southeast-4",
+	"ap-southeast-5",
+	"ap-southeast-7",
+]
+const AU = ["ap-southeast-2", "ap-southeast-4"]
+const AU_NZ = [...AU, "ap-southeast-6"]
+const JP = ["ap-northeast-1", "ap-northeast-3"]
+const IN = ["ap-south-1", "ap-south-2"]
+const US_GOV = ["us-gov-east-1", "us-gov-west-1"]
+// In-Region Regions of GPT-OSS 20B/120B and Nemotron 3 Super.
+const OPEN_WEIGHT_IN_REGION = [
+	"us-east-1",
+	"us-east-2",
+	"us-west-2",
+	"us-gov-west-1",
+	"sa-east-1",
+	"eu-central-1",
+	"eu-north-1",
+	"eu-south-1",
+	"eu-west-1",
+	"eu-west-2",
+	"ap-northeast-1",
+	"ap-northeast-2",
+	"ap-south-1",
+	"ap-southeast-1",
+	"ap-southeast-2",
+	"ap-southeast-3",
+	"ap-southeast-4",
+]
+
+// Cross-Region inference profiles per model, from the "Regional availability" and "Programmatic access" sections
+// of the model cards (docs.aws.amazon.com/bedrock/latest/userguide/model-card-*.html, checked 2026-12-05). A model
+// missing here is served In-Region only, by its bare id. `ca` comes before `us`, so a Canadian Region keeps its data
+// in Canada when the model has a CA profile.
+export const BEDROCK_INFERENCE_PROFILES: Partial<Record<BedrockModelId, BedrockInferenceProfiles>> = {
+	"anthropic.claude-sonnet-4-6": {
+		inRegion: ["eu-west-2"],
+		geo: { us: US_CA, eu: EU, au: AU_NZ, jp: JP },
+		global: true,
+	},
+	"amazon.nova-pro-v1:0": {
+		inRegion: ["us-east-1", "us-gov-west-1", "eu-west-2", "ap-southeast-2", "ap-southeast-3", "me-central-1"],
+		geo: { us: US, eu: NOVA_1_EU, apac: [...NOVA_APAC, "me-central-1"] },
+	},
+	"amazon.nova-lite-v1:0": {
+		inRegion: [
+			"us-east-1",
+			"us-east-2",
+			"us-west-2",
+			"us-gov-west-1",
+			"eu-north-1",
+			"eu-west-2",
+			"ap-northeast-1",
+			"ap-southeast-2",
+			"ap-southeast-3",
+			"me-central-1",
+		],
+		geo: { us: US, ca: CA, eu: NOVA_1_EU, apac: NOVA_APAC },
+	},
+	"amazon.nova-2-lite-v1:0": {
+		geo: { us: US_CA, eu: NOVA_EU, jp: ["ap-northeast-1"] },
+		global: true,
+	},
+	"amazon.nova-micro-v1:0": {
+		inRegion: ["us-east-1", "us-gov-west-1", "eu-west-2", "ap-southeast-2"],
+		geo: { us: US_NO_CALIFORNIA, eu: NOVA_1_EU },
+	},
+	"amazon.ergo-1.0": { geo: { us: US }, global: true },
+	"anthropic.claude-opus-4-6-v1": { inRegion: ["eu-west-2"], geo: { us: US_CA, eu: EU, au: AU_NZ }, global: true },
+	"anthropic.claude-opus-4-7": { geo: { us: US_CA, eu: EU, jp: JP, au: AU }, global: true },
+	"anthropic.claude-opus-4-8": { geo: { us: US_CA, eu: EU, jp: JP, au: AU }, global: true },
+	"anthropic.claude-opus-5-5": { inRegion: ["eu-west-2"], geo: { us: US_CA, eu: EU, au: AU, jp: JP }, global: true },
+	"anthropic.claude-opus-5": {
+		inRegion: ["ap-northeast-2"],
+		geo: { us: US_CA, eu: EU, au: AU, in: IN },
+		global: true,
+	},
+	"anthropic.claude-sonnet-5-5": { geo: { ca: CA, us: US_CA, eu: EU, au: AU }, global: true },
+	"anthropic.claude-sonnet-5": {
+		inRegion: ["eu-west-2", "ap-northeast-2", "ap-southeast-1"],
+		geo: { us: US_CA, eu: EU, au: AU, in: IN },
+		global: true,
+	},
+	"anthropic.claude-fable-5-2": { geo: { us: US_CA }, global: true },
+	"anthropic.claude-fable-5-1": { geo: { us: US_CA }, global: true },
+	"anthropic.claude-fable-5": { geo: { us: US_CA }, global: true },
+	"anthropic.claude-mythos-5-2": { geo: { us: US_CA }, global: true },
+	"anthropic.claude-mythos-5-1": { geo: { us: US_CA }, global: true },
+	"anthropic.claude-opus-4-5-20251101-v1:0": { geo: { us: [...US, "ca-central-1"], eu: EU }, global: true },
+	"anthropic.claude-haiku-5-5": { geo: { ca: CA, us: US_CA, eu: EU, au: AU, jp: JP }, global: true },
+	"anthropic.claude-haiku-4-5-20251001-v1:0": {
+		geo: { us: [...US, "ca-central-1"], eu: EU, au: AU_NZ, jp: JP, in: IN },
+		global: true,
+	},
+	"openai.gpt-6.2-sol": { geo: { us: US_CA }, global: true },
+	"openai.gpt-6.2-astra": { geo: { us: US_CA }, global: true },
+	"xai.grok-4.7": { geo: { us: US_CA }, global: true },
+	"deepseek.r1-v1:0": { geo: { us: US_NO_CALIFORNIA } },
+	"openai.gpt-oss-20b-1:0": { inRegion: OPEN_WEIGHT_IN_REGION, geo: { "us-gov": US_GOV } },
+	"openai.gpt-oss-120b-1:0": { inRegion: OPEN_WEIGHT_IN_REGION, geo: { "us-gov": US_GOV } },
+	"nvidia.nemotron-super-3-120b": { inRegion: OPEN_WEIGHT_IN_REGION, geo: { "us-gov": US_GOV } },
+	"meta.llama3-3-70b-instruct-v1:0": { inRegion: ["us-east-2"], geo: { us: US_NO_CALIFORNIA } },
+	"meta.llama3-1-70b-instruct-v1:0": { inRegion: ["us-west-2"], geo: { us: US_NO_CALIFORNIA } },
+	"meta.llama3-1-8b-instruct-v1:0": { inRegion: ["us-west-2"], geo: { us: US_NO_CALIFORNIA } },
+	"zai.glm-5.4": { geo: { us: US }, global: true },
+}
+
+// For a model id missing from bedrockModels: the geography guessed from the Region name, used when the user enables
+// cross-Region inference. More specific patterns first.
+export const BEDROCK_REGION_NAME_GEO_PREFIXES: Array<[string, BedrockGeoPrefix]> = [
+	["ap-southeast-2", "au"],
+	["ap-southeast-4", "au"],
+	["ap-northeast-", "jp"],
+	["us-gov-", "us-gov"],
+	["us-", "us"],
+	["eu-", "eu"],
+	["ap-", "apac"],
+	["ca-", "ca"],
 ]
 
 // Amazon Bedrock supported regions for the regions dropdown
@@ -431,32 +567,6 @@ export const BEDROCK_REGIONS = [
 	{ value: "us-gov-east-1", label: "us-gov-east-1" },
 	{ value: "us-gov-west-1", label: "us-gov-west-1" },
 ].sort((a, b) => a.value.localeCompare(b.value))
-
-// Models with a global cross-Region inference profile ("global." prefix), per their model cards.
-export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
-	"anthropic.claude-sonnet-4-6",
-	"anthropic.claude-haiku-4-5-20251001-v1:0",
-	"anthropic.claude-opus-4-5-20251101-v1:0",
-	"anthropic.claude-opus-4-6-v1",
-	"anthropic.claude-opus-4-7",
-	"anthropic.claude-opus-4-8",
-	"anthropic.claude-sonnet-5-5",
-	"anthropic.claude-sonnet-5",
-	"anthropic.claude-opus-5",
-	"anthropic.claude-opus-5-5",
-	"anthropic.claude-fable-5-2",
-	"anthropic.claude-fable-5-1",
-	"anthropic.claude-fable-5",
-	"anthropic.claude-mythos-5-2",
-	"anthropic.claude-mythos-5-1",
-	"anthropic.claude-haiku-5-5",
-	"amazon.nova-2-lite-v1:0",
-	"openai.gpt-6.2-sol",
-	"openai.gpt-6.2-astra",
-	"xai.grok-4.7",
-	"amazon.ergo-1.0",
-	"zai.glm-5.4",
-] as const
 
 // Amazon Bedrock Service Tier types
 export type BedrockServiceTier = "STANDARD" | "FLEX" | "PRIORITY"

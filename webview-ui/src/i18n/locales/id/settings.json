@@ -333,6 +333,7 @@
 		"awsSessionToken": "AWS Session Token",
 		"awsRegion": "AWS Region",
 		"awsCrossRegion": "Gunakan cross-region inference",
+		"awsCrossRegionDescription": "Mengirim setiap permintaan melalui profil inferensi geografi Wilayah Anda. Jika nonaktif, profil itu hanya dipakai untuk model yang tidak dilayani langsung oleh Wilayah Anda.",
 		"awsGlobalInference": "Gunakan inferensi Global (pilih Wilayah AWS optimal secara otomatis)",
 		"awsServiceTier": "Tingkat Layanan",
 		"awsServiceTierStandard": "Standard",
