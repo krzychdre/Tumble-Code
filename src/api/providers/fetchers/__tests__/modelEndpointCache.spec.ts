@@ -22,7 +22,9 @@ describe("modelEndpointCache", () => {
 					contextWindow: 200000,
 					supportsImages: true,
 					supportsPromptCache: true,
-					supportsReasoningEffort: true,
+					supportsReasoningEffort: ["medium", "high"],
+					requiredReasoningEffort: true,
+					reasoningEffort: "medium",
 					supportedParameters: ["max_tokens", "temperature", "reasoning"] as any,
 					inputPrice: 3,
 					outputPrice: 15,
@@ -60,10 +62,14 @@ describe("modelEndpointCache", () => {
 			})
 
 			// Verify capabilities were copied from parent to ALL endpoints
-			expect(result.anthropic.supportsReasoningEffort).toBe(true)
+			expect(result.anthropic).toMatchObject({
+				supportsReasoningEffort: ["medium", "high"],
+				requiredReasoningEffort: true,
+				reasoningEffort: "medium",
+			})
 			expect(result.anthropic.supportedParameters).toEqual(["max_tokens", "temperature", "reasoning"])
 
-			expect(result["amazon-bedrock"].supportsReasoningEffort).toBe(true)
+			expect(result["amazon-bedrock"].supportsReasoningEffort).toEqual(["medium", "high"])
 			expect(result["amazon-bedrock"].supportedParameters).toEqual(["max_tokens", "temperature", "reasoning"])
 		})
 

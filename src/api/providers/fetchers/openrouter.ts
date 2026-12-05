@@ -5,8 +5,8 @@ import {
 	type ModelInfo,
 	isModelParameter,
 	OPEN_ROUTER_REASONING_BUDGET_MODELS,
-	anthropicModels,
-	openAiNativeModels,
+	reasoningEffortExtendedSchema,
+	reasoningEffortsExtended,
 } from "@tumble-code/types"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
@@ -40,6 +40,15 @@ const modelRouterBaseModelSchema = z.object({
 
 export type OpenRouterBaseModel = z.infer<typeof modelRouterBaseModelSchema>
 
+// https://openrouter.ai/docs/guides/best-practices/reasoning-tokens#discovering-per-model-reasoning-options
+const openRouterReasoningSchema = z.object({
+	mandatory: z.boolean(),
+	supported_efforts: z.array(reasoningEffortExtendedSchema).nullish(),
+	default_effort: reasoningEffortExtendedSchema.nullish(),
+})
+
+type OpenRouterReasoning = z.infer<typeof openRouterReasoningSchema>
+
 /**
  * OpenRouterModel
  */
@@ -52,6 +61,8 @@ export const openRouterModelSchema = modelRouterBaseModelSchema.extend({
 	// The OpenRouter API routes that serve the model, e.g. "/api/v1/chat/completions". Gateways behind a
 	// custom `openRouterBaseUrl` may omit it.
 	endpoints: z.array(z.string()).optional(),
+	// Omitted for non-reasoning models.
+	reasoning: openRouterReasoningSchema.optional(),
 })
 
 export type OpenRouterModel = z.infer<typeof openRouterModelSchema>
@@ -112,7 +123,7 @@ export async function getOpenRouterModels(options?: ApiHandlerOptions): Promise<
 		}
 
 		for (const model of data) {
-			const { id, architecture, top_provider, supported_parameters = [], endpoints } = model
+			const { id, architecture, top_provider, supported_parameters = [], endpoints, reasoning } = model
 
 			// Skip models that output images
 			if (architecture?.output_modalities?.includes("image")) {
@@ -131,6 +142,7 @@ export async function getOpenRouterModels(options?: ApiHandlerOptions): Promise<
 				outputModality: architecture?.output_modalities,
 				maxTokens: top_provider?.max_completion_tokens,
 				supportedParameters: supported_parameters,
+				reasoning,
 			})
 
 			models[id] = parsedModel
@@ -187,6 +199,25 @@ export async function getOpenRouterModelEndpoints(
 	return models
 }
 
+// Opus 4.7, Opus 4.8 and the Claude 5 family use the adaptive-thinking contract: a thinking toggle,
+// an effort sent only with thinking on, no temperature. OpenRouter's reasoning object does not say so.
+const ADAPTIVE_THINKING_CLAUDE_IDS = new Set([
+	"anthropic/claude-opus-4.7",
+	"anthropic/claude-opus-4.8",
+	"anthropic/claude-sonnet-5.5",
+	"anthropic/claude-sonnet-5",
+	"anthropic/claude-opus-5",
+	"anthropic/claude-opus-5.5",
+	"anthropic/claude-fable-5",
+	"anthropic/claude-fable-5.1",
+	"anthropic/claude-fable-5.2",
+	"anthropic/claude-haiku-5.5",
+	"~anthropic/claude-opus-latest",
+	"~anthropic/claude-sonnet-latest",
+	"~anthropic/claude-fable-latest",
+	"~anthropic/claude-haiku-latest",
+])
+
 /**
  * parseOpenRouterModel
  */
@@ -198,6 +229,7 @@ export const parseOpenRouterModel = ({
 	outputModality,
 	maxTokens,
 	supportedParameters,
+	reasoning,
 }: {
 	id: string
 	model: OpenRouterBaseModel
@@ -205,6 +237,8 @@ export const parseOpenRouterModel = ({
 	outputModality: string[] | null | undefined
 	maxTokens: number | null | undefined
 	supportedParameters?: string[]
+	/** Only the models list has it; endpoint records get it from the parent model (modelEndpointCache). */
+	reasoning?: OpenRouterReasoning
 }): ModelInfo => {
 	const cacheWritesPrice = model.pricing?.input_cache_write
 		? parseApiPrice(model.pricing?.input_cache_write)
@@ -228,47 +262,27 @@ export const parseOpenRouterModel = ({
 		supportedParameters: supportedParameters ? supportedParameters.filter(isModelParameter) : undefined,
 	}
 
-	// An OpenAI model that rejects the `none` effort with a 400 must always reason; the OpenAI
-	// table says which ones do. The `-pro` id is the same model run with reasoning.mode "pro".
-	const openAiNative = (openAiNativeModels as Record<string, ModelInfo>)[
-		id.replace(/^openai\//, "").replace(/-pro$/, "")
-	]
-	if (id.startsWith("openai/") && openAiNative?.requiredReasoningEffort) {
-		modelInfo.supportsReasoningEffort = openAiNative.supportsReasoningEffort
-		modelInfo.requiredReasoningEffort = true
-		modelInfo.reasoningEffort = openAiNative.reasoningEffort
-		modelInfo.supportsTemperature = false
+	const adaptiveThinkingClaude = ADAPTIVE_THINKING_CLAUDE_IDS.has(id)
+
+	// OpenRouter's effort levels per model. Its "none" level (only where reasoning is optional) is
+	// offered as "disable", which sends no effort, so an untouched setting leaves OpenRouter's default.
+	const efforts = reasoning?.supported_efforts
+	if (reasoning && efforts) {
+		const levels = reasoningEffortsExtended.filter((level) => level !== "none" && efforts.includes(level))
+		modelInfo.supportsReasoningEffort = reasoning.mandatory ? levels : ["disable", ...levels]
+		modelInfo.requiredReasoningEffort = reasoning.mandatory
+		// Sent while the user has not picked a level. Adaptive Claude only shows it as the model default
+		// (getOpenRouterReasoning sends a picked level only).
+		if (reasoning.mandatory || adaptiveThinkingClaude) {
+			modelInfo.reasoningEffort = reasoning.default_effort ?? undefined
+		}
 	}
 
 	if (OPEN_ROUTER_REASONING_BUDGET_MODELS.has(id)) {
 		modelInfo.supportsReasoningBudget = true
 	}
 
-	// Opus 4.7, Opus 4.8 and the Claude 5 family use the adaptive-thinking contract
-	// (binary toggle, the Claude effort levels, no temperature). OpenRouter ids use a dotted version, unlike
-	// Anthropic's direct API; the `~...-latest` aliases map to the model they redirect to.
-	const adaptiveThinkingAnthropicIds: Record<string, keyof typeof anthropicModels> = {
-		"anthropic/claude-opus-4.7": "claude-opus-4-7",
-		"anthropic/claude-opus-4.8": "claude-opus-4-8",
-		"anthropic/claude-sonnet-5.5": "claude-sonnet-5-5",
-		"anthropic/claude-sonnet-5": "claude-sonnet-5",
-		"anthropic/claude-opus-5": "claude-opus-5",
-		"anthropic/claude-opus-5.5": "claude-opus-5-5",
-		"anthropic/claude-fable-5": "claude-fable-5",
-		"anthropic/claude-fable-5.1": "claude-fable-5-1",
-		"anthropic/claude-fable-5.2": "claude-fable-5-2",
-		"anthropic/claude-haiku-5.5": "claude-haiku-5-5",
-		"~anthropic/claude-opus-latest": "claude-opus-5-5",
-		"~anthropic/claude-sonnet-latest": "claude-sonnet-5-5",
-		"~anthropic/claude-fable-latest": "claude-fable-5-2",
-		"~anthropic/claude-haiku-latest": "claude-haiku-5-5",
-	}
-	const adaptiveThinkingAnthropicId = adaptiveThinkingAnthropicIds[id]
-	if (adaptiveThinkingAnthropicId) {
-		const claude: ModelInfo = anthropicModels[adaptiveThinkingAnthropicId]
-		modelInfo.maxTokens = claude.maxTokens
-		modelInfo.supportsReasoningEffort = claude.supportsReasoningEffort
-		modelInfo.reasoningEffort = claude.reasoningEffort
+	if (adaptiveThinkingClaude) {
 		modelInfo.supportsReasoningBinary = true
 		modelInfo.effortRequiresReasoning = true
 		modelInfo.supportsTemperature = false
