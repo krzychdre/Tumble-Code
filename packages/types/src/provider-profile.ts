@@ -205,6 +205,7 @@ const sharedFieldNames = [
 	"compactProfile",
 	"strictTools",
 	"reasoningEffort",
+	"reasoningModePro",
 	"modelMaxTokens",
 	"modelMaxThinkingTokens",
 	"verbosity",

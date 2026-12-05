@@ -116,6 +116,9 @@ export const modelInfoSchema = z.object({
 		.union([z.boolean(), z.array(z.enum(["disable", "none", "minimal", "low", "medium", "high", "xhigh", "max"]))])
 		.optional(),
 	requiredReasoningEffort: z.boolean().optional(),
+	// Responses API `reasoning.mode: "pro"` (more model work at the standard token rates), sent
+	// when the profile's `reasoningModePro` is on.
+	supportsReasoningModePro: z.boolean().optional(),
 	preserveReasoning: z.boolean().optional(),
 	// Claude models only. "signed": the model returns thinking and redacted_thinking blocks
 	// with signatures, which a tool-use turn must pass back unchanged. "preserved": the same,

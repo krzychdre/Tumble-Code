@@ -519,6 +519,10 @@
 			"low": "Low",
 			"description": "Controls how detailed the model's responses are. Low verbosity produces concise answers, while high verbosity provides thorough explanations."
 		},
+		"reasoningModePro": {
+			"label": "Pro reasoning mode",
+			"tooltip": "Runs the model in OpenAI's pro reasoning mode, for difficult tasks: the model does more work for each answer, so answers take longer and use more tokens, billed at the model's normal rates. Off, the model uses the standard mode."
+		},
 		"setReasoningLevel": "Enable Reasoning Effort",
 		"preserveReasoning": {
 			"label": "Return reasoning to the model",

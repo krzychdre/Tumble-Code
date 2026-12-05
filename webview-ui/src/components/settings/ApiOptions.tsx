@@ -41,6 +41,7 @@ import { Verbosity } from "./Verbosity"
 import { TodoListSettingsControl } from "./TodoListSettingsControl"
 import { ModelSizeControl } from "./ModelSizeControl"
 import { StrictToolsControl } from "./StrictToolsControl"
+import { ReasoningModeProControl } from "./ReasoningModeProControl"
 import { TemperatureControl } from "./TemperatureControl"
 import { RateLimitSecondsControl } from "./RateLimitSecondsControl"
 import { ConsecutiveMistakeLimitControl } from "./ConsecutiveMistakeLimitControl"
@@ -356,6 +357,13 @@ const ApiOptions = ({
 							apiConfiguration={apiConfiguration}
 							setApiConfigurationField={setApiConfigurationField}
 							modelInfo={selectedModelInfo}
+						/>
+					)}
+
+					{!fromWelcomeView && selectedModelInfo?.supportsReasoningModePro && (
+						<ReasoningModeProControl
+							reasoningModePro={apiConfiguration.reasoningModePro}
+							onChange={(field, value) => setApiConfigurationField(field, value)}
 						/>
 					)}
 

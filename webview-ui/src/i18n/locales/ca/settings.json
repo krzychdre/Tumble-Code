@@ -457,6 +457,10 @@
 			"low": "Baixa",
 			"description": "Controla el nivell de detall de les respostes del model. La verbositat baixa produeix respostes concises, mentre que la verbositat alta proporciona explicacions exhaustives."
 		},
+		"reasoningModePro": {
+			"label": "Mode de raonament Pro",
+			"tooltip": "Executa el model en el mode de raonament pro d'OpenAI, per a tasques difícils: el model fa més feina per a cada resposta, de manera que les respostes triguen més i fan servir més tokens, facturats a les tarifes normals del model. Desactivat, el model fa servir el mode estàndard."
+		},
 		"setReasoningLevel": "Activa l'esforç de raonament",
 		"preserveReasoning": {
 			"label": "Retorna el raonament al model",

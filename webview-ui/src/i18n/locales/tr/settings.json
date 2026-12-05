@@ -457,6 +457,10 @@
 			"low": "Düşük",
 			"description": "Modelin yanıtlarının ne kadar ayrıntılı olduğunu kontrol eder. Düşük ayrıntı düzeyi kısa yanıtlar üretirken, yüksek ayrıntı düzeyi kapsamlı açıklamalar sunar."
 		},
+		"reasoningModePro": {
+			"label": "Pro akıl yürütme modu",
+			"tooltip": "Modeli zor görevler için OpenAI'nin pro akıl yürütme modunda çalıştırır: model her yanıt için daha fazla iş yapar, bu yüzden yanıtlar daha uzun sürer ve modelin normal ücretleriyle faturalanan daha fazla token kullanır. Kapalıyken model standart modu kullanır."
+		},
 		"setReasoningLevel": "Akıl Yürütme Çabasını Etkinleştir",
 		"preserveReasoning": {
 			"label": "Akıl yürütmeyi modele geri gönder",

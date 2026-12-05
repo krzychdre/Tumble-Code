@@ -9,6 +9,8 @@ export const openAiNativeModels = {
 	// GPT-6 prices: https://developers.openai.com/api/docs/pricing (checked 2026-12-05).
 	// Above 272K input tokens the whole request bills at 2x input/cache and 1.5x output, in each
 	// tier `appliesToServiceTiers` lists. OpenAI's Fast mode is the `priority` service tier.
+	// `supportsReasoningModePro` on GPT-5.6 and GPT-6: "GPT-5.6 and GPT-6 models support `standard` and
+	// `pro` reasoning modes in the Responses API" (developers.openai.com/api/docs/guides/reasoning).
 	// `systemPromptAsDeveloperMessage` on the models the prompt caching guide
 	// (developers.openai.com/api/docs/guides/prompt-caching) names: "models starting with
 	// GPT-6.2 append top-level `instructions` after `input` and bill those tokens at the uncached
@@ -24,6 +26,7 @@ export const openAiNativeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		requiredReasoningEffort: true,
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 8,
 		outputPrice: 40,
 		cacheReadsPrice: 0.4,
@@ -62,6 +65,7 @@ export const openAiNativeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		requiredReasoningEffort: true,
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 2,
 		outputPrice: 10,
 		cacheReadsPrice: 0.1,
@@ -100,6 +104,7 @@ export const openAiNativeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		requiredReasoningEffort: true,
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 10,
 		outputPrice: 50,
 		cacheReadsPrice: 1,
@@ -143,6 +148,7 @@ export const openAiNativeModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 2,
 		outputPrice: 10,
 		cacheReadsPrice: 0.2,
@@ -188,6 +194,7 @@ export const openAiNativeModels = {
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		requiredReasoningEffort: true,
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 2,
 		outputPrice: 10,
 		cacheReadsPrice: 0.1,
@@ -231,6 +238,7 @@ export const openAiNativeModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 1,
 		outputPrice: 5,
 		cacheReadsPrice: 0.05,
@@ -274,6 +282,7 @@ export const openAiNativeModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 0.1,
 		outputPrice: 0.5,
 		cacheReadsPrice: 0.01,
@@ -317,6 +326,7 @@ export const openAiNativeModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 5,
 		outputPrice: 30,
 		cacheReadsPrice: 0.5,
@@ -360,6 +370,7 @@ export const openAiNativeModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 2,
 		outputPrice: 12,
 		cacheReadsPrice: 0.2,
@@ -403,6 +414,7 @@ export const openAiNativeModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
+		supportsReasoningModePro: true,
 		inputPrice: 0.2,
 		outputPrice: 1.2,
 		cacheReadsPrice: 0.02,

@@ -28,6 +28,7 @@ const SHARED_FIELD_NAMES = [
 	"compactProfile",
 	"strictTools",
 	"reasoningEffort",
+	"reasoningModePro",
 	"modelMaxTokens",
 	"modelMaxThinkingTokens",
 	"verbosity",

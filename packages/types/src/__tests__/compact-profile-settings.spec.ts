@@ -34,13 +34,14 @@ describe("compact profile provider setting", () => {
 	it("round-trips through the persisted profile payload the editor saves", () => {
 		// The profile editor sends a flat ProviderSettings object; it is stored as
 		// a structured profile (the flags belong to the shared section, they are
-		// not provider-specific) and read back flat. strictTools sits beside them.
+		// not provider-specific) and read back flat. strictTools and reasoningModePro sit beside them.
 		const profile = createKnownPersistedProviderProfile({
 			apiProvider: "openai",
 			openAiBaseUrl: "http://127.0.0.1:8080/v1",
 			compactProfile: true,
 			slimToolset: true,
 			strictTools: true,
+			reasoningModePro: true,
 		})
 
 		expect("config" in profile.provider ? profile.provider.config : {}).not.toHaveProperty("compactProfile")
@@ -48,6 +49,7 @@ describe("compact profile provider setting", () => {
 			compactProfile: true,
 			slimToolset: true,
 			strictTools: true,
+			reasoningModePro: true,
 		})
 		expect(providerProfileToLegacySettings(profile)).toEqual({
 			apiProvider: "openai",
@@ -55,6 +57,7 @@ describe("compact profile provider setting", () => {
 			compactProfile: true,
 			slimToolset: true,
 			strictTools: true,
+			reasoningModePro: true,
 		})
 	})
 

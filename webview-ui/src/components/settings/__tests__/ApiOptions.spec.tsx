@@ -249,6 +249,13 @@ vi.mock("@src/hooks/models/useSelectedModel", () => ({
 			}
 		}
 
+		if (apiConfiguration.apiModelId === "pro-mode-model") {
+			return {
+				provider: apiConfiguration.apiProvider,
+				info: { contextWindow: 4000, supportsPromptCache: true, supportsReasoningModePro: true },
+			}
+		}
+
 		if (apiConfiguration.apiModelId === "no-temperature-model") {
 			return {
 				provider: apiConfiguration.apiProvider,
@@ -391,17 +398,32 @@ describe("ApiOptions", () => {
 	})
 
 	it.each([
-		["an unset flag", {}, false, true],
-		["strictTools: true", { strictTools: true }, true, false],
-	])("shows the strict tools checkbox for %s and writes its toggle", (_name, profile, checked, written) => {
-		const setApiConfigurationField = vi.fn()
-		renderApiOptions({ apiConfiguration: profile, setApiConfigurationField })
+		["strictTools", "settings:advanced.strictTools.label", undefined, false, true],
+		["strictTools", "settings:advanced.strictTools.label", true, true, false],
+		["reasoningModePro", "settings:providers.reasoningModePro.label", undefined, false, true],
+		["reasoningModePro", "settings:providers.reasoningModePro.label", true, true, false],
+	] as const)(
+		"shows the %s checkbox (label %s) for the value %s and writes its toggle",
+		(field, name, value, checked, written) => {
+			const setApiConfigurationField = vi.fn()
+			renderApiOptions({
+				apiConfiguration: { apiModelId: "pro-mode-model", [field]: value },
+				setApiConfigurationField,
+			})
 
-		const checkbox = screen.getByRole("checkbox", { name: "settings:advanced.strictTools.label" })
-		expect((checkbox as HTMLInputElement).checked).toBe(checked)
+			const checkbox = screen.getByRole("checkbox", { name })
+			expect((checkbox as HTMLInputElement).checked).toBe(checked)
 
-		fireEvent.click(checkbox)
-		expect(setApiConfigurationField).toHaveBeenLastCalledWith("strictTools", written)
+			fireEvent.click(checkbox)
+			expect(setApiConfigurationField).toHaveBeenLastCalledWith(field, written)
+		},
+	)
+
+	it("hides the pro reasoning checkbox for a model without pro mode", () => {
+		renderApiOptions({ apiConfiguration: { reasoningModePro: true } })
+		expect(
+			screen.queryByRole("checkbox", { name: "settings:providers.reasoningModePro.label" }),
+		).not.toBeInTheDocument()
 	})
 
 	it("hides all controls when fromWelcomeView is true", () => {

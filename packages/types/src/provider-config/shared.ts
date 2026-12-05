@@ -17,6 +17,7 @@ export const sharedProfileSettingsSchema = z
 		compactProfile: z.boolean().optional(),
 		strictTools: z.boolean().optional(),
 		reasoningEffort: reasoningEffortSettingSchema.optional(),
+		reasoningModePro: z.boolean().optional(),
 		modelMaxTokens: z.number().optional(),
 		modelMaxThinkingTokens: z.number().optional(),
 		verbosity: verbosityLevelsSchema.optional(),

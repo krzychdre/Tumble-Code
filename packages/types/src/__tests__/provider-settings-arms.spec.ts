@@ -34,6 +34,7 @@ const LEGACY_SHARED_FIELDS = [
 	"strictTools",
 	"enableReasoningEffort",
 	"reasoningEffort",
+	"reasoningModePro",
 	"modelMaxTokens",
 	"modelMaxThinkingTokens",
 	"verbosity",
