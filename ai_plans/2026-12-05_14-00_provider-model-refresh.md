@@ -1,6 +1,6 @@
 # Provider model/cost refresh - 2026-12-05
 
-**Status:** in progress, branch `chore/provider-model-refresh-2026-12-05` (worktree `/tmp/roo-wt-refresh-1205`), from
+**Status:** done, branch `chore/provider-model-refresh-2026-12-05` (worktree `/tmp/roo-wt-refresh-1205`), from
 `origin/main` at dd064afe5.
 **Related plans:** `ai_plans/archive/2026-11/2026-11-29_provider-model-refresh.md` (conventions, open items),
 `2026-11-18_provider-model-refresh.md`, `2026-11-13_provider-model-refresh.md`.
@@ -96,6 +96,39 @@ code-index embeddings), all pages fetched on 2026-12-05.
   low/high/max default max) and mainland (8 / 2 / 28 CNY at 7.0). Default `glm-5.4` on both lines.
 - Qwen Code (Token Plan): added `glm-5.4` (1,048,576 context, 131,072 output, text and image, both editions since
   2026-12-04); `qwen3.6-flash` takes `reasoning_effort` low/medium/xhigh plus off, default xhigh.
+
+## Behaviour notes
+
+- DeepSeek: a stored effort the model no longer lists is dropped by `getModelParams`, so the request carries no
+  `reasoning_effort` and DeepSeek uses its default, high. A stored `medium` keeps meaning high; a stored `xhigh`
+  (which used to be relabelled max) now means high. There is no per-provider value migration, and the global
+  `REPLACED_PROVIDER_SETTINGS_VALUES` cannot map `xhigh` without breaking OpenAI.
+- Mistral: with the default off Codestral, the settings form shows the Codestral URL only for a `codestral-` id.
+  `zai-glm-5-4` lists no effort levels (Mistral publishes none), it carries `preserveReasoning` like the other
+  reasoning-only third-party entries.
+- Vertex: a profile without `vertexRegion` now fails at handler construction with the SDK's "No region was given"
+  (the settings UI already requires the field; the CLI does not check it).
+- Vertex stand-in: the catalog field `unknownModelInfoId` became `unknownModelInfo` (`provider-models.ts`), so a
+  stand-in can be info that is not a table row; Bedrock and Moonshot pass their table records.
+- Bedrock: unknown ids and custom ARNs get the stand-in with `BEDROCK_MAX_TOKENS`, the default context, no images and
+  no prompt cache, then the user's overrides. Ids that matched the removed Claude 3.x patterns used to get 200K,
+  images and caching. A prompt-router response with an unreadable model id now keeps the router pricing explicitly
+  (it used to rely on a TypeError inside the guess).
+- OpenRouter: `endpoints` is optional in the model schema, because gateways behind a custom `openRouterBaseUrl` may
+  omit it; the chat-completions filter applies only when the field is present.
+- Copilot: the doc-comment family example `gpt-6.2-sol` is not confirmed by GitHub, which publishes display names
+  only. `src/package.nls*.json` still uses `gpt-5-mini` as the family example.
+
+## Tests
+
+- `pnpm turbo check-types` 11/11, `pnpm knip` clean.
+- vitest `--changed origin/main`: packages/types 686, packages/core 125, webview-ui 2169, apps/cli 958 pass; src 7664
+  pass, 14 fail, all in `extensionMap.realWasm.spec.ts`, which needs a built `src/dist` that a fresh worktree lacks.
+- Mutations by the implementing agents (each restored): DeepSeek relabelling back (3 red), qwen3.6-flash back to a
+  binary toggle (1), Mistral default back to Codestral (3), `fast` mapping removed (1), endpoint filter disabled (1),
+  Vertex stand-in with effort (red), resolver ignoring `unknownModelInfo` (7), `us-east5` restored (red), Bedrock
+  unknown-id limits dropped (red each), invalid-ARN throw removed (red), OpenRouter preview condition broken (red),
+  `endpoints` required again (1).
 
 ## Open items
 
