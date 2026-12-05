@@ -104,8 +104,15 @@ export abstract class BaseHttpEmbedder implements IEmbedder {
 	/** Name used in telemetry locations and logs, e.g. "OpenAICompatibleEmbedder". */
 	protected abstract get telemetryName(): string
 
-	/** Sends one batch to the backend. Must return one vector per text, in order. */
-	protected abstract embedBatch(texts: string[], model: string): Promise<EmbedBatchResult>
+	/**
+	 * Sends one batch to the backend. Must return one vector per text, in order. The input type is
+	 * for backends that take it as a request field (Bedrock); prefixes are already in the texts.
+	 */
+	protected abstract embedBatch(
+		texts: string[],
+		model: string,
+		inputType: EmbeddingInputType,
+	): Promise<EmbedBatchResult>
 
 	/** Whether an error means "slow down" and the batch should be retried. */
 	protected isRateLimitError(error: unknown): boolean {
@@ -142,7 +149,7 @@ export abstract class BaseHttpEmbedder implements IEmbedder {
 		const usage = this.reportsUsage ? { promptTokens: 0, totalTokens: 0 } : undefined
 
 		for (const batch of this.splitIntoBatches(prepared)) {
-			const result = await this.embedBatchWithRetries(batch, modelToUse)
+			const result = await this.embedBatchWithRetries(batch, modelToUse, inputType)
 			embeddings.push(...result.embeddings)
 			if (usage && result.usage) {
 				usage.promptTokens += result.usage.promptTokens
@@ -156,7 +163,7 @@ export abstract class BaseHttpEmbedder implements IEmbedder {
 	async validateConfiguration(): Promise<EmbedderValidationResult> {
 		return withValidationErrorHandling(async () => {
 			try {
-				const { embeddings } = await this.embedBatch(["test"], this.defaultModelId)
+				const { embeddings } = await this.embedBatch(["test"], this.defaultModelId, "document")
 				const dimension = measureEmbeddingDimension(embeddings?.[0])
 				if (dimension === undefined) {
 					return { valid: false, error: this.invalidResponseMessage() }
@@ -236,14 +243,18 @@ export abstract class BaseHttpEmbedder implements IEmbedder {
 		return batches
 	}
 
-	private async embedBatchWithRetries(texts: string[], model: string): Promise<EmbedBatchResult> {
+	private async embedBatchWithRetries(
+		texts: string[],
+		model: string,
+		inputType: EmbeddingInputType,
+	): Promise<EmbedBatchResult> {
 		const gate = rateLimitGateFor(this.rateLimitKey)
 
 		for (let attempt = 0; attempt < MAX_BATCH_RETRIES; attempt++) {
 			await gate.wait()
 
 			try {
-				const result = await this.embedBatch(texts, model)
+				const result = await this.embedBatch(texts, model, inputType)
 				const complete =
 					result.embeddings?.length === texts.length &&
 					result.embeddings.every((vector) => Array.isArray(vector) && vector.length > 0)

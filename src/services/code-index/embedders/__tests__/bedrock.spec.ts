@@ -31,6 +31,7 @@ import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime"
 import { fromIni } from "@aws-sdk/credential-providers"
 
 import { BedrockEmbedder } from "../bedrock"
+import type { EmbeddingInputType } from "../../interfaces/embedder"
 import { resetRateLimitGates } from "../rate-limit-gate"
 import { Package } from "../../../../shared/package"
 import { logger } from "../../../../utils/logging"
@@ -73,47 +74,65 @@ describe("BedrockEmbedder", () => {
 		if (profile) expect(fromIni).toHaveBeenCalledWith({ profile })
 	})
 
-	const nova = {
+	const nova = (embeddingPurpose: string) => ({
 		taskType: "SINGLE_EMBEDDING",
 		singleEmbeddingParams: {
-			embeddingPurpose: "GENERIC_INDEX",
+			embeddingPurpose,
 			embeddingDimension: 1024,
 			text: { truncationMode: "END", value: "code" },
 		},
-	}
-	it.each([
-		["amazon.titan-embed-text-v2:0", { inputText: "code" }, { embedding: [1, 2], inputTextTokenCount: 5 }, 5],
+	})
+	const cohereV4 = (input_type: string) => ({ texts: ["code"], input_type, embedding_types: ["float"] })
+	it.each<[string, EmbeddingInputType, unknown, unknown, number]>([
+		[
+			"amazon.titan-embed-text-v2:0",
+			"document",
+			{ inputText: "code" },
+			{ embedding: [1, 2], inputTextTokenCount: 5 },
+			5,
+		],
 		[
 			"amazon.nova-2-multimodal-embeddings-v1:0",
-			nova,
+			"document",
+			nova("GENERIC_INDEX"),
 			{ embeddings: [{ embedding: [1, 2] }], inputTextTokenCount: 4 },
 			4,
 		],
-		["amazon.nova-2-multimodal-embeddings-v1:0", nova, { embedding: [1, 2] }, 0],
+		["amazon.nova-2-multimodal-embeddings-v1:0", "query", nova("TEXT_RETRIEVAL"), { embedding: [1, 2] }, 0],
+		["cohere.embed-v4:0", "document", cohereV4("search_document"), { embeddings: [[1, 2]] }, 0],
+		["cohere.embed-v4:0", "query", cohereV4("search_query"), { embeddings: [[1, 2]] }, 0],
 		[
-			"cohere.embed-v4:0",
-			{ texts: ["code"], input_type: "search_document", embedding_types: ["float"] },
-			{ embeddings: { float: [[1, 2]] } },
-			0,
-		],
-		[
-			"cohere.embed-v4:0",
-			{ texts: ["code"], input_type: "search_document", embedding_types: ["float"] },
+			"cohere.embed-english-v3",
+			"document",
+			{ texts: ["code"], input_type: "search_document" },
 			{ embeddings: [[1, 2]] },
 			0,
 		],
-		["cohere.embed-english-v3", { texts: ["code"], input_type: "search_document" }, { embeddings: [[1, 2]] }, 0],
-		["some.future-model", { inputText: "code" }, { embedding: [1, 2], inputTextTokenCount: 2 }, 2],
-	])("%s: sends %j and reads the vector from %j", async (model, requestBody, responseBody, tokens) => {
-		send.mockResolvedValue(reply(responseBody))
+		[
+			"cohere.embed-english-v3",
+			"query",
+			{ texts: ["code"], input_type: "search_query" },
+			{ embeddings: [[1, 2]] },
+			0,
+		],
+		["some.future-model", "document", { inputText: "code" }, { embedding: [1, 2], inputTextTokenCount: 2 }, 2],
+	])(
+		"%s as %s: sends %j and reads the vector from %j",
+		async (model, inputType, requestBody, responseBody, tokens) => {
+			send.mockResolvedValue(reply(responseBody))
 
-		const result = await new BedrockEmbedder("us-east-1", undefined, model).createEmbeddings(["code"])
+			const result = await new BedrockEmbedder("us-east-1", undefined, model).createEmbeddings(
+				["code"],
+				undefined,
+				inputType,
+			)
 
-		expect(sentRequests()).toEqual([
-			{ modelId: model, body: requestBody, contentType: "application/json", accept: "application/json" },
-		])
-		expect(result).toEqual({ embeddings: [[1, 2]], usage: { promptTokens: tokens, totalTokens: tokens } })
-	})
+			expect(sentRequests()).toEqual([
+				{ modelId: model, body: requestBody, contentType: "application/json", accept: "application/json" },
+			])
+			expect(result).toEqual({ embeddings: [[1, 2]], usage: { promptTokens: tokens, totalTokens: tokens } })
+		},
+	)
 
 	it("sends one request per text, in order, and adds up the token counts", async () => {
 		send.mockImplementation(async (command: { input: { body: string } }) => {
