@@ -8,7 +8,8 @@ import { openAiModelInfoSaneDefaults } from "./providers/openai.js"
 import { openRouterDefaultModelId, openRouterFallbackModelInfo } from "./providers/openrouter.js"
 import {
 	vertexDefaultModelId,
-	vertexUnknownClaudeModelStandInId,
+	vertexModels,
+	vertexUnknownClaudeModelInfo,
 	vertexUnknownGeminiModelStandInId,
 } from "./providers/vertex.js"
 import {
@@ -145,18 +146,18 @@ export function vertexModelFamily(settings: ModelSelectionSettings): VertexModel
 	return id.startsWith("claude") ? "claude" : id.startsWith("gemini") ? "gemini" : "open"
 }
 
-/** The stand-in an unknown id is sized with: a record of a model that runs on the same handler. */
-const vertexUnknownModelStandInIds: Record<VertexModelFamily, string> = {
-	claude: vertexUnknownClaudeModelStandInId,
-	gemini: vertexUnknownGeminiModelStandInId,
+/** The info an unknown id is sized with: that of a model that runs on the same handler. */
+const vertexUnknownModelInfo: Record<VertexModelFamily, ModelInfo> = {
+	claude: vertexUnknownClaudeModelInfo,
+	gemini: vertexModels[vertexUnknownGeminiModelStandInId],
 	// Open models run on the Gemini handler, so they get its conservative stand-in.
-	open: vertexUnknownGeminiModelStandInId,
+	open: vertexModels[vertexUnknownGeminiModelStandInId],
 }
 
 /** The Vertex model list with the unknown-id stand-in of the profile's model family. */
 const vertexModelCatalog = (family: VertexModelFamily) => ({
 	...providerModelDefinitions.vertex,
-	unknownModelInfoId: vertexUnknownModelStandInIds[family],
+	unknownModelInfo: vertexUnknownModelInfo[family],
 })
 
 /** The Claude model a Vertex profile selects, before request parameters. */
@@ -222,7 +223,7 @@ export function zaiModelCatalog(settings: ModelSelectionSettings) {
  * The model a profile selects and the info its handler sizes it with,
  * computed from the settings and the provider's fetched model list, for the
  * providers whose handler needs nothing else: everything except Bedrock (its
- * handler parses a custom ARN and guesses from the model family) and fake-ai.
+ * handler parses a custom ARN) and fake-ai.
  * `undefined` for those and for providers this version cannot run.
  *
  * The id is the configured one: handler-only request adjustments (the

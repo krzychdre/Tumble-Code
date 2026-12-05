@@ -290,19 +290,6 @@ export const claudeModels = {
 		supportsReasoningEffort: ["low", "medium", "high"],
 		reasoningEffort: "high",
 	},
-	"opus-4": {
-		maxTokens: 32_000,
-		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
-		contextWindow: 200_000,
-		supportsImages: true,
-		supportsPromptCache: true,
-		inputPrice: 15.0, // $15 per million input tokens
-		outputPrice: 75.0, // $75 per million output tokens
-		cacheWritesPrice: 18.75, // $18.75 per million tokens
-		cacheReadsPrice: 1.5, // $1.50 per million tokens
-		supportsReasoningBudget: true,
-		thinkingBlocks: "signed",
-	},
 	"haiku-5-5": {
 		maxTokens: 128_000,
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,

@@ -1374,7 +1374,7 @@ exports[`Responses API handlers: request bodies > codex: gpt-6.1-sol with defaul
   "model": "gpt-6.1-sol",
   "parallel_tool_calls": true,
   "reasoning": {
-    "effort": "medium",
+    "effort": "low",
     "summary": "auto",
   },
   "store": false,

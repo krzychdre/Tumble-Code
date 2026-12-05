@@ -168,6 +168,21 @@
 		"cacheReadsPrice": 0.29,
 		"description": "GLM-5.3 is Zhipu's flagship model, built on the GLM-5.2 base with post-training focused on complex software engineering and long-horizon agent tasks. It has a 1M context window, 128k max output, and always-on reasoning with low/high/max effort levels."
 	},
+	"glm-5.4": {
+		"maxTokens": 131072,
+		"contextWindow": 1000000,
+		"supportsImages": true,
+		"supportsPromptCache": true,
+		"supportsMaxTokens": true,
+		"supportsReasoningEffort": ["low", "high", "max"],
+		"reasoningEffort": "max",
+		"preserveReasoning": true,
+		"inputPrice": 1.14,
+		"outputPrice": 4,
+		"cacheWritesPrice": 0,
+		"cacheReadsPrice": 0.29,
+		"description": "GLM-5.4 is Zhipu's flagship model, a Loop Transformer on the GLM-5 base built for generalized coding and long-horizon agent tasks. It has a 1M context window, 128k max output, image, video, file and text input, and always-on reasoning with low/high/max effort levels."
+	},
 	"glm-5.3-flash": {
 		"maxTokens": 131072,
 		"contextWindow": 1000000,

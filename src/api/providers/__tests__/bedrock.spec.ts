@@ -271,24 +271,18 @@ describe("getModel", () => {
 		expect(model.info.inputPrice).toBe(modelInfo(bedrockUnknownModelStandInId).inputPrice)
 	})
 
-	it.each([
-		[
-			"a Claude 3 Haiku look-alike",
-			"acme.claude-3-haiku-custom",
-			{ maxTokens: 4096, contextWindow: 200_000, supportsImages: true },
-		],
-		[
-			"a non-Claude model",
-			"mistral.some-new-model-v1:0",
-			{
-				maxTokens: BEDROCK_MAX_TOKENS,
-				contextWindow: BEDROCK_DEFAULT_CONTEXT,
-				supportsImages: false,
-				supportsPromptCache: false,
-			},
-		],
-	])("guesses the limits of %s from its id", (_label, apiModelId, expected) => {
-		expect(handlerFor({ apiModelId }).getModel().info).toMatchObject(expected)
+	it("sizes an unknown model with conservative limits, no images and no prompt cache, unless overridden", () => {
+		const apiModelId = "mistral.some-new-model-v1:0"
+
+		expect(handlerFor({ apiModelId }).getModel().info).toMatchObject({
+			maxTokens: BEDROCK_MAX_TOKENS,
+			contextWindow: BEDROCK_DEFAULT_CONTEXT,
+			supportsImages: false,
+			supportsPromptCache: false,
+		})
+		expect(
+			handlerFor({ apiModelId, modelMaxTokens: 16_384, awsModelContextWindow: 256_000 }).getModel().info,
+		).toMatchObject({ maxTokens: 16_384, contextWindow: 256_000 })
 	})
 
 	it("applies the user's max tokens and context window overrides", () => {
@@ -314,12 +308,7 @@ describe("getModel", () => {
 	it.each([
 		["a supported model, over cross-region", SONNET_46, true, `global.${SONNET_46}`],
 		["a supported model", "anthropic.claude-fable-5", false, "global.anthropic.claude-fable-5"],
-		[
-			"an unsupported model falls back to cross-region",
-			"anthropic.claude-opus-4-20250514-v1:0",
-			true,
-			"us.anthropic.claude-opus-4-20250514-v1:0",
-		],
+		["an unsupported model falls back to cross-region", NOVA_PRO, true, `us.${NOVA_PRO}`],
 	])("global inference for %s", (_label, apiModelId, awsUseCrossRegionInference, id) => {
 		expect(handlerFor({ apiModelId, awsUseGlobalInference: true, awsUseCrossRegionInference }).getModel().id).toBe(
 			id,

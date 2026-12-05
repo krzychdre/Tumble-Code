@@ -9,30 +9,37 @@ export type VertexModelId = keyof typeof vertexModels
 export const vertexDefaultModelId: VertexModelId = "claude-opus-5-5"
 
 // Info stand-ins for a model id that is not in the table, one per handler (see `vertexModelFamily`).
-// Only the info is used, never the id. An unknown Claude id gets Claude Haiku 4.5: it lists no effort
-// levels, so a newer Claude we know nothing about gets no effort. An unknown Gemini (or open) id gets
-// Gemini 3.1 Pro: Vertex serves no Gemini older than 3 any more, and its default thinking level `low` is one
-// every Gemini 3 model accepts.
-export const vertexUnknownClaudeModelStandInId: VertexModelId = "claude-haiku-4-5@20251001"
+// An unknown Claude id gets Claude Haiku 5.5's limits and prices without its effort and thinking
+// fields, which a Claude we know nothing about may reject. An unknown Gemini (or open) id gets Gemini
+// 3.1 Pro's info: Vertex serves no Gemini older than 3 any more, and its default thinking level `high`
+// is one every Gemini 3 model accepts.
+export const vertexUnknownClaudeModelInfo: ModelInfo = withoutTemperature(
+	withoutFields(
+		claudeModels["haiku-5-5"],
+		"supportsReasoningEffort",
+		"reasoningEffort",
+		"supportsReasoningBinary",
+		"thinkingOff",
+		"thinkingBlocks",
+		"description",
+	),
+)
 export const vertexUnknownGeminiModelStandInId: VertexModelId = "gemini-3.1-pro-preview"
 
 export const vertexModels = {
 	"gemini-4-carbon": { ...geminiModels["gemini-4-carbon"] },
 	"gemini-4-neon": { ...geminiModels["gemini-4-neon"] },
 	"gemini-4-hydrogen": { ...geminiModels["gemini-4-hydrogen"] },
-	"gemini-4-argon": { ...geminiModels["gemini-4-argon"] },
+	"gemini-4-argon": {
+		...geminiModels["gemini-4-argon"],
+		description:
+			"Google's efficient Gemini 4 frontier reasoning model, with faster responses and lower token spend per turn than Carbon. Vertex AI serves it until 2027-10-13 or later.",
+		deprecated: false,
+	},
 	"gemini-3.8-flash": { ...geminiModels["gemini-3.8-flash"] },
+	// 3.7 Flash has 3.8 Flash's limits, prices and thinking levels (no `minimal`) and takes no temperature.
 	"gemini-3.7-flash": {
-		maxTokens: 65_536,
-		contextWindow: 1_048_576,
-		supportsImages: true,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
-		inputPrice: 1.5,
-		outputPrice: 7.5,
-		cacheReadsPrice: 0.15,
-		supportsReasoningBudget: false,
+		...geminiModels["gemini-3.8-flash"],
 		description:
 			"Gemini 3.7 Flash. Launch pricing of $0.75 / $3.75 runs through 2026-12-31. Vertex AI retires it on 2027-01-28; use gemini-4-hydrogen.",
 		deprecated: true,
@@ -58,13 +65,22 @@ export const vertexModels = {
 		description: "Gemini 3.5 Flash. Vertex AI serves it until 2027-05-19 or later.",
 	},
 	"gemini-3.5-flash-lite": { ...geminiModels["gemini-3.5-flash-lite"] },
-	"gemini-3.1-flash-lite": { ...geminiModels["gemini-3.1-flash-lite"] },
+	"gemini-3.1-flash-lite": {
+		...geminiModels["gemini-3.1-flash-lite"],
+		description:
+			"Gemini 3.1 Flash-Lite, the cheapest model in the stable Gemini 3 line. Vertex AI serves it until 2027-05-07 or later.",
+		deprecated: false,
+	},
 	"gemini-3.1-pro-preview": { ...geminiModels["gemini-3.1-pro-preview"] },
 	"gemini-3.1-pro-preview-customtools": { ...geminiModels["gemini-3.1-pro-preview-customtools"] },
 	"gemini-3-flash-preview": { ...geminiModels["gemini-3-flash-preview"] },
 	"claude-sonnet-4-6": withoutTemperature(claudeModels["sonnet-4-6"]),
 	"claude-haiku-5-5": withoutTemperature(claudeModels["haiku-5-5"]),
-	"claude-haiku-4-5@20251001": withoutTemperature(withoutFields(claudeModels["haiku-4-5"], "description")),
+	"claude-haiku-4-5@20251001": withoutTemperature({
+		...claudeModels["haiku-4-5"],
+		description: "Claude Haiku 4.5. Vertex AI shuts it down on 2027-02-28; use claude-haiku-5-5.",
+		deprecated: true,
+	}),
 	"claude-opus-4-6": withoutTemperature(claudeModels["opus-4-6"]),
 	"claude-opus-4-7": withoutTemperature(claudeModels["opus-4-7"]),
 	"claude-opus-4-8": withoutTemperature(claudeModels["opus-4-8"]),

@@ -149,65 +149,6 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		this.client = new BedrockRuntimeClient(clientConfig)
 	}
 
-	// Helper to guess model info from custom modelId string if not in bedrockModels
-	private guessModelInfoFromId(modelId: string): Partial<ModelInfo> {
-		// Define a mapping for model ID patterns and their configurations
-		const modelConfigMap: Record<string, Partial<ModelInfo>> = {
-			"claude-4": {
-				maxTokens: 8192,
-				contextWindow: 200_000,
-				supportsImages: true,
-				supportsPromptCache: true,
-			},
-			"claude-3-7": {
-				maxTokens: 8192,
-				contextWindow: 200_000,
-				supportsImages: true,
-				supportsPromptCache: true,
-			},
-			"claude-3-5": {
-				maxTokens: 8192,
-				contextWindow: 200_000,
-				supportsImages: true,
-				supportsPromptCache: true,
-			},
-			"claude-4-opus": {
-				maxTokens: 4096,
-				contextWindow: 200_000,
-				supportsImages: true,
-				supportsPromptCache: true,
-			},
-			"claude-3-opus": {
-				maxTokens: 4096,
-				contextWindow: 200_000,
-				supportsImages: true,
-				supportsPromptCache: true,
-			},
-			"claude-3-haiku": {
-				maxTokens: 4096,
-				contextWindow: 200_000,
-				supportsImages: true,
-				supportsPromptCache: true,
-			},
-		}
-
-		// Match the model ID to a configuration
-		const id = modelId.toLowerCase()
-		for (const [pattern, config] of Object.entries(modelConfigMap)) {
-			if (id.includes(pattern)) {
-				return config
-			}
-		}
-
-		// Default fallback
-		return {
-			maxTokens: BEDROCK_MAX_TOKENS,
-			contextWindow: BEDROCK_DEFAULT_CONTEXT,
-			supportsImages: false,
-			supportsPromptCache: false,
-		}
-	}
-
 	override async *createMessage(
 		systemPrompt: string,
 		messages: Anthropic.Messages.MessageParam[],
@@ -283,6 +224,10 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	 */
 	private useInvokedModelForCost(invokedModelId: string, routerModelId: string): void {
 		const invokedArnInfo = this.parseArn(invokedModelId)
+		// The stream logs this and keeps the current pricing.
+		if (!invokedArnInfo.isValid) {
+			throw new Error(invokedArnInfo.errorMessage)
+		}
 		const invokedModel = this.getModelById(invokedArnInfo.modelId as string, invokedArnInfo.modelType)
 		if (invokedModel) {
 			invokedModel.id = routerModelId
@@ -509,19 +454,21 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 				info: JSON.parse(JSON.stringify(bedrockModels[bedrockDefaultPromptRouterModelId])),
 			}
 		} else {
-			// An unknown model id is kept (owner decision 5). Use heuristics for
-			// the model info, then allow overrides from ProviderSettings.
-			const guessed = this.guessModelInfoFromId(modelId)
+			// An unknown model id is kept (owner decision 5) and sized conservatively: it may be any
+			// model family, so no images and no cache points.
 			model = {
 				id: baseModelId,
 				info: {
 					...JSON.parse(JSON.stringify(bedrockModels[bedrockUnknownModelStandInId])),
-					...guessed,
+					maxTokens: BEDROCK_MAX_TOKENS,
+					contextWindow: BEDROCK_DEFAULT_CONTEXT,
+					supportsImages: false,
+					supportsPromptCache: false,
 				},
 			}
 		}
 
-		// Always allow user to override detected/guessed maxTokens and contextWindow
+		// Always allow user to override maxTokens and contextWindow
 		if (this.options.modelMaxTokens && this.options.modelMaxTokens > 0) {
 			model.info.maxTokens = this.options.modelMaxTokens
 		}

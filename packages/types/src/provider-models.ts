@@ -24,12 +24,11 @@ import { internationalZAiDefaultModelId, internationalZAiModels } from "./provid
  * replaced by the default model; the settings UI warns that the id is unknown.
  *
  * - `keep-id`: the id is sent with the default model's info (capabilities
- *   and prices), or with the `unknownModelInfoId` model's info when the
- *   provider names one.
+ *   and prices), or with `unknownModelInfo` when the provider names one.
  * - `honor-custom`: the id is sent with the info the provider derives from it
- *   (`customModelInfo`: Anthropic and Bedrock guess from the model family,
- *   Gemini drops the prices it cannot verify), or with the default model's
- *   info when it cannot.
+ *   (Anthropic guesses from the model family, Bedrock applies the profile's
+ *   limits, Gemini drops the prices it cannot verify), or with the default
+ *   model's info when it cannot.
  */
 export const unknownModelPolicies = ["keep-id", "honor-custom"] as const
 
@@ -56,12 +55,10 @@ export type ProviderModelDefinition = {
 	/** The model used when the profile names none; "" when the user must pick one. */
 	readonly defaultModelId?: string
 	/**
-	 * The listed model whose info stands in for an unknown id, when it is not
-	 * the default model's (Bedrock keeps Claude Sonnet 4.5 here, so moving the
-	 * default to Opus 5 did not change what unknown ids are sent with; Vertex
-	 * picks one per model family, see `vertexModelCatalog`).
+	 * The info that stands in for an unknown id, when it is not the default
+	 * model's (Vertex picks one per model family, see `vertexModelCatalog`).
 	 */
-	readonly unknownModelInfoId?: string
+	readonly unknownModelInfo?: ModelInfo
 	readonly unknownModelPolicy: UnknownModelPolicy
 }
 
@@ -112,8 +109,8 @@ export const providerModelDefinitions = {
 		modelIdField: "apiModelId",
 		models: bedrockModels,
 		defaultModelId: bedrockDefaultModelId,
-		unknownModelInfoId: bedrockUnknownModelStandInId,
-		// The handler guesses the info from the model family.
+		unknownModelInfo: bedrockModels[bedrockUnknownModelStandInId],
+		// The handler sizes an unknown id with conservative limits and the profile's overrides.
 		unknownModelPolicy: "honor-custom",
 	},
 	gemini: {
@@ -132,7 +129,7 @@ export const providerModelDefinitions = {
 		modelIdField: "apiModelId",
 		models: moonshotModels,
 		defaultModelId: moonshotDefaultModelId,
-		unknownModelInfoId: moonshotUnknownModelStandInId,
+		unknownModelInfo: moonshotModels[moonshotUnknownModelStandInId],
 		unknownModelPolicy: "keep-id",
 	},
 	minimax: {
@@ -164,7 +161,7 @@ export const providerModelDefinitions = {
 		models: vertexModels,
 		defaultModelId: vertexDefaultModelId,
 		// The unknown-id stand-in depends on the model family (Claude or Gemini handler), so the
-		// Vertex resolver (`vertexModelCatalog`) adds `unknownModelInfoId` per family.
+		// Vertex resolver (`vertexModelCatalog`) adds `unknownModelInfo` per family.
 		unknownModelPolicy: "keep-id",
 	},
 	xai: {
@@ -207,12 +204,12 @@ export const resolveCatalogModel = (
 		models: Readonly<Record<string, ModelInfo>>
 		modelAliases?: Readonly<Record<string, string>>
 		defaultModelId: string
-		unknownModelInfoId?: string
+		unknownModelInfo?: ModelInfo
 		unknownModelPolicy: UnknownModelPolicy
 	},
 	options: { customModelInfo?: (modelId: string) => ModelInfo | undefined } = {},
 ): CatalogModelResolution => {
-	const { models, modelAliases, defaultModelId, unknownModelInfoId, unknownModelPolicy } = catalog
+	const { models, modelAliases, defaultModelId, unknownModelInfo, unknownModelPolicy } = catalog
 	const defaultInfo = models[defaultModelId]!
 
 	if (!modelId) {
@@ -230,5 +227,5 @@ export const resolveCatalogModel = (
 
 	const customInfo = unknownModelPolicy === "honor-custom" ? options.customModelInfo?.(modelId) : undefined
 
-	return { id: modelId, info: customInfo ?? models[unknownModelInfoId ?? defaultModelId]!, known: false }
+	return { id: modelId, info: customInfo ?? unknownModelInfo ?? defaultInfo, known: false }
 }

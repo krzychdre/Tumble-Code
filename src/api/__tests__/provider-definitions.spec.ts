@@ -12,7 +12,7 @@ import {
 	bedrockDefaultModelId,
 	deepSeekModels,
 	vertexDefaultModelId,
-	vertexUnknownClaudeModelStandInId,
+	vertexUnknownClaudeModelInfo,
 	vertexUnknownGeminiModelStandInId,
 } from "@tumble-code/types"
 
@@ -58,7 +58,8 @@ const UNKNOWN_MODEL_ID = "api6-unknown-model"
 const runtimeProviders = Object.keys(runtimeProviderRegistry) as RuntimeProviderId[]
 
 // Credentials some constructors insist on; unrelated to model resolution.
-const constructorOptions: Partial<ProviderSettings> = { mistralApiKey: "test-key" }
+// What the handler constructors require: Mistral's key, the Claude-on-Vertex client's region.
+const constructorOptions: Partial<ProviderSettings> = { mistralApiKey: "test-key", vertexRegion: "us-east5" }
 
 const settingsWithModelId = (provider: RuntimeProviderId, modelId: string): ProviderSettings => {
 	const field = runtimeProviderRegistry[provider].modelIdField
@@ -177,7 +178,7 @@ describe("resolveModel matches the handler's getModel()", () => {
 	})
 
 	it("vertex routes Claude ids to the Anthropic Vertex resolution", () => {
-		const settings = { apiModelId: "claude-haiku-4-5@20251001" }
+		const settings = { ...constructorOptions, apiModelId: "claude-haiku-4-5@20251001" }
 		const entry = runtimeProviderRegistry.vertex
 
 		expect(outcome(() => entry.resolveModel(settings))).toEqual(outcome(() => entry.factory(settings).getModel()))
@@ -186,8 +187,8 @@ describe("resolveModel matches the handler's getModel()", () => {
 	// Regression (defects 1 and 3): the handler and the info used to come from two sources, so an unset id
 	// built the Gemini handler while the info and id named the Claude default.
 	it.each([
-		["no model id", {}],
-		["an empty model id", { apiModelId: "" }],
+		["no model id", constructorOptions],
+		["an empty model id", { ...constructorOptions, apiModelId: "" }],
 	])("vertex with %s runs the default Claude model on the Anthropic Vertex handler", (_, settings) => {
 		const entry = runtimeProviderRegistry.vertex
 		const handler = entry.factory(settings)
@@ -198,17 +199,25 @@ describe("resolveModel matches the handler's getModel()", () => {
 	})
 
 	// Regression (defect 2): unknown Gemini ids used to be sized with a Claude record.
-	it.each([
-		["gemini-9-ultra", "VertexHandler", vertexUnknownGeminiModelStandInId],
-		["claude-next-preview", "AnthropicVertexHandler", vertexUnknownClaudeModelStandInId],
-	])("vertex sizes the unknown id %s with its family's stand-in", (apiModelId, handlerClass, standInId) => {
+	it("vertex sizes an unknown Gemini id with the Gemini stand-in", () => {
 		const entry = runtimeProviderRegistry.vertex
+		const apiModelId = "gemini-9-ultra"
 		const handler = entry.factory({ apiModelId })
-		const standIn = runtimeProviderRegistry.vertex.factory({ apiModelId: standInId }).getModel()
+		const standIn = entry.factory({ apiModelId: vertexUnknownGeminiModelStandInId }).getModel()
 
-		expect(handler.constructor.name).toBe(handlerClass)
+		expect(handler.constructor.name).toBe("VertexHandler")
 		expect(handler.getModel()).toEqual({ ...standIn, id: apiModelId })
 		expect(outcome(() => entry.resolveModel({ apiModelId }))).toEqual(outcome(() => handler.getModel()))
+	})
+
+	it("vertex sizes an unknown Claude id with the Claude stand-in", () => {
+		const entry = runtimeProviderRegistry.vertex
+		const settings = { ...constructorOptions, apiModelId: "claude-next-preview" }
+		const handler = entry.factory(settings)
+
+		expect(handler.constructor.name).toBe("AnthropicVertexHandler")
+		expect(handler.getModel()).toMatchObject({ id: settings.apiModelId, info: vertexUnknownClaudeModelInfo })
+		expect(outcome(() => entry.resolveModel(settings))).toEqual(outcome(() => handler.getModel()))
 	})
 
 	it("resolveProviderModel falls back like buildApiHandler", () => {

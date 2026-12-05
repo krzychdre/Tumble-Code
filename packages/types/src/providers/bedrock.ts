@@ -8,10 +8,10 @@ export type BedrockModelId = keyof typeof bedrockModels
 
 export const bedrockDefaultModelId: BedrockModelId = "anthropic.claude-opus-5-5"
 
-// Info stand-in for a model id or custom ARN that is not in the table, before the handler's guess from
-// the model family. It is a Claude model without effort levels that keeps temperature: the info of a
-// newer Claude would drop temperature and add effort support for models (Mistral, imported models) that
-// may not accept them.
+// Info stand-in for a model id or custom ARN that is not in the table; the handler replaces its limits,
+// images and caching with conservative values. It is a Claude model without effort levels that keeps
+// temperature: the info of a newer Claude would drop temperature and add effort support for models
+// (Mistral, imported models) that may not accept them.
 export const bedrockUnknownModelStandInId: BedrockModelId = "anthropic.claude-haiku-4-5-20251001-v1:0"
 
 // Priced stand-in for a prompt router until the router reports the model it invoked.
@@ -55,15 +55,6 @@ export const bedrockModels = {
 		cacheReadsPrice: 0.2,
 		...NOVA_CACHE_POINTS,
 	},
-	"amazon.nova-pro-latency-optimized-v1:0": {
-		maxTokens: 5000,
-		contextWindow: 300_000,
-		supportsImages: true,
-		supportsPromptCache: false,
-		inputPrice: 1.0,
-		outputPrice: 4.0,
-		description: "Amazon Nova Pro with latency optimized inference",
-	},
 	"amazon.nova-lite-v1:0": {
 		maxTokens: 10_000,
 		contextWindow: 300_000,
@@ -98,6 +89,21 @@ export const bedrockModels = {
 		cacheReadsPrice: 0.00875,
 		...NOVA_CACHE_POINTS,
 	},
+	"amazon.ergo-1.0": {
+		maxTokens: 131_072,
+		contextWindow: 1_000_000,
+		supportsImages: false,
+		supportsPromptCache: true,
+		// Global cross-Region rates (model card).
+		inputPrice: 1.0,
+		outputPrice: 3.0,
+		cacheWritesPrice: 1.25,
+		cacheReadsPrice: 0.03,
+		// Ergo takes cache points in the system prompt and the tools only, and the handler puts none in tools.
+		minTokensPerCachePoint: 1024,
+		maxCachePoints: 4,
+		cachableFields: ["system"],
+	},
 	"anthropic.claude-opus-4-6-v1": { ...claudeModels["opus-4-6"], ...claudeCachePoints(4096) },
 	"anthropic.claude-opus-4-7": { ...claudeModels["opus-4-7"], ...claudeCachePoints(4096) },
 	"anthropic.claude-opus-4-8": { ...claudeModels["opus-4-8"], ...claudeCachePoints(1024) },
@@ -118,7 +124,6 @@ export const bedrockModels = {
 		description: "Claude Opus 4.5. Legacy: EOL on 2027-05-23; use Claude Opus 5.5 instead.",
 		deprecated: true,
 	},
-	"anthropic.claude-opus-4-20250514-v1:0": { ...claudeModels["opus-4"], ...claudeCachePoints(1024) },
 	"anthropic.claude-haiku-5-5": { ...claudeModels["haiku-5-5"], ...claudeCachePoints(512) },
 	"anthropic.claude-haiku-4-5-20251001-v1:0": {
 		...withoutFields(claudeModels["haiku-4-5"], "description"),
@@ -254,15 +259,6 @@ export const bedrockModels = {
 		description: "Llama 3.1 Instruct (70B). Legacy: EOL on 2027-03-30.",
 		deprecated: true,
 	},
-	"meta.llama3-1-70b-instruct-latency-optimized-v1:0": {
-		maxTokens: 8192,
-		contextWindow: 128_000,
-		supportsImages: false,
-		supportsPromptCache: false,
-		inputPrice: 0.9,
-		outputPrice: 0.9,
-		description: "Llama 3.1 Instruct (70B) (w/ latency optimized inference)",
-	},
 	"meta.llama3-1-8b-instruct-v1:0": {
 		maxTokens: 4096,
 		contextWindow: 128_000,
@@ -292,24 +288,6 @@ export const bedrockModels = {
 		outputPrice: 0.6,
 		description: "Llama 3 Instruct (8B). Legacy: EOL on 2027-03-30.",
 		deprecated: true,
-	},
-	"amazon.titan-text-lite-v1:0": {
-		maxTokens: 4096,
-		contextWindow: 8_000,
-		supportsImages: false,
-		supportsPromptCache: false,
-		inputPrice: 0.15,
-		outputPrice: 0.2,
-		description: "Amazon Titan Text Lite",
-	},
-	"amazon.titan-text-express-v1:0": {
-		maxTokens: 8192,
-		contextWindow: 8_000,
-		supportsImages: false,
-		supportsPromptCache: false,
-		inputPrice: 0.2,
-		outputPrice: 0.6,
-		description: "Amazon Titan Text Express",
 	},
 	"moonshot.kimi-k2-thinking": {
 		maxTokens: 16_384,
@@ -343,6 +321,18 @@ export const bedrockModels = {
 		inputPrice: 0.3,
 		outputPrice: 1.2,
 		description: "MiniMax M2.5 - Agent-native model that reasons efficiently",
+	},
+	"zai.glm-5.4": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: false,
+		// Cache points through Converse are unverified for GLM; the cache prices bill the cache tokens the
+		// usage reports.
+		supportsPromptCache: false,
+		inputPrice: 1.4,
+		outputPrice: 4.4,
+		cacheWritesPrice: 1.75,
+		cacheReadsPrice: 0.26,
 	},
 	"qwen.qwen3-235b-a22b-2507-v1:0": {
 		maxTokens: 8192,
@@ -464,6 +454,8 @@ export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
 	"openai.gpt-6.2-sol",
 	"openai.gpt-6.2-astra",
 	"xai.grok-4.7",
+	"amazon.ergo-1.0",
+	"zai.glm-5.4",
 ] as const
 
 // Amazon Bedrock Service Tier types
@@ -486,6 +478,7 @@ export const BEDROCK_SERVICE_TIER_MODEL_IDS = [
 	"moonshot.kimi-k2-thinking",
 	"mistral.mistral-large-3-675b-instruct",
 	"nvidia.nemotron-super-3-120b",
+	"zai.glm-5.4",
 ] as const
 
 // Service tier pricing multipliers

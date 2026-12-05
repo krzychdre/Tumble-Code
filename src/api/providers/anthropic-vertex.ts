@@ -74,7 +74,8 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 
 		// https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/use-claude#regions
 		const projectId = this.options.vertexProjectId ?? "not-provided"
-		const region = this.options.vertexRegion ?? "us-east5"
+		// Without a region the SDK reads CLOUD_ML_REGION, else throws "No region was given".
+		const region = this.options.vertexRegion
 
 		const parsedVertexCredentials = parseVertexJsonCredentials(this.options.vertexJsonCredentials)
 

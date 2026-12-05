@@ -24,7 +24,7 @@ import {
 	resolvePortableProviderModel,
 	resolveProviderModelSelection,
 	vertexDefaultModelId,
-	vertexUnknownClaudeModelStandInId,
+	vertexUnknownClaudeModelInfo,
 	vertexUnknownGeminiModelStandInId,
 	vertexModels,
 	xaiDefaultModelId,
@@ -134,11 +134,11 @@ const cases: [string, ProviderSettings, { id: string; info: ModelInfo } | undefi
 		{ apiProvider: "vertex", apiModelId: "gemini-9-ultra" },
 		{ id: "gemini-9-ultra", info: models(vertexModels)[vertexUnknownGeminiModelStandInId]! },
 	],
-	// An unknown Claude id runs on the Anthropic Vertex handler with Claude Haiku 4.5 (not the Opus 5.5 default).
+	// An unknown Claude id runs on the Anthropic Vertex handler with the Claude stand-in (not the Opus 5.5 default).
 	[
 		"vertex unknown claude",
 		{ apiProvider: "vertex", apiModelId: "claude-next-preview" },
-		{ id: "claude-next-preview", info: models(vertexModels)[vertexUnknownClaudeModelStandInId]! },
+		{ id: "claude-next-preview", info: vertexUnknownClaudeModelInfo },
 	],
 	[
 		"vertex empty",

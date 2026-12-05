@@ -53,7 +53,7 @@ const normalizedHtml = (container: HTMLElement) =>
 const checkboxLabelled = (label: string) => screen.getByText(label).closest("label")!.querySelector("input")!
 
 const snapshotCases: [ProviderName, string, ProviderSettings][] = [
-	["mistral", "empty (default model is Codestral)", {}],
+	["mistral", "empty (default model is Mistral Small)", {}],
 	["mistral", "key set, codestral model", { mistralApiKey: "k", apiModelId: "codestral-latest" }],
 	["mistral", "codestral url stored", { apiModelId: "codestral-latest", mistralCodestralUrl: "https://c.example" }],
 	[
@@ -79,8 +79,8 @@ describe("Anthropic and Mistral forms (characterization)", () => {
 
 	describe("mistral codestral url", () => {
 		it.each([
-			["no model set (default codestral-latest)", {}, true],
-			["empty model id (default codestral-latest)", { apiModelId: "" }, true],
+			["no model set (default mistral-small-latest)", {}, false],
+			["empty model id (default mistral-small-latest)", { apiModelId: "" }, false],
 			["codestral-latest", { apiModelId: "codestral-latest" }, true],
 			["an unlisted codestral- id", { apiModelId: "codestral-2601" }, true],
 			["mistral-large-latest", { apiModelId: "mistral-large-latest" }, false],
@@ -91,7 +91,7 @@ describe("Anthropic and Mistral forms (characterization)", () => {
 		})
 
 		it("typing the url writes mistralCodestralUrl only", () => {
-			const { container, setApiConfigurationField } = renderForm("mistral")
+			const { container, setApiConfigurationField } = renderForm("mistral", { apiModelId: "codestral-latest" })
 			const url = container.querySelector('input[type="url"]')!
 			expect(url).toHaveAttribute("placeholder", "https://codestral.mistral.ai")
 

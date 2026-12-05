@@ -66,17 +66,7 @@ export const OPEN_ROUTER_PROMPT_CACHING_MODELS = new Set([
 	"~anthropic/claude-sonnet-latest",
 	"~anthropic/claude-fable-latest",
 	"~anthropic/claude-haiku-latest",
-	"google/gemini-2.5-flash",
 ])
-
-// When we first launched these models we didn't have support for
-// enabling/disabling the reasoning budget for hybrid models. Now that we
-// do support this we should give users the option to enable/disable it
-// whenever possible. However these particular model ids always require the
-// reasoning budget to be enabled, so for backwards compatibility we should
-// still require it.
-// We should *not* be adding new models to this set.
-export const OPEN_ROUTER_REQUIRED_REASONING_BUDGET_MODELS = new Set(["google/gemini-2.5-pro"])
 
 export const OPEN_ROUTER_REASONING_BUDGET_MODELS = new Set([
 	"anthropic/claude-opus-4.1",
@@ -99,6 +89,4 @@ export const OPEN_ROUTER_REASONING_BUDGET_MODELS = new Set([
 	"~anthropic/claude-fable-latest",
 	"~anthropic/claude-haiku-latest",
 	"google/gemini-2.5-pro-preview",
-	"google/gemini-2.5-pro",
-	"google/gemini-2.5-flash",
 ])

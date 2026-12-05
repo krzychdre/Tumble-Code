@@ -2,7 +2,7 @@
 
 exports[`MistralHandler against the real @mistralai/mistralai client (wire characterization) > sends the same streaming chat request 1`] = `
 {
-  "max_tokens": 25600,
+  "max_tokens": 51200,
   "messages": [
     {
       "content": "You are helpful.",
@@ -62,8 +62,9 @@ exports[`MistralHandler against the real @mistralai/mistralai client (wire chara
   "model": "magistral-medium-latest",
   "parallel_tool_calls": true,
   "prompt_cache_key": "task-1",
+  "reasoning_effort": "high",
   "stream": true,
-  "temperature": 1,
+  "temperature": 0.7,
   "tool_choice": "any",
   "tools": [
     {

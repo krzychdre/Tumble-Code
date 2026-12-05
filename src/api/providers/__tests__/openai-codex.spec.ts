@@ -11,34 +11,37 @@ vitest.mock("@tumble-code/telemetry", () => ({
 }))
 
 describe("OpenAiCodexHandler.getModel", () => {
-	// Windows from the Codex model catalog; the response reserve stays at 20% of the window
-	// (the Codex backend rejects max_output_tokens) so auto-condense doesn't fire early.
+	// Windows and default efforts from the Codex model catalog; the response reserve stays at 20%
+	// of the window (the Codex backend rejects max_output_tokens) so auto-condense doesn't fire early.
 	it.each([
-		["gpt-6.2-sol", 500_000, 100_000],
-		["gpt-6.1-sol", 500_000, 100_000],
-		["gpt-6.1-terra", 500_000, 100_000],
-		["gpt-6.2-astra", 272_000, 54_400],
-		["gpt-6-astra", 272_000, 54_400],
-		["gpt-6-sol", 272_000, 54_400],
-		["gpt-6-luna", 272_000, 54_400],
-		["gpt-5.6-sol", 272_000, 54_400],
-		["gpt-5.6-terra", 272_000, 54_400],
-		["gpt-5.6-luna", 272_000, 54_400],
-	])("runs %s on a %i subscription window with reasoning required", (apiModelId, contextWindow, maxTokens) => {
-		const handler = new OpenAiCodexHandler({ apiModelId })
-		const model = handler.getModel()
+		["gpt-6.2-sol", 500_000, 100_000, "low"],
+		["gpt-6.1-sol", 500_000, 100_000, "low"],
+		["gpt-6.1-terra", 500_000, 100_000, "low"],
+		["gpt-6.2-astra", 272_000, 54_400, "low"],
+		["gpt-6-astra", 272_000, 54_400, "low"],
+		["gpt-6-sol", 272_000, 54_400, "medium"],
+		["gpt-6-luna", 272_000, 54_400, "medium"],
+		["gpt-5.6-sol", 272_000, 54_400, "low"],
+		["gpt-5.6-terra", 272_000, 54_400, "medium"],
+		["gpt-5.6-luna", 272_000, 54_400, "medium"],
+	])(
+		"runs %s on a %i subscription window with reasoning required",
+		(apiModelId, contextWindow, maxTokens, reasoningEffort) => {
+			const handler = new OpenAiCodexHandler({ apiModelId })
+			const model = handler.getModel()
 
-		expect(model.id).toBe(apiModelId)
-		expect(model.info).toMatchObject({
-			contextWindow,
-			maxTokens,
-			supportsImages: true,
-			// Codex offers no `none` level.
-			supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-			requiredReasoningEffort: true,
-			reasoningEffort: "medium",
-		})
-	})
+			expect(model.id).toBe(apiModelId)
+			expect(model.info).toMatchObject({
+				contextWindow,
+				maxTokens,
+				supportsImages: true,
+				// Codex offers no `none` level.
+				supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
+				requiredReasoningEffort: true,
+				reasoningEffort,
+			})
+		},
+	)
 
 	it("should expose only the current ChatGPT subscription model catalog", () => {
 		expect(Object.keys(openAiCodexModels)).toEqual([

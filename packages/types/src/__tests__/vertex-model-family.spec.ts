@@ -10,7 +10,7 @@ import {
 	vertexDefaultModelId,
 	vertexModelFamily,
 	vertexModels,
-	vertexUnknownClaudeModelStandInId,
+	vertexUnknownClaudeModelInfo,
 	vertexUnknownGeminiModelStandInId,
 } from "../index.js"
 
@@ -66,19 +66,19 @@ describe("Gemini model tables", () => {
 })
 
 describe("Vertex unknown-id stand-ins", () => {
-	it("each stand-in is a listed model of its own family", () => {
-		expect(Object.hasOwn(table, vertexUnknownClaudeModelStandInId)).toBe(true)
-		expect(vertexModelFamily({ apiModelId: vertexUnknownClaudeModelStandInId })).toBe("claude")
+	it("the Gemini stand-in is a listed model of its family", () => {
 		expect(Object.hasOwn(table, vertexUnknownGeminiModelStandInId)).toBe(true)
 		expect(vertexModelFamily({ apiModelId: vertexUnknownGeminiModelStandInId })).toBe("gemini")
 	})
 
-	// A newer Claude we know nothing about must get no effort level.
-	it("the Claude stand-in lists no effort levels", () => {
-		const info = table[vertexUnknownClaudeModelStandInId]!
+	// A newer Claude we know nothing about must get no effort level and no thinking setting.
+	it("the Claude stand-in lists no effort levels and no thinking", () => {
+		const info = vertexUnknownClaudeModelInfo
 
 		expect(info.supportsReasoningEffort).toBeUndefined()
 		expect(info.reasoningEffort).toBeUndefined()
+		expect(info.supportsReasoningBinary).toBeUndefined()
+		expect(info.thinkingOff).toBeUndefined()
 	})
 
 	// Vertex serves only Gemini 3 and later, so an unknown Gemini id is a newer one: it gets no thinking budget
@@ -96,13 +96,13 @@ describe("Vertex unknown-id stand-ins", () => {
 
 	// Regression (defect 2): one Claude record used to stand in for unknown Gemini ids too.
 	it.each([
-		["Gemini", "gemini-9-ultra", vertexUnknownGeminiModelStandInId],
-		["open model", "llama-9-maas", vertexUnknownGeminiModelStandInId],
-		["Claude", "claude-next-preview", vertexUnknownClaudeModelStandInId],
-	])("an unknown %s id keeps its id and gets its family's stand-in", (_, apiModelId, standInId) => {
+		["Gemini", "gemini-9-ultra", table[vertexUnknownGeminiModelStandInId]],
+		["open model", "llama-9-maas", table[vertexUnknownGeminiModelStandInId]],
+		["Claude", "claude-next-preview", vertexUnknownClaudeModelInfo],
+	])("an unknown %s id keeps its id and gets its family's stand-in", (_, apiModelId, standIn) => {
 		expect(resolveProviderModelSelection({ apiProvider: "vertex", apiModelId })).toEqual({
 			id: apiModelId,
-			info: table[standInId],
+			info: standIn,
 			known: false,
 		})
 	})
@@ -110,7 +110,7 @@ describe("Vertex unknown-id stand-ins", () => {
 	it("the handlers' own selections use the same stand-ins", () => {
 		expect(selectVertexModel({ apiModelId: "gemini-9-ultra" }).info).toBe(table[vertexUnknownGeminiModelStandInId])
 		expect(selectAnthropicVertexModel({ apiModelId: "claude-next-preview" }).info).toBe(
-			table[vertexUnknownClaudeModelStandInId],
+			vertexUnknownClaudeModelInfo,
 		)
 	})
 })

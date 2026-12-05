@@ -825,9 +825,9 @@
 	"serviceTier": {
 		"standard": "Tiêu chuẩn",
 		"flex": "Linh hoạt",
-		"priority": "Ưu tiên",
+		"priority": "Nhanh",
 		"label": "Cấp dịch vụ",
-		"tooltip": "Để xử lý yêu cầu API nhanh hơn, hãy thử cấp dịch vụ xử lý ưu tiên. Để có giá thấp hơn với độ trễ cao hơn, hãy thử cấp xử lý linh hoạt.",
+		"tooltip": "Để xử lý yêu cầu API nhanh hơn với giá cao hơn, hãy thử cấp Nhanh. Để có giá thấp hơn với độ trễ cao hơn, hãy thử cấp Linh hoạt.",
 		"pricingTableTitle": "Giá theo cấp độ dịch vụ (giá mỗi 1 triệu token)",
 		"columns": {
 			"tier": "Cấp độ",

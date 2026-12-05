@@ -27,6 +27,7 @@ export type QwenCodeModelId =
 	| "deepseek-v4-pro"
 	| "deepseek-v4-pro-0813"
 	| "deepseek-v4-flash-0731"
+	| "glm-5.4"
 	| "glm-5.3"
 	| "glm-5.2"
 	| "glm-5.1"
@@ -104,8 +105,9 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 65_536,
 		supportsImages: true,
-		supportsReasoningBinary: true,
-		description: "Qwen3.6 Flash, hybrid thinking, image input",
+		supportsReasoningEffort: ["disable", "low", "medium", "xhigh"],
+		reasoningEffort: "xhigh",
+		description: "Qwen3.6 Flash, image input",
 	},
 	"deepseek-v4.1-flash": {
 		...millionContext,
@@ -145,6 +147,16 @@ export const qwenCodeModels = {
 		supportsReasoningEffort: ["disable", "low", "high", "max"],
 		reasoningEffort: "high",
 		description: "DeepSeek V4 Flash 0731",
+	},
+	// Not in Alibaba's thinking docs yet; thinking as for glm-5.3.
+	"glm-5.4": {
+		...tokenPlanModelInfo,
+		maxTokens: 131_072,
+		contextWindow: 1_048_576,
+		supportsImages: true,
+		supportsReasoningEffort: ["low", "high", "max"],
+		reasoningEffort: "max",
+		description: "GLM-5.4, always thinks, image input",
 	},
 	// Always thinks: enable_thinking false fails the request.
 	"glm-5.3": {

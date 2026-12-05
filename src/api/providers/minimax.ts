@@ -145,7 +145,7 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 	/** The model, output limit, thinking and effort from the profile, the same for both request paths. */
 	private modelParams({ id, info, maxTokens }: ReturnType<MiniMaxHandler["getModel"]>) {
 		// M3 thinks only with `thinking: { type: "adaptive" }` (no `display`, which MiniMax does not document);
-		// M3.1-Flash always thinks and takes the depth from `output_config.effort`.
+		// M4 and M3.1-Flash always think and take the depth from `output_config.effort`.
 		const thinking: Anthropic.Messages.ThinkingConfigParam | undefined =
 			info.supportsReasoningBinary && this.options.enableReasoningEffort ? { type: "adaptive" } : undefined
 		const effort = getAnthropicEffort({ model: info, settings: this.options })

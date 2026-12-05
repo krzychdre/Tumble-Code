@@ -3,12 +3,31 @@ import type { ModelInfo } from "../model.js"
 // Minimax
 // https://platform.minimax.io/docs/guides/models-intro
 // https://platform.minimax.io/docs/guides/pricing-paygo
-// https://platform.minimax.io/docs/guides/pricing-tokenplan
+// https://platform.minimax.io/docs/m-plan/intro
 // https://platform.minimax.io/docs/api-reference/text-anthropic-api
 export type MinimaxModelId = keyof typeof minimaxModels
-export const minimaxDefaultModelId: MinimaxModelId = "MiniMax-M3"
+export const minimaxDefaultModelId: MinimaxModelId = "MiniMax-M4"
 
 export const minimaxModels = {
+	"MiniMax-M4": {
+		maxTokens: 131_072,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		includedTools: ["search_and_replace"],
+		excludedTools: ["apply_diff"],
+		supportsTemperature: false,
+		preserveReasoning: true,
+		inputPrice: 0.8,
+		outputPrice: 3.1,
+		cacheWritesPrice: 0.8,
+		cacheReadsPrice: 0.05,
+		// Always thinks like M3.1-Flash; the API runs "max" when `output_config.effort` is omitted.
+		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
+		reasoningEffort: "max",
+		description:
+			"MiniMax M4, MiniMax's natively multimodal flagship with a 1M context window, built for long-horizon coding. See pricing at https://platform.minimax.io/docs/pricing/overview.",
+	},
 	"MiniMax-M3": {
 		// MiniMax's recommended max_tokens (the maximum is 524,288); thinking tokens count toward it.
 		maxTokens: 131_072,

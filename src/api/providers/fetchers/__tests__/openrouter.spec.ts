@@ -32,8 +32,24 @@ describe("OpenRouter API", () => {
 			})
 
 			expect(models["google/gemini-2.5-flash-preview-05-20"].maxTokens).toEqual(65535)
+			// Served only on /api/v1/batches, which the handler does not call.
+			expect(models).not.toHaveProperty(["anthropic/claude-sonnet-4:batch"])
 
 			nockDone()
+		})
+
+		it("lists models from a gateway that omits the endpoints field", async () => {
+			nockBack.setMode("wild")
+			nock("https://gateway.example")
+				.get("/v1/models")
+				.reply(200, {
+					data: [{ id: "acme/coder", name: "Coder", context_length: 128000 }],
+				})
+
+			const models = await getOpenRouterModels({ openRouterBaseUrl: "https://gateway.example/v1" })
+
+			expect(Object.keys(models)).toEqual(["acme/coder"])
+			nockBack.setMode("lockdown")
 		})
 	})
 
@@ -225,30 +241,6 @@ describe("OpenRouter API", () => {
 	})
 
 	describe("parseOpenRouterModel", () => {
-		it("sets claude-sonnet-4.6 model to Anthropic max tokens", () => {
-			const mockModel = {
-				name: "Claude Sonnet 4.6",
-				description: "Test model",
-				context_length: 200000,
-				max_completion_tokens: 8192,
-				pricing: {
-					prompt: "0.000003",
-					completion: "0.000015",
-				},
-			}
-
-			const result = parseOpenRouterModel({
-				id: "anthropic/claude-sonnet-4.6",
-				model: mockModel,
-				inputModality: ["text"],
-				outputModality: ["text"],
-				maxTokens: 8192,
-			})
-
-			expect(result.maxTokens).toBe(128000)
-			expect(result.contextWindow).toBe(200000)
-		})
-
 		it("sets claude-fable-5 model to Anthropic max tokens and omits temperature", () => {
 			const mockModel = {
 				name: "Claude Fable 5",

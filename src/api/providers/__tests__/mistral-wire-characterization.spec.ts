@@ -253,7 +253,7 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 		expect(request.body).toMatchSnapshot()
 	})
 
-	// The snapshot above covers a model id outside the catalog (codestral's info, no effort levels).
+	// The snapshot above covers a model id outside the catalog (the default model's info, Small 4).
 	// max_tokens is the model's output limit clamped to 20% of its context window.
 	it.each([
 		["Large 4 with its defaults", { apiModelId: "mistral-large-latest" }, [200_000, 1, "high"]],
