@@ -120,11 +120,9 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 			"a reasoning model with its default effort and a summary",
 			{ apiModelId: "gpt-5.1" },
 			{
-				include: ["reasoning.encrypted_content"],
 				reasoning: { effort: "medium", summary: "auto" },
 				text: { verbosity: "medium" },
 				max_output_tokens: expect.any(Number),
-				prompt_cache_retention: "24h",
 			},
 		],
 		[
@@ -136,11 +134,9 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 				enableResponsesReasoningSummary: false,
 			},
 			{
-				include: ["reasoning.encrypted_content"],
 				reasoning: { effort: "minimal" },
 				text: { verbosity: "high" },
 				max_output_tokens: expect.any(Number),
-				prompt_cache_retention: "24h",
 			},
 		],
 		[
@@ -150,14 +146,12 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 				text: { verbosity: "medium" },
 				max_output_tokens: expect.any(Number),
 				service_tier: "flex",
-				prompt_cache_retention: "24h",
 			},
 		],
 		[
-			"a GPT-6 model with verbosity and no older-model cache retention",
+			"a GPT-6 model with verbosity",
 			{ apiModelId: "gpt-6.2-sol", verbosity: "low" },
 			{
-				include: ["reasoning.encrypted_content"],
 				reasoning: { effort: "medium", summary: "auto" },
 				text: { verbosity: "low" },
 				max_output_tokens: expect.any(Number),
@@ -166,7 +160,7 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 		[
 			"a chat model with the default temperature and no reasoning",
 			{ apiModelId: "gpt-4.1" },
-			{ temperature: 0, max_output_tokens: expect.any(Number), prompt_cache_retention: "24h" },
+			{ temperature: 0, max_output_tokens: expect.any(Number) },
 		],
 		[
 			"a chat model with the user's temperature and the always allowed default tier",
@@ -175,7 +169,6 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 				temperature: 0.7,
 				max_output_tokens: expect.any(Number),
 				service_tier: "default",
-				prompt_cache_retention: "24h",
 			},
 		],
 		[

@@ -584,13 +584,6 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                 "preserveReasoning": {
                   "type": "boolean",
                 },
-                "promptCacheRetention": {
-                  "enum": [
-                    "in_memory",
-                    "24h",
-                  ],
-                  "type": "string",
-                },
                 "reasoningEffort": {
                   "enum": [
                     "none",
@@ -2670,13 +2663,6 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
             "preserveReasoning": {
               "type": "boolean",
             },
-            "promptCacheRetention": {
-              "enum": [
-                "in_memory",
-                "24h",
-              ],
-              "type": "string",
-            },
             "reasoningEffort": {
               "enum": [
                 "none",
@@ -3455,13 +3441,6 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                     },
                     "preserveReasoning": {
                       "type": "boolean",
-                    },
-                    "promptCacheRetention": {
-                      "enum": [
-                        "in_memory",
-                        "24h",
-                      ],
-                      "type": "string",
                     },
                     "reasoningEffort": {
                       "enum": [

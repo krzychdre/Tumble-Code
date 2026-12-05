@@ -26,7 +26,6 @@ import { handleProviderError } from "./utils/error-handler"
 import { ResponsesApiCore, type ResponsesApiErrorTexts } from "./responses-api/core"
 import {
 	buildResponsesApiRequestBody,
-	responsesApiPromptCache,
 	responsesApiReasoning,
 	responsesApiUserAgent,
 	responsesApiVerbosity,
@@ -176,6 +175,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 			systemPrompt,
 			reasoningEffort,
 			reasoningSummary: !!this.options.enableResponsesReasoningSummary,
+			includeEncryptedReasoning: false,
 			settings: {
 				// Only include temperature if the model supports it
 				...(model.info.supportsTemperature !== false && {
@@ -188,7 +188,6 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 					(requestedTier === "default" || allowedTierNames.has(requestedTier)) && {
 						service_tier: requestedTier,
 					}),
-				...responsesApiPromptCache(model.info),
 			},
 			metadata,
 			profile: this.options,
@@ -307,11 +306,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 				requestBody.max_output_tokens = model.maxTokens
 			}
 
-			Object.assign(
-				requestBody,
-				responsesApiVerbosity(model.info, verbosity),
-				responsesApiPromptCache(model.info),
-			)
+			Object.assign(requestBody, responsesApiVerbosity(model.info, verbosity))
 
 			// Make the non-streaming request. Untyped on purpose: the body is a plain
 			// record and the response is read defensively below.

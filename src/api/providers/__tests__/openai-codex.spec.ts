@@ -182,9 +182,11 @@ describe("OpenAiCodexHandler.completePrompt", () => {
 		await expect(handler.completePrompt("Hello")).resolves.toBe("feat: add commit messages")
 		// No system prompt: neither a developer message nor `instructions`.
 		const body = create.mock.calls[0][0]
+		// Like the Codex CLI, the request asks for the encrypted reasoning.
 		expect(body).toMatchObject({
 			stream: true,
 			input: [{ role: "user", content: [{ type: "input_text", text: "Hello" }] }],
+			include: ["reasoning.encrypted_content"],
 		})
 		expect(body).not.toHaveProperty("instructions")
 	})

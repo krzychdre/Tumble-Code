@@ -152,7 +152,12 @@ export interface ResponsesApiRequestBodyParams {
 	/** Ask for a reasoning summary (only sent together with an effort). */
 	reasoningSummary: boolean
 	/**
-	 * Handler-specific fields (sampling, limits, tiers, cache retention). They are placed
+	 * Ask for `reasoning.encrypted_content` in `include` (only together with an effort). The Codex
+	 * backend needs it; OpenAI returns encrypted reasoning for a `store: false` request by default.
+	 */
+	includeEncryptedReasoning: boolean
+	/**
+	 * Handler-specific fields (sampling, limits, tiers). They are placed
 	 * between the reasoning block and the tools, so the key order of the body stays the
 	 * one each handler sent before the shared builder existed.
 	 */
@@ -163,10 +168,8 @@ export interface ResponsesApiRequestBodyParams {
 }
 
 /**
- * The reasoning fields of a Responses API request: `include` asks for the encrypted
- * reasoning of the answer, `reasoning` sets the effort, and a summary is only sent
- * together with an effort. Without an effort the object is empty, so spreading it
- * changes nothing.
+ * The `reasoning` field of a Responses API request: the effort, and a summary only together
+ * with an effort. Without an effort the object is empty, so spreading it changes nothing.
  */
 export function responsesApiReasoning(
 	reasoningEffort: ReasoningEffortExtended | undefined,
@@ -177,7 +180,6 @@ export function responsesApiReasoning(
 	}
 
 	return {
-		include: ["reasoning.encrypted_content"],
 		reasoning: {
 			effort: reasoningEffort,
 			...(reasoningSummary ? { summary: "auto" as const } : {}),
@@ -191,11 +193,6 @@ export function responsesApiVerbosity(
 	verbosity: VerbosityLevel | undefined,
 ): { text?: { verbosity: VerbosityLevel } } {
 	return info.supportsVerbosity === true ? { text: { verbosity: effectiveVerbosity(info, verbosity) } } : {}
-}
-
-/** `prompt_cache_retention` for a model the catalog gives extended retention; empty otherwise. */
-export function responsesApiPromptCache(info: ModelInfo): { prompt_cache_retention?: "24h" } {
-	return info.promptCacheRetention === "24h" ? { prompt_cache_retention: "24h" } : {}
 }
 
 /**
@@ -220,6 +217,9 @@ export function buildResponsesApiRequestBody(params: ResponsesApiRequestBodyPara
 		stream: true,
 		store: false,
 		...(asDeveloperMessage ? {} : { instructions: params.systemPrompt }),
+		...(params.includeEncryptedReasoning && params.reasoningEffort
+			? { include: ["reasoning.encrypted_content"] }
+			: {}),
 		...responsesApiReasoning(params.reasoningEffort, params.reasoningSummary),
 		...params.settings,
 		tools: toResponsesApiTools(params.metadata?.tools, params.profile),

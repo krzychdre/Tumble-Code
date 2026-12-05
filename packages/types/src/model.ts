@@ -80,10 +80,6 @@ export const modelInfoSchema = z.object({
 	contextWindow: z.number(),
 	supportsImages: z.boolean().optional(),
 	supportsPromptCache: z.boolean(),
-	// Optional default prompt cache retention policy for providers that support it.
-	// When set to "24h", extended prompt caching will be requested; when omitted
-	// or set to "in_memory", the default in‑memory cache is used.
-	promptCacheRetention: z.enum(["in_memory", "24h"]).optional(),
 	// A Responses API request sends the system prompt as the first `developer` message of `input`
 	// instead of top-level `instructions`, which OpenAI's GPT-6.2 and later bill uncached.
 	systemPromptAsDeveloperMessage: z.boolean().optional(),
