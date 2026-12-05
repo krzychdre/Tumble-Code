@@ -680,6 +680,7 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                   "enum": [
                     "signed",
                     "preserved",
+                    "reasoningItems",
                   ],
                   "type": "string",
                 },
@@ -2811,6 +2812,7 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
               "enum": [
                 "signed",
                 "preserved",
+                "reasoningItems",
               ],
               "type": "string",
             },
@@ -3597,6 +3599,7 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                       "enum": [
                         "signed",
                         "preserved",
+                        "reasoningItems",
                       ],
                       "type": "string",
                     },

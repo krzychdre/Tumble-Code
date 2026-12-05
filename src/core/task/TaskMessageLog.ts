@@ -194,8 +194,9 @@ export class TaskMessageLog {
 			messageWithTs.reasoning_details = reasoningDetails
 		}
 
-		// Store reasoning: Claude's signed thinking blocks (when the model's are kept, see
-		// thinkingHistory.ts), plain text (most providers), or encrypted (OpenAI Native).
+		// Store reasoning: Claude's signed thinking blocks or xAI's reasoning items (when the
+		// model's are kept, see thinkingHistory.ts), plain text (most providers), or encrypted
+		// (OpenAI Native).
 		// Skip if reasoning_details already contains the reasoning (to avoid duplication).
 		let content: MessageContent = messageWithTs.content
 

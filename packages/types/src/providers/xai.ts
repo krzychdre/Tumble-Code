@@ -23,6 +23,10 @@ export const xaiDefaultModelId: XAIModelId = "grok-4.7"
 //
 // Reasoning effort levels and defaults per model:
 // https://docs.x.ai/developers/model-capabilities/text/reasoning
+//
+// `thinkingBlocks: "reasoningItems"` marks the ids that return reasoning items: the task sends
+// them back unchanged (docs.grok.com/developers/advanced-api-usage/troubleshooting-reasoning).
+// The non-reasoning ids, and the retired ones served with reasoning effort none, have none.
 const grok43Info: ModelInfo = {
 	maxTokens: 65_536,
 	contextWindow: 1_000_000,
@@ -57,6 +61,7 @@ export const xaiModels = {
 			"xAI's flagship Grok 4.7 model with a 500K context window and configurable reasoning effort, with encrypted reasoning on the Responses API.",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh"],
 		reasoningEffort: "high",
+		thinkingBlocks: "reasoningItems",
 		includedTools: ["search_replace"],
 		excludedTools: ["apply_diff"],
 		longContextPricing: {
@@ -79,6 +84,7 @@ export const xaiModels = {
 		description: "xAI's Grok 4.6 model with a 500K context window and configurable reasoning effort.",
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh"],
 		reasoningEffort: "high",
+		thinkingBlocks: "reasoningItems",
 		includedTools: ["search_replace"],
 		excludedTools: ["apply_diff"],
 		longContextPricing: {
@@ -101,6 +107,7 @@ export const xaiModels = {
 		description: "xAI's Grok 4.5 model with a 500K context window and configurable reasoning effort.",
 		supportsReasoningEffort: ["low", "medium", "high"],
 		reasoningEffort: "high",
+		thinkingBlocks: "reasoningItems",
 		includedTools: ["search_replace"],
 		excludedTools: ["apply_diff"],
 		longContextPricing: {
@@ -116,6 +123,7 @@ export const xaiModels = {
 		description: "xAI's Grok 4.3 model with a 1M context window and configurable reasoning effort, including none.",
 		supportsReasoningEffort: ["none", "low", "medium", "high"],
 		reasoningEffort: "low",
+		thinkingBlocks: "reasoningItems",
 	},
 	// The vendor no longer serves the undated `grok-4.20`; only the dated
 	// 0309 snapshot ids remain.
@@ -129,6 +137,7 @@ export const xaiModels = {
 		cacheWritesPrice: 0.2,
 		cacheReadsPrice: 0.2,
 		description: "xAI's Grok 4.20 model (0309 snapshot) with 1M context and reasoning support via Responses API.",
+		thinkingBlocks: "reasoningItems",
 		includedTools: ["search_replace"],
 		excludedTools: ["apply_diff"],
 		longContextPricing: {
@@ -170,6 +179,7 @@ export const xaiModels = {
 		cacheReadsPrice: 0.2,
 		description:
 			"xAI's Grok 4.20 multi-agent model (0309 snapshot) with 1M context, for multi-agent orchestration.",
+		thinkingBlocks: "reasoningItems",
 		includedTools: ["search_replace"],
 		excludedTools: ["apply_diff"],
 		longContextPricing: {
@@ -185,6 +195,7 @@ export const xaiModels = {
 		deprecated: true,
 		description:
 			"Retired on 2026-05-15; requests are served by Grok 4.3 at low reasoning effort. Select grok-4.3 instead.",
+		thinkingBlocks: "reasoningItems",
 	},
 	"grok-4-1-fast-non-reasoning": {
 		...grok43Info,
@@ -197,6 +208,7 @@ export const xaiModels = {
 		deprecated: true,
 		description:
 			"Retired on 2026-05-15; requests are served by Grok 4.3 at low reasoning effort. Select grok-4.3 instead.",
+		thinkingBlocks: "reasoningItems",
 	},
 	"grok-4-fast-non-reasoning": {
 		...grok43Info,
@@ -209,6 +221,7 @@ export const xaiModels = {
 		deprecated: true,
 		description:
 			"Retired on 2026-05-15; requests are served by Grok 4.3 at low reasoning effort. Select grok-4.3 instead.",
+		thinkingBlocks: "reasoningItems",
 	},
 	"grok-3-mini": {
 		maxTokens: 8192,
@@ -223,6 +236,7 @@ export const xaiModels = {
 		description: "xAI no longer lists Grok 3 Mini in its model catalog or price list. Select grok-4.3 instead.",
 		supportsReasoningEffort: ["low", "high"],
 		reasoningEffort: "low",
+		thinkingBlocks: "reasoningItems",
 		includedTools: ["search_replace"],
 		excludedTools: ["apply_diff"],
 	},

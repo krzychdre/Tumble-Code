@@ -361,8 +361,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	abort: boolean = false
 	currentRequestAbortController?: AbortController
 	/**
-	 * The fingerprint the current request's Claude thinking blocks are stored with, set by the
-	 * API loop per request; undefined when the model's blocks are not kept (thinkingHistory.ts).
+	 * What the current request's thinking blocks are stored bound to (Claude: a prefix fingerprint,
+	 * xAI: the model id), set by the API loop per request; undefined when the model's blocks are
+	 * not kept (thinkingHistory.ts).
 	 */
 	requestThinkingPrefix?: string
 	skipPrevResponseIdOnce: boolean = false

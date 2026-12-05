@@ -25,6 +25,7 @@ vitest.mock("openai", () => {
 	}
 })
 
+import type { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 
 import { xaiDefaultModelId, xaiModels } from "@tumble-code/types"
@@ -200,6 +201,82 @@ describe("XAIHandler", () => {
 			name: "test_tool",
 			arguments: '{"arg1":"value"}',
 		})
+	})
+
+	it("yields each reasoning item of the final response with the function call that follows it", async () => {
+		const item = (id: string) => ({ type: "reasoning", id, summary: [], encrypted_content: `enc-${id}` })
+		const call = (id: string) => ({ type: "function_call", call_id: id, name: "read_file", arguments: "{}" })
+		const message = { type: "message", role: "assistant", content: [{ type: "output_text", text: "Done." }] }
+		mockResponsesCreate.mockResolvedValueOnce(
+			mockStream([
+				{
+					type: "response.completed",
+					response: {
+						output: [
+							item("rs_1"),
+							message,
+							item("rs_2"),
+							item("rs_3"),
+							call("c1"),
+							call("c2"),
+							item("rs_4"),
+						],
+					},
+				},
+			]),
+		)
+
+		const chunks = []
+		for await (const chunk of handler.createMessage("system prompt", [])) {
+			chunks.push(chunk)
+		}
+
+		expect(chunks.filter((chunk) => chunk.type === "thinking_block")).toEqual([
+			{
+				type: "thinking_block",
+				block: { type: "reasoning_item", item: item("rs_1") },
+				beforeToolUseId: undefined,
+			},
+			{ type: "thinking_block", block: { type: "reasoning_item", item: item("rs_2") }, beforeToolUseId: "c1" },
+			{ type: "thinking_block", block: { type: "reasoning_item", item: item("rs_3") }, beforeToolUseId: "c1" },
+			{
+				type: "thinking_block",
+				block: { type: "reasoning_item", item: item("rs_4") },
+				beforeToolUseId: undefined,
+			},
+		])
+	})
+
+	it("sends stored reasoning items back unchanged in their place, with the task id as prompt_cache_key", async () => {
+		const reasoning = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "enc", status: "completed" }
+		mockResponsesCreate.mockResolvedValueOnce(mockStream([]))
+
+		const messages = [
+			{ role: "user", content: "Read a.ts" },
+			{
+				role: "assistant",
+				content: [
+					{ type: "text", text: "Reading it." },
+					{ type: "reasoning_item", item: reasoning },
+					{ type: "tool_use", id: "c1", name: "read_file", input: { path: "a.ts" } },
+				],
+			},
+			{ role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "x" }] },
+		] as Anthropic.Messages.MessageParam[]
+		await handler.createMessage("system prompt", messages, { taskId: "task-1" }).next()
+
+		expect(mockResponsesCreate.mock.calls[0][0]).toEqual(
+			expect.objectContaining({
+				prompt_cache_key: "task-1",
+				input: [
+					{ role: "user", content: [{ type: "input_text", text: "Read a.ts" }] },
+					{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Reading it." }] },
+					reasoning,
+					{ type: "function_call", call_id: "c1", name: "read_file", arguments: '{"path":"a.ts"}' },
+					{ type: "function_call_output", call_id: "c1", output: "x" },
+				],
+			}),
+		)
 	})
 
 	const optionalArgTool = {

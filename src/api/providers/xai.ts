@@ -6,7 +6,7 @@ import { TelemetryService } from "@tumble-code/telemetry"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
-import { ApiStream } from "../transform/stream"
+import type { ApiStream, ApiStreamThinkingBlockChunk } from "../transform/stream"
 import { convertToResponsesApiInput } from "../transform/responses-api-input"
 import { getModelParams } from "../transform/model-params"
 
@@ -33,6 +33,27 @@ const XAI_ERROR_TEXTS: ResponsesApiErrorTexts = {
 	responseFailed: (message) => `Response failed: ${message}`,
 	streamProcessingError: (message) => `Error processing response stream: ${message}`,
 	unexpectedStreamError: "Unexpected error processing response stream",
+}
+
+/**
+ * The response's reasoning items, each with the function call that follows it in the output
+ * (none: a message or nothing follows, so the item goes before the text). xAI wants every item
+ * back unchanged and in its place, taken from the final event (troubleshooting-reasoning).
+ */
+function reasoningItemChunks(output: any[]): ApiStreamThinkingBlockChunk[] {
+	return output.flatMap((item, index) => {
+		if (item.type !== "reasoning") {
+			return []
+		}
+		const next = output.slice(index + 1).find((later) => later.type !== "reasoning")
+		return [
+			{
+				type: "thinking_block",
+				block: { type: "reasoning_item", item },
+				beforeToolUseId: next?.type === "function_call" ? next.call_id : undefined,
+			},
+		]
+	})
 }
 
 export class XAIHandler extends BaseProvider implements SingleCompletionHandler {
@@ -131,6 +152,8 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			stream: true,
 			store: false, // Don't store responses server-side for privacy
 			include: ["reasoning.encrypted_content"],
+			// Routes the task's requests to one server, where its prefix is cached.
+			prompt_cache_key: metadata?.taskId,
 			...this.reasoningField(model),
 		}
 
@@ -169,6 +192,7 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 		for await (const event of stream) {
 			yield* this.core.processEvent(event, model.info)
 		}
+		yield* reasoningItemChunks(this.core.getResponseOutput())
 	}
 
 	async completePrompt(prompt: string): Promise<string> {

@@ -33,13 +33,25 @@ export interface ApiStreamReasoningChunk {
 }
 
 /**
- * One complete Claude thinking or redacted_thinking block, sent when the block ends, in
- * response order between the text and tool call chunks. A tool-use turn has to pass these
- * back unchanged (signature included), so the task can keep them in the assistant message.
+ * A Responses API reasoning item (xAI) as an assistant message stores it: the item exactly as
+ * the response returned it, encrypted_content included.
+ */
+export interface ReasoningItemBlock {
+	type: "reasoning_item"
+	item: Record<string, unknown>
+}
+
+/**
+ * One complete reasoning block the model wants back unchanged, so the task can keep it in the
+ * assistant message: a Claude thinking or redacted_thinking block (signature included), sent
+ * when the block ends, in response order between the text and tool call chunks; or an xAI
+ * reasoning item, sent after the stream with the call it came before (`beforeToolUseId`;
+ * none: before the text).
  */
 export interface ApiStreamThinkingBlockChunk {
 	type: "thinking_block"
-	block: Anthropic.Messages.ThinkingBlockParam | Anthropic.Messages.RedactedThinkingBlockParam
+	block: Anthropic.Messages.ThinkingBlockParam | Anthropic.Messages.RedactedThinkingBlockParam | ReasoningItemBlock
+	beforeToolUseId?: string
 }
 
 export interface ApiStreamUsageChunk {

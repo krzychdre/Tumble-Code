@@ -474,6 +474,7 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
               "enum": [
                 "signed",
                 "preserved",
+                "reasoningItems",
               ],
               "type": "string",
             },
