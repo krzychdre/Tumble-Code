@@ -390,13 +390,6 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
             "preserveReasoning": {
               "type": "boolean",
             },
-            "promptCacheRetention": {
-              "enum": [
-                "in_memory",
-                "24h",
-              ],
-              "type": "string",
-            },
             "reasoningEffort": {
               "enum": [
                 "none",

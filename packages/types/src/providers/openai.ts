@@ -9,10 +9,8 @@ export const openAiNativeModels = {
 	// GPT-6 prices: https://developers.openai.com/api/docs/pricing (checked 2026-12-05).
 	// Above 272K input tokens the whole request bills at 2x input/cache and 1.5x output, in each
 	// tier `appliesToServiceTiers` lists. OpenAI's Fast mode is the `priority` service tier.
-	// `promptCacheRetention: "24h"` only on the models the prompt caching guide lists for extended
-	// retention (developers.openai.com/api/docs/guides/prompt-caching, checked 2026-11-29); it adds
-	// no write charge there. GPT-5.6 and later take `prompt_cache_options.ttl` instead.
-	// `systemPromptAsDeveloperMessage` on the models the same guide names: "models starting with
+	// `systemPromptAsDeveloperMessage` on the models the prompt caching guide
+	// (developers.openai.com/api/docs/guides/prompt-caching) names: "models starting with
 	// GPT-6.2 append top-level `instructions` after `input` and bill those tokens at the uncached
 	// input rate, even on a cache hit".
 	"gpt-6.2-astra": {
@@ -444,7 +442,6 @@ export const openAiNativeModels = {
 		contextWindow: 1_050_000,
 		supportsImages: true,
 		supportsPromptCache: false,
-		promptCacheRetention: "24h",
 		supportsReasoningEffort: ["medium", "high", "xhigh"],
 		reasoningEffort: "high",
 		inputPrice: 30,
@@ -502,7 +499,6 @@ export const openAiNativeModels = {
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: true,
-		promptCacheRetention: "24h",
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "medium",
 		inputPrice: 5.0,
@@ -530,7 +526,6 @@ export const openAiNativeModels = {
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: true,
-		promptCacheRetention: "24h",
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "none",
 		inputPrice: 2.5,
@@ -598,7 +593,6 @@ export const openAiNativeModels = {
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: true,
-		promptCacheRetention: "24h",
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "medium",
 		inputPrice: 1.75,
@@ -638,7 +632,6 @@ export const openAiNativeModels = {
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: true,
-		promptCacheRetention: "24h",
 		supportsReasoningEffort: ["none", "low", "medium", "high"],
 		reasoningEffort: "medium",
 		inputPrice: 1.25,
@@ -662,7 +655,6 @@ export const openAiNativeModels = {
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: true,
-		promptCacheRetention: "24h",
 		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 		reasoningEffort: "medium",
 		inputPrice: 1.25,
@@ -729,7 +721,6 @@ export const openAiNativeModels = {
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: true,
-		promptCacheRetention: "24h",
 		inputPrice: 2,
 		outputPrice: 8,
 		cacheReadsPrice: 0.5,

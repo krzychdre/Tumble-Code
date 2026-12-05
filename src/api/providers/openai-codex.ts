@@ -133,8 +133,8 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 			)
 		}
 
-		// Per the implementation guide: the Codex backend may reject max_output_tokens and
-		// prompt_cache_retention, so they are not sent; the reasoning summary always is.
+		// Per the implementation guide: the Codex backend may reject max_output_tokens, so it is
+		// not sent; the reasoning summary always is.
 		const requestBody = buildResponsesApiRequestBody({
 			modelId: model.id,
 			info: model.info,
@@ -142,6 +142,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 			systemPrompt,
 			reasoningEffort: this.getReasoningEffort(model),
 			reasoningSummary: true,
+			includeEncryptedReasoning: true,
 			settings: responsesApiVerbosity(model.info, model.verbosity),
 			metadata,
 			profile: this.options,
