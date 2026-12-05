@@ -77,10 +77,13 @@ function calls() {
 	return apiRequests().map((r) => ({ method: r.method, path: r.path, body: r.body }))
 }
 
+const EMBEDDING_MODEL = "openai:text-embedding-3-small"
+
 function createStore(vectorSize = 768, legacyDocumentPrefix?: string, documentPrefix = "") {
 	return new QdrantVectorStore(workspacePath, baseUrl, vectorSize, "secret-key", {
 		documentPrefix,
 		legacyDocumentPrefix,
+		embeddingModel: EMBEDDING_MODEL,
 	})
 }
 
@@ -303,6 +306,21 @@ describe("QdrantVectorStore.initialize", () => {
 			10,
 			metadataPoint({ document_prefix: "" }),
 			NOMIC_CODE_QUERY_PREFIX,
+			false,
+		],
+		// The model that wrote the vectors (`embedding_model`; a marker without it counts as the current model's).
+		[
+			"a marker of another model with the same prefix",
+			10,
+			metadataPoint({ embedding_model: "gemini:gemini-embedding-001", document_prefix: "" }),
+			undefined,
+			true,
+		],
+		[
+			"a marker of the current model",
+			10,
+			metadataPoint({ embedding_model: EMBEDDING_MODEL, document_prefix: "" }),
+			undefined,
 			false,
 		],
 		[
@@ -594,6 +612,7 @@ describe("QdrantVectorStore indexing marker", () => {
 						payload: {
 							type: "metadata",
 							indexing_complete: complete,
+							embedding_model: EMBEDDING_MODEL,
 							document_prefix: GEMINI_DOCUMENT_PREFIX,
 							[timeKey]: expect.any(Number),
 						},

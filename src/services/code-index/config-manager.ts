@@ -2,12 +2,7 @@ import { ContextProxy } from "../../core/config/ContextProxy"
 import { EmbedderProvider } from "./interfaces/manager"
 import { CodeIndexConfig, PreviousConfigSnapshot } from "./interfaces/config"
 import { DEFAULT_SEARCH_MIN_SCORE, DEFAULT_MAX_SEARCH_RESULTS } from "./constants"
-import {
-	getDefaultModelId,
-	getModelDimension,
-	getModelDocumentPrefix,
-	getModelScoreThreshold,
-} from "../../shared/embeddingModels"
+import { getDefaultModelId, getModelDimension, getModelScoreThreshold } from "../../shared/embeddingModels"
 import {
 	EmbedderOptions,
 	findEmbedderDescriptor,
@@ -188,7 +183,7 @@ export class CodeIndexConfigManager {
 	 * CRITICAL CHANGES (require restart):
 	 * - Provider changes (openai -> ollama, etc.)
 	 * - Authentication changes (API keys, base URLs)
-	 * - Model changes that affect the stored vectors (embedding size or document prefix)
+	 * - Model changes (another model's vectors must not be mixed with the stored ones)
 	 * - Qdrant connection changes (URL, API key)
 	 * - Feature enable/disable transitions
 	 *
@@ -249,42 +244,13 @@ export class CodeIndexConfigManager {
 			return true
 		}
 
-		// Model changes that make the stored vectors unusable
-		if (this._haveStoredVectorsChanged(prevProvider, prev.modelId)) {
+		// Model change: the vector store rebuilds a collection another model wrote (provider changes returned above)
+		const currentModelId = this.modelId ?? getDefaultModelId(this.embedderProvider)
+		if ((prev.modelId ?? getDefaultModelId(prevProvider)) !== currentModelId) {
 			return true
 		}
 
 		return false
-	}
-
-	/**
-	 * Whether a model change gives vectors of another dimension or embeds code with another
-	 * document prefix; either way the vector store rebuilds the collection on restart.
-	 */
-	private _haveStoredVectorsChanged(prevProvider: EmbedderProvider, prevModelId?: string): boolean {
-		const currentProvider = this.embedderProvider
-		const currentModelId = this.modelId ?? getDefaultModelId(currentProvider)
-		const resolvedPrevModelId = prevModelId ?? getDefaultModelId(prevProvider)
-
-		// If model IDs are the same and provider is the same, no dimension change
-		if (prevProvider === currentProvider && resolvedPrevModelId === currentModelId) {
-			return false
-		}
-
-		// Get vector dimensions for both models
-		const prevDimension = getModelDimension(prevProvider, resolvedPrevModelId)
-		const currentDimension = getModelDimension(currentProvider, currentModelId)
-
-		// If we can't determine dimensions, be safe and restart
-		if (prevDimension === undefined || currentDimension === undefined) {
-			return true
-		}
-
-		return (
-			prevDimension !== currentDimension ||
-			getModelDocumentPrefix(prevProvider, resolvedPrevModelId) !==
-				getModelDocumentPrefix(currentProvider, currentModelId)
-		)
 	}
 
 	/**

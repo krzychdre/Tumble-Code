@@ -170,6 +170,7 @@ export class CodeIndexServiceFactory {
 		return new QdrantVectorStore(this.workspacePath, config.qdrantUrl, vectorSize, config.qdrantApiKey, {
 			documentPrefix: getModelDocumentPrefix(provider, modelId) ?? "",
 			legacyDocumentPrefix,
+			embeddingModel: `${provider}:${modelId}`,
 		})
 	}
 
