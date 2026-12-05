@@ -1,5 +1,4 @@
-// The embedders built on the real OpenAI SDK (OpenAI, OpenAI-compatible, Gemini, Mistral,
-// OpenRouter); only `fetch` is faked. It pins the exact HTTP request each one sends (the
+// The embedders built on the real OpenAI SDK (OpenAI, OpenAI-compatible, Mistral, OpenRouter); only `fetch` is faked. It pins the exact HTTP request each one sends (the
 // OpenAI-compatible path is what a local llama.cpp server takes every day) and how they read the
 // answers. Batching, retry, the query prefix and
 // telemetry are BaseHttpEmbedder's and run for every embedder in embedder-contract.spec.ts.
@@ -18,7 +17,6 @@ vi.mock("../../../../i18n", () => ({
 
 import { OpenAICompatibleEmbedder } from "../openai-compatible"
 import { OpenAiEmbedder } from "../openai"
-import { GeminiEmbedder } from "../gemini"
 import { MistralEmbedder } from "../mistral"
 import { OpenRouterEmbedder } from "../openrouter"
 import { getDefaultModelId } from "../../../../shared/embeddingModels"
@@ -238,27 +236,6 @@ describe("the other embedders on the OpenAI SDK", () => {
 			"https://api.openai.com/v1/embeddings",
 			{ authorization: "Bearer not-provided" },
 			body("text-embedding-3-large"),
-		],
-		[
-			"gemini",
-			() => new GeminiEmbedder("g-key"),
-			"https://generativelanguage.googleapis.com/v1beta/openai/embeddings",
-			{ authorization: "Bearer g-key" },
-			body("gemini-embedding-001"),
-		],
-		[
-			"gemini with the retired text-embedding-004",
-			() => new GeminiEmbedder("g-key", "text-embedding-004"),
-			"https://generativelanguage.googleapis.com/v1beta/openai/embeddings",
-			{},
-			body("gemini-embedding-001"),
-		],
-		[
-			"gemini with a named model",
-			() => new GeminiEmbedder("g-key", "gemini-embedding-002"),
-			"https://generativelanguage.googleapis.com/v1beta/openai/embeddings",
-			{},
-			body("gemini-embedding-002"),
 		],
 		[
 			"mistral",

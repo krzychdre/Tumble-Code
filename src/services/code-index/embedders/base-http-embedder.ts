@@ -11,7 +11,7 @@ import {
 	EmbedderValidationResult,
 } from "../interfaces/embedder"
 import { MAX_BATCH_TOKENS, MAX_ITEM_TOKENS, MAX_BATCH_RETRIES, INITIAL_RETRY_DELAY_MS } from "../constants"
-import { getModelQueryPrefix } from "../../../shared/embeddingModels"
+import { getModelDocumentPrefix, getModelQueryPrefix } from "../../../shared/embeddingModels"
 import { t } from "../../../i18n"
 import {
 	withValidationErrorHandling,
@@ -34,8 +34,10 @@ interface BaseHttpEmbedderOptions {
 	defaultModelId: string
 	/** Largest single input, in estimated tokens (defaults to MAX_ITEM_TOKENS). */
 	maxItemTokens?: number
-	/** Which provider table of EMBEDDING_MODEL_PROFILES holds the model's query prefix. */
-	queryPrefixProvider: EmbedderProvider
+	/** Largest number of inputs one request may carry (unlimited when absent). */
+	maxBatchInputs?: number
+	/** Which provider table of EMBEDDING_MODEL_PROFILES holds the model's prefixes. */
+	profileProvider: EmbedderProvider
 	/** Identifies the endpoint for the shared 429 backoff (usually the base URL). */
 	rateLimitKey: string
 	/** Whether responses carry token usage; when false, results have no `usage` field. */
@@ -72,12 +74,12 @@ export function openAiEmbeddingUsage(usage: { prompt_tokens?: number; total_toke
  * Shared behavior of every code-index embedder. A subclass only says how one batch reaches
  * its backend (`embedBatch`); this class owns the rest, identically for all of them:
  *
- * - the model's query prefix on search queries only (indexed code is embedded without it, as
- *   asymmetric models like nomic-embed-code expect), skipped when it would push an input over
- *   the item limit
+ * - the model's query prefix on search queries and its document prefix on indexed code
+ *   (asymmetric models: nomic-embed-code prefixes queries only, gemini-embedding-2 both), skipped
+ *   when it would push an input over the item limit
  * - inputs over the item limit are cut to it (never dropped, so vector i always belongs
  *   to input i; callers pair vectors with code blocks by position)
- * - batching under MAX_BATCH_TOKENS, keeping input order
+ * - batching under MAX_BATCH_TOKENS and the embedder's input count limit, keeping input order
  * - retry: a rate-limited batch is tried MAX_BATCH_RETRIES times, waiting the larger of
  *   exponential backoff and the endpoint's shared backoff; any other error fails at once
  * - a response with a missing or extra vector fails instead of misaligning the rest
@@ -87,14 +89,16 @@ export function openAiEmbeddingUsage(usage: { prompt_tokens?: number; total_toke
 export abstract class BaseHttpEmbedder implements IEmbedder {
 	protected readonly defaultModelId: string
 	protected readonly maxItemTokens: number
-	private readonly queryPrefixProvider: EmbedderProvider
+	private readonly maxBatchInputs: number
+	private readonly profileProvider: EmbedderProvider
 	private readonly rateLimitKey: string
 	private readonly reportsUsage: boolean
 
 	protected constructor(options: BaseHttpEmbedderOptions) {
 		this.defaultModelId = options.defaultModelId
 		this.maxItemTokens = options.maxItemTokens || MAX_ITEM_TOKENS
-		this.queryPrefixProvider = options.queryPrefixProvider
+		this.maxBatchInputs = options.maxBatchInputs ?? Infinity
+		this.profileProvider = options.profileProvider
 		this.rateLimitKey = options.rateLimitKey
 		this.reportsUsage = options.reportsUsage ?? true
 	}
@@ -192,13 +196,16 @@ export abstract class BaseHttpEmbedder implements IEmbedder {
 	}
 
 	private prepareTexts(texts: string[], model: string, inputType: EmbeddingInputType): string[] {
-		// Only queries get the prefix. Changing what documents are embedded with changes every
-		// stored vector: QdrantVectorStore records it as document_prefix and rebuilds on a change.
-		const queryPrefix = inputType === "query" ? getModelQueryPrefix(this.queryPrefixProvider, model) : undefined
+		// Changing what documents are embedded with changes every stored vector: QdrantVectorStore
+		// records the document prefix and rebuilds the collection when it changes.
+		const prefix =
+			inputType === "query"
+				? getModelQueryPrefix(this.profileProvider, model)
+				: getModelDocumentPrefix(this.profileProvider, model)
 
 		return texts.map((text, index) => {
-			if (queryPrefix && !text.startsWith(queryPrefix)) {
-				const prefixed = `${queryPrefix}${text}`
+			if (prefix && !text.startsWith(prefix)) {
+				const prefixed = `${prefix}${text}`
 				const estimatedTokens = estimateTokens(prefixed)
 				if (estimatedTokens <= this.maxItemTokens) {
 					return prefixed
@@ -228,7 +235,8 @@ export abstract class BaseHttpEmbedder implements IEmbedder {
 
 		for (const text of texts) {
 			const itemTokens = estimateTokens(text)
-			if (current.length > 0 && currentTokens + itemTokens > MAX_BATCH_TOKENS) {
+			const full = currentTokens + itemTokens > MAX_BATCH_TOKENS || current.length === this.maxBatchInputs
+			if (current.length > 0 && full) {
 				batches.push(current)
 				current = []
 				currentTokens = 0

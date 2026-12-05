@@ -7,7 +7,12 @@ import { TelemetryEventName } from "@tumble-code/types"
 
 import { t } from "../../i18n"
 
-import { getDefaultModelId, getModelDimension, getModelQueryPrefix } from "../../shared/embeddingModels"
+import {
+	getDefaultModelId,
+	getModelDimension,
+	getModelDocumentPrefix,
+	getModelQueryPrefix,
+} from "../../shared/embeddingModels"
 
 import { RooIgnoreController } from "../../core/ignore/RooIgnoreController"
 
@@ -163,6 +168,7 @@ export class CodeIndexServiceFactory {
 		const legacyDocumentPrefix = getModelQueryPrefix(provider, modelId)
 
 		return new QdrantVectorStore(this.workspacePath, config.qdrantUrl, vectorSize, config.qdrantApiKey, {
+			documentPrefix: getModelDocumentPrefix(provider, modelId) ?? "",
 			legacyDocumentPrefix,
 		})
 	}

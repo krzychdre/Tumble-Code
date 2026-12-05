@@ -60,6 +60,7 @@ describe("embeddingModels", () => {
 			["qwen3-embedding:0.6b", 1024, QWEN3],
 			["qwen3-embedding:4b-q8_0", 2560, QWEN3],
 			["qwen3-embedding:8b-fp16", 4096, QWEN3],
+			["embeddinggemma:300m-qat-q4_0", 768, "task: code retrieval | query: "],
 			// A size or tag the table does not know has no profile, never the :latest one
 			["qwen3-embedding:2b", undefined, undefined],
 			["nomic-embed-text:v1.5", undefined, undefined],

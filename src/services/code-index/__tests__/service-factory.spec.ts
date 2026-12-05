@@ -65,30 +65,41 @@ afterEach(() => {
 
 describe("CodeIndexServiceFactory.createVectorStore", () => {
 	it.each([
-		["the model's own dimension", ollama("mxbai-embed-large"), 1024, undefined],
-		["the default model's dimension", ollama(undefined), 768, undefined],
+		["the model's own dimension", ollama("mxbai-embed-large"), 1024, undefined, ""],
+		["the default model's dimension", ollama(undefined), 768, undefined, ""],
 		[
 			"the built-in dimension over a manual one",
 			compatible("text-embedding-3-small", { codebaseIndexEmbedderModelDimension: 999 }),
 			1536,
 			undefined,
+			"",
 		],
 		[
 			"the manual dimension of a model the table does not know",
 			compatible("qwen3-embed", { codebaseIndexEmbedderModelDimension: 2560 }),
 			2560,
 			undefined,
+			"",
 		],
 		[
 			"the query prefix legacy vectors of this model were embedded with",
 			ollama("nomic-embed-code"),
 			3584,
 			NOMIC_CODE_QUERY_PREFIX,
+			"",
 		],
-	])("builds the store with %s", (_, config, vectorSize, legacyDocumentPrefix) => {
+		[
+			"the document prefix of a model that has one",
+			ollama("embeddinggemma:300m-qat-q4_0"),
+			768,
+			"task: code retrieval | query: ",
+			"title: none | text: ",
+		],
+	])("builds the store with %s", (_, config, vectorSize, legacyDocumentPrefix, documentPrefix) => {
 		factoryFor(config, { codebaseIndexOpenAiCompatibleApiKey: "k" }).createVectorStore()
 
 		expect(QdrantVectorStore).toHaveBeenCalledWith("/ws", "http://qdrant:6333", vectorSize, "q-key", {
+			documentPrefix,
 			legacyDocumentPrefix,
 		})
 	})

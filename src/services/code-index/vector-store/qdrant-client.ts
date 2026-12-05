@@ -85,15 +85,14 @@ function withQdrantDetail(error: unknown): unknown {
 	return detailed
 }
 
-/**
- * Prefix the indexing pipeline puts in front of every code chunk before embedding it. Stored on
- * the metadata point as `document_prefix`, so a collection whose vectors were embedded with a
- * different input can be recognized and rebuilt: vectors of prefixed and unprefixed chunks
- * must not be mixed in one collection.
- */
-export const CURRENT_DOCUMENT_PREFIX = ""
-
 export interface QdrantVectorStoreOptions {
+	/**
+	 * Prefix the indexing pipeline puts in front of every code chunk before embedding it (the
+	 * model's document prefix, "" for most models). Stored on the metadata point as
+	 * `document_prefix`, so a collection whose vectors were embedded with a different input is
+	 * recognized and rebuilt: vectors of differently prefixed chunks must not be mixed.
+	 */
+	documentPrefix: string
 	/**
 	 * Prefix the vectors of an index without a `document_prefix` marker were embedded with.
 	 * Before 2026-09-25 indexing also put the model's query prefix in front of every code chunk
@@ -165,6 +164,7 @@ export class QdrantVectorStore implements IVectorStore {
 	private readonly collectionName: string
 	private readonly qdrantUrl: string
 	private readonly workspacePath: string
+	private readonly documentPrefix: string
 	private readonly legacyDocumentPrefix: string
 
 	/**
@@ -176,9 +176,10 @@ export class QdrantVectorStore implements IVectorStore {
 		workspacePath: string,
 		url: string,
 		vectorSize: number,
-		apiKey?: string,
-		options: QdrantVectorStoreOptions = {},
+		apiKey: string | undefined,
+		options: QdrantVectorStoreOptions,
 	) {
+		this.documentPrefix = options.documentPrefix
 		this.legacyDocumentPrefix = options.legacyDocumentPrefix ?? ""
 
 		const { url: resolvedUrl, connection } = normalizeQdrantUrl(url)
@@ -309,12 +310,12 @@ export class QdrantVectorStore implements IVectorStore {
 			return false
 		}
 
-		if (storedPrefix === CURRENT_DOCUMENT_PREFIX) {
+		if (storedPrefix === this.documentPrefix) {
 			return false
 		}
 
 		logger.warn(
-			`[QdrantVectorStore] Collection ${this.collectionName} was embedded with document prefix ${JSON.stringify(storedPrefix)}, indexing now uses ${JSON.stringify(CURRENT_DOCUMENT_PREFIX)}. Recreating the collection for a full reindex.`,
+			`[QdrantVectorStore] Collection ${this.collectionName} was embedded with document prefix ${JSON.stringify(storedPrefix)}, indexing now uses ${JSON.stringify(this.documentPrefix)}. Recreating the collection for a full reindex.`,
 		)
 		// Same size, so the dimension helper just deletes and recreates it (with its error handling).
 		return this._recreateCollectionWithNewDimension(this.vectorSize)
@@ -770,7 +771,7 @@ export class QdrantVectorStore implements IVectorStore {
 						payload: {
 							type: "metadata",
 							indexing_complete: complete,
-							document_prefix: CURRENT_DOCUMENT_PREFIX,
+							document_prefix: this.documentPrefix,
 							[complete ? "completed_at" : "started_at"]: Date.now(),
 						},
 					},

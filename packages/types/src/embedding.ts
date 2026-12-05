@@ -5,6 +5,7 @@ export interface EmbeddingModelProfile {
 	dimension: number
 	scoreThreshold?: number // Model-specific minimum score threshold for semantic search.
 	queryPrefix?: string // Optional prefix required by the model for queries.
+	documentPrefix?: string // Optional prefix required by the model for indexed code.
 	// Add other model-specific properties if needed, e.g., context window size.
 }
 

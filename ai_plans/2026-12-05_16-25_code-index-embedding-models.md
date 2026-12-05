@@ -3,7 +3,7 @@
 **Status:** done, branch `feat/code-index-embedding-models` (worktree `/tmp/roo-wt-embed-1205`), stacked on
 `chore/provider-model-refresh-2026-12-05` (c50d89a8d).
 **Related plans:** `ai_plans/2026-12-05_14-00_provider-model-refresh.md` (audit of 2026-12-05, owner decisions),
-`ai_plans/2026-12-05_<HH-MM>_gemini-embedding-2.md` (stacked follow-up: document prefixes, `gemini-embedding-2`,
+`ai_plans/2026-12-05_16-37_gemini-embedding-2.md` (stacked follow-up: document prefixes, `gemini-embedding-2`,
 EmbeddingGemma).
 **Touched:** `src/shared/embeddingModels.ts`, `src/services/code-index/embedders/{base-http-embedder,bedrock,gemini,ollama}.ts`,
 `src/services/code-index/interfaces/embedder.ts`, specs `src/shared/__tests__/embeddingModels.spec.ts`,

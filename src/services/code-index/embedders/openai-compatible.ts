@@ -62,7 +62,7 @@ export class OpenAICompatibleEmbedder extends BaseHttpEmbedder {
 		super({
 			defaultModelId: modelId || getDefaultModelId("openai-compatible"),
 			maxItemTokens,
-			queryPrefixProvider: "openai-compatible",
+			profileProvider: "openai-compatible",
 			rateLimitKey: baseUrl,
 		})
 

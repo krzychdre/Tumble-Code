@@ -1,8 +1,8 @@
 // Which text reaches the embedding backend for indexing and for search.
 //
 // Some embedding models are asymmetric: a query gets an instruction prefix, a document (indexed
-// code) does not. nomic-embed-code is one of them; its model card embeds queries as
-// "Represent this query for searching relevant code: <query>" and code snippets as they are.
+// code) gets none or a different one. nomic-embed-code embeds queries as "Represent this query for
+// searching relevant code: <query>" and code snippets as they are; gemini-embedding-2 prefixes both.
 // The indexing callers (DirectoryScanner.processBatch, FileWatcher.processFile) call
 // createEmbeddings(texts); the search service (CodebaseSearchTool -> CodeIndexSearchService)
 // embeds the query. This spec runs the real BaseHttpEmbedder and the real search service and
@@ -31,7 +31,7 @@ class RecordingEmbedder extends BaseHttpEmbedder {
 	constructor(provider: EmbedderProvider, modelId: string, maxItemTokens?: number) {
 		super({
 			defaultModelId: modelId,
-			queryPrefixProvider: provider,
+			profileProvider: provider,
 			rateLimitKey: `rec-${provider}`,
 			maxItemTokens,
 		})
@@ -101,6 +101,26 @@ describe("query prefix routing (asymmetric embedding models)", () => {
 		await searchServiceFor(embedder).searchIndex(query)
 
 		expect(embedder.requests).toEqual([[query]])
+	})
+
+	// gemini-embedding-2 and EmbeddingGemma prefix both sides: "task: code retrieval | query: " and
+	// the untitled document "title: none | text: ".
+	describe.each<[EmbedderProvider, string]>([
+		["gemini", "gemini-embedding-2"],
+		["openrouter", "google/gemini-embedding-2"],
+		["ollama", "embeddinggemma:300m-qat-q4_0"],
+	])("%s / %s (query and document prefix)", (provider, modelId) => {
+		it("sends code with the document prefix and the query with the query prefix", async () => {
+			const embedder = new RecordingEmbedder(provider, modelId)
+
+			await embedder.createEmbeddings(["const x = 1"])
+			await searchServiceFor(embedder).searchIndex("find x")
+
+			expect(embedder.requests).toEqual([
+				["title: none | text: const x = 1"],
+				["task: code retrieval | query: find x"],
+			])
+		})
 	})
 
 	// Models without a profile prefix: the owner's llama-swap ids (qwen3-embed, bge-m3, granite...)
