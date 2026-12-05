@@ -16,13 +16,22 @@ import {
 	buildConversationId,
 	buildConverseStreamPayload,
 	buildInferenceConfig,
-	buildThinkingFields,
+	buildReasoning,
 	convertToolChoiceForBedrock,
 	convertToolsForBedrock,
 	convertToConverseMessages,
 	resolveServiceTier,
 	supportsAwsPromptCache,
 } from "../request"
+
+const KEEP_ALL = { omitTemperature: false, omitMaxTokens: false }
+
+function payloadFor(options: Omit<Parameters<typeof buildConverseStreamPayload>[0], "reasoning">) {
+	return buildConverseStreamPayload({
+		...options,
+		reasoning: buildReasoning(options.model, options.baseModelId, options.settings),
+	})
+}
 
 const info: ModelInfo = {
 	maxTokens: 8192,
@@ -48,44 +57,81 @@ describe("bedrock request builders", () => {
 
 	describe("buildInferenceConfig", () => {
 		it("prefers the resolved maxTokens and temperature", () => {
-			expect(
-				buildInferenceConfig({ info, maxTokens: 4000, temperature: 0.5 }, { thinkingOn: false }, 0.3),
-			).toEqual({ maxTokens: 4000, temperature: 0.5 })
+			expect(buildInferenceConfig({ info, maxTokens: 4000, temperature: 0.5 }, KEEP_ALL, 0.3)).toEqual({
+				maxTokens: 4000,
+				temperature: 0.5,
+			})
 		})
 
 		it("falls back to the model info and the settings temperature", () => {
-			expect(buildInferenceConfig({ info }, { thinkingOn: false }, 0.3)).toEqual({
+			expect(buildInferenceConfig({ info }, KEEP_ALL, 0.3)).toEqual({
 				maxTokens: 8192,
 				temperature: 0.3,
 			})
 		})
 
 		it.each([
-			["thinking on", info, true],
-			["models that reject temperature", { ...info, supportsTemperature: false }, false],
-		])("omits temperature for %s", (_label, modelInfo, thinkingOn) => {
-			expect(buildInferenceConfig({ info: modelInfo, temperature: 1 }, { thinkingOn }, 0.3)).toEqual({
-				maxTokens: 8192,
-			})
+			[
+				"what the reasoning rules out",
+				info,
+				{ omitTemperature: true, omitMaxTokens: false },
+				{ maxTokens: 8192 },
+			],
+			["models that reject temperature", { ...info, supportsTemperature: false }, KEEP_ALL, { maxTokens: 8192 }],
+			["no max tokens", info, { omitTemperature: true, omitMaxTokens: true }, {}],
+		])("omits %s", (_label, modelInfo, reasoning, expected) => {
+			expect(buildInferenceConfig({ info: modelInfo, temperature: 1 }, reasoning, 0.3)).toEqual(expected)
 		})
 	})
 
-	describe("buildThinkingFields", () => {
-		// What each model sends is pinned on getClaudeThinking (reasoning.spec.ts); this pins the Converse fields.
+	describe("buildReasoning", () => {
+		// What each Claude model sends is pinned on getClaudeThinking (reasoning.spec.ts); this pins the Converse fields.
 		const opus48 = { id: "anthropic.claude-opus-4-8", info: bedrockModels["anthropic.claude-opus-4-8"] }
+		const listed = (id: keyof typeof bedrockModels) => ({ id: `us.${id}`, info: bedrockModels[id] })
 
-		it("returns undefined without thinking or effort", () => {
-			expect(buildThinkingFields(opus48, {})).toBeUndefined()
+		it("returns no fields for Claude without thinking or effort", () => {
+			expect(buildReasoning(opus48, opus48.id, {})).toEqual({ fields: undefined, ...KEEP_ALL })
 		})
 
-		it("puts thinking and effort into additionalModelRequestFields", () => {
-			expect(buildThinkingFields(opus48, { enableReasoningEffort: true, reasoningEffort: "xhigh" })).toEqual({
-				thinking: { type: "adaptive", display: "summarized" },
-				output_config: { effort: "xhigh" },
+		it("puts Claude's thinking and effort into additionalModelRequestFields", () => {
+			expect(
+				buildReasoning(opus48, opus48.id, { enableReasoningEffort: true, reasoningEffort: "xhigh" }),
+			).toEqual({
+				fields: { thinking: { type: "adaptive", display: "summarized" }, output_config: { effort: "xhigh" } },
+				omitTemperature: true,
+				omitMaxTokens: false,
 			})
-			expect(buildThinkingFields(opus48, { reasoningEffort: "low" })).toEqual({
+			expect(buildReasoning(opus48, opus48.id, { reasoningEffort: "low" }).fields).toEqual({
 				output_config: { effort: "low" },
 			})
+		})
+
+		it.each([
+			["amazon.nova-2-lite-v1:0", "low", { reasoningConfig: { type: "enabled", maxReasoningEffort: "low" } }],
+			["openai.gpt-oss-120b-1:0", "high", { reasoning_effort: "high" }],
+			["zai.glm-5.4", "low", { reasoning_effort: "low" }],
+			["zai.glm-5.4", "max", { reasoning_effort: "highest" }],
+		] as const)("sends %s the chosen level %s", (id, reasoningEffort, fields) => {
+			expect(buildReasoning(listed(id), id, { reasoningEffort })).toEqual({ fields, ...KEEP_ALL })
+		})
+
+		it("sends Nova 2 Lite's high level without temperature and max tokens", () => {
+			const id = "amazon.nova-2-lite-v1:0"
+			expect(buildReasoning(listed(id), id, { reasoningEffort: "high" })).toEqual({
+				fields: { reasoningConfig: { type: "enabled", maxReasoningEffort: "high" } },
+				omitTemperature: true,
+				omitMaxTokens: true,
+			})
+		})
+
+		// Unset leaves the model's default (GPT-OSS medium, GLM 5.4 highest, Nova 2 Lite off) to the model.
+		it.each([
+			["openai.gpt-oss-20b-1:0", undefined],
+			["zai.glm-5.4", undefined],
+			["amazon.nova-2-lite-v1:0", "disable"],
+			["openai.gpt-oss-20b-1:0", "xhigh"],
+		] as const)("sends %s nothing for the level %s", (id, reasoningEffort) => {
+			expect(buildReasoning(listed(id), id, { reasoningEffort })).toEqual({ fields: undefined, ...KEEP_ALL })
 		})
 	})
 
@@ -197,7 +243,7 @@ describe("bedrock request builders", () => {
 				modelTemperature: 0.3,
 				enableReasoningEffort: true,
 			}
-			const payload = buildConverseStreamPayload({
+			const payload = payloadFor({
 				model: { id: "us.anthropic.claude-sonnet-4-5", info, reasoningBudget: 1024 },
 				baseModelId: "anthropic.claude-sonnet-4-5",
 				settings,
@@ -221,7 +267,7 @@ describe("bedrock request builders", () => {
 		it("sends Opus 4.6 adaptive thinking without temperature, and keeps temperature with thinking off", () => {
 			const opus46 = { id: "anthropic.claude-opus-4-6-v1", info: bedrockModels["anthropic.claude-opus-4-6-v1"] }
 			const payload = (enableReasoningEffort: boolean) =>
-				buildConverseStreamPayload({
+				payloadFor({
 					model: { ...opus46, maxTokens: 32_000 },
 					baseModelId: opus46.id,
 					settings: { enableReasoningEffort, modelTemperature: 0.3 },
@@ -257,7 +303,7 @@ describe("bedrock request builders", () => {
 					},
 				},
 			})
-			const payload = buildConverseStreamPayload({
+			const payload = payloadFor({
 				model: { id: "amazon.nova-pro-v1:0", info: { ...info, supportsReasoningBudget: false } },
 				baseModelId: "amazon.nova-pro-v1:0",
 				settings: { awsBedrockServiceTier: tier, modelTemperature: 0.3 },
@@ -270,7 +316,7 @@ describe("bedrock request builders", () => {
 		})
 
 		it("sends an effort level without thinking and without anthropic_version", () => {
-			const payload = buildConverseStreamPayload({
+			const payload = payloadFor({
 				model: {
 					id: "anthropic.claude-opus-5-5",
 					info: { ...info, supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"] },
