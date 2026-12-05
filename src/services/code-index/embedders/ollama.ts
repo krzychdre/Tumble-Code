@@ -23,7 +23,7 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 
 		super({
 			defaultModelId: options.ollamaModelId || getDefaultModelId("ollama"),
-			queryPrefixProvider: "ollama",
+			profileProvider: "ollama",
 			rateLimitKey: baseUrl,
 			reportsUsage: false,
 		})

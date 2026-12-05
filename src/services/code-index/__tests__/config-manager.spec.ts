@@ -16,6 +16,13 @@ const openAi = (overrides: Config = {}): Config => ({
 	...overrides,
 })
 
+const ollamaModel = (codebaseIndexEmbedderModelId: string) =>
+	openAi({
+		codebaseIndexEmbedderProvider: "ollama",
+		codebaseIndexEmbedderBaseUrl: "http://o",
+		codebaseIndexEmbedderModelId,
+	})
+
 /** A settings store whose saved config and secrets the test changes between loads. */
 function makeStore(config: Config | undefined, secrets: Record<string, string> = { codeIndexOpenAiKey: "sk" }) {
 	const state = { config, secrets, refreshed: { ...secrets } }
@@ -217,6 +224,12 @@ describe("CodeIndexConfigManager.loadConfiguration", () => {
 			openAi(),
 			openAi({ codebaseIndexEmbedderModelId: "text-embedding-ada-002" }),
 			false,
+		],
+		[
+			"the model changes to one of the same dimension with a document prefix",
+			ollamaModel("nomic-embed-text"),
+			ollamaModel("embeddinggemma"),
+			true,
 		],
 		[
 			"the model id is cleared to the same default model",

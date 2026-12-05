@@ -23,7 +23,7 @@ export class OpenAiEmbedder extends BaseHttpEmbedder {
 	constructor(options: ApiHandlerOptions & { openAiEmbeddingModelId?: string }) {
 		super({
 			defaultModelId: options.openAiEmbeddingModelId || "text-embedding-3-small",
-			queryPrefixProvider: "openai",
+			profileProvider: "openai",
 			rateLimitKey: OPENAI_ENDPOINT,
 		})
 

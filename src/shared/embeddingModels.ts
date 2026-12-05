@@ -11,6 +11,13 @@ const QWEN3_EMBEDDING_QUERY_PREFIX =
 
 const NOMIC_EMBED_CODE_QUERY_PREFIX = "Represent this query for searching relevant code: "
 
+// The "Code Retrieval" query and the untitled document of Gemini Embedding 2
+// (ai.google.dev/gemini-api/docs/embeddings) and EmbeddingGemma (its model card).
+const GEMINI_CODE_RETRIEVAL_PREFIXES = {
+	queryPrefix: "task: code retrieval | query: ",
+	documentPrefix: "title: none | text: ",
+}
+
 export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 	openai: {
 		"text-embedding-3-small": { dimension: 1536, scoreThreshold: 0.4 },
@@ -33,6 +40,9 @@ export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 		"qwen3-embedding:0.6b": { dimension: 1024, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
 		"qwen3-embedding:4b": { dimension: 2560, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
 		"qwen3-embedding:8b": { dimension: 4096, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
+		// embeddinggemma:latest is the 300m model.
+		embeddinggemma: { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
+		"embeddinggemma:300m": { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
 	},
 	"openai-compatible": {
 		"text-embedding-3-small": { dimension: 1536, scoreThreshold: 0.4 },
@@ -46,6 +56,7 @@ export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 	},
 	gemini: {
 		"gemini-embedding-001": { dimension: 3072, scoreThreshold: 0.4 },
+		"gemini-embedding-2": { dimension: 3072, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
 	},
 	mistral: {
 		"codestral-embed-2505": { dimension: 1536, scoreThreshold: 0.4 },
@@ -69,6 +80,7 @@ export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 		"openai/text-embedding-ada-002": { dimension: 1536, scoreThreshold: 0.4 },
 		// Google models via OpenRouter
 		"google/gemini-embedding-001": { dimension: 3072, scoreThreshold: 0.4 },
+		"google/gemini-embedding-2": { dimension: 3072, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
 		// Mistral models via OpenRouter
 		"mistralai/mistral-embed-2312": { dimension: 1024, scoreThreshold: 0.4 },
 		"mistralai/codestral-embed-2505": { dimension: 1536, scoreThreshold: 0.4 },
@@ -120,6 +132,11 @@ export function getModelScoreThreshold(provider: EmbedderProvider, modelId: stri
 /** The prefix the model expects in front of a search query, if any. */
 export function getModelQueryPrefix(provider: EmbedderProvider, modelId: string): string | undefined {
 	return findModelProfile(provider, modelId)?.queryPrefix
+}
+
+/** The prefix the model expects in front of indexed code, if any. */
+export function getModelDocumentPrefix(provider: EmbedderProvider, modelId: string): string | undefined {
+	return findModelProfile(provider, modelId)?.documentPrefix
 }
 
 /**

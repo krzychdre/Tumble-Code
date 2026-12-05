@@ -2,7 +2,12 @@ import { ContextProxy } from "../../core/config/ContextProxy"
 import { EmbedderProvider } from "./interfaces/manager"
 import { CodeIndexConfig, PreviousConfigSnapshot } from "./interfaces/config"
 import { DEFAULT_SEARCH_MIN_SCORE, DEFAULT_MAX_SEARCH_RESULTS } from "./constants"
-import { getDefaultModelId, getModelDimension, getModelScoreThreshold } from "../../shared/embeddingModels"
+import {
+	getDefaultModelId,
+	getModelDimension,
+	getModelDocumentPrefix,
+	getModelScoreThreshold,
+} from "../../shared/embeddingModels"
 import {
 	EmbedderOptions,
 	findEmbedderDescriptor,
@@ -183,7 +188,7 @@ export class CodeIndexConfigManager {
 	 * CRITICAL CHANGES (require restart):
 	 * - Provider changes (openai -> ollama, etc.)
 	 * - Authentication changes (API keys, base URLs)
-	 * - Vector dimension changes (model changes that affect embedding size)
+	 * - Model changes that affect the stored vectors (embedding size or document prefix)
 	 * - Qdrant connection changes (URL, API key)
 	 * - Feature enable/disable transitions
 	 *
@@ -244,8 +249,8 @@ export class CodeIndexConfigManager {
 			return true
 		}
 
-		// Vector dimension changes (still important for compatibility)
-		if (this._hasVectorDimensionChanged(prevProvider, prev.modelId)) {
+		// Model changes that make the stored vectors unusable
+		if (this._haveStoredVectorsChanged(prevProvider, prev.modelId)) {
 			return true
 		}
 
@@ -253,9 +258,10 @@ export class CodeIndexConfigManager {
 	}
 
 	/**
-	 * Checks if model changes result in vector dimension changes that require restart.
+	 * Whether a model change gives vectors of another dimension or embeds code with another
+	 * document prefix; either way the vector store rebuilds the collection on restart.
 	 */
-	private _hasVectorDimensionChanged(prevProvider: EmbedderProvider, prevModelId?: string): boolean {
+	private _haveStoredVectorsChanged(prevProvider: EmbedderProvider, prevModelId?: string): boolean {
 		const currentProvider = this.embedderProvider
 		const currentModelId = this.modelId ?? getDefaultModelId(currentProvider)
 		const resolvedPrevModelId = prevModelId ?? getDefaultModelId(prevProvider)
@@ -274,8 +280,11 @@ export class CodeIndexConfigManager {
 			return true
 		}
 
-		// Only restart if dimensions actually changed
-		return prevDimension !== currentDimension
+		return (
+			prevDimension !== currentDimension ||
+			getModelDocumentPrefix(prevProvider, resolvedPrevModelId) !==
+				getModelDocumentPrefix(currentProvider, currentModelId)
+		)
 	}
 
 	/**

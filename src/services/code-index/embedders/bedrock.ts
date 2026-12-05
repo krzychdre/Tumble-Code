@@ -39,7 +39,7 @@ export class BedrockEmbedder extends BaseHttpEmbedder {
 
 		super({
 			defaultModelId: modelId || getDefaultModelId("bedrock"),
-			queryPrefixProvider: "bedrock",
+			profileProvider: "bedrock",
 			rateLimitKey: `bedrock:${region}`,
 		})
 

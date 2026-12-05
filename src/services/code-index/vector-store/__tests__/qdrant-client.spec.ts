@@ -43,6 +43,7 @@ const qdrantError = (status: number, reason: string): FakeResponse => ({
 })
 
 const NOMIC_CODE_QUERY_PREFIX = "Represent this query for searching relevant code: "
+const GEMINI_DOCUMENT_PREFIX = "title: none | text: "
 const workspacePath = path.resolve(path.sep, "work", "repo")
 const collectionName = `ws-${createHash("sha256").update(workspacePath).digest("hex").substring(0, 16)}`
 const collectionPath = `/collections/${collectionName}`
@@ -76,8 +77,11 @@ function calls() {
 	return apiRequests().map((r) => ({ method: r.method, path: r.path, body: r.body }))
 }
 
-function createStore(vectorSize = 768, legacyDocumentPrefix?: string) {
-	return new QdrantVectorStore(workspacePath, baseUrl, vectorSize, "secret-key", { legacyDocumentPrefix })
+function createStore(vectorSize = 768, legacyDocumentPrefix?: string, documentPrefix = "") {
+	return new QdrantVectorStore(workspacePath, baseUrl, vectorSize, "secret-key", {
+		documentPrefix,
+		legacyDocumentPrefix,
+	})
 }
 
 /**
@@ -318,6 +322,22 @@ describe("QdrantVectorStore.initialize", () => {
 		expect(deletedCollection()).toBe(recreated)
 	})
 
+	// A model with a document prefix (gemini-embedding-2): its vectors differ from unprefixed ones.
+	it.each([
+		["an index embedded without a prefix", true, metadataPoint({ document_prefix: "" })],
+		["an index embedded with that prefix", false, metadataPoint({ document_prefix: GEMINI_DOCUMENT_PREFIX })],
+	])(
+		"with a document-prefix model, a same-size collection holding %s is recreated: %s",
+		async (_, recreated, marker) => {
+			handler = existingCollection(collectionInfo(768, 10), (req) =>
+				req.method === "POST" && req.path === pointsPath ? marker : undefined,
+			)
+
+			await expect(createStore(768, undefined, GEMINI_DOCUMENT_PREFIX).initialize()).resolves.toBe(recreated)
+			expect(deletedCollection()).toBe(recreated)
+		},
+	)
+
 	it("does not read the marker of an empty collection", async () => {
 		handler = existingCollection(collectionInfo(768, 0))
 
@@ -557,7 +577,7 @@ describe("QdrantVectorStore indexing marker", () => {
 			return undefined
 		})
 
-		const store = createStore(3, NOMIC_CODE_QUERY_PREFIX)
+		const store = createStore(3, NOMIC_CODE_QUERY_PREFIX, GEMINI_DOCUMENT_PREFIX)
 		await expect(store.hasIndexedData()).resolves.toBe(true)
 		await store.markIndexingComplete()
 		await store.markIndexingIncomplete()
@@ -570,11 +590,11 @@ describe("QdrantVectorStore indexing marker", () => {
 					{
 						id: metadataId,
 						vector: [0, 0, 0],
-						// Code is embedded without a prefix now, whatever the legacy prefix was.
+						// The prefix code is embedded with now, whatever the legacy prefix was.
 						payload: {
 							type: "metadata",
 							indexing_complete: complete,
-							document_prefix: "",
+							document_prefix: GEMINI_DOCUMENT_PREFIX,
 							[timeKey]: expect.any(Number),
 						},
 					},

@@ -49,7 +49,7 @@ export class OpenRouterEmbedder extends BaseHttpEmbedder {
 		super({
 			defaultModelId: modelId || getDefaultModelId("openrouter"),
 			maxItemTokens,
-			queryPrefixProvider: "openrouter",
+			profileProvider: "openrouter",
 			rateLimitKey: OPENROUTER_BASE_URL,
 		})
 

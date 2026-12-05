@@ -1,7 +1,7 @@
 // One behavioral contract, run against every code-index embedder.
 //
 // Each embedder talks to its backend through a different wire (the OpenAI SDK, a direct
-// fetch, the Ollama REST API, the Bedrock runtime client). The fakes below translate one
+// fetch, the Ollama REST API, Gemini's batchEmbedContents, the Bedrock runtime client). The fakes below translate one
 // shared "server plan" into each wire, so the same expectations hold for all of them:
 // one vector per input in input order, requests kept under MAX_BATCH_TOKENS, the same
 // retry policy with the same delays, one telemetry event per failed call, and a
@@ -128,19 +128,24 @@ import { BedrockEmbedder } from "../bedrock"
 import { CodeIndexOllamaEmbedder } from "../ollama"
 import { logger } from "../../../../utils/logging"
 
-/** The Ollama REST API and a full OpenAI-compatible endpoint URL both go through fetch. */
+/** The Ollama REST API, Gemini and a full OpenAI-compatible endpoint URL go through fetch. */
 async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> {
 	const url = String(input)
 	if (url.endsWith("/api/tags")) {
 		return Response.json({ models: [{ name: "nomic-embed-text:latest" }] })
 	}
 	const body = JSON.parse(String(init?.body))
-	const reply = server.answer(body.input)
+	const gemini = url.endsWith(":batchEmbedContents")
+	const texts = gemini ? body.requests.map((request: any) => request.content.parts[0].text) : body.input
+	const reply = server.answer(texts)
 	if ("status" in reply) {
 		return new Response("error", { status: reply.status })
 	}
 	if (url.endsWith("/api/embed")) {
 		return Response.json({ embeddings: reply.vectors })
+	}
+	if (gemini) {
+		return Response.json({ embeddings: reply.vectors.map((values) => ({ values })) })
 	}
 	return Response.json({
 		data: reply.vectors.map((vector, index) => ({ index, embedding: float32Base64(vector) })),
