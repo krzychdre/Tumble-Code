@@ -211,6 +211,18 @@ describe("Task reasoning preservation in API history", () => {
 		expect(textBlock).toEqual({ type: "text", text: "Here is my response." })
 	})
 
+	it("stores each Gemini thought signature after the answer", async () => {
+		const signatures = [
+			{ type: "thoughtSignature", thoughtSignature: "sig-text" },
+			{ type: "thoughtSignature", thoughtSignature: "sig-call", toolUseId: "read_file-0" },
+		]
+		const task = newTask({ getThoughtSignatures: vi.fn().mockReturnValue(signatures) })
+
+		await task.history.addToApiConversationHistory(answer)
+
+		expect(task.apiConversationHistory[0].content).toEqual([...answer.content, ...signatures])
+	})
+
 	it("stores the answer alone when there is no reasoning of either kind", async () => {
 		const task = newTask({
 			getModel: vi.fn().mockReturnValue({ id: "test-model", info: { contextWindow: 16000 } }),

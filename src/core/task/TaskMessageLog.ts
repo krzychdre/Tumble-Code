@@ -25,6 +25,7 @@ import { CloudService } from "@tumble-code/cloud"
 
 import { type ApiHandler } from "../../api"
 import type { ConversationMessage } from "../../api/transform/conversation-message"
+import type { ThoughtSignatureContentBlock } from "../../api/transform/gemini-format"
 import {
 	TaskAbortFlagAccess,
 	TaskApiConfigurationAccess,
@@ -52,7 +53,6 @@ import {
 	type MessageContent,
 	buildReasoningBlock,
 	buildEncryptedReasoningBlock,
-	buildThoughtSignatureBlock,
 	insertBlockBeforeContent,
 	insertBlockAfterContent,
 	convertOrphanedToolResultsToText,
@@ -168,14 +168,13 @@ export class TaskMessageLog {
 		const handler = this.access.api as ApiHandler & {
 			getResponseId?: () => string | undefined
 			getEncryptedContent?: () => { encrypted_content: string; id?: string } | undefined
-			getThoughtSignature?: () => string | undefined
+			getThoughtSignatures?: () => ThoughtSignatureContentBlock[]
 			getSummary?: () => unknown[] | undefined
 			getReasoningDetails?: () => ApiMessage["reasoning_details"]
 		}
 
 		const responseId = handler.getResponseId?.()
 		const reasoningData = handler.getEncryptedContent?.()
-		const thoughtSignature = handler.getThoughtSignature?.()
 		const reasoningSummary = handler.getSummary?.()
 		const reasoningDetails = handler.getReasoningDetails?.()
 
@@ -214,10 +213,10 @@ export class TaskMessageLog {
 			)
 		}
 
-		// Gemini 3 (the only handler with getThoughtSignature): persist the thought signature as
-		// its own content block so its converter can attach it back to the provider's field.
-		if (thoughtSignature) {
-			content = insertBlockAfterContent(buildThoughtSignatureBlock(thoughtSignature), content)
+		// Gemini (the only handler with getThoughtSignatures): each signature is its own content
+		// block so its converter can put it back on the part it came on.
+		for (const signatureBlock of handler.getThoughtSignatures?.() ?? []) {
+			content = insertBlockAfterContent(signatureBlock, content)
 		}
 
 		messageWithTs.content = content

@@ -46,17 +46,6 @@ export function buildEncryptedReasoningBlock(encryptedContent: string, id?: stri
 	}
 }
 
-/**
- * Builds a thought signature block for non-Anthropic providers (e.g., Gemini 3).
- * Converters can attach this back to the correct provider-specific fields.
- */
-export function buildThoughtSignatureBlock(thoughtSignature: string): ContentBlock {
-	return {
-		type: "thoughtSignature",
-		thoughtSignature,
-	}
-}
-
 // ─── Content Insertion Helpers ─────────────────────────────────────────────────
 
 /**

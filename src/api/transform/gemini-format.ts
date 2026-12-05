@@ -2,9 +2,11 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import { Content, Part } from "@google/genai"
 import { logger } from "../../utils/logging"
 
-type ThoughtSignatureContentBlock = {
+export type ThoughtSignatureContentBlock = {
 	type: "thoughtSignature"
-	thoughtSignature?: string
+	thoughtSignature: string
+	// The tool_use whose functionCall part carried the signature; absent when another part carried it.
+	toolUseId?: string
 }
 
 type ReasoningContentBlock = {
@@ -15,14 +17,8 @@ type ReasoningContentBlock = {
 type ExtendedContentBlockParam = Anthropic.ContentBlockParam | ThoughtSignatureContentBlock | ReasoningContentBlock
 type ExtendedAnthropicContent = string | ExtendedContentBlockParam[]
 
-// Extension type to safely add thoughtSignature to Part
-type PartWithThoughtSignature = Part & {
-	thoughtSignature?: string
-}
-
-function isThoughtSignatureContentBlock(block: ExtendedContentBlockParam): block is ThoughtSignatureContentBlock {
-	return block.type === "thoughtSignature"
-}
+// Google's documented dummy for a functionCall part the API did not generate (history from another model).
+const SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
 
 export function convertAnthropicContentToGemini(
 	content: ExtendedAnthropicContent,
@@ -31,37 +27,18 @@ export function convertAnthropicContentToGemini(
 	const includeThoughtSignatures = options?.includeThoughtSignatures ?? true
 	const toolIdToName = options?.toolIdToName
 
-	// First pass: find thoughtSignature if it exists in the content blocks
-	let activeThoughtSignature: string | undefined
-	if (Array.isArray(content)) {
-		const sigBlock = content.find((block) => isThoughtSignatureContentBlock(block)) as ThoughtSignatureContentBlock
-		if (sigBlock?.thoughtSignature) {
-			activeThoughtSignature = sigBlock.thoughtSignature
-		}
-	}
-
-	// Determine the signature to attach to function calls.
-	// If we're in a mode that expects signatures (includeThoughtSignatures is true):
-	// 1. Use the actual signature if we found one in the history/content.
-	// 2. Fallback to "skip_thought_signature_validator" if missing (e.g. cross-model history).
-	let functionCallSignature: string | undefined
-	if (includeThoughtSignatures) {
-		functionCallSignature = activeThoughtSignature || "skip_thought_signature_validator"
-	}
-
 	if (typeof content === "string") {
 		return [{ text: content }]
 	}
 
-	const parts = content.flatMap((block): Part | Part[] => {
-		// Handle thoughtSignature blocks first
-		if (isThoughtSignatureContentBlock(block)) {
-			// We process thought signatures globally and attach them to the relevant parts
-			// or create a placeholder part if no other content exists.
-			return []
-		}
+	const signatureBlocks = content.filter((block) => block.type === "thoughtSignature")
+	const messageSignature = signatureBlocks.find((block) => !block.toolUseId)?.thoughtSignature
+	const toolUseSignatures = new Map(signatureBlocks.map((block) => [block.toolUseId, block.thoughtSignature]))
 
+	const parts = content.flatMap((block): Part | Part[] => {
 		switch (block.type) {
+			case "thoughtSignature":
+				return []
 			case "text":
 				return { text: block.text }
 			case "image":
@@ -70,22 +47,18 @@ export function convertAnthropicContentToGemini(
 				}
 
 				return { inlineData: { data: block.source.data, mimeType: block.source.media_type } }
-			case "tool_use":
-				// Gemini 3 validation rules:
-				// - In a parallel function calling response, only the FIRST functionCall part has a signature.
-				// - In sequential steps, each step's first functionCall must include its signature.
-				// When converting from our history, we don't always have enough information to perfectly
-				// recreate the original per-part distribution, but we can and should avoid attaching the
-				// signature to every parallel call in a single assistant message.
+			case "tool_use": {
+				// Each call goes back with exactly the signature it arrived with: in a parallel
+				// response only the first call has one, and copying it to a sibling is an HTTP 400.
+				const thoughtSignature = includeThoughtSignatures ? toolUseSignatures.get(block.id) : undefined
 				return {
 					functionCall: {
 						name: block.name,
 						args: block.input as Record<string, unknown>,
 					},
-					// Inject the thoughtSignature into the functionCall part if required.
-					// This is necessary for Gemini 3+ thinking models to validate the tool call.
-					...(functionCallSignature ? { thoughtSignature: functionCallSignature } : {}),
-				} as Part
+					...(thoughtSignature ? { thoughtSignature } : {}),
+				}
+			}
 			case "tool_result": {
 				if (!block.content) {
 					return []
@@ -143,39 +116,21 @@ export function convertAnthropicContentToGemini(
 		}
 	})
 
-	// Post-processing:
-	// 1) Ensure thought signature is attached if required
-	// 2) For multiple function calls in a single message, keep the signature only on the first
-	//    functionCall part to match Gemini 3 parallel-calling behavior.
-	if (includeThoughtSignatures && activeThoughtSignature) {
-		const hasSignature = parts.some((p) => "thoughtSignature" in p)
-
-		if (!hasSignature) {
-			if (parts.length > 0) {
-				// Attach to the first part (usually text)
-				// We use the intersection type to allow adding the property safely
-				;(parts[0] as PartWithThoughtSignature).thoughtSignature = activeThoughtSignature
-			} else {
-				// Create a placeholder part if no other content exists
-				const placeholder: PartWithThoughtSignature = { text: "", thoughtSignature: activeThoughtSignature }
-				parts.push(placeholder)
-			}
-		}
+	if (!includeThoughtSignatures) {
+		return parts
 	}
 
-	if (includeThoughtSignatures) {
-		let seenFirstFunctionCall = false
-		for (const part of parts) {
-			if (part && typeof part === "object" && "functionCall" in part && part.functionCall) {
-				const partWithSig = part as PartWithThoughtSignature
-				if (!seenFirstFunctionCall) {
-					seenFirstFunctionCall = true
-				} else {
-					// Remove signature from subsequent function calls in this message.
-					delete partWithSig.thoughtSignature
-				}
-			}
-		}
+	// Gemini 3 and later reject a turn whose first functionCall part has no signature.
+	const firstCall = parts.find((part) => part.functionCall)
+	const firstOtherPart = parts.find((part) => !part.functionCall)
+	if (firstCall && !firstCall.thoughtSignature) {
+		// History saved before signatures were kept per call holds the first call's signature
+		// on the message; history from another model has none.
+		firstCall.thoughtSignature = messageSignature ?? SKIP_THOUGHT_SIGNATURE_VALIDATOR
+	} else if (messageSignature && firstOtherPart) {
+		firstOtherPart.thoughtSignature = messageSignature
+	} else if (messageSignature && !firstCall) {
+		parts.push({ text: "", thoughtSignature: messageSignature })
 	}
 
 	return parts

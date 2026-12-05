@@ -140,25 +140,46 @@ describe("convertAnthropicMessageToGemini", () => {
 		])
 	})
 
-	it("should only attach thoughtSignature to the first functionCall in the message", () => {
-		const anthropicMessage: Anthropic.Messages.MessageParam = {
+	it("sends each thought signature back on the part it came on, never on a sibling call", () => {
+		const result = convertAnthropicMessageToGemini({
 			role: "assistant",
 			content: [
-				{ type: "thoughtSignature", thoughtSignature: "sig-123" } as any,
+				{ type: "text", text: "Checking both." },
+				{ type: "tool_use", id: "toolA-0", name: "toolA", input: { a: 1 } },
+				{ type: "tool_use", id: "toolB-1", name: "toolB", input: { b: 2 } },
+				{ type: "thoughtSignature", thoughtSignature: "sig-text" },
+				{ type: "thoughtSignature", thoughtSignature: "sig-call", toolUseId: "toolA-0" },
+			] as any,
+		})
+
+		expect(result[0].parts).toEqual([
+			{ text: "Checking both.", thoughtSignature: "sig-text" },
+			{ functionCall: { name: "toolA", args: { a: 1 } }, thoughtSignature: "sig-call" },
+			{ functionCall: { name: "toolB", args: { b: 2 } } },
+		])
+	})
+
+	it.each([
+		[
+			"older history kept the first call's signature on the message",
+			[{ type: "thoughtSignature", thoughtSignature: "sig-123" }],
+			"sig-123",
+		],
+		["history from another model has no signature", [], "skip_thought_signature_validator"],
+	])("signs only the first of parallel calls when %s", (_case, signatureBlocks, firstSignature) => {
+		const result = convertAnthropicMessageToGemini({
+			role: "assistant",
+			content: [
+				...signatureBlocks,
 				{ type: "tool_use", id: "call-1", name: "toolA", input: { a: 1 } },
 				{ type: "tool_use", id: "call-2", name: "toolB", input: { b: 2 } },
-			],
-		}
+			] as any,
+		})
 
-		const result = convertAnthropicMessageToGemini(anthropicMessage)
-		expect(result).toHaveLength(1)
-
-		const parts = result[0]!.parts as any[]
-		const functionCallParts = parts.filter((p) => p.functionCall)
-		expect(functionCallParts).toHaveLength(2)
-
-		expect(functionCallParts[0].thoughtSignature).toBe("sig-123")
-		expect(functionCallParts[1].thoughtSignature).toBeUndefined()
+		expect(result[0].parts).toEqual([
+			{ functionCall: { name: "toolA", args: { a: 1 } }, thoughtSignature: firstSignature },
+			{ functionCall: { name: "toolB", args: { b: 2 } } },
+		])
 	})
 
 	it("should convert a message with tool result as string", () => {
