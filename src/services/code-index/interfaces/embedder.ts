@@ -1,6 +1,7 @@
 /**
  * What an input to createEmbeddings is. Asymmetric models embed the two differently: a query
- * gets the model's query prefix (e.g. nomic-embed-code), indexed code is embedded as it is.
+ * gets the model's query prefix (e.g. nomic-embed-code) or, on Bedrock, the query input type of
+ * the request; indexed code is embedded as it is.
  */
 export type EmbeddingInputType = "query" | "document"
 

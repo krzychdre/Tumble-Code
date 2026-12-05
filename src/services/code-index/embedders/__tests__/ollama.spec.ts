@@ -77,9 +77,12 @@ describe("CodeIndexOllamaEmbedder", () => {
 			expect(embedder.embedderInfo.name).toBe("ollama")
 		})
 
-		it("should use default values when not provided", () => {
-			const embedderWithDefaults = new CodeIndexOllamaEmbedder({})
-			expect(embedderWithDefaults.embedderInfo.name).toBe("ollama")
+		it("embeds with the default model id the profile table uses", async () => {
+			mockFetch.mockResolvedValueOnce(Response.json({ embeddings: [[1]] }))
+
+			await new CodeIndexOllamaEmbedder({}).createEmbeddings(["x"])
+
+			expect(mockFetch.mock.calls[0][1]?.body).toBe(JSON.stringify({ model: "nomic-embed-text", input: ["x"] }))
 		})
 
 		it("should normalize URLs with trailing slashes", async () => {

@@ -1,5 +1,6 @@
 import { ApiHandlerOptions } from "@tumble-code/core/browser"
 import { EmbedderInfo, EmbedderValidationResult } from "../interfaces"
+import { getDefaultModelId } from "../../../shared/embeddingModels"
 import { t } from "../../../i18n"
 import { withValidationErrorHandling, HttpError } from "../shared/validation-helpers"
 import { BaseHttpEmbedder, EmbedBatchResult } from "./base-http-embedder"
@@ -21,7 +22,7 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 		const baseUrl = (options.ollamaBaseUrl || "http://localhost:11434").replace(/\/+$/, "")
 
 		super({
-			defaultModelId: options.ollamaModelId || "nomic-embed-text:latest",
+			defaultModelId: options.ollamaModelId || getDefaultModelId("ollama"),
 			queryPrefixProvider: "ollama",
 			rateLimitKey: baseUrl,
 			reportsUsage: false,

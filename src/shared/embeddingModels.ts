@@ -2,26 +2,37 @@
  * Defines profiles for different embedding models, including their dimensions.
  */
 
-import type { EmbedderProvider, EmbeddingModelProfiles } from "@tumble-code/types"
+import type { EmbedderProvider, EmbeddingModelProfile, EmbeddingModelProfiles } from "@tumble-code/types"
 
-// Example profiles - expand this list as needed
+// "Instruct: ...\nQuery:" is the query format of the Qwen3-Embedding model card; the task is the one
+// Qwen evaluated coding questions with (CosQA, StackOverflowQA in evaluation/task_prompts.json).
+const QWEN3_EMBEDDING_QUERY_PREFIX =
+	"Instruct: Given a question about coding, retrieval code or passage that can solve user's question\nQuery:"
+
+const NOMIC_EMBED_CODE_QUERY_PREFIX = "Represent this query for searching relevant code: "
+
 export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 	openai: {
 		"text-embedding-3-small": { dimension: 1536, scoreThreshold: 0.4 },
 		"text-embedding-3-large": { dimension: 3072, scoreThreshold: 0.4 },
 		"text-embedding-ada-002": { dimension: 1536, scoreThreshold: 0.4 },
 	},
+	// Keys are Ollama library names; findModelProfile() also matches namespaced and tagged ids.
 	ollama: {
 		"nomic-embed-text": { dimension: 768, scoreThreshold: 0.4 },
+		// Not in the Ollama library; community copies such as manutic/nomic-embed-code.
 		"nomic-embed-code": {
 			dimension: 3584,
 			scoreThreshold: 0.15,
-			queryPrefix: "Represent this query for searching relevant code: ",
+			queryPrefix: NOMIC_EMBED_CODE_QUERY_PREFIX,
 		},
 		"mxbai-embed-large": { dimension: 1024, scoreThreshold: 0.4 },
 		"all-minilm": { dimension: 384, scoreThreshold: 0.4 },
-		// Add default Ollama model if applicable, e.g.:
-		// 'default': { dimension: 768 } // Assuming a default dimension
+		// qwen3-embedding:latest is the 8b model.
+		"qwen3-embedding": { dimension: 4096, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
+		"qwen3-embedding:0.6b": { dimension: 1024, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
+		"qwen3-embedding:4b": { dimension: 2560, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
+		"qwen3-embedding:8b": { dimension: 4096, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
 	},
 	"openai-compatible": {
 		"text-embedding-3-small": { dimension: 1536, scoreThreshold: 0.4 },
@@ -30,14 +41,11 @@ export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 		"nomic-embed-code": {
 			dimension: 3584,
 			scoreThreshold: 0.15,
-			queryPrefix: "Represent this query for searching relevant code: ",
+			queryPrefix: NOMIC_EMBED_CODE_QUERY_PREFIX,
 		},
 	},
 	gemini: {
 		"gemini-embedding-001": { dimension: 3072, scoreThreshold: 0.4 },
-		// Deprecated: text-embedding-004 is migrated to gemini-embedding-001 in GeminiEmbedder
-		// Kept here for backward-compatible dimension lookup in createVectorStore()
-		"text-embedding-004": { dimension: 3072, scoreThreshold: 0.4 },
 	},
 	mistral: {
 		"codestral-embed-2505": { dimension: 1536, scoreThreshold: 0.4 },
@@ -46,7 +54,6 @@ export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 		// Amazon Titan Embed models
 		"amazon.titan-embed-text-v1": { dimension: 1536, scoreThreshold: 0.4 },
 		"amazon.titan-embed-text-v2:0": { dimension: 1024, scoreThreshold: 0.4 },
-		"amazon.titan-embed-image-v1": { dimension: 1024, scoreThreshold: 0.4 },
 		// Amazon Nova Embed models
 		"amazon.nova-2-multimodal-embeddings-v1:0": { dimension: 1024, scoreThreshold: 0.4 },
 		// Cohere Embed v4 (supports only text for now; multimodal image support planned)
@@ -66,63 +73,53 @@ export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 		"mistralai/mistral-embed-2312": { dimension: 1024, scoreThreshold: 0.4 },
 		"mistralai/codestral-embed-2505": { dimension: 1536, scoreThreshold: 0.4 },
 		// Qwen models via OpenRouter
-		"qwen/qwen3-embedding-0.6b": { dimension: 1024, scoreThreshold: 0.4 },
-		"qwen/qwen3-embedding-4b": { dimension: 2560, scoreThreshold: 0.4 },
-		"qwen/qwen3-embedding-8b": { dimension: 4096, scoreThreshold: 0.4 },
+		"qwen/qwen3-embedding-4b": { dimension: 2560, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
+		"qwen/qwen3-embedding-8b": { dimension: 4096, scoreThreshold: 0.4, queryPrefix: QWEN3_EMBEDDING_QUERY_PREFIX },
+		// Voyage models via OpenRouter
+		"mongodb/voyage-code-4": { dimension: 1024, scoreThreshold: 0.4 },
 	},
 }
 
 /**
- * Retrieves the embedding dimension for a given provider and model ID.
- * @param provider The embedder provider (e.g., "openai").
- * @param modelId The specific model ID (e.g., "text-embedding-3-small").
- * @returns The dimension size or undefined if the model is not found.
+ * Model ids the provider shut down, mapped to the model the embedder sends in their place.
+ * Profile lookups resolve them; the model picker, which lists EMBEDDING_MODEL_PROFILES, does not.
  */
+export const RETIRED_EMBEDDING_MODELS: Partial<Record<EmbedderProvider, Record<string, string>>> = {
+	// Shut down on 2026-01-14 (ai.google.dev/gemini-api/docs/deprecations).
+	gemini: { "text-embedding-004": "gemini-embedding-001" },
+}
+
+/**
+ * The profile key of an Ollama model id. Ollama names one model several ways: with a namespace
+ * (`manutic/nomic-embed-code`), with `:latest`, or with a quantization after the size
+ * (`qwen3-embedding:4b-q8_0`). Only the size changes the vectors, so only the size stays.
+ */
+function ollamaProfileKey(modelId: string): string {
+	const [name, tag = "latest"] = modelId.slice(modelId.lastIndexOf("/") + 1).split(":")
+	const size = tag.split("-")[0]
+	return size === "latest" ? name : `${name}:${size}`
+}
+
+/** The profile of a model id: an exact key, a retired id's replacement, or an Ollama variant. */
+function findModelProfile(provider: EmbedderProvider, modelId: string): EmbeddingModelProfile | undefined {
+	const profiles = EMBEDDING_MODEL_PROFILES[provider] ?? {}
+	const id = RETIRED_EMBEDDING_MODELS[provider]?.[modelId] ?? modelId
+	return profiles[id] ?? (provider === "ollama" ? profiles[ollamaProfileKey(id)] : undefined)
+}
+
+/** The vector dimension of a model, or undefined for a model without a profile. */
 export function getModelDimension(provider: EmbedderProvider, modelId: string): number | undefined {
-	const providerProfiles = EMBEDDING_MODEL_PROFILES[provider]
-	if (!providerProfiles) {
-		console.warn(`Provider not found in profiles: ${provider}`)
-		return undefined
-	}
-
-	const modelProfile = providerProfiles[modelId]
-	if (!modelProfile) {
-		return undefined
-	}
-
-	return modelProfile.dimension
+	return findModelProfile(provider, modelId)?.dimension
 }
 
-/**
- * Retrieves the score threshold for a given provider and model ID.
- * @param provider The embedder provider (e.g., "openai").
- * @param modelId The specific model ID (e.g., "text-embedding-3-small").
- * @returns The score threshold or undefined if the model is not found.
- */
+/** The model's own minimum search score, if its profile has one. */
 export function getModelScoreThreshold(provider: EmbedderProvider, modelId: string): number | undefined {
-	const providerProfiles = EMBEDDING_MODEL_PROFILES[provider]
-	if (!providerProfiles) {
-		return undefined
-	}
-
-	const modelProfile = providerProfiles[modelId]
-	return modelProfile?.scoreThreshold
+	return findModelProfile(provider, modelId)?.scoreThreshold
 }
 
-/**
- * Retrieves the query prefix for a given provider and model ID.
- * @param provider The embedder provider (e.g., "openai").
- * @param modelId The specific model ID (e.g., "nomic-embed-code").
- * @returns The query prefix or undefined if the model doesn't require one.
- */
+/** The prefix the model expects in front of a search query, if any. */
 export function getModelQueryPrefix(provider: EmbedderProvider, modelId: string): string | undefined {
-	const providerProfiles = EMBEDDING_MODEL_PROFILES[provider]
-	if (!providerProfiles) {
-		return undefined
-	}
-
-	const modelProfile = providerProfiles[modelId]
-	return modelProfile?.queryPrefix
+	return findModelProfile(provider, modelId)?.queryPrefix
 }
 
 /**
@@ -137,18 +134,8 @@ export function getDefaultModelId(provider: EmbedderProvider): string {
 		case "openai-compatible":
 			return "text-embedding-3-small"
 
-		case "ollama": {
-			// Choose a sensible default for Ollama, e.g., the first one listed or a specific one
-			const ollamaModels = EMBEDDING_MODEL_PROFILES.ollama
-			const defaultOllamaModel = ollamaModels && Object.keys(ollamaModels)[0]
-			if (defaultOllamaModel) {
-				return defaultOllamaModel
-			}
-			// Fallback if no Ollama models are defined (shouldn't happen with the constant)
-			console.warn("No default Ollama model found in profiles.")
-			// Return a placeholder or throw an error, depending on desired behavior
-			return "unknown-default" // Placeholder specific model ID
-		}
+		case "ollama":
+			return "nomic-embed-text"
 
 		case "gemini":
 			return "gemini-embedding-001"
