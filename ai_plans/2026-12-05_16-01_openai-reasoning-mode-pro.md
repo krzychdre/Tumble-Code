@@ -59,8 +59,10 @@ Which models in our catalogs: OpenAI Native `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt
   `usesReasoningModePro(params.info, params.profile)`; the Native one-shot completion passes the same for its body.
   Codex goes through the same builder, but no Codex model has the flag, so nothing is sent there.
 - Mid-task switches: the handler reads `this.options` (the current profile) and the current model's info on every
-  request, so a mode or profile switch takes effect on the next request. A model switch keeps the flag (like
-  `verbosity`); a model without the capability ignores it and hides the checkbox.
+  request, so a mode or profile switch takes effect on the next request. A model without the capability ignores the
+  flag and hides the checkbox. Picking another model in the settings clears the flag together with `reasoningEffort`
+  and the token limits (`handleModelChangeSideEffects`), so pro mode, which costs far more, never carries over to
+  another model unnoticed (owner decision 2026-12-05).
 - Settings UI: `ReasoningModeProControl` (checkbox plus `StandardTooltip` info icon, as `StrictToolsControl`), shown
   in `ApiOptions` after the Verbosity select when the selected model has `supportsReasoningModePro`, writing through
   `setApiConfigurationField` (the cachedState buffer). Strings under `settings:providers.reasoningModePro` in all 18
@@ -76,6 +78,8 @@ Which models in our catalogs: OpenAI Native `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt
 - `ApiOptions.spec.tsx`: the checkbox is unchecked for an unset flag, checked for `true`, and a click writes
   `reasoningModePro` through `setApiConfigurationField` (folded into the strict tools test, one row per field and
   value); it is hidden for a model without the capability.
+- `providerModelConfig.spec.ts`: a model change clears `reasoningModePro` with the other per-model settings (the
+  reset had no test before; the Bedrock custom ARN case was added with it).
 - `compact-profile-settings.spec.ts`: the persisted round trip keeps `reasoningModePro` in the shared section.
 - Key lists in `provider-config.spec.ts`, `provider-profile.spec.ts`, `provider-settings-arms.spec.ts`; schema
   snapshots gained `reasoningModePro` and `supportsReasoningModePro`.
@@ -83,7 +87,7 @@ Which models in our catalogs: OpenAI Native `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt
   profile turned 2 red (`gpt-6.2-sol`, both paths); the builder passing `false` turned 1 red; the one-shot path
   passing `false` turned 1 red; the checkbox reading `!== false` turned 1 red; the checkbox shown without the
   capability turned 1 red; `reasoningModePro` missing from `sharedFieldNames` turned the round trip red (no test caught
-  that before the round-trip case got the key).
+  that before the round-trip case got the key); the model-change reset without `reasoningModePro` turned 1 red.
 
 ## Open items
 
@@ -91,5 +95,3 @@ Which models in our catalogs: OpenAI Native `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt
   decision whether to try it live; until then Codex shows no checkbox.
 - Cache: no doc says whether turning pro mode on or off mid-conversation affects prompt cache reuse (the caching
   guide's settings table does not list it).
-- A model switch keeps the flag, so a user who ticked it for one GPT-6 model keeps pro mode on another; owner may
-  prefer clearing it on a model change like `reasoningEffort`.
