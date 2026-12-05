@@ -47,10 +47,10 @@ const CHUNKS: ApiStreamChunk[] = [
 	{ type: "finish_reason", finishReason: "tool_calls" },
 ]
 
-async function saveAnswer(requestThinkingPrefix: string | undefined) {
+async function saveAnswer(requestThinkingPrefix: string | undefined, chunks = CHUNKS) {
 	const access = makeAccess(requestThinkingPrefix)
 	const processor = new TaskStreamProcessor(access, {} as any)
-	for (const chunk of CHUNKS) {
+	for (const chunk of chunks) {
 		processor.processChunk(chunk, MODEL_INFO)
 	}
 	await processor.assembleAndSaveAssistantMessage()
@@ -70,6 +70,24 @@ describe("TaskStreamProcessor thinking blocks", () => {
 			prefix: "fingerprint",
 		})
 		expect(message.content.map((block: { type: string }) => block.type)).toEqual(["text", "tool_use"])
+	})
+
+	it("places a block sent after the stream before the call it names, one without a call before the text", async () => {
+		const first = { type: "reasoning_item", item: { type: "reasoning", encrypted_content: "e1" } } as const
+		const second = { type: "reasoning_item", item: { type: "reasoning", encrypted_content: "e2" } } as const
+
+		const [, , thinking] = await saveAnswer("grok-4.7", [
+			{ type: "text", text: "Reading it." },
+			{ type: "tool_call_partial", index: 0, id: "call.1", name: "read_file", arguments: '{"path":"a.ts"}' },
+			{ type: "finish_reason", finishReason: "tool_calls" },
+			{ type: "thinking_block", block: first },
+			{ type: "thinking_block", block: second, beforeToolUseId: "call.1" },
+		])
+
+		expect(thinking.blocks).toEqual([
+			{ block: second, beforeToolUseId: "call_1" },
+			{ block: first, beforeToolUseId: undefined },
+		])
 	})
 
 	it("keeps no block when the request's model does not keep them", async () => {

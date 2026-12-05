@@ -39,8 +39,9 @@ export type ApiMessage = ConversationMessage & {
 	truncationParent?: string
 	// Identifies a message as a truncation boundary marker
 	isTruncationMarker?: boolean
-	// Claude thinking blocks in `content`: fingerprint of the request prefix they were produced
-	// with (system prompt, tools, earlier messages). See core/task/thinkingHistory.ts.
+	// Kept thinking blocks in `content`: what they are bound to. Claude's: the fingerprint of the
+	// request prefix they were produced with (system prompt, tools, earlier messages); xAI's
+	// reasoning items: the model id. See core/task/thinkingHistory.ts.
 	thinkingPrefix?: string
 }
 

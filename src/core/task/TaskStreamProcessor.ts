@@ -33,7 +33,7 @@ import { type DiffViewProvider } from "../../integrations/editor/DiffViewProvide
 
 import { type UpdateApiReqMsgFn, type AbortStreamFn, type TokenSnapshot } from "./StreamProcessorTypes"
 import { IncrementalReasoningFormatter } from "./reasoningFormatter"
-import { type CapturedThinkingBlock, type SignedThinkingBlock } from "./thinkingHistory"
+import { type CapturedThinkingBlock, type KeptThinkingBlock } from "./thinkingHistory"
 import { sanitizeToolUseId } from "../../utils/tool-id"
 import { logger } from "../../utils/logging"
 import { captureFinishReason, captureStreamedToolCall } from "../diagnostics/ErrorReporter"
@@ -139,7 +139,7 @@ export class TaskStreamProcessor {
 	/** The response's thinking blocks, placed before the text or before a tool call. */
 	private thinkingBlocks: CapturedThinkingBlock[] = []
 	/** Thinking blocks whose next block (text or a tool call) has not arrived yet. */
-	private openThinkingBlocks: SignedThinkingBlock[] = []
+	private openThinkingBlocks: KeptThinkingBlock[] = []
 
 	get reasoningMessage(): string {
 		return this._reasoningMessage
@@ -272,9 +272,17 @@ export class TaskStreamProcessor {
 				this._totalCost = chunk.totalCost
 				break
 			case "thinking_block":
-				// Kept only when the request's model keeps them (the API loop set a fingerprint).
-				if (this.access.requestThinkingPrefix !== undefined) {
+				// Kept only when the request's model keeps them (the API loop set what they are bound to).
+				if (this.access.requestThinkingPrefix === undefined) {
+					break
+				}
+				if (chunk.beforeToolUseId === undefined) {
 					this.openThinkingBlocks.push(chunk.block)
+				} else {
+					this.thinkingBlocks.push({
+						block: chunk.block,
+						beforeToolUseId: sanitizeToolUseId(chunk.beforeToolUseId),
+					})
 				}
 				break
 			case "grounding":

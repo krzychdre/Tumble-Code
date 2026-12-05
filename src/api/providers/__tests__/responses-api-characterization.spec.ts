@@ -641,7 +641,9 @@ describe("Responses API handlers: xAI reads events like OpenAI Native", () => {
 				const { totalCost: _totalCost, ...rest } = chunk
 				return rest
 			})
-		expect({ chunks: withoutCost(xai.chunks), error: xai.error }).toEqual({
+		// xAI also yields the response's reasoning items after the stream (xai.spec.ts).
+		const xaiChunks = xai.chunks.filter((chunk) => chunk.type !== "thinking_block")
+		expect({ chunks: withoutCost(xaiChunks), error: xai.error }).toEqual({
 			chunks: withoutCost(native.chunks),
 			error: native.error,
 		})

@@ -212,6 +212,11 @@ export class ResponsesApiCore {
 		return this.lastResponseId
 	}
 
+	/** The output items of the last response as its final event carried them (none before that event). */
+	getResponseOutput(): any[] {
+		return this.lastResponseOutput ?? []
+	}
+
 	/**
 	 * The encrypted_content and id of the first reasoning item of the last response: the
 	 * minimal data needed to continue the conversation statelessly.

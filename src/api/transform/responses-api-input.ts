@@ -1,6 +1,7 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 
 import { imageSourceToUrl } from "./image-source"
+import type { ReasoningItemBlock } from "./stream"
 
 /**
  * Converts Anthropic-format messages to the OpenAI Responses API input format.
@@ -12,10 +13,12 @@ import { imageSourceToUrl } from "./image-source"
  * - Tool uses become { type: "function_call", call_id, name, arguments } items
  * - System prompt goes via the `instructions` parameter, not as a message
  *
+ * - xAI's own reasoning items (`reasoning_item` blocks, see core/task/thinkingHistory.ts) go
+ *   back exactly as the response returned them, in their place in the assistant message.
  * - Standalone encrypted reasoning items ({ type: "reasoning" }) are left out: the task stores
  *   them only from OpenAI Native or Codex turns, the ciphertext is OpenAI's and xAI cannot
- *   decrypt it (xAI's own encrypted reasoning is never stored). The request builder already
- *   leaves them out for xAI; this guard keeps a direct caller from failing (DEF-C46).
+ *   decrypt it. The request builder already leaves them out for xAI; this guard keeps a direct
+ *   caller from failing (DEF-C46).
  *
  * @param messages - Array of Anthropic MessageParam objects
  * @returns Array of Responses API input items
@@ -46,8 +49,11 @@ export function convertToResponsesApiInput(messages: Anthropic.Messages.MessageP
 		}
 
 		if (message.role === "assistant") {
-			for (const part of message.content) {
+			for (const part of message.content as (Anthropic.Messages.ContentBlockParam | ReasoningItemBlock)[]) {
 				switch (part.type) {
+					case "reasoning_item":
+						input.push(part.item)
+						break
 					case "text":
 						input.push({
 							type: "message",

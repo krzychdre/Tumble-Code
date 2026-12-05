@@ -120,11 +120,13 @@ export const modelInfoSchema = z.object({
 	// when the profile's `reasoningModePro` is on.
 	supportsReasoningModePro: z.boolean().optional(),
 	preserveReasoning: z.boolean().optional(),
-	// Claude models only. "signed": the model returns thinking and redacted_thinking blocks
-	// with signatures, which a tool-use turn must pass back unchanged. "preserved": the same,
-	// and the API also checks each block against the system prompt, the tools and every
-	// earlier message (preserved thinking), so an edited history can fail with a 400.
-	thinkingBlocks: z.enum(["signed", "preserved"]).optional(),
+	// Reasoning the model wants back unchanged (src/core/task/thinkingHistory.ts). Claude:
+	// "signed", the model returns thinking and redacted_thinking blocks with signatures, which a
+	// tool-use turn must pass back unchanged; "preserved", the same, and the API also checks each
+	// block against the system prompt, the tools and every earlier message (preserved thinking),
+	// so an edited history can fail with a 400. xAI: "reasoningItems", the Responses API returns
+	// reasoning items with encrypted_content, which later requests send back unchanged.
+	thinkingBlocks: z.enum(["signed", "preserved", "reasoningItems"]).optional(),
 	supportedParameters: z.array(modelParametersSchema).optional(),
 	inputPrice: z.number().optional(),
 	outputPrice: z.number().optional(),

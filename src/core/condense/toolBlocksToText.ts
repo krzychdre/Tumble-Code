@@ -50,7 +50,7 @@ export function toolResultToText(block: Anthropic.Messages.ToolResultBlockParam)
  * Converts all tool_use and tool_result blocks in a message's content to text representations.
  * This is necessary for providers like Bedrock that require the tools parameter when tool blocks are present.
  * By converting to text, we can send the conversation for summarization without the tools parameter.
- * Thinking and redacted_thinking blocks are left out.
+ * Thinking, redacted_thinking and reasoning_item blocks are left out.
  *
  * @param content - The message content (string or array of content blocks)
  * @returns The transformed content with tool blocks converted to text blocks
@@ -70,8 +70,13 @@ export function convertToolBlocksToText(
 			return [{ type: "text" as const, text: toolResultToText(block) }]
 		}
 		// Claude's signed thinking is bound to the conversation that produced it; the summary
-		// request is a different one (on models with preserved thinking a 400).
-		if (block.type === "thinking" || block.type === "redacted_thinking") {
+		// request is a different one (on models with preserved thinking a 400). xAI's reasoning
+		// items belong to the main conversation's model, which the summary request may not use.
+		if (
+			block.type === "thinking" ||
+			block.type === "redacted_thinking" ||
+			(block as { type: string }).type === "reasoning_item"
+		) {
 			return []
 		}
 		return [block]

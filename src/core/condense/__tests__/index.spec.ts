@@ -482,10 +482,15 @@ describe("tool blocks as text", () => {
 			{ role: "user", content: "Hello", ts: 1 },
 			{
 				role: "assistant",
-				// Claude's signed thinking belongs to the task's own conversation, not to the summary request.
+				// Claude's signed thinking and xAI's reasoning items belong to the task's own
+				// conversation, not to the summary request.
 				content: [
 					{ type: "thinking", thinking: "Plan", signature: "sig" },
 					{ type: "redacted_thinking", data: "opaque" },
+					{
+						type: "reasoning_item",
+						item: { type: "reasoning", encrypted_content: "xai" },
+					} as unknown as Anthropic.Messages.ContentBlockParam,
 					text("Let me look"),
 					toolUse("t1"),
 				],

@@ -1,12 +1,15 @@
 // cd src && npx vitest run core/task/__tests__/thinkingHistory.spec.ts
 //
-// Claude's signed thinking blocks through the real TaskMessageLog (storage) and the real
-// ApiRequestBuilder (what a request sends), with the catalog's model info choosing the strategy.
+// Claude's signed thinking blocks and xAI's reasoning items through the real TaskMessageLog
+// (storage) and the real ApiRequestBuilder (what a request sends), with the catalog's model info
+// choosing the strategy.
 
 import type { Anthropic } from "@anthropic-ai/sdk"
 import type OpenAI from "openai"
 
-import { type ModelInfo, type ProviderSettings, anthropicModels, geminiModels } from "@tumble-code/types"
+import { type ModelInfo, type ProviderSettings, anthropicModels, geminiModels, xaiModels } from "@tumble-code/types"
+
+import type { ReasoningItemBlock } from "../../../api/transform/stream"
 
 import type { ApiMessage } from "../../task-persistence"
 import { ApiRequestBuilder, type ApiRequestBuilderAccess } from "../ApiRequestBuilder"
@@ -49,14 +52,15 @@ const toolUse = (id: string): Anthropic.Messages.ToolUseBlockParam => ({
 })
 
 /** A task whose history TaskMessageLog writes and ApiRequestBuilder reads, on a switchable model. */
-function makeTask(info: ModelInfo) {
+function makeTask(info: ModelInfo, modelId = "model") {
 	const access = {
 		taskId: "task-1",
 		globalStoragePath: "/tmp/storage",
 		apiConversationHistory: [] as ApiMessage[],
 		microcompactedIds: new Set<string>(),
-		api: { getModel: () => ({ id: "model", info: access.info }) },
+		api: { getModel: () => ({ id: access.modelId, info: access.info }) },
 		info,
+		modelId,
 		apiConfiguration: THINKING_ON,
 	}
 	const log = new TaskMessageLog(access as unknown as TaskMessageLogAccess)
@@ -106,8 +110,8 @@ function sentThinking(messages: unknown[]): string[][] {
 		)
 }
 
-async function startTask(info: ModelInfo) {
-	const task = makeTask(info)
+async function startTask(info: ModelInfo, modelId?: string) {
+	const task = makeTask(info, modelId)
 	await task.log.addToApiConversationHistory({ role: "user", content: "Fix the bug" })
 	return task
 }
@@ -234,6 +238,86 @@ describe("Claude thinking blocks in the history", () => {
 		expect(task.access.apiConversationHistory[3].content).toEqual([
 			{ type: "reasoning", text: "the reasoning as text", summary: [] },
 			toolUse("t2"),
+		])
+	})
+})
+
+const GROK = xaiModels["grok-4.7"]
+
+const reasoningItem = (id: string): ReasoningItemBlock => ({
+	type: "reasoning_item",
+	item: { type: "reasoning", id: `rs_${id}`, summary: [], encrypted_content: `enc-${id}`, status: "completed" },
+})
+
+const xaiToolTurn = (id: string) => ({
+	blocks: [{ block: reasoningItem(id), beforeToolUseId: id }],
+	content: [toolUse(id)],
+})
+
+/** The encrypted_content of the reasoning items of each assistant message a request sent. */
+function sentItems(messages: unknown[]): unknown[][] {
+	return (messages as { role: string; content: { type: string; item?: { encrypted_content: unknown } }[] }[])
+		.filter((message) => message.role === "assistant")
+		.map((message) => message.content.flatMap((block) => (block.item ? [block.item.encrypted_content] : [])))
+}
+
+describe("xAI reasoning items in the history", () => {
+	it("stores them in place, bound to the model, and sends them all back to it after history edits", async () => {
+		const task = await startTask(GROK, "grok-4.7")
+		await task.turn(xaiToolTurn("t1"))
+		await task.turn(xaiToolTurn("t2"))
+
+		const stored = task.access.apiConversationHistory[1]
+		expect(stored.content).toEqual([reasoningItem("t1"), toolUse("t1")])
+		expect(stored.thinkingPrefix).toBe("grok-4.7")
+
+		// xAI checks no prefix: a microcompacted result and a new system prompt keep every item.
+		task.access.microcompactedIds.add("t1")
+		const sent = task.nextRequest({ ...PREFIX, systemPrompt: "You are Tumble in Ask mode." })
+		expect(sent[1]).toEqual({ role: "assistant", content: stored.content })
+		expect(sentItems(sent)).toEqual([["enc-t1"], ["enc-t2"]])
+		expect(JSON.stringify(sent)).not.toContain("thinkingPrefix")
+	})
+
+	it.each<[string, ModelInfo, string]>([
+		["another xAI model", xaiModels["grok-4.3"], "grok-4.3"],
+		["a Claude model", SIGNED, "claude-opus-4-8"],
+		["a model that keeps no blocks", NOT_CLAUDE, "gemini-2.5-flash"],
+	])("sends none to %s, and all again after the switch back", async (_label, info, modelId) => {
+		const task = await startTask(GROK, "grok-4.7")
+		await task.turn(xaiToolTurn("t1"))
+
+		task.access.info = info
+		task.access.modelId = modelId
+		expect(sentItems(task.nextRequest())).toEqual([[]])
+
+		task.access.info = GROK
+		task.access.modelId = "grok-4.7"
+		expect(sentItems(task.nextRequest())).toEqual([["enc-t1"]])
+	})
+
+	it("an xAI turn between two Claude turns cuts off none of Claude's blocks", async () => {
+		const task = await startTask(SIGNED, "claude-opus-4-8")
+		await task.turn(oneToolTurn("t1"))
+		task.access.info = GROK
+		task.access.modelId = "grok-4.7"
+		await task.turn(xaiToolTurn("t2"))
+		task.access.info = SIGNED
+		task.access.modelId = "claude-opus-4-8"
+		await task.turn(oneToolTurn("t3"))
+
+		const sent = task.nextRequest()
+		expect(sentThinking(sent)).toEqual([["t1"], [], ["t3"]])
+		expect(sentItems(sent)).toEqual([[], [], []])
+	})
+
+	it("keeps no item for a non-reasoning id and stores its reasoning as plain text", async () => {
+		const task = await startTask(xaiModels["grok-4.20-0309-non-reasoning"], "grok-4.20-0309-non-reasoning")
+		await task.turn(xaiToolTurn("t1"))
+
+		expect(task.access.apiConversationHistory[1].content).toEqual([
+			{ type: "reasoning", text: "the reasoning as text", summary: [] },
+			toolUse("t1"),
 		])
 	})
 })

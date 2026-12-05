@@ -6,15 +6,17 @@ import type { ModelInfo, ProviderSettings } from "@tumble-code/types"
 
 import { getModelParams } from "../../api/transform/model-params"
 import { claudeThinks, getClaudeThinking } from "../../api/transform/reasoning"
+import type { ReasoningItemBlock } from "../../api/transform/stream"
 
 /**
- * What happens to Claude's signed thinking blocks in the history, per model. The model's
- * catalog field `thinkingBlocks` picks the strategy in `thinkingHistoryFor`, for a request that
- * thinks; nothing else looks at the provider or the model id. See
- * ai_plans/archive/2026-11/2026-11-29_claude-thinking-signatures.md.
+ * What happens in the history to the reasoning blocks a model wants back unchanged (Claude's
+ * signed thinking, xAI's encrypted reasoning items), per model. The model's catalog field
+ * `thinkingBlocks` picks the strategy in `thinkingHistoryFor`; nothing else looks at the
+ * provider or the model id. See ai_plans/archive/2026-11/2026-11-29_claude-thinking-signatures.md
+ * and ai_plans/2026-12-05_15-52_xai-reasoning-replay.md.
  *
- * - No field (every model but Claude): the task stores reasoning as plain text, as before,
- *   and a request carries no thinking block (a mode switch away from Claude included).
+ * - No field: the task stores reasoning as plain text, as before, and a request carries none
+ *   of these blocks (a mode switch away from Claude or xAI included).
  * - `signed`: the task stores each response's thinking and redacted_thinking blocks in the
  *   assistant message, and a request sends them back while the history before them is
  *   unchanged. From the first message whose prefix changed (microcompaction, condense,
@@ -23,17 +25,26 @@ import { claudeThinks, getClaudeThinking } from "../../api/transform/reasoning"
  * - `preserved`: stored the same way, but left out of every request for now. These models
  *   check every block against the prefix, and our client-side edits would turn a block into
  *   a 400; sending them is a later step.
+ *   Signed and preserved apply to a request that thinks; one that does not gets plain reasoning.
+ * - `reasoningItems` (xAI): the task stores each response's reasoning items in the assistant
+ *   message, bound to the model id, and a request to that model sends all of them back, after
+ *   history edits too (xAI documents no prefix check). A request to any other model sends none.
  */
 
-export type SignedThinkingBlock = Anthropic.Messages.ThinkingBlockParam | Anthropic.Messages.RedactedThinkingBlockParam
+type SignedThinkingBlock = Anthropic.Messages.ThinkingBlockParam | Anthropic.Messages.RedactedThinkingBlockParam
+
+export type KeptThinkingBlock = SignedThinkingBlock | ReasoningItemBlock
 
 /** A thinking block of a response and the tool call that followed it (none: it came before the text). */
 export interface CapturedThinkingBlock {
-	block: SignedThinkingBlock
+	block: KeptThinkingBlock
 	beforeToolUseId?: string
 }
 
-/** A response's thinking blocks and the fingerprint of the request prefix they belong to. */
+/**
+ * A response's thinking blocks and what they are bound to: the fingerprint of the request
+ * prefix (Claude) or the model id (xAI).
+ */
 export interface ResponseThinking {
 	blocks: CapturedThinkingBlock[]
 	prefix: string
@@ -45,7 +56,7 @@ export interface RequestPrefix {
 	tools: OpenAI.Chat.ChatCompletionTool[]
 }
 
-/** A request message; an assistant message may carry the fingerprint it was stored with. */
+/** A request message; an assistant message may carry what its blocks were bound to. */
 interface RequestMessage {
 	role?: string
 	content?: unknown
@@ -61,18 +72,22 @@ interface ThinkingHistory {
 	prepare<T extends object>(messages: T[], prefix: RequestPrefix): { messages: T[]; thinkingPrefix?: string }
 }
 
-function isThinkingBlock(block: { type: string }): boolean {
+function isSignedThinkingBlock(block: { type: string }): boolean {
 	return block.type === "thinking" || block.type === "redacted_thinking"
 }
 
-function hasThinkingBlocks(message: RequestMessage): boolean {
-	return Array.isArray(message.content) && message.content.some(isThinkingBlock)
+function isThinkingBlock(block: { type: string }): boolean {
+	return isSignedThinkingBlock(block) || block.type === "reasoning_item"
+}
+
+function hasBlocks(message: RequestMessage, isBlock: (block: { type: string }) => boolean): boolean {
+	return Array.isArray(message.content) && message.content.some(isBlock)
 }
 
 /** The message without its thinking blocks and without the stored fingerprint. */
 function withoutThinking<T extends object>(message: T): T {
 	const { thinkingPrefix: _stored, ...rest } = message as RequestMessage
-	if (!hasThinkingBlocks(rest)) {
+	if (!hasBlocks(rest, isThinkingBlock)) {
 		return rest as T
 	}
 	return { ...rest, content: (rest.content as { type: string }[]).filter((block) => !isThinkingBlock(block)) } as T
@@ -112,8 +127,9 @@ const replaySigned: ThinkingHistory = {
 		const fingerprints = prefixFingerprints(messages, prefix)
 		let intact = true
 		const sent = messages.map((message, index) => {
-			if (!hasThinkingBlocks(message)) {
-				return withoutFingerprint(message)
+			// Another model's blocks (xAI) neither go out nor end the run of intact ones.
+			if (!hasBlocks(message, isSignedThinkingBlock)) {
+				return withoutThinking(message)
 			}
 			intact &&= (message as RequestMessage).thinkingPrefix === fingerprints[index]
 			return intact ? withoutFingerprint(message) : withoutThinking(message)
@@ -129,34 +145,55 @@ const preservedThinking: ThinkingHistory = {
 	}),
 }
 
-const strategies: Record<NonNullable<ModelInfo["thinkingBlocks"]>, ThinkingHistory> = {
-	signed: replaySigned,
-	preserved: preservedThinking,
+/** The reasoning items of the messages this model produced go back; every other kept block stays out. */
+function replayReasoningItems(modelId: string): ThinkingHistory {
+	return {
+		prepare: (messages) => ({
+			messages: messages.map((message) =>
+				(message as RequestMessage).thinkingPrefix === modelId
+					? withoutFingerprint(message)
+					: withoutThinking(message),
+			),
+			thinkingPrefix: modelId,
+		}),
+	}
+}
+
+interface RequestModel {
+	id: string
+	info: ModelInfo
+}
+
+const strategies: Record<
+	NonNullable<ModelInfo["thinkingBlocks"]>,
+	(model: RequestModel, settings: ProviderSettings) => ThinkingHistory
+> = {
+	signed: (model, settings) => (claudeRequestThinks(model, settings) ? replaySigned : plainReasoning),
+	preserved: (model, settings) => (claudeRequestThinks(model, settings) ? preservedThinking : plainReasoning),
+	reasoningItems: (model) => replayReasoningItems(model.id),
+}
+
+/** The strategy for this request. */
+export function thinkingHistoryFor(model: RequestModel, settings: ProviderSettings): ThinkingHistory {
+	return model.info.thinkingBlocks ? strategies[model.info.thinkingBlocks](model, settings) : plainReasoning
 }
 
 /**
- * The strategy for this request. A Claude request that does not think sends no thinking block:
- * outside a tool loop that runs with thinking, earlier turns' blocks may be left out (thinking
- * page, Thinking encryption), and toggling thinking invalidates the prompt cache anyway. The
- * blocks stay in the history, so a later request that thinks sends them again.
+ * Decided by the same calls the Claude handlers (Anthropic, Vertex, Bedrock) make for the request.
+ * A Claude request that does not think sends no thinking block: outside a tool loop that runs
+ * with thinking, earlier turns' blocks may be left out (thinking page, Thinking encryption), and
+ * toggling thinking invalidates the prompt cache anyway. The blocks stay in the history, so a
+ * later request that thinks sends them again.
  */
-export function thinkingHistoryFor(
-	{ id, info }: { id: string; info: ModelInfo },
-	settings: ProviderSettings,
-): ThinkingHistory {
-	return info.thinkingBlocks && requestThinks(id, info, settings) ? strategies[info.thinkingBlocks] : plainReasoning
-}
-
-/** Decided by the same calls the Claude handlers (Anthropic, Vertex, Bedrock) make for the request. */
-function requestThinks(modelId: string, model: ModelInfo, settings: ProviderSettings): boolean {
+function claudeRequestThinks({ id, info }: RequestModel, settings: ProviderSettings): boolean {
 	const { reasoningBudget } = getModelParams({
 		format: "anthropic",
-		modelId,
-		model,
+		modelId: id,
+		model: info,
 		settings,
 		defaultTemperature: undefined,
 	})
-	return claudeThinks(model, getClaudeThinking({ model, settings, reasoningBudget }))
+	return claudeThinks(info, getClaudeThinking({ model: info, settings, reasoningBudget }))
 }
 
 /**
@@ -168,10 +205,10 @@ function requestThinks(modelId: string, model: ModelInfo, settings: ProviderSett
 export function placeThinkingBlocks(
 	content: Anthropic.Messages.ContentBlockParam[],
 	captured: CapturedThinkingBlock[],
-): Anthropic.Messages.ContentBlockParam[] {
+): (Anthropic.Messages.ContentBlockParam | ReasoningItemBlock)[] {
 	const blocksBefore = (toolUseId: string | undefined) =>
 		captured.filter((entry) => entry.beforeToolUseId === toolUseId).map((entry) => entry.block)
-	const placed: Anthropic.Messages.ContentBlockParam[] = [...blocksBefore(undefined)]
+	const placed: (Anthropic.Messages.ContentBlockParam | ReasoningItemBlock)[] = [...blocksBefore(undefined)]
 	const placedToolUseIds = new Set<string>()
 	for (const block of content) {
 		if (block.type === "tool_use") {
