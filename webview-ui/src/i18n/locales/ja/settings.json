@@ -333,6 +333,7 @@
 		"awsSessionToken": "AWSセッショントークン",
 		"awsRegion": "AWSリージョン",
 		"awsCrossRegion": "クロスリージョン推論を使用",
+		"awsCrossRegionDescription": "すべてのリクエストを、リージョンが属する地域の推論プロファイル経由で送信します。オフの場合、このプロファイルはリージョンで直接提供されていないモデルにのみ使用されます。",
 		"awsGlobalInference": "グローバル推論を使用する（最適なAWSリージョンを自動選択）",
 		"awsServiceTier": "サービスティア",
 		"awsServiceTierStandard": "Standard",

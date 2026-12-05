@@ -333,6 +333,7 @@
 		"awsSessionToken": "Token phiên AWS",
 		"awsRegion": "Vùng AWS",
 		"awsCrossRegion": "Sử dụng suy luận liên vùng",
+		"awsCrossRegionDescription": "Gửi mọi yêu cầu qua hồ sơ suy luận của khu vực địa lý chứa Vùng của bạn. Khi tắt, hồ sơ này chỉ được dùng cho các mô hình mà Vùng của bạn không cung cấp trực tiếp.",
 		"awsGlobalInference": "Sử dụng suy luận toàn cầu (tự động chọn Khu vực AWS tối ưu)",
 		"awsServiceTier": "Cấp độ dịch vụ",
 		"awsServiceTierStandard": "Tiêu chuẩn",

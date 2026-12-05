@@ -349,6 +349,7 @@
 		"awsSessionToken": "AWS 工作階段權杖",
 		"awsRegion": "AWS 區域",
 		"awsCrossRegion": "使用跨區域推論",
+		"awsCrossRegionDescription": "所有請求都會透過您所在區域所屬地理範圍的推論設定檔傳送。關閉時，僅對您的區域無法直接提供的模型使用該設定檔。",
 		"awsGlobalInference": "使用全域推論（自動選取最佳 AWS 區域）",
 		"awsServiceTier": "服務層級",
 		"awsServiceTierStandard": "Standard",

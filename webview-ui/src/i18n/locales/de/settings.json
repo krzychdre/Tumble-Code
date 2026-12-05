@@ -333,6 +333,7 @@
 		"awsSessionToken": "AWS Sitzungstoken",
 		"awsRegion": "AWS Region",
 		"awsCrossRegion": "Regionsübergreifende Inferenz verwenden",
+		"awsCrossRegionDescription": "Sendet jede Anfrage über das Inferenzprofil der Geografie Ihrer Region. Ist die Option aus, wird dieses Profil nur für Modelle verwendet, die Ihre Region nicht direkt anbietet.",
 		"awsGlobalInference": "Globale Inferenz verwenden (optimale AWS-Region automatisch auswählen)",
 		"awsServiceTier": "Service-Stufe",
 		"awsServiceTierStandard": "Standard",

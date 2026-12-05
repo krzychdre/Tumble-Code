@@ -333,6 +333,7 @@
 		"awsSessionToken": "Jeton de session AWS",
 		"awsRegion": "Région AWS",
 		"awsCrossRegion": "Utiliser l'inférence inter-régions",
+		"awsCrossRegionDescription": "Envoie chaque requête via le profil d'inférence de la zone géographique de votre région. Désactivé, ce profil n'est utilisé que pour les modèles que votre région ne propose pas directement.",
 		"awsGlobalInference": "Utiliser l'inférence globale (sélection automatique de la région AWS optimale)",
 		"awsServiceTier": "Niveau de service",
 		"awsServiceTierStandard": "Standard",

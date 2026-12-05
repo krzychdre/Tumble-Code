@@ -333,6 +333,7 @@
 		"awsSessionToken": "AWS Oturum Belirteci",
 		"awsRegion": "AWS Bölgesi",
 		"awsCrossRegion": "Bölgeler arası çıkarım kullan",
+		"awsCrossRegionDescription": "Her isteği Bölgenizin coğrafyasına ait çıkarım profili üzerinden gönderir. Kapalıyken bu profil yalnızca Bölgenizin doğrudan sunmadığı modeller için kullanılır.",
 		"awsGlobalInference": "Genel çıkarımı kullan (en uygun AWS Bölgesini otomatik seç)",
 		"awsServiceTier": "Hizmet seviyesi",
 		"awsServiceTierStandard": "Standart",

@@ -22,7 +22,10 @@ import {
 	type ProviderSettings,
 	type BedrockModelId,
 	type BedrockServiceTier,
+	BEDROCK_INFERENCE_PROFILES,
+	BEDROCK_REGION_NAME_GEO_PREFIXES,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
+	bedrockModels,
 } from "@tumble-code/types"
 
 import { logger } from "../../../utils/logging"
@@ -77,6 +80,30 @@ export interface BedrockRequestModel {
 	temperature?: number
 	reasoning?: any
 	reasoningBudget?: number
+}
+
+/**
+ * The id to send for a model chosen by id from `region`. A listed model gets its global profile when the user enabled
+ * global inference, the geographic profile of the Region when the user enabled cross-Region inference or when the
+ * Region does not serve the bare id, otherwise (or with no profile for the Region) the bare id. An unlisted id gets
+ * the geography guessed from the Region name, only with cross-Region inference on.
+ */
+export function inferenceModelId(
+	baseModelId: string,
+	region: string,
+	settings: Pick<ProviderSettings, "awsUseGlobalInference" | "awsUseCrossRegionInference">,
+): string {
+	if (!(baseModelId in bedrockModels)) {
+		const guessed = BEDROCK_REGION_NAME_GEO_PREFIXES.find(([pattern]) => region.startsWith(pattern))?.[1]
+		return settings.awsUseCrossRegionInference && guessed ? `${guessed}.${baseModelId}` : baseModelId
+	}
+	const profiles = BEDROCK_INFERENCE_PROFILES[baseModelId as BedrockModelId] ?? {}
+	if (settings.awsUseGlobalInference && profiles.global) {
+		return `global.${baseModelId}`
+	}
+	const geo = Object.entries(profiles.geo ?? {}).find(([, sourceRegions]) => sourceRegions.includes(region))?.[0]
+	const servedInRegion = profiles.inRegion?.includes(region)
+	return geo && (settings.awsUseCrossRegionInference || !servedInRegion) ? `${geo}.${baseModelId}` : baseModelId
 }
 
 /** Key under which the prompt-cache point placements of a conversation are remembered. */
@@ -186,7 +213,11 @@ export function buildThinkingFields(
 	model: BedrockRequestModel,
 	settings: ProviderSettings,
 ): BedrockAdditionalModelFields | undefined {
-	const { thinking, effort } = getClaudeThinking({ model: model.info, settings, reasoningBudget: model.reasoningBudget })
+	const { thinking, effort } = getClaudeThinking({
+		model: model.info,
+		settings,
+		reasoningBudget: model.reasoningBudget,
+	})
 	if (!thinking && !effort) {
 		return undefined
 	}

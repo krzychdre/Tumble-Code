@@ -3,9 +3,10 @@ import { LabeledCheckbox } from "@src/components/ui/labeled-checkbox"
 
 import {
 	type ModelInfo,
+	type BedrockModelId,
 	type BedrockServiceTier,
 	BEDROCK_REGIONS,
-	BEDROCK_GLOBAL_INFERENCE_MODEL_IDS,
+	BEDROCK_INFERENCE_PROFILES,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
 } from "@tumble-code/types"
 
@@ -34,10 +35,9 @@ export const Bedrock = ({ apiConfiguration, setApiConfigurationField, selectedMo
 	const { t } = useAppTranslation()
 	const [awsEndpointSelected, setAwsEndpointSelected] = useState(!!apiConfiguration?.awsBedrockEndpointEnabled)
 
-	// Check if the selected model supports Global Inference profile routing
 	const supportsGlobalInference =
 		!!apiConfiguration?.apiModelId &&
-		BEDROCK_GLOBAL_INFERENCE_MODEL_IDS.includes(apiConfiguration.apiModelId as any)
+		!!BEDROCK_INFERENCE_PROFILES[apiConfiguration.apiModelId as BedrockModelId]?.global
 
 	// Check if the selected model supports service tiers
 	const supportsServiceTiers =
@@ -196,6 +196,7 @@ export const Bedrock = ({ apiConfiguration, setApiConfigurationField, selectedMo
 				}}>
 				{t("settings:providers.awsCrossRegion")}
 			</LabeledCheckbox>
+			<div className={checkboxDescription}>{t("settings:providers.awsCrossRegionDescription")}</div>
 			{selectedModelInfo?.supportsPromptCache && (
 				<>
 					<LabeledCheckbox

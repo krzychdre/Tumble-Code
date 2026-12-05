@@ -48,6 +48,9 @@ import type { ApiStreamChunk } from "../../transform/stream"
 const SONNET_46 = "anthropic.claude-sonnet-4-6"
 const HAIKU_45 = "anthropic.claude-haiku-4-5-20251001-v1:0"
 const NOVA_PRO = "amazon.nova-pro-v1:0"
+const OPUS_55 = "anthropic.claude-opus-5-5"
+const GPT_OSS_120B = "openai.gpt-oss-120b-1:0"
+const UNKNOWN_MODEL = "mistral.some-new-model-v1:0"
 const FINE_GRAINED = "fine-grained-tool-streaming-2025-05-14"
 
 const baseSettings: ProviderSettings = {
@@ -216,10 +219,10 @@ describe("custom ARN", () => {
 			SONNET_46,
 		],
 		[
-			"a GovCloud partition ARN with an unknown prefix gets the stand-in info",
+			"a GovCloud inference profile is sent by ARN, priced as its model",
 			`arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:inference-profile/us-gov.${SONNET_46}`,
 			"ARN",
-			bedrockUnknownModelStandInId,
+			SONNET_46,
 		],
 		[
 			"a China partition ARN",
@@ -249,13 +252,13 @@ describe("custom ARN", () => {
 
 describe("getModel", () => {
 	it.each([undefined, "", "custom-arn"])("falls back to the default model for model id %o", (apiModelId) => {
-		expect(handlerFor({ apiModelId }).getModel().id).toBe(bedrockDefaultModelId)
+		expect(handlerFor({ apiModelId }).getModel().id).toBe(`us.${bedrockDefaultModelId}`)
 	})
 
 	// The default is Claude Opus 5.5, but an unknown id or ARN gets the Claude Haiku 4.5 stand-in info:
 	// Opus 5.5 info would drop temperature and add effort support for models that may not accept them.
 	it.each([
-		[{ apiModelId: "mistral.some-new-model-v1:0" }, "mistral.some-new-model-v1:0"],
+		[{ apiModelId: UNKNOWN_MODEL }, UNKNOWN_MODEL],
 		[
 			{ awsCustomArn: "arn:aws:bedrock:us-east-1:123456789012:imported-model/abc" },
 			"arn:aws:bedrock:us-east-1:123456789012:imported-model/abc",
@@ -272,7 +275,7 @@ describe("getModel", () => {
 	})
 
 	it("sizes an unknown model with conservative limits, no images and no prompt cache, unless overridden", () => {
-		const apiModelId = "mistral.some-new-model-v1:0"
+		const apiModelId = UNKNOWN_MODEL
 
 		expect(handlerFor({ apiModelId }).getModel().info).toMatchObject({
 			maxTokens: BEDROCK_MAX_TOKENS,
@@ -292,17 +295,32 @@ describe("getModel", () => {
 	})
 
 	it.each([
-		["us-east-1", true, `us.${SONNET_46}`],
-		["us-gov-west-1", true, `ug.${SONNET_46}`],
-		["eu-west-1", true, `eu.${SONNET_46}`],
-		["ap-southeast-2", true, `au.${SONNET_46}`],
-		["ap-northeast-1", true, `jp.${SONNET_46}`],
-		["ap-south-1", true, `apac.${SONNET_46}`],
-		["ca-central-1", true, `ca.${SONNET_46}`],
-		["af-south-1", true, SONNET_46],
-		["us-east-1", false, SONNET_46],
-	])("cross-region inference in %s (enabled %s) sends %s", (awsRegion, awsUseCrossRegionInference, id) => {
-		expect(handlerFor({ awsRegion, awsUseCrossRegionInference }).getModel().id).toBe(id)
+		// Cross-region inference off: the bare id where the Region serves it, else the Region's geographic profile.
+		["us-east-1", OPUS_55, false, `us.${OPUS_55}`],
+		["eu-west-2", OPUS_55, false, OPUS_55],
+		["ca-central-1", OPUS_55, false, `us.${OPUS_55}`],
+		["ca-central-1", "anthropic.claude-haiku-5-5", false, "ca.anthropic.claude-haiku-5-5"],
+		["ap-south-1", "anthropic.claude-opus-5", false, "in.anthropic.claude-opus-5"],
+		["ap-northeast-2", "anthropic.claude-opus-5", false, "anthropic.claude-opus-5"],
+		["us-east-1", NOVA_PRO, false, NOVA_PRO],
+		["us-east-2", NOVA_PRO, false, `us.${NOVA_PRO}`],
+		["us-gov-east-1", GPT_OSS_120B, false, `us-gov.${GPT_OSS_120B}`],
+		["us-gov-west-1", GPT_OSS_120B, false, GPT_OSS_120B],
+		// No geographic profile for the Region: the bare id.
+		["ap-south-1", OPUS_55, false, OPUS_55],
+		["us-east-1", "qwen.qwen3-coder-next", true, "qwen.qwen3-coder-next"],
+		// Cross-region inference on: the model's geographic profile even where the bare id is served.
+		["us-east-1", NOVA_PRO, true, `us.${NOVA_PRO}`],
+		["eu-west-2", OPUS_55, true, `eu.${OPUS_55}`],
+		["ap-southeast-2", SONNET_46, true, `au.${SONNET_46}`],
+		["ap-northeast-1", SONNET_46, true, `jp.${SONNET_46}`],
+		// A model missing from the table: the geography guessed from the Region name, only when enabled.
+		["us-gov-west-1", UNKNOWN_MODEL, true, `us-gov.${UNKNOWN_MODEL}`],
+		["eu-west-1", UNKNOWN_MODEL, true, `eu.${UNKNOWN_MODEL}`],
+		["af-south-1", UNKNOWN_MODEL, true, UNKNOWN_MODEL],
+		["us-east-1", UNKNOWN_MODEL, false, UNKNOWN_MODEL],
+	])("in %s sends %s (cross-region %s) as %s", (awsRegion, apiModelId, awsUseCrossRegionInference, id) => {
+		expect(handlerFor({ awsRegion, apiModelId, awsUseCrossRegionInference }).getModel().id).toBe(id)
 	})
 
 	it.each([
@@ -337,7 +355,7 @@ describe("getModel", () => {
 describe("createMessage request", () => {
 	it("builds the ConverseStream input for a plain request", async () => {
 		expect(await requestFor(handlerFor({ awsUsePromptCache: false }))).toEqual({
-			modelId: SONNET_46,
+			modelId: `us.${SONNET_46}`,
 			system: [{ text: "You are a helpful assistant." }],
 			messages: [
 				{ role: "user", content: [{ text: "Hello" }] },
@@ -355,7 +373,7 @@ describe("createMessage request", () => {
 			"budget thinking from the settings, without temperature",
 			{ apiModelId: HAIKU_45, enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
 			{
-				modelId: HAIKU_45,
+				modelId: `us.${HAIKU_45}`,
 				inferenceConfig: { maxTokens: 8192 },
 				additionalModelRequestFields: {
 					anthropic_beta: [FINE_GRAINED],
@@ -387,7 +405,7 @@ describe("createMessage request", () => {
 			"adaptive thinking without an effort the model does not offer",
 			{ apiModelId: "anthropic.claude-opus-4-8", enableReasoningEffort: true, reasoningEffort: "minimal" },
 			{
-				modelId: "anthropic.claude-opus-4-8",
+				modelId: "us.anthropic.claude-opus-4-8",
 				inferenceConfig: { maxTokens: expect.any(Number) },
 				additionalModelRequestFields: {
 					anthropic_beta: [FINE_GRAINED],
@@ -400,7 +418,7 @@ describe("createMessage request", () => {
 			"an adaptive model with reasoning off: no thinking and no temperature",
 			{ apiModelId: "anthropic.claude-opus-4-8", enableReasoningEffort: false },
 			{
-				modelId: "anthropic.claude-opus-4-8",
+				modelId: "us.anthropic.claude-opus-4-8",
 				inferenceConfig: { maxTokens: expect.any(Number) },
 				additionalModelRequestFields: { anthropic_beta: [FINE_GRAINED] },
 			},
@@ -426,7 +444,7 @@ describe("createMessage request", () => {
 			"a service tier the model does not support",
 			{ awsBedrockServiceTier: "PRIORITY" },
 			{
-				modelId: SONNET_46,
+				modelId: `us.${SONNET_46}`,
 				inferenceConfig: { maxTokens: expect.any(Number), temperature: 0.3 },
 				additionalModelRequestFields: { anthropic_beta: [FINE_GRAINED] },
 			},
@@ -540,7 +558,7 @@ describe("createMessage stream", () => {
 		const { chunks, error } = await collect(handler.createMessage("system", conversation))
 		expect(error).toBeUndefined()
 		expect(chunks).toEqual([{ type: "text", text: "still here" }])
-		expect(handler.getModel().id).toBe(SONNET_46)
+		expect(handler.getModel().id).toBe(`us.${SONNET_46}`)
 		expect(mocks.logger.error).toHaveBeenCalledWith("Error handling Bedrock invokedModelId", expect.anything())
 	})
 })
@@ -558,7 +576,7 @@ describe("createMessage errors", () => {
 		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
 			message,
 			provider: "Bedrock",
-			modelId: SONNET_46,
+			modelId: `us.${SONNET_46}`,
 			operation: "createMessage",
 		})
 	}
@@ -640,7 +658,7 @@ describe("completePrompt", () => {
 			"budget thinking from the settings, without temperature",
 			{ apiModelId: HAIKU_45, enableReasoningEffort: true, modelMaxTokens: 8192, modelMaxThinkingTokens: 4096 },
 			{
-				modelId: HAIKU_45,
+				modelId: `us.${HAIKU_45}`,
 				inferenceConfig: { maxTokens: 8192 },
 				additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: 4096 } },
 				anthropic_version: "bedrock-2023-05-31",
@@ -650,7 +668,7 @@ describe("completePrompt", () => {
 			"adaptive thinking with the chosen effort",
 			{ apiModelId: "anthropic.claude-opus-4-8", enableReasoningEffort: true, reasoningEffort: "max" },
 			{
-				modelId: "anthropic.claude-opus-4-8",
+				modelId: "us.anthropic.claude-opus-4-8",
 				inferenceConfig: { maxTokens: expect.any(Number) },
 				additionalModelRequestFields: {
 					thinking: { type: "adaptive", display: "summarized" },
@@ -663,7 +681,7 @@ describe("completePrompt", () => {
 			"the chosen effort without thinking or anthropic_version",
 			{ apiModelId: "anthropic.claude-opus-4-8", enableReasoningEffort: false, reasoningEffort: "low" },
 			{
-				modelId: "anthropic.claude-opus-4-8",
+				modelId: "us.anthropic.claude-opus-4-8",
 				inferenceConfig: { maxTokens: expect.any(Number) },
 				additionalModelRequestFields: { output_config: { effort: "low" } },
 			},
@@ -672,7 +690,7 @@ describe("completePrompt", () => {
 		respond([{ text: "answer" }], { inputTokens: 5 })
 		const result = await handlerFor(settings as Partial<ProviderSettings>).completePromptWithUsage("Summarize this")
 		expect(lastCommandInput()).toEqual({
-			modelId: SONNET_46,
+			modelId: `us.${SONNET_46}`,
 			messages: [{ role: "user", content: [{ text: "Summarize this" }] }],
 			...expected,
 		})
@@ -725,7 +743,7 @@ describe("completePrompt", () => {
 		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
 			message: "Request failed",
 			provider: "Bedrock",
-			modelId: SONNET_46,
+			modelId: `us.${SONNET_46}`,
 			operation: "completePrompt",
 		})
 	})

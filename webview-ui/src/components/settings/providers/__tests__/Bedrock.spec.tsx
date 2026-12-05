@@ -58,6 +58,19 @@ describe("Bedrock Component", () => {
 		vi.clearAllMocks()
 	})
 
+	it.each([
+		["anthropic.claude-opus-5-5", true],
+		["amazon.nova-pro-v1:0", false],
+	])("offers global inference for %s: %s", (apiModelId, offered) => {
+		render(
+			<Bedrock
+				apiConfiguration={{ apiModelId, awsUseProfile: true } as ProviderSettings}
+				setApiConfigurationField={mockSetApiConfigurationField}
+			/>,
+		)
+		expect(!!screen.queryByTestId("checkbox-settings:providers.awsglobalinference")).toBe(offered)
+	})
+
 	it("should show text field when VPC endpoint checkbox is checked", () => {
 		// Initial render with checkbox unchecked
 		const apiConfiguration: Partial<ProviderSettings> = {

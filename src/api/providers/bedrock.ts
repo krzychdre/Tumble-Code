@@ -23,8 +23,7 @@ import {
 	BEDROCK_DEFAULT_TEMPERATURE,
 	BEDROCK_MAX_TOKENS,
 	BEDROCK_DEFAULT_CONTEXT,
-	AWS_INFERENCE_PROFILE_MAPPING,
-	BEDROCK_GLOBAL_INFERENCE_MODEL_IDS,
+	BEDROCK_GEO_PREFIXES,
 	BEDROCK_SERVICE_TIER_MODEL_IDS,
 	BEDROCK_SERVICE_TIER_PRICING,
 	ApiProviderError,
@@ -49,6 +48,7 @@ import {
 	convertToConverseMessages,
 	convertToolChoiceForBedrock,
 	convertToolsForBedrock,
+	inferenceModelId,
 	supportsAwsPromptCache,
 } from "./bedrock/request"
 import { processBedrockStream } from "./bedrock/stream"
@@ -413,28 +413,10 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		}
 	}
 
-	//This strips any region prefix that used on cross-region model inference ARNs
+	// The model id without the geographic or global inference profile prefix.
 	private parseBaseModelId(modelId: string): string {
-		if (!modelId) {
-			return modelId
-		}
-
-		// Remove AWS cross-region inference profile prefixes
-		// as defined in AWS_INFERENCE_PROFILE_MAPPING
-		for (const [_, inferenceProfile] of AWS_INFERENCE_PROFILE_MAPPING) {
-			if (modelId.startsWith(inferenceProfile)) {
-				// Remove the inference profile prefix from the model ID
-				return modelId.substring(inferenceProfile.length)
-			}
-		}
-
-		// Also strip Global Inference profile prefix if present
-		if (modelId.startsWith("global.")) {
-			return modelId.substring("global.".length)
-		}
-
-		// Return the model ID as-is for all other cases
-		return modelId
+		const prefix = [...BEDROCK_GEO_PREFIXES, "global"].find((p) => modelId.startsWith(`${p}.`))
+		return prefix ? modelId.substring(prefix.length + 1) : modelId
 	}
 
 	//Prompt Router responses come back in a different sequence and the model used is in the response and must be fetched by name
@@ -515,22 +497,8 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			//selects the default model, like an empty model id.
 			const selectedModelId = this.options.apiModelId === "custom-arn" ? undefined : this.options.apiModelId
 			modelConfig = this.getModelById(selectedModelId || bedrockDefaultModelId)
-
-			// Apply Global Inference prefix if enabled and supported (takes precedence over cross-region)
-			const baseIdForGlobal = this.parseBaseModelId(modelConfig.id)
-			if (
-				this.options.awsUseGlobalInference &&
-				(BEDROCK_GLOBAL_INFERENCE_MODEL_IDS as readonly string[]).includes(baseIdForGlobal)
-			) {
-				modelConfig.id = `global.${baseIdForGlobal}`
-			}
-			// Otherwise, add cross-region inference prefix if enabled
-			else if (this.options.awsUseCrossRegionInference && this.options.awsRegion) {
-				const prefix = AwsBedrockHandler.getPrefixForRegion(this.options.awsRegion)
-				if (prefix) {
-					modelConfig.id = `${prefix}${modelConfig.id}`
-				}
-			}
+			// The registry also resolves the model of a profile that has no Region yet.
+			modelConfig.id = inferenceModelId(modelConfig.id, this.options.awsRegion ?? "", this.options)
 		}
 
 		// Get model params including reasoning configuration
@@ -603,24 +571,6 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		toolChoice: OpenAI.Chat.ChatCompletionCreateParams["tool_choice"],
 	): ToolChoice | undefined {
 		return convertToolChoiceForBedrock(toolChoice)
-	}
-
-	/************************************************************************************
-	 *
-	 *     AMAZON REGIONS
-	 *
-	 *************************************************************************************/
-
-	private static getPrefixForRegion(region: string): string | undefined {
-		// Use AWS recommended inference profile prefixes
-		// Array is pre-sorted by pattern length (descending) to ensure more specific patterns match first
-		for (const [regionPattern, inferenceProfile] of AWS_INFERENCE_PROFILE_MAPPING) {
-			if (region.startsWith(regionPattern)) {
-				return inferenceProfile
-			}
-		}
-
-		return undefined
 	}
 
 	/************************************************************************************

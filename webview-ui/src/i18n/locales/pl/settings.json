@@ -333,6 +333,7 @@
 		"awsSessionToken": "Token sesji AWS",
 		"awsRegion": "Region AWS",
 		"awsCrossRegion": "Użyj wnioskowania międzyregionalnego",
+		"awsCrossRegionDescription": "Wysyła każde żądanie przez profil inferencji obszaru geograficznego Twojego regionu. Gdy opcja jest wyłączona, ten profil jest używany tylko dla modeli, których Twój region nie udostępnia bezpośrednio.",
 		"awsGlobalInference": "Użyj globalnej inferencji (automatyczny wybór optymalnego regionu AWS)",
 		"awsServiceTier": "Warstwa usługi",
 		"awsServiceTierStandard": "Standard",

@@ -395,6 +395,7 @@
 		"awsSessionToken": "AWS Session Token",
 		"awsRegion": "AWS Region",
 		"awsCrossRegion": "Use cross-region inference",
+		"awsCrossRegionDescription": "Sends every request through the inference profile of your Region's geography. When off, that profile is used only for models your Region does not serve directly.",
 		"awsGlobalInference": "Use Global inference (auto-select optimal AWS Region)",
 		"awsServiceTier": "Service Tier",
 		"awsServiceTierStandard": "Standard",
