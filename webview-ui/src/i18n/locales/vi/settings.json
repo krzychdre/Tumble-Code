@@ -457,6 +457,10 @@
 			"low": "Thấp",
 			"description": "Kiểm soát mức độ chi tiết của các câu trả lời của mô hình. Mức độ chi tiết thấp tạo ra các câu trả lời ngắn gọn, trong khi mức độ chi tiết cao cung cấp giải thích kỹ lưỡng."
 		},
+		"reasoningModePro": {
+			"label": "Chế độ suy luận Pro",
+			"tooltip": "Chạy mô hình ở chế độ suy luận pro của OpenAI, dành cho tác vụ khó: mô hình làm nhiều việc hơn cho mỗi câu trả lời, nên câu trả lời lâu hơn và dùng nhiều token hơn, được tính theo giá thông thường của mô hình. Khi tắt, mô hình dùng chế độ tiêu chuẩn."
+		},
 		"setReasoningLevel": "Kích hoạt nỗ lực suy luận",
 		"preserveReasoning": {
 			"label": "Gửi lại suy luận cho mô hình",

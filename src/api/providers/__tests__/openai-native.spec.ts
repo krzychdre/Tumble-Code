@@ -117,8 +117,8 @@ describe("getModel", () => {
 describe.each(["createMessage", "completePrompt"] as const)("%s request settings", (path) => {
 	it.each([
 		[
-			"a reasoning model with its default effort and a summary",
-			{ apiModelId: "gpt-5.1" },
+			"a reasoning model with its default effort and a summary, without a pro mode it does not take",
+			{ apiModelId: "gpt-5.1", reasoningModePro: true },
 			{
 				reasoning: { effort: "medium", summary: "auto" },
 				text: { verbosity: "medium" },
@@ -154,6 +154,15 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 			{
 				reasoning: { effort: "medium", summary: "auto" },
 				text: { verbosity: "low" },
+				max_output_tokens: expect.any(Number),
+			},
+		],
+		[
+			"pro reasoning mode on a model that takes it",
+			{ apiModelId: "gpt-6-luna", reasoningModePro: true },
+			{
+				reasoning: { effort: "medium", mode: "pro", summary: "auto" },
+				text: { verbosity: "medium" },
 				max_output_tokens: expect.any(Number),
 			},
 		],

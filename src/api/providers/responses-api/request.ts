@@ -163,17 +163,24 @@ export interface ResponsesApiRequestBodyParams {
 	 */
 	settings?: Record<string, unknown>
 	metadata?: ApiHandlerCreateMessageMetadata
-	/** The handler's own settings (`this.options`), for `strictTools`. */
-	profile: { strictTools?: boolean }
+	/** The handler's own settings (`this.options`), for `strictTools` and `reasoningModePro`. */
+	profile: { strictTools?: boolean; reasoningModePro?: boolean }
+}
+
+/** Pro reasoning mode: the profile turned it on and the model takes it. */
+export function usesReasoningModePro(info: ModelInfo, profile: { reasoningModePro?: boolean }): boolean {
+	return profile.reasoningModePro === true && info.supportsReasoningModePro === true
 }
 
 /**
- * The `reasoning` field of a Responses API request: the effort, and a summary only together
- * with an effort. Without an effort the object is empty, so spreading it changes nothing.
+ * The `reasoning` field of a Responses API request: the effort, and a summary and the pro mode
+ * only together with an effort. Without an effort the object is empty, so spreading it changes
+ * nothing.
  */
 export function responsesApiReasoning(
 	reasoningEffort: ReasoningEffortExtended | undefined,
 	reasoningSummary: boolean,
+	proMode: boolean,
 ): Record<string, any> {
 	if (!reasoningEffort) {
 		return {}
@@ -182,6 +189,7 @@ export function responsesApiReasoning(
 	return {
 		reasoning: {
 			effort: reasoningEffort,
+			...(proMode ? { mode: "pro" as const } : {}),
 			...(reasoningSummary ? { summary: "auto" as const } : {}),
 		},
 	}
@@ -220,7 +228,11 @@ export function buildResponsesApiRequestBody(params: ResponsesApiRequestBodyPara
 		...(params.includeEncryptedReasoning && params.reasoningEffort
 			? { include: ["reasoning.encrypted_content"] }
 			: {}),
-		...responsesApiReasoning(params.reasoningEffort, params.reasoningSummary),
+		...responsesApiReasoning(
+			params.reasoningEffort,
+			params.reasoningSummary,
+			usesReasoningModePro(params.info, params.profile),
+		),
 		...params.settings,
 		tools: toResponsesApiTools(params.metadata?.tools, params.profile),
 		tool_choice: params.metadata?.tool_choice,

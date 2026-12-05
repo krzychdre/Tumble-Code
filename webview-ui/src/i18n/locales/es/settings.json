@@ -457,6 +457,10 @@
 			"low": "Baja",
 			"description": "Controla qué tan detalladas son las respuestas del modelo. La verbosidad baja produce respuestas concisas, mientras que la verbosidad alta proporciona explicaciones exhaustivas."
 		},
+		"reasoningModePro": {
+			"label": "Modo de razonamiento Pro",
+			"tooltip": "Ejecuta el modelo en el modo de razonamiento pro de OpenAI, para tareas difíciles: el modelo trabaja más en cada respuesta, por lo que las respuestas tardan más y usan más tokens, facturados a las tarifas normales del modelo. Desactivado, el modelo usa el modo estándar."
+		},
 		"setReasoningLevel": "Habilitar esfuerzo de razonamiento",
 		"preserveReasoning": {
 			"label": "Devolver el razonamiento al modelo",

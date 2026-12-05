@@ -151,6 +151,9 @@ const baseProviderSettingsSchema = z.object({
 	// Model reasoning.
 	enableReasoningEffort: z.boolean().optional(),
 	reasoningEffort: reasoningEffortSettingSchema.optional(),
+	// Send `reasoning.mode: "pro"` to a model with `supportsReasoningModePro`. Only an explicit
+	// `true` turns it on.
+	reasoningModePro: z.boolean().optional(),
 	modelMaxTokens: z.number().optional(),
 	modelMaxThinkingTokens: z.number().optional(),
 

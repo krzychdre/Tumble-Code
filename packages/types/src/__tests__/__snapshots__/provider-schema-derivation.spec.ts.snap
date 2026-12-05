@@ -69,6 +69,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -159,6 +162,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -295,6 +301,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -376,6 +385,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -652,6 +664,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                     },
                   ],
                 },
+                "supportsReasoningModePro": {
+                  "type": "boolean",
+                },
                 "supportsTemperature": {
                   "type": "boolean",
                 },
@@ -776,6 +791,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -869,6 +887,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -947,6 +968,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -1057,6 +1081,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -1145,6 +1172,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -1226,6 +1256,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -1323,6 +1356,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -1411,6 +1447,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -1498,6 +1537,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -1596,6 +1638,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -1693,6 +1738,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -1772,6 +1820,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -1854,6 +1905,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -1949,6 +2003,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -2030,6 +2087,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "max",
           ],
           "type": "string",
+        },
+        "reasoningModePro": {
+          "type": "boolean",
         },
         "slimHidesMcp": {
           "type": "boolean",
@@ -2135,6 +2195,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           ],
           "type": "string",
         },
+        "reasoningModePro": {
+          "type": "boolean",
+        },
         "slimHidesMcp": {
           "type": "boolean",
         },
@@ -2190,6 +2253,7 @@ exports[`generated provider settings schemas > keeps the flat schema's keys in o
   "strictTools",
   "enableReasoningEffort",
   "reasoningEffort",
+  "reasoningModePro",
   "modelMaxTokens",
   "modelMaxThinkingTokens",
   "verbosity",
@@ -2731,6 +2795,9 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
                 },
               ],
             },
+            "supportsReasoningModePro": {
+              "type": "boolean",
+            },
             "supportsTemperature": {
               "type": "boolean",
             },
@@ -2890,6 +2957,9 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
         "max",
       ],
       "type": "string",
+    },
+    "reasoningModePro": {
+      "type": "boolean",
     },
     "slimHidesMcp": {
       "type": "boolean",
@@ -3091,6 +3161,7 @@ exports[`generated provider settings schemas > keeps the global state keys in or
   "strictTools",
   "enableReasoningEffort",
   "reasoningEffort",
+  "reasoningModePro",
   "modelMaxTokens",
   "modelMaxThinkingTokens",
   "verbosity",
@@ -3509,6 +3580,9 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                           "type": "array",
                         },
                       ],
+                    },
+                    "supportsReasoningModePro": {
+                      "type": "boolean",
                     },
                     "supportsTemperature": {
                       "type": "boolean",

@@ -111,6 +111,7 @@ export const handleModelChangeSideEffects = <K extends keyof ProviderSettings>(
 	// the new model's defaults to take effect. Different models within the
 	// same provider can have different reasoning defaults/options.
 	setApiConfigurationField("reasoningEffort" as K, undefined as ProviderSettings[K])
+	setApiConfigurationField("reasoningModePro" as K, undefined as ProviderSettings[K])
 	setApiConfigurationField("modelMaxTokens" as K, undefined as ProviderSettings[K])
 	setApiConfigurationField("modelMaxThinkingTokens" as K, undefined as ProviderSettings[K])
 }

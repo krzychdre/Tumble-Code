@@ -30,6 +30,7 @@ import {
 	responsesApiUserAgent,
 	responsesApiVerbosity,
 	toResponsesApiInput,
+	usesReasoningModePro,
 } from "./responses-api/request"
 import { wireCaptureFetch } from "./utils/wire-capture"
 
@@ -286,7 +287,11 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 				],
 				stream: false, // Non-streaming for completePrompt
 				store: false, // Don't store prompt completions
-				...responsesApiReasoning(reasoningEffort, !!this.options.enableResponsesReasoningSummary),
+				...responsesApiReasoning(
+					reasoningEffort,
+					!!this.options.enableResponsesReasoningSummary,
+					usesReasoningModePro(model.info, this.options),
+				),
 			}
 
 			// Include service tier if selected and supported

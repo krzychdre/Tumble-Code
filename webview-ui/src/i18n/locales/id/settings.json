@@ -457,6 +457,10 @@
 			"low": "Rendah",
 			"description": "Mengontrol seberapa detail respons model. Verbositas rendah menghasilkan jawaban singkat, sedangkan verbositas tinggi memberikan penjelasan menyeluruh."
 		},
+		"reasoningModePro": {
+			"label": "Mode penalaran Pro",
+			"tooltip": "Menjalankan model dalam mode penalaran pro OpenAI, untuk tugas yang sulit: model melakukan lebih banyak kerja untuk setiap jawaban, sehingga jawaban lebih lama dan memakai lebih banyak token, ditagih dengan tarif normal model. Jika dimatikan, model memakai mode standar."
+		},
 		"setReasoningLevel": "Aktifkan Upaya Reasoning",
 		"preserveReasoning": {
 			"label": "Kembalikan reasoning ke model",

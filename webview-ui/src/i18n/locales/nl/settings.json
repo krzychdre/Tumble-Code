@@ -457,6 +457,10 @@
 			"low": "Laag",
 			"description": "Bepaalt hoe gedetailleerd de reacties van het model zijn. Lage uitvoerbaarheid levert beknopte antwoorden op, terwijl hoge uitvoerbaarheid uitgebreide uitleg geeft."
 		},
+		"reasoningModePro": {
+			"label": "Pro-redeneermodus",
+			"tooltip": "Draait het model in de pro-redeneermodus van OpenAI, voor moeilijke taken: het model doet meer werk per antwoord, dus antwoorden duren langer en gebruiken meer tokens, gefactureerd tegen de normale tarieven van het model. Uit gebruikt het model de standaardmodus."
+		},
 		"setReasoningLevel": "Redeneervermogen inschakelen",
 		"preserveReasoning": {
 			"label": "Redenering terugsturen naar het model",

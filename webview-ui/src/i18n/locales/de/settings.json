@@ -457,6 +457,10 @@
 			"low": "Niedrig",
 			"description": "Steuert, wie detailliert die Antworten des Modells sind. Niedrige Ausführlichkeit erzeugt knappe Antworten, während hohe Ausführlichkeit gründliche Erklärungen liefert."
 		},
+		"reasoningModePro": {
+			"label": "Pro-Reasoning-Modus",
+			"tooltip": "Führt das Modell im Pro-Reasoning-Modus von OpenAI aus, für schwierige Aufgaben: Das Modell leistet für jede Antwort mehr Arbeit, daher dauern Antworten länger und verbrauchen mehr Tokens, die zu den normalen Preisen des Modells abgerechnet werden. Ausgeschaltet nutzt das Modell den Standardmodus."
+		},
 		"setReasoningLevel": "Denkaufwand aktivieren",
 		"preserveReasoning": {
 			"label": "Denkprozess an das Modell zurückgeben",

@@ -7,6 +7,7 @@ import {
 	PROVIDERS_WITH_CUSTOM_MODEL_UI,
 	shouldUseGenericModelPicker,
 	getProviderModelSourceOptions,
+	handleModelChangeSideEffects,
 } from "../providerModelConfig"
 import { MODELS_BY_PROVIDER } from "../../constants"
 
@@ -338,6 +339,30 @@ describe("providerModelConfig", () => {
 				apiKey: undefined,
 			})
 			expect(getProviderModelSourceOptions({})).toStrictEqual({})
+		})
+	})
+
+	describe("handleModelChangeSideEffects", () => {
+		const changeModel = (provider: types.ProviderName, modelId: string) => {
+			const settings: Record<string, unknown> = {}
+			handleModelChangeSideEffects(provider, modelId, (field, value) => {
+				settings[field] = value
+			})
+			return settings
+		}
+
+		it("clears the per-model reasoning and token settings", () => {
+			expect(changeModel("openai-native", "gpt-6")).toStrictEqual({
+				reasoningEffort: undefined,
+				reasoningModePro: undefined,
+				modelMaxTokens: undefined,
+				modelMaxThinkingTokens: undefined,
+			})
+		})
+
+		it("clears the Bedrock custom ARN unless the custom ARN option is picked", () => {
+			expect(changeModel("bedrock", "amazon.ergo-1.0")).toHaveProperty("awsCustomArn", "")
+			expect(changeModel("bedrock", "custom-arn")).not.toHaveProperty("awsCustomArn")
 		})
 	})
 })

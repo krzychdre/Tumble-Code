@@ -457,6 +457,10 @@
 			"low": "Niska",
 			"description": "Kontroluje, jak szczegółowe są odpowiedzi modelu. Niska szczegółowość generuje zwięzłe odpowiedzi, podczas gdy wysoka szczegółowość dostarcza dokładnych wyjaśnień."
 		},
+		"reasoningModePro": {
+			"label": "Tryb rozumowania Pro",
+			"tooltip": "Uruchamia model w trybie rozumowania pro OpenAI, przeznaczonym do trudnych zadań: model wykonuje więcej pracy przy każdej odpowiedzi, więc odpowiedzi trwają dłużej i zużywają więcej tokenów, rozliczanych według zwykłych stawek modelu. Wyłączony oznacza tryb standardowy."
+		},
 		"setReasoningLevel": "Włącz wysiłek rozumowania",
 		"preserveReasoning": {
 			"label": "Odsyłaj rozumowanie do modelu",

@@ -473,6 +473,10 @@
 			"low": "低",
 			"description": "控制模型回應的詳細程度。低詳細度產生簡潔的回答，而高詳細度提供詳盡的解釋。"
 		},
+		"reasoningModePro": {
+			"label": "Pro 推理模式",
+			"tooltip": "以 OpenAI 的 pro 推理模式執行模型，適用於困難任務：模型為每個回答做更多工作，因此回答耗時更長、使用更多 token，按模型的一般費率計費。關閉時，模型使用標準模式。"
+		},
 		"setReasoningLevel": "啟用推理強度",
 		"preserveReasoning": {
 			"label": "將推理回傳給模型",

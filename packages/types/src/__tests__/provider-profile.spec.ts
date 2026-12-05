@@ -206,6 +206,7 @@ describe("vertex JSON credentials survive a profile save", () => {
 			"compactProfile",
 			"strictTools",
 			"reasoningEffort",
+			"reasoningModePro",
 			"modelMaxTokens",
 			"modelMaxThinkingTokens",
 			"verbosity",

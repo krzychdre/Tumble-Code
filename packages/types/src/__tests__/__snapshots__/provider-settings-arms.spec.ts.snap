@@ -458,6 +458,9 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
                 },
               ],
             },
+            "supportsReasoningModePro": {
+              "type": "boolean",
+            },
             "supportsTemperature": {
               "type": "boolean",
             },
@@ -617,6 +620,9 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
         "max",
       ],
       "type": "string",
+    },
+    "reasoningModePro": {
+      "type": "boolean",
     },
     "slimHidesMcp": {
       "type": "boolean",
