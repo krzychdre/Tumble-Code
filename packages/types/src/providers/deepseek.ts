@@ -25,7 +25,7 @@ const deepSeekFlashInfo = {
 	contextWindow: 1_048_576,
 	supportsImages: true,
 	supportsPromptCache: true,
-	supportsReasoningEffort: ["disable", "low", "medium", "high", "xhigh"],
+	supportsReasoningEffort: ["disable", "low", "high", "max"],
 	preserveReasoning: true,
 	reasoningEffort: "high",
 	inputPrice: 0.3, // $0.30 per million tokens (cache miss, peak rate) - Updated Sep 25, 2026
@@ -42,7 +42,7 @@ export const deepSeekModels = {
 		contextWindow: 1_048_576,
 		supportsImages: false,
 		supportsPromptCache: true,
-		supportsReasoningEffort: ["disable", "low", "medium", "high", "xhigh"],
+		supportsReasoningEffort: ["disable", "low", "high", "max"],
 		preserveReasoning: true,
 		reasoningEffort: "high",
 		inputPrice: 1.32, // $1.32 per million tokens (cache miss, peak rate) - Updated Sep 25, 2026

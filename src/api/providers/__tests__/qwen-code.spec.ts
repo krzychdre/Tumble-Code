@@ -90,7 +90,7 @@ describe("QwenCodeHandler on the wire", () => {
 		["qwen3.7-plus", {}, { enable_thinking: false }],
 		["qwen4-max", {}, { reasoning_effort: "high" }],
 		["qwen3.8-max", { enableReasoningEffort: true, reasoningEffort: "low" }, { reasoning_effort: "low" }],
-		["qwen3.8-max", { enableReasoningEffort: true, reasoningEffort: "high" }, { reasoning_effort: "xhigh" }],
+		["qwen3.6-flash", { enableReasoningEffort: true, reasoningEffort: "high" }, { reasoning_effort: "xhigh" }],
 		["deepseek-v4-pro", { enableReasoningEffort: false, reasoningEffort: "disable" }, { enable_thinking: false }],
 		["glm-5.3", { enableReasoningEffort: false, reasoningEffort: "disable" }, { reasoning_effort: "max" }],
 		["MiniMax-M2.5", { enableReasoningEffort: true }, {}],

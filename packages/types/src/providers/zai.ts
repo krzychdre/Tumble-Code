@@ -7,6 +7,7 @@ import type { ZaiApiLine } from "../provider-config/configs.js"
 // https://docs.z.ai/guides/llm/glm-4.6
 // https://docs.z.ai/guides/llm/glm-5.1
 // https://docs.z.ai/guides/llm/glm-5.3
+// https://docs.z.ai/guides/llm/glm-5.4
 // https://docs.z.ai/guides/vlm/glm-5.3-flash
 // https://docs.z.ai/guides/llm/glm-5-turbo
 // https://docs.z.ai/guides/vlm/glm-5v-turbo
@@ -28,7 +29,7 @@ import type { ZaiApiLine } from "../provider-config/configs.js"
 // base tier (input length below 32k tokens) for models with tiered pricing.
 
 export type InternationalZAiModelId = keyof typeof internationalZAiModels
-export const internationalZAiDefaultModelId: InternationalZAiModelId = "glm-5.3"
+export const internationalZAiDefaultModelId: InternationalZAiModelId = "glm-5.4"
 export const internationalZAiModels = {
 	"glm-4.5": {
 		maxTokens: 98_304,
@@ -210,6 +211,23 @@ export const internationalZAiModels = {
 		description:
 			"GLM-5.3 is Zhipu's flagship model, built on the GLM-5.2 base with post-training focused on complex software engineering and long-horizon agent tasks. It has a 1M context window, 128k max output, and always-on reasoning with low/high/max effort levels.",
 	},
+	"glm-5.4": {
+		maxTokens: 131_072,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsMaxTokens: true,
+		// Always reasons like GLM-5.3: only low/high/max, no "disable".
+		supportsReasoningEffort: ["low", "high", "max"],
+		reasoningEffort: "max",
+		preserveReasoning: true,
+		inputPrice: 1.4,
+		outputPrice: 4.4,
+		cacheWritesPrice: 0,
+		cacheReadsPrice: 0.26,
+		description:
+			"GLM-5.4 is Zhipu's flagship model, a Loop Transformer on the GLM-5 base built for generalized coding and long-horizon agent tasks. It has a 1M context window, 128k max output, image, video, file and text input, and always-on reasoning with low/high/max effort levels.",
+	},
 	"glm-5.3-flash": {
 		maxTokens: 131_072,
 		contextWindow: 1_000_000,
@@ -381,6 +399,7 @@ const mainlandZAiOverrides = {
 	"glm-5.1": { contextWindow: 204_800, inputPrice: 0.86, outputPrice: 3.43, cacheReadsPrice: 0.19 },
 	"glm-5.2": { inputPrice: 1.14, outputPrice: 4.0, cacheReadsPrice: 0.29 },
 	"glm-5.3": { inputPrice: 1.14, outputPrice: 4.0, cacheReadsPrice: 0.29 },
+	"glm-5.4": { inputPrice: 1.14, outputPrice: 4.0, cacheReadsPrice: 0.29 },
 	"glm-5.3-flash": { inputPrice: 0.11, outputPrice: 0.4, cacheReadsPrice: 0.033 },
 	"glm-5.3-flashx": { inputPrice: 0.29, outputPrice: 1.0, cacheReadsPrice: 0.081 },
 	"glm-5.3-flashx-legal": { inputPrice: 0.29, outputPrice: 1.0, cacheReadsPrice: 0.081 },
@@ -400,7 +419,7 @@ const mainlandZAiOverrides = {
 type MainlandZAiOverrides = typeof mainlandZAiOverrides
 
 export type MainlandZAiModelId = keyof MainlandZAiOverrides
-export const mainlandZAiDefaultModelId: MainlandZAiModelId = "glm-5.3"
+export const mainlandZAiDefaultModelId: MainlandZAiModelId = "glm-5.4"
 export const mainlandZAiModels = Object.fromEntries(
 	Object.entries(mainlandZAiOverrides).map(([id, override]) => [
 		id,

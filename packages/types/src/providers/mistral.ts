@@ -5,9 +5,7 @@ import type { ModelInfo } from "../model.js"
 // https://docs.mistral.ai/inference/model-lifecycle
 export type MistralModelId = keyof typeof mistralModels
 
-// Kept on codestral so the default keeps routing to codestral.mistral.ai, the
-// dedicated code endpoint the handler selects for `codestral-` prefixed IDs.
-export const mistralDefaultModelId: MistralModelId = "codestral-latest"
+export const mistralDefaultModelId: MistralModelId = "mistral-small-latest"
 
 // Mistral retired the separate Devstral (coding) and Magistral (reasoning)
 // families; Mistral Small 4 is the hybrid successor that folds instruct,
@@ -134,7 +132,9 @@ export const mistralModels = {
 		inputPrice: 0.3,
 		outputPrice: 0.9,
 		cacheReadsPrice: 0.03,
-		description: "Codestral (v25.08), Mistral's dedicated code model.",
+		description:
+			"Codestral (v25.08), Mistral's dedicated code model. Deprecated on 2026-11-30, retiring on 2026-12-31 with no named replacement; use mistral-small-latest.",
+		deprecated: true,
 	},
 	"zai-glm-5-3": {
 		maxTokens: 128_000,
@@ -146,6 +146,19 @@ export const mistralModels = {
 		outputPrice: 4.4,
 		cacheReadsPrice: 0.14,
 		description: "Z.ai GLM 5.3, a text-only third-party model served through Mistral's platform.",
+	},
+	// Reasons, but the reasoning page lists no reasoning_effort for it. The card text says it takes
+	// images, its record lists text input only.
+	"zai-glm-5-4": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: false,
+		supportsPromptCache: true,
+		preserveReasoning: true,
+		inputPrice: 1.4,
+		outputPrice: 4.4,
+		cacheReadsPrice: 0.14,
+		description: "Z.ai GLM 5.4, a text-only third-party model served through Mistral's platform.",
 	},
 	"zai-glm-5-3-flash": {
 		maxTokens: 128_000,

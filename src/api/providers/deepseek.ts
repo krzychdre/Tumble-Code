@@ -2,6 +2,7 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 
 import {
+	type ReasoningEffortExtended,
 	deepSeekDefaultModelId,
 	deepSeekModelAliases,
 	DEEP_SEEK_DEFAULT_TEMPERATURE,
@@ -21,7 +22,7 @@ import type { ApiHandlerCreateMessageMetadata } from "../index"
 // Custom interface for DeepSeek params to support thinking mode
 type DeepSeekChatCompletionParams = Omit<OpenAI.Chat.ChatCompletionCreateParamsStreaming, "reasoning_effort"> & {
 	thinking?: { type: "enabled" | "disabled" }
-	reasoning_effort?: "low" | "high" | "max"
+	reasoning_effort?: ReasoningEffortExtended
 }
 
 // The models that take DeepSeek's thinking toggle. A legacy name DeepSeek still
@@ -45,20 +46,6 @@ const isDeepSeekThinkingEnabled = (modelId: string, options: ApiHandlerOptions) 
 	}
 
 	return modelId === "deepseek-reasoner" || supportsDeepSeekThinkingToggle(modelId)
-}
-
-// getModelParams passes only an effort from the model's list (low, medium, high, xhigh).
-const normalizeDeepSeekReasoningEffort = (reasoningEffort?: string): "low" | "high" | "max" | undefined => {
-	if (!reasoningEffort) {
-		return undefined
-	}
-
-	// DeepSeek's thinking levels are low / high / max (since 2026-08-13). Our
-	// "xhigh" is the top option of the settings list, so it asks for max.
-	if (reasoningEffort === "low") {
-		return "low"
-	}
-	return reasoningEffort === "xhigh" ? "max" : "high"
 }
 
 export class DeepSeekHandler extends OpenAiHandler {
@@ -106,7 +93,8 @@ export class DeepSeekHandler extends OpenAiHandler {
 			: isThinkingModel
 				? ({ type: "enabled" } as const)
 				: undefined
-		const effort = isThinkingModel ? normalizeDeepSeekReasoningEffort(this.getModel().reasoningEffort) : undefined
+		// getModelParams passes only a level the model lists: low, high or max.
+		const effort = isThinkingModel ? this.getModel().reasoningEffort : undefined
 		return { ...(thinking && { thinking }), ...(effort && { reasoning_effort: effort }) }
 	}
 

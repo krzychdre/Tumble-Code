@@ -111,15 +111,14 @@ describe("thinking and reasoning effort", () => {
 		expect(body.temperature).toBe(DEEP_SEEK_DEFAULT_TEMPERATURE)
 	})
 
-	// Since 2026-08-13 DeepSeek accepts low / high / max; our xhigh is the top of the list.
 	it.each([
 		["low", "low"],
-		["medium", "high"],
 		["high", "high"],
-		["xhigh", "max"],
-		// A level carried over from another model that DeepSeek's list does not offer is dropped.
-		["minimal", undefined],
-		["max", undefined],
+		["max", "max"],
+		// A level DeepSeek's list does not offer (from another model, or a profile saved when the
+		// list had medium and xhigh) is dropped, so DeepSeek runs its default, high.
+		["medium", undefined],
+		["xhigh", undefined],
 	] as const)("sends effort %s as %s", async (reasoningEffort, sent) => {
 		expect((await requestOf({ reasoningEffort })).reasoning_effort).toBe(sent)
 	})
@@ -127,7 +126,7 @@ describe("thinking and reasoning effort", () => {
 	it.each([
 		["by default", {}],
 		["with reasoning off", { enableReasoningEffort: false }],
-		["at xhigh", { reasoningEffort: "xhigh" }],
+		["at max", { reasoningEffort: "max" }],
 	])("a one-shot completion sends the same thinking fields %s", async (_label, options) => {
 		const fields = ({ thinking, reasoning_effort }: Record<string, unknown>) => ({ thinking, reasoning_effort })
 		const streamed = fields(await requestOf(options as Partial<ApiHandlerOptions>))
