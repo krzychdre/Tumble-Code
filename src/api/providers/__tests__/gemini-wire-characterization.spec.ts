@@ -249,8 +249,11 @@ describe("Gemini handlers against the real @google/genai client (wire characteri
 					totalCost: expect.any(Number),
 				},
 			])
-			// The last thought signature and the response id are kept for api_history.
-			expect(handler.getThoughtSignature()).toBe("c2lnLTI=")
+			// Each thought signature is kept for api_history with the part it came on, and so is the response id.
+			expect(handler.getThoughtSignatures()).toEqual([
+				{ type: "thoughtSignature", thoughtSignature: "c2lnLTE=" },
+				{ type: "thoughtSignature", thoughtSignature: "c2lnLTI=", toolUseId: "read_file-0" },
+			])
 			expect(handler.getResponseId()).toBe("resp-1")
 		})
 

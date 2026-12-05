@@ -14,7 +14,7 @@ import { calculateApiCost, selectTierPrices } from "@tumble-code/core/browser"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
-import { convertAnthropicMessageToGemini } from "../transform/gemini-format"
+import { convertAnthropicMessageToGemini, type ThoughtSignatureContentBlock } from "../transform/gemini-format"
 import { t } from "i18next"
 import type { ApiStream, GroundingSource } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
@@ -174,7 +174,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 	protected options: ApiHandlerOptions
 
 	private client: GoogleGenAI
-	private lastThoughtSignature?: string
+	private thoughtSignatures: ThoughtSignatureContentBlock[] = []
 	private lastResponseId?: string
 	private readonly providerName = "Gemini"
 
@@ -218,7 +218,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		const { id: model, info } = this.getModel()
 		const generationConfig = this.generationConfig()
 		// Reset per-request metadata that we persist into apiConversationHistory.
-		this.lastThoughtSignature = undefined
+		this.thoughtSignatures = []
 		this.lastResponseId = undefined
 
 		// Gemini 3 validates thought signatures for tool/function calling steps.
@@ -361,13 +361,16 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 							thoughtSignature?: string
 							functionCall?: { name: string; args: Record<string, unknown> }
 						}>) {
-							// Capture thought signatures so they can be persisted into API history.
-							const thoughtSignature = part.thoughtSignature
-							// Persist thought signatures so they can be round-tripped in the next step.
-							// Gemini 3 requires this during tool calling; other Gemini thinking models
-							// benefit from it for continuity.
-							if (includeThoughtSignatures && thoughtSignature) {
-								this.lastThoughtSignature = thoughtSignature
+							const callId = part.functionCall && `${part.functionCall.name}-${toolCallCounter}`
+
+							// Kept for API history with the part it came on: a function call's signature
+							// goes back on that call only (Gemini 3 and later reject a call without it).
+							if (includeThoughtSignatures && part.thoughtSignature) {
+								this.thoughtSignatures.push({
+									type: "thoughtSignature",
+									thoughtSignature: part.thoughtSignature,
+									...(callId ? { toolUseId: callId } : {}),
+								})
 							}
 
 							if (part.thought) {
@@ -378,7 +381,6 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 							} else if (part.functionCall) {
 								// Gemini sends complete function calls in a single chunk
 								// Emit as partial chunks for consistent handling with NativeToolCallParser
-								const callId = `${part.functionCall.name}-${toolCallCounter}`
 								const args = JSON.stringify(part.functionCall.args)
 
 								// Emit name first
@@ -579,8 +581,8 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		}
 	}
 
-	public getThoughtSignature(): string | undefined {
-		return this.lastThoughtSignature
+	public getThoughtSignatures(): ThoughtSignatureContentBlock[] {
+		return this.thoughtSignatures
 	}
 
 	public getResponseId(): string | undefined {
