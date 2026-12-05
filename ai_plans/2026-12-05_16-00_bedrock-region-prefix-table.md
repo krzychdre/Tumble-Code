@@ -62,6 +62,12 @@ means: "Sends every request through the inference profile of your Region's geogr
 only for models your Region does not serve directly." Unchecked used to mean "the bare id"; now data may leave the
 Region, inside its geography, for a model the Region cannot serve.
 
+A listed model whose only profile in the user's Region is `global.` (for example Opus 5.5 from `ap-south-1` or
+`sa-east-1`; Fable, Mythos, GPT-6.2 and Grok outside the US and Canada; Ergo and GLM 5.4 outside the US) gets the
+bare id while global inference is off, and AWS rejects it, as before. There is no automatic `global.` fallback and no
+settings hint (owner decision 2026-12-05): `global.` would move data out of the geography, so it stays behind the
+user's own checkbox.
+
 ## Tests
 
 - `src/api/providers/__tests__/bedrock.spec.ts`: one table of 20 cases (Region, model, cross-Region flag, sent id):
@@ -81,11 +87,6 @@ Region, inside its geography, for a model the Region cannot serve.
 
 ## Open items
 
-- **Listed model, Region with neither In-Region nor a geo profile, global inference off** (for example Opus 5.5 from
-  `ap-south-1` or `sa-east-1`; Fable, Mythos, GPT-6.2 and Grok outside the US and Canada; Ergo and GLM 5.4 outside
-  the US): the cards offer
-  only `global.` there. We send the bare id, which AWS rejects, as before. Falling back to `global.` would move data
-  out of the geography, so it is the owner's call (automatic global, or a settings hint for such a model and Region).
 - **Claude and Grok in GovCloud**: the cards mark Geo as supported in `us-gov-east-1`/`us-gov-west-1` but name no
   profile id, so the table has none and the bare id is sent. The `us-gov.anthropic...` ARN in our spec suggests the
   prefix; add it once AWS documents it or the owner confirms it.
