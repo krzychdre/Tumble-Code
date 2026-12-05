@@ -393,6 +393,19 @@ describe("OpenRouterHandler", () => {
 			expect(mockCreate.mock.calls[0][0].reasoning).toEqual({ effort: "high" })
 		})
 
+		it("opts Gemini 2.5 Pro Preview out of the reasoning OpenRouter sends unasked", async () => {
+			const handler = new OpenRouterHandler({
+				openRouterApiKey: "test-key",
+				openRouterModelId: "google/gemini-2.5-pro-preview",
+			})
+			const mockCreate = vitest.fn().mockResolvedValue({ async *[Symbol.asyncIterator]() {} })
+			;(OpenAI as any).prototype.chat = { completions: { create: mockCreate } } as any
+
+			await handler.createMessage("test system", [{ role: "user", content: "hi" }]).next()
+
+			expect(mockCreate.mock.calls[0][0].reasoning).toEqual({ exclude: true })
+		})
+
 		it("handles API errors and captures telemetry", async () => {
 			const handler = new OpenRouterHandler(mockOptions)
 			const mockStream = {

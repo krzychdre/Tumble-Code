@@ -218,16 +218,13 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 		// Reset reasoning_details accumulator for this request
 		this.currentReasoningDetails = []
 
-		// OpenRouter sends reasoning tokens by default for Gemini 2.5 Pro models
+		// OpenRouter sends reasoning tokens by default for Gemini 2.5 Pro Preview
 		// even if you don't request them. This is not the default for
 		// other providers (including Gemini), so we need to explicitly disable
 		// them unless the user has explicitly configured reasoning.
 		// Note: Gemini 3 models use reasoning_details format with thought signatures,
 		// but we handle this via skip_thought_signature_validator injection below.
-		if (
-			(modelId === "google/gemini-2.5-pro-preview" || modelId === "google/gemini-2.5-pro") &&
-			typeof reasoning === "undefined"
-		) {
+		if (modelId === "google/gemini-2.5-pro-preview" && typeof reasoning === "undefined") {
 			reasoning = { exclude: true }
 		}
 

@@ -76,10 +76,6 @@ const gemini3FlashPreviewInfo = {
 export const geminiModels = {
 	// Gemini context caching bills cache storage per 1M tokens per hour and has no
 	// per-token cache write price, so the entries carry no cacheWritesPrice.
-	//
-	// The Gemini 4 Carbon launch prices ($2 / $10, cache $0.10) are promotional
-	// through 2026-11-30; the entry records the standard $4 / $20 (cache $0.20)
-	// that applies afterwards, so estimates never come in under the charge.
 	"gemini-4-carbon": {
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
@@ -93,8 +89,7 @@ export const geminiModels = {
 		outputPrice: 20.0,
 		cacheReadsPrice: 0.2,
 		supportsReasoningBudget: false,
-		description:
-			"Google's flagship Gemini 4 Carbon reasoning model. Launch pricing of $2 / $10 runs through 2026-11-30; the listed prices are the standard rates.",
+		description: "Google's flagship Gemini 4 Carbon reasoning model.",
 	},
 	"gemini-4-neon": {
 		maxTokens: 65_536,
@@ -125,8 +120,6 @@ export const geminiModels = {
 		supportsReasoningBudget: false,
 		description: "Google's Gemini 4 Hydrogen model, the cost-efficient member of the Gemini 4 line.",
 	},
-	// The Gemini 4 Argon launch prices ($2 / $10, cache $0.10) run through
-	// 2026-11-30; the standard $4 / $20 (cache $0.20) is recorded here.
 	"gemini-4-argon": {
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
@@ -140,7 +133,8 @@ export const geminiModels = {
 		cacheReadsPrice: 0.2,
 		supportsReasoningBudget: false,
 		description:
-			"Google's efficient Gemini 4 frontier reasoning model, with faster responses and lower token spend per turn than Carbon. Launch pricing of $2 / $10 runs through 2026-11-30; the listed prices are the standard rates.",
+			"Gemini 4 Argon. From 2026-12-15 the Gemini API routes requests to Gemini 4 Carbon at the same rates; use gemini-4-carbon.",
+		deprecated: true,
 	},
 	// Google currently ships no stable Gemini 3.x Pro: the Pro line exists only
 	// as `gemini-3.1-pro-preview`, and the whole stable Gemini 3 offering is
@@ -173,7 +167,8 @@ export const geminiModels = {
 		outputPrice: 1.5,
 		cacheReadsPrice: 0.025,
 		supportsReasoningBudget: false,
-		description: "Gemini 3.1 Flash-Lite, the cheapest model in the stable Gemini 3 line.",
+		description: "Gemini 3.1 Flash-Lite. The Gemini API shuts it down on 2027-05-07; use gemini-3.5-flash-lite.",
+		deprecated: true,
 	},
 	"gemini-3.1-pro-preview": {
 		maxTokens: 65_536,
@@ -268,7 +263,7 @@ export const geminiModels = {
 		reasoningEffort: "low",
 		inputPrice: 0.1,
 		outputPrice: 0.4,
-		cacheReadsPrice: 0.025,
+		cacheReadsPrice: 0.01,
 		supportsReasoningBudget: false,
 	},
 } as const satisfies Record<string, ModelInfo>

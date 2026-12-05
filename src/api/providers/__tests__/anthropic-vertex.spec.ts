@@ -65,9 +65,9 @@ describe("client", () => {
 		})
 	})
 
-	it("defaults the project and the region", () => {
+	it("defaults the project and leaves a missing region to the SDK", () => {
 		handlerFor({ vertexProjectId: undefined, vertexRegion: undefined })
-		expect(lastClientConfig()).toMatchObject({ projectId: "not-provided", region: "us-east5" })
+		expect(lastClientConfig()).toMatchObject({ projectId: "not-provided", region: undefined })
 	})
 
 	it.each([

@@ -18,7 +18,7 @@ import type { ProviderName } from "../provider-settings.js"
 const RETIRED_CLAUDE_ID = /claude-3[-.]/
 
 // Retired on the Claude API (Anthropic model deprecations page, 2026-11-13). Bedrock sets its own
-// retirement schedule, so only the Anthropic table drops them (Vertex no longer offers them either).
+// retirement schedule (Vertex no longer offers them either).
 const RETIRED_ON_CLAUDE_API = ["claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-opus-4-1-20250805"]
 
 // One row per Claude model: its id on each platform (null where the platform no longer offers it) and the
@@ -57,7 +57,6 @@ const CLAUDE_MODEL_LIMITS = [
 		64_000,
 		200_000,
 	],
-	[null, null, "anthropic.claude-opus-4-20250514-v1:0", 32_000, 200_000],
 ] as const
 
 describe("Claude model tables", () => {
@@ -92,9 +91,8 @@ describe("Claude model tables", () => {
 		expect(anthropicModels).toHaveProperty(litellmDefaultModelId)
 	})
 
-	it("drop the models retired on the Claude API from the Anthropic table only", () => {
+	it("drop the models retired on the Claude API from the Anthropic table", () => {
 		expect(Object.keys(anthropicModels).filter((id) => RETIRED_ON_CLAUDE_API.includes(id))).toEqual([])
-		expect(bedrockModels["anthropic.claude-opus-4-20250514-v1:0"]).toBeDefined()
 	})
 
 	// Claude Opus 4.5 is deprecated on the Claude API (2026-11-23, retirement 2027-01-22). Bedrock and Vertex
