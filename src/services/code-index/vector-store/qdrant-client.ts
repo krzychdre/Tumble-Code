@@ -100,6 +100,13 @@ export interface QdrantVectorStoreOptions {
 	 * model without one (whose old vectors are identical to new ones).
 	 */
 	legacyDocumentPrefix?: string
+	/**
+	 * The embedder that writes the vectors, `<provider>:<model id>`. Stored on the metadata point as
+	 * `embedding_model`: vectors of two models must not be mixed even at the same dimension, so a
+	 * collection written by another model is rebuilt. An index without the marker counts as this
+	 * model's; the next marker write records it.
+	 */
+	embeddingModel: string
 }
 
 /** Sent with every Qdrant request; nothing on the Qdrant side depends on the value. */
@@ -166,6 +173,7 @@ export class QdrantVectorStore implements IVectorStore {
 	private readonly workspacePath: string
 	private readonly documentPrefix: string
 	private readonly legacyDocumentPrefix: string
+	private readonly embeddingModel: string
 
 	/**
 	 * Creates a new Qdrant vector store
@@ -181,6 +189,7 @@ export class QdrantVectorStore implements IVectorStore {
 	) {
 		this.documentPrefix = options.documentPrefix
 		this.legacyDocumentPrefix = options.legacyDocumentPrefix ?? ""
+		this.embeddingModel = options.embeddingModel
 
 		const { url: resolvedUrl, connection } = normalizeQdrantUrl(url)
 		this.qdrantUrl = resolvedUrl
@@ -251,8 +260,8 @@ export class QdrantVectorStore implements IVectorStore {
 				}
 
 				if (existingVectorSize === this.vectorSize) {
-					// Right size; rebuild only if its vectors were embedded from different input
-					created = await this._recreateCollectionIfDocumentPrefixChanged(collectionInfo)
+					// Right size; rebuild only if another model or a different input made its vectors
+					created = await this._recreateCollectionIfEmbeddingChanged(collectionInfo)
 				} else {
 					// Exists but wrong vector size, recreate with enhanced error handling
 					created = await this._recreateCollectionWithNewDimension(existingVectorSize)
@@ -282,40 +291,42 @@ export class QdrantVectorStore implements IVectorStore {
 	}
 
 	/**
-	 * Reads which prefix the stored code chunks were embedded with (the `document_prefix` of the
-	 * metadata point; an index without it is legacy) and rebuilds the collection when that differs
-	 * from what indexing sends now. A rebuilt collection is reported as created, so the
-	 * orchestrator clears the file hash cache and runs a full scan.
+	 * Reads which model and document prefix the stored code chunks were embedded with (the
+	 * `embedding_model` and `document_prefix` of the metadata point; an index without them is
+	 * legacy) and rebuilds the collection when either differs from what indexing uses now. A rebuilt
+	 * collection is reported as created, so the orchestrator clears the file hash cache and runs a
+	 * full scan.
 	 * @returns Whether the collection was recreated
 	 */
-	private async _recreateCollectionIfDocumentPrefixChanged(
-		collectionInfo: Schemas["CollectionInfo"],
-	): Promise<boolean> {
+	private async _recreateCollectionIfEmbeddingChanged(collectionInfo: Schemas["CollectionInfo"]): Promise<boolean> {
 		if ((collectionInfo.points_count ?? 0) === 0) {
 			return false
 		}
 
+		let storedModel: string
 		let storedPrefix: string
 		try {
 			const metadataId = uuidv5("__indexing_metadata__", QDRANT_CODE_BLOCK_NAMESPACE)
 			const [metadataPoint] = await this.client.retrieve(this.collectionName, { ids: [metadataId] })
-			const recorded = metadataPoint?.payload?.document_prefix
-			storedPrefix = typeof recorded === "string" ? recorded : this.legacyDocumentPrefix
+			const recordedModel = metadataPoint?.payload?.embedding_model
+			const recordedPrefix = metadataPoint?.payload?.document_prefix
+			storedModel = typeof recordedModel === "string" ? recordedModel : this.embeddingModel
+			storedPrefix = typeof recordedPrefix === "string" ? recordedPrefix : this.legacyDocumentPrefix
 		} catch (error) {
 			// Not knowing is no reason to throw away an index; keep it.
 			logger.warn(
-				`[QdrantVectorStore] Could not read the document prefix marker of ${this.collectionName}, keeping the collection:`,
+				`[QdrantVectorStore] Could not read the embedding marker of ${this.collectionName}, keeping the collection:`,
 				describeQdrantError(error),
 			)
 			return false
 		}
 
-		if (storedPrefix === this.documentPrefix) {
+		if (storedModel === this.embeddingModel && storedPrefix === this.documentPrefix) {
 			return false
 		}
 
 		logger.warn(
-			`[QdrantVectorStore] Collection ${this.collectionName} was embedded with document prefix ${JSON.stringify(storedPrefix)}, indexing now uses ${JSON.stringify(this.documentPrefix)}. Recreating the collection for a full reindex.`,
+			`[QdrantVectorStore] Collection ${this.collectionName} was embedded by ${storedModel} with document prefix ${JSON.stringify(storedPrefix)}, indexing now uses ${this.embeddingModel} with ${JSON.stringify(this.documentPrefix)}. Recreating the collection for a full reindex.`,
 		)
 		// Same size, so the dimension helper just deletes and recreates it (with its error handling).
 		return this._recreateCollectionWithNewDimension(this.vectorSize)
@@ -771,6 +782,7 @@ export class QdrantVectorStore implements IVectorStore {
 						payload: {
 							type: "metadata",
 							indexing_complete: complete,
+							embedding_model: this.embeddingModel,
 							document_prefix: this.documentPrefix,
 							[complete ? "completed_at" : "started_at"]: Date.now(),
 						},

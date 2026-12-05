@@ -16,13 +16,6 @@ const openAi = (overrides: Config = {}): Config => ({
 	...overrides,
 })
 
-const ollamaModel = (codebaseIndexEmbedderModelId: string) =>
-	openAi({
-		codebaseIndexEmbedderProvider: "ollama",
-		codebaseIndexEmbedderBaseUrl: "http://o",
-		codebaseIndexEmbedderModelId,
-	})
-
 /** A settings store whose saved config and secrets the test changes between loads. */
 function makeStore(config: Config | undefined, secrets: Record<string, string> = { codeIndexOpenAiKey: "sk" }) {
 	const state = { config, secrets, refreshed: { ...secrets } }
@@ -219,16 +212,11 @@ describe("CodeIndexConfigManager.loadConfiguration", () => {
 			true,
 		],
 		["the Qdrant URL changes", openAi(), openAi({ codebaseIndexQdrantUrl: "http://other" }), true],
+		// Another model's vectors cannot share the index, whatever their dimension.
 		[
 			"the model changes to one of the same dimension",
 			openAi(),
 			openAi({ codebaseIndexEmbedderModelId: "text-embedding-ada-002" }),
-			false,
-		],
-		[
-			"the model changes to one of the same dimension with a document prefix",
-			ollamaModel("nomic-embed-text"),
-			ollamaModel("embeddinggemma"),
 			true,
 		],
 		[
@@ -238,18 +226,6 @@ describe("CodeIndexConfigManager.loadConfiguration", () => {
 			false,
 		],
 		["the default model is named explicitly", openAi({ codebaseIndexEmbedderModelId: "" }), openAi(), false],
-		[
-			"the model changes to one of another dimension",
-			openAi(),
-			openAi({ codebaseIndexEmbedderModelId: "text-embedding-3-large" }),
-			true,
-		],
-		[
-			"the model changes to one of unknown dimension",
-			openAi(),
-			openAi({ codebaseIndexEmbedderModelId: "mine" }),
-			true,
-		],
 		[
 			"only the search settings change",
 			openAi(),

@@ -52,7 +52,10 @@ describe.each(flavours)("QdrantVectorStore.deletePointsByMultipleFilePaths ($nam
 		client.upsert.mockResolvedValue({ status: "completed" })
 
 		const QdrantVectorStore = await loadStoreClass(impl)
-		store = new QdrantVectorStore(workspace, "http://localhost:6333", 4, undefined, { documentPrefix: "" })
+		store = new QdrantVectorStore(workspace, "http://localhost:6333", 4, undefined, {
+			documentPrefix: "",
+			embeddingModel: "openai:text-embedding-3-small",
+		})
 	})
 
 	afterEach(() => {
