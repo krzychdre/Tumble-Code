@@ -825,9 +825,9 @@
 	"serviceTier": {
 		"standard": "Standard",
 		"flex": "Flessibile",
-		"priority": "Priorità",
+		"priority": "Veloce",
 		"label": "Livello di servizio",
-		"tooltip": "Per un'elaborazione più rapida delle richieste API, prova il livello di servizio con elaborazione prioritaria. Per prezzi più bassi con latenza maggiore, prova il livello di elaborazione flessibile.",
+		"tooltip": "Per un'elaborazione più rapida delle richieste API a un prezzo più alto, prova il livello Veloce. Per prezzi più bassi con latenza maggiore, prova il livello Flessibile.",
 		"pricingTableTitle": "Prezzi per livello di servizio (prezzo per 1 milione di token)",
 		"columns": {
 			"tier": "Livello",

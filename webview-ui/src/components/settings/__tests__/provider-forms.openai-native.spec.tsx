@@ -168,21 +168,17 @@ describe("OpenAI native form (characterization)", () => {
 		})
 
 		it.each([
-			["flex and priority", flexAndPriority, ["Standard", "Flex", "Priority"]],
+			["flex and priority", flexAndPriority, ["Standard", "Flex", "Fast"]],
 			[
 				"priority listed before flex",
 				modelInfo([
 					{ name: "priority", contextWindow: 1, inputPrice: 1 },
 					{ name: "flex", contextWindow: 1, inputPrice: 1 },
 				]),
-				["Standard", "Flex", "Priority"],
+				["Standard", "Flex", "Fast"],
 			],
 			["flex only", modelInfo([{ name: "flex", contextWindow: 1, inputPrice: 1 }]), ["Standard", "Flex"]],
-			[
-				"priority only",
-				modelInfo([{ name: "priority", contextWindow: 1, inputPrice: 1 }]),
-				["Standard", "Priority"],
-			],
+			["priority only", modelInfo([{ name: "priority", contextWindow: 1, inputPrice: 1 }]), ["Standard", "Fast"]],
 		] as const)("offers Standard plus the model's tiers (%s)", (_name, info, expected) => {
 			renderForm({}, info)
 			expect(openTierDropdown()).toEqual(expected)
@@ -195,7 +191,7 @@ describe("OpenAI native form (characterization)", () => {
 
 		it.each([
 			["Flex", "flex"],
-			["Priority", "priority"],
+			["Fast", "priority"],
 		] as const)("picking %s writes openAiNativeServiceTier %s", (label, value) => {
 			const { setApiConfigurationField } = renderForm({}, flexAndPriority)
 			openTierDropdown()

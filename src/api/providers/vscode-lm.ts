@@ -50,7 +50,7 @@ function convertToVsCodeLmTools(tools: OpenAI.Chat.ChatCompletionTool[]): vscode
  * @example
  * ```typescript
  * const options = {
- *   vsCodeLmModelSelector: { vendor: "copilot", family: "gpt-5-mini" }
+ *   vsCodeLmModelSelector: { vendor: "copilot", family: "gpt-6.2-sol" }
  * };
  * const handler = new VsCodeLmHandler(options);
  *
@@ -129,7 +129,7 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 	 * @throws Error when no matching models are found with the given selector
 	 *
 	 * @example
-	 * const selector = { vendor: "copilot", family: "gpt-5-mini" };
+	 * const selector = { vendor: "copilot", family: "gpt-6.2-sol" };
 	 * const chatClient = await createClient(selector);
 	 */
 	async createClient(selector: vscode.LanguageModelChatSelector): Promise<vscode.LanguageModelChat> {
@@ -593,13 +593,9 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 	}
 }
 
-// Static blacklist of VS Code Language Model IDs that should be excluded from the model list e.g. because they will never work
-const VSCODE_LM_STATIC_BLACKLIST: string[] = ["claude-3.7-sonnet", "claude-3.7-sonnet-thought"]
-
 export async function getVsCodeLmModels() {
 	try {
-		const models = (await vscode.lm.selectChatModels({})) || []
-		return models.filter((model) => !VSCODE_LM_STATIC_BLACKLIST.includes(model.id))
+		return (await vscode.lm.selectChatModels({})) || []
 	} catch (error) {
 		logger.error(`Error fetching VS Code LM models: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`)
 		return []

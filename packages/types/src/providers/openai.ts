@@ -6,8 +6,9 @@ export type OpenAiNativeModelId = keyof typeof openAiNativeModels
 export const openAiNativeDefaultModelId: OpenAiNativeModelId = "gpt-6.2-sol"
 
 export const openAiNativeModels = {
-	// GPT-6 prices: https://developers.openai.com/api/docs/pricing (checked 2026-11-29).
-	// Above 272K input tokens the whole request bills at 2x input/cache and 1.5x output.
+	// GPT-6 prices: https://developers.openai.com/api/docs/pricing (checked 2026-12-05).
+	// Above 272K input tokens the whole request bills at 2x input/cache and 1.5x output, in each
+	// tier `appliesToServiceTiers` lists. OpenAI's Fast mode is the `priority` service tier.
 	// `promptCacheRetention: "24h"` only on the models the prompt caching guide lists for extended
 	// retention (developers.openai.com/api/docs/guides/prompt-caching, checked 2026-11-29); it adds
 	// no write charge there. GPT-5.6 and later take `prompt_cache_options.ttl` instead.
@@ -35,11 +36,21 @@ export const openAiNativeModels = {
 			outputPriceMultiplier: 1.5,
 			cacheWritesPriceMultiplier: 2,
 			cacheReadsPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex", "priority"],
+			appliesToServiceTiers: ["default", "priority"],
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
 		systemPromptAsDeveloperMessage: true,
+		tiers: [
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 16,
+				outputPrice: 80,
+				cacheReadsPrice: 0.8,
+				cacheWritesPrice: 20,
+			},
+		],
 		description: "GPT-6.2 Astra: OpenAI's most capable model for the hardest projects, from start to finish",
 	},
 	"gpt-6.2-sol": {
@@ -63,11 +74,21 @@ export const openAiNativeModels = {
 			outputPriceMultiplier: 1.5,
 			cacheWritesPriceMultiplier: 2,
 			cacheReadsPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex", "priority"],
+			appliesToServiceTiers: ["default", "priority"],
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
 		systemPromptAsDeveloperMessage: true,
+		tiers: [
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 4,
+				outputPrice: 20,
+				cacheReadsPrice: 0.2,
+				cacheWritesPrice: 5,
+			},
+		],
 		description: "GPT-6.2 Sol: OpenAI's go-to model for everyday work, from coding to agents at scale",
 	},
 	"gpt-6-astra": {
@@ -95,6 +116,24 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 5,
+				outputPrice: 25,
+				cacheReadsPrice: 0.5,
+				cacheWritesPrice: 6.25,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 20,
+				outputPrice: 100,
+				cacheReadsPrice: 2,
+				cacheWritesPrice: 25,
+			},
+		],
 		description: "GPT-6 Astra: A reasoning model for complex coding and professional work",
 	},
 	"gpt-6-sol": {
@@ -120,6 +159,24 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 1,
+				outputPrice: 5,
+				cacheReadsPrice: 0.1,
+				cacheWritesPrice: 1.25,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 4,
+				outputPrice: 20,
+				cacheReadsPrice: 0.4,
+				cacheWritesPrice: 5,
+			},
+		],
 		description: "GPT-6 Sol: Cost-efficient high-end model for demanding professional work",
 	},
 	"gpt-6.1-sol": {
@@ -147,6 +204,24 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 1,
+				outputPrice: 5,
+				cacheReadsPrice: 0.05,
+				cacheWritesPrice: 1.25,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 4,
+				outputPrice: 20,
+				cacheReadsPrice: 0.2,
+				cacheWritesPrice: 5,
+			},
+		],
 		description: "GPT-6.1 Sol: Near-Astra performance for complex work at a lower cost",
 	},
 	"gpt-6.1-terra": {
@@ -172,6 +247,24 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 0.5,
+				outputPrice: 2.5,
+				cacheReadsPrice: 0.025,
+				cacheWritesPrice: 0.625,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 2,
+				outputPrice: 10,
+				cacheReadsPrice: 0.1,
+				cacheWritesPrice: 2.5,
+			},
+		],
 		description: "GPT-6.1 Terra: Balanced model for everyday professional work",
 	},
 	"gpt-6-luna": {
@@ -197,6 +290,24 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 0.05,
+				outputPrice: 0.25,
+				cacheReadsPrice: 0.005,
+				cacheWritesPrice: 0.0625,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 0.2,
+				outputPrice: 1,
+				cacheReadsPrice: 0.02,
+				cacheWritesPrice: 0.25,
+			},
+		],
 		description: "GPT-6 Luna: Fast, low-cost model for high-volume and latency-sensitive work",
 	},
 	"gpt-5.6-sol": {
@@ -218,12 +329,29 @@ export const openAiNativeModels = {
 			outputPriceMultiplier: 1.5,
 			cacheWritesPriceMultiplier: 2,
 			cacheReadsPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex"],
+			appliesToServiceTiers: ["default", "flex", "priority"],
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
-		description:
-			"GPT-5.6 Sol: Flagship GPT-5.6 model for complex professional work. Promotional price $4/$20 per 1M tokens until Nov 30, 2026.",
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 2.5,
+				outputPrice: 15,
+				cacheReadsPrice: 0.25,
+				cacheWritesPrice: 3.125,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 10,
+				outputPrice: 60,
+				cacheReadsPrice: 1,
+				cacheWritesPrice: 12.5,
+			},
+		],
+		description: "GPT-5.6 Sol: Flagship GPT-5.6 model for complex professional work",
 	},
 	"gpt-5.6-terra": {
 		maxTokens: 128_000,
@@ -244,10 +372,28 @@ export const openAiNativeModels = {
 			outputPriceMultiplier: 1.5,
 			cacheWritesPriceMultiplier: 2,
 			cacheReadsPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex"],
+			appliesToServiceTiers: ["default", "flex", "priority"],
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 1,
+				outputPrice: 6,
+				cacheReadsPrice: 0.1,
+				cacheWritesPrice: 1.25,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 4,
+				outputPrice: 24,
+				cacheReadsPrice: 0.4,
+				cacheWritesPrice: 5,
+			},
+		],
 		description: "GPT-5.6 Terra: Balanced model for everyday professional work",
 	},
 	"gpt-5.6-luna": {
@@ -269,10 +415,28 @@ export const openAiNativeModels = {
 			outputPriceMultiplier: 1.5,
 			cacheWritesPriceMultiplier: 2,
 			cacheReadsPriceMultiplier: 2,
-			appliesToServiceTiers: ["default", "flex"],
+			appliesToServiceTiers: ["default", "flex", "priority"],
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [
+			{
+				name: "flex",
+				contextWindow: 1_050_000,
+				inputPrice: 0.1,
+				outputPrice: 0.6,
+				cacheReadsPrice: 0.01,
+				cacheWritesPrice: 0.125,
+			},
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 0.4,
+				outputPrice: 2.4,
+				cacheReadsPrice: 0.04,
+				cacheWritesPrice: 0.5,
+			},
+		],
 		description: "GPT-5.6 Luna: Fast model for cost-sensitive, high-volume workloads",
 	},
 	"gpt-5.5-pro": {
@@ -293,6 +457,7 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [{ name: "flex", contextWindow: 1_050_000, inputPrice: 15, outputPrice: 90 }],
 		description: "GPT-5.5 Pro: Higher-compute model for difficult professional work",
 	},
 	"gpt-5.4-pro": {
@@ -314,7 +479,21 @@ export const openAiNativeModels = {
 		},
 		supportsVerbosity: true,
 		supportsTemperature: false,
+		tiers: [{ name: "flex", contextWindow: 1_050_000, inputPrice: 15, outputPrice: 90 }],
 		description: "GPT-5.4 Pro: Higher-compute GPT-5.4 model for difficult problems",
+	},
+	"gpt-5.2-pro": {
+		maxTokens: 128_000,
+		contextWindow: 400_000,
+		supportsImages: true,
+		supportsPromptCache: false,
+		supportsReasoningEffort: ["medium", "high", "xhigh"],
+		reasoningEffort: "medium",
+		inputPrice: 21,
+		outputPrice: 168,
+		supportsVerbosity: true,
+		supportsTemperature: false,
+		description: "GPT-5.2 Pro: Previous pro model for professional work with smarter, more precise responses",
 	},
 	"gpt-5.5": {
 		maxTokens: 128000,
@@ -433,7 +612,7 @@ export const openAiNativeModels = {
 		],
 		description: "GPT-5.2: Previous flagship model for professional work with configurable reasoning effort",
 	},
-	// Deprecated by OpenAI; shuts down Apr 1, 2027, replacement gpt-6-sol.
+	// Deprecated by OpenAI; shuts down Apr 1, 2027, replacement gpt-6.2-sol.
 	"gpt-5.3-codex": {
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -448,10 +627,10 @@ export const openAiNativeModels = {
 		cacheReadsPrice: 0.175,
 		supportsTemperature: false,
 		description:
-			"GPT-5.3 Codex: Agentic coding model. Deprecated: shuts down on Apr 1, 2027, use gpt-6-sol instead.",
+			"GPT-5.3 Codex: Agentic coding model. Deprecated: shuts down on Apr 1, 2027, use gpt-6.2-sol instead.",
 		deprecated: true,
 	},
-	// Deprecated by OpenAI; shuts down Apr 1, 2027, replacement gpt-6-sol.
+	// Deprecated by OpenAI; shuts down Apr 1, 2027, replacement gpt-6.2-sol.
 	"gpt-5.1": {
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -472,10 +651,10 @@ export const openAiNativeModels = {
 			{ name: "priority", contextWindow: 400000, inputPrice: 2.5, outputPrice: 20.0, cacheReadsPrice: 0.25 },
 		],
 		description:
-			"GPT-5.1: The best model for coding and agentic tasks across domains. Deprecated: shuts down on Apr 1, 2027, use gpt-6-sol instead.",
+			"GPT-5.1: The best model for coding and agentic tasks across domains. Deprecated: shuts down on Apr 1, 2027, use gpt-6.2-sol instead.",
 		deprecated: true,
 	},
-	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.1-sol.
+	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.2-sol.
 	"gpt-5": {
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -496,7 +675,7 @@ export const openAiNativeModels = {
 			{ name: "priority", contextWindow: 400000, inputPrice: 2.5, outputPrice: 20.0, cacheReadsPrice: 0.25 },
 		],
 		description:
-			"GPT-5: The best model for coding and agentic tasks across domains. Deprecated: shuts down on Dec 11, 2026, use gpt-6.1-sol instead.",
+			"GPT-5: The best model for coding and agentic tasks across domains. Deprecated: shuts down on Dec 11, 2026, use gpt-6.2-sol instead.",
 		deprecated: true,
 	},
 	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.1-terra.
@@ -579,7 +758,7 @@ export const openAiNativeModels = {
 		description: "Deprecated: shuts down on Jan 14, 2027, use gpt-6-luna instead.",
 		deprecated: true,
 	},
-	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.1-sol.
+	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.2-sol.
 	o3: {
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -595,7 +774,7 @@ export const openAiNativeModels = {
 			{ name: "flex", contextWindow: 200_000, inputPrice: 1.0, outputPrice: 4.0, cacheReadsPrice: 0.25 },
 			{ name: "priority", contextWindow: 200_000, inputPrice: 3.5, outputPrice: 14.0, cacheReadsPrice: 0.875 },
 		],
-		description: "Deprecated: shuts down on Dec 11, 2026, use gpt-6.1-sol instead.",
+		description: "Deprecated: shuts down on Dec 11, 2026, use gpt-6.2-sol instead.",
 		deprecated: true,
 	},
 	// Deprecated by OpenAI; shuts down Jan 14, 2027, replacement gpt-6-luna.

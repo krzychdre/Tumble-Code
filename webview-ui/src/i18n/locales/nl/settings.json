@@ -825,9 +825,9 @@
 	"serviceTier": {
 		"standard": "Standaard",
 		"flex": "Flex",
-		"priority": "Prioriteit",
+		"priority": "Snel",
 		"label": "Serviceniveau",
-		"tooltip": "Probeer voor snellere verwerking van API-verzoeken het serviceniveau met prioriteitsverwerking. Probeer voor lagere prijzen met hogere latentie het flexibele verwerkingsniveau.",
+		"tooltip": "Probeer voor snellere verwerking van API-verzoeken tegen een hogere prijs het niveau Snel. Probeer voor lagere prijzen met hogere latentie het niveau Flex.",
 		"pricingTableTitle": "Prijzen per serviceniveau (prijs per 1M tokens)",
 		"columns": {
 			"tier": "Niveau",

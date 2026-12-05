@@ -291,6 +291,7 @@ describe("createMessage", () => {
 		expect(await costOf("priority")).toBe(
 			calculateApiCost("openai", info, tokens, { serviceTier: "priority" }).totalCost,
 		)
+		expect(await costOf("fast")).toBe(await costOf("priority"))
 		expect(await costOf()).toBe(calculateApiCost("openai", info, tokens, { serviceTier: "flex" }).totalCost)
 		expect(await costOf()).not.toBe(await costOf("priority"))
 	})

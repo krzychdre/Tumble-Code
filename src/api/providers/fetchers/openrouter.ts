@@ -5,7 +5,6 @@ import {
 	type ModelInfo,
 	isModelParameter,
 	OPEN_ROUTER_REASONING_BUDGET_MODELS,
-	OPEN_ROUTER_REQUIRED_REASONING_BUDGET_MODELS,
 	anthropicModels,
 	openAiNativeModels,
 } from "@tumble-code/types"
@@ -50,6 +49,9 @@ export const openRouterModelSchema = modelRouterBaseModelSchema.extend({
 	architecture: openRouterArchitectureSchema.optional(),
 	top_provider: z.object({ max_completion_tokens: z.number().nullish() }).optional(),
 	supported_parameters: z.array(z.string()).optional(),
+	// The OpenRouter API routes that serve the model, e.g. "/api/v1/chat/completions". Gateways behind a
+	// custom `openRouterBaseUrl` may omit it.
+	endpoints: z.array(z.string()).optional(),
 })
 
 export type OpenRouterModel = z.infer<typeof openRouterModelSchema>
@@ -110,10 +112,15 @@ export async function getOpenRouterModels(options?: ApiHandlerOptions): Promise<
 		}
 
 		for (const model of data) {
-			const { id, architecture, top_provider, supported_parameters = [] } = model
+			const { id, architecture, top_provider, supported_parameters = [], endpoints } = model
 
 			// Skip models that output images
 			if (architecture?.output_modalities?.includes("image")) {
+				continue
+			}
+
+			// Skip models this handler cannot call, such as the batch-only `:batch` variants.
+			if (endpoints && !endpoints.includes("/api/v1/chat/completions")) {
 				continue
 			}
 
@@ -235,22 +242,6 @@ export const parseOpenRouterModel = ({
 
 	if (OPEN_ROUTER_REASONING_BUDGET_MODELS.has(id)) {
 		modelInfo.supportsReasoningBudget = true
-	}
-
-	if (OPEN_ROUTER_REQUIRED_REASONING_BUDGET_MODELS.has(id)) {
-		modelInfo.requiredReasoningBudget = true
-	}
-
-	// OpenRouter caps output lower than the model does for these ids; take the
-	// real limit from the Anthropic catalog entry.
-	const anthropicMaxTokensOverrides: Record<string, keyof typeof anthropicModels> = {
-		"anthropic/claude-sonnet-4.6": "claude-sonnet-4-6",
-		"anthropic/claude-opus-4.5": "claude-opus-4-5-20251101",
-		"anthropic/claude-opus-4.6": "claude-opus-4-6",
-	}
-	const anthropicMaxTokensOverride = anthropicMaxTokensOverrides[id]
-	if (anthropicMaxTokensOverride) {
-		modelInfo.maxTokens = anthropicModels[anthropicMaxTokensOverride].maxTokens
 	}
 
 	// Opus 4.7, Opus 4.8 and the Claude 5 family use the adaptive-thinking contract

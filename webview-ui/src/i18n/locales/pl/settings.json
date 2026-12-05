@@ -825,9 +825,9 @@
 	"serviceTier": {
 		"standard": "Standardowy",
 		"flex": "Elastyczny",
-		"priority": "Priorytetowy",
+		"priority": "Szybki",
 		"label": "Poziom usług",
-		"tooltip": "Aby żądania API były przetwarzane szybciej, wypróbuj poziom usług z przetwarzaniem priorytetowym. Aby płacić mniej kosztem większych opóźnień, wypróbuj poziom z przetwarzaniem elastycznym.",
+		"tooltip": "Aby żądania API były przetwarzane szybciej za wyższą cenę, wypróbuj poziom Szybki. Aby płacić mniej kosztem większych opóźnień, wypróbuj poziom Elastyczny.",
 		"pricingTableTitle": "Cennik według poziomu usług (cena za 1 mln tokenów)",
 		"columns": {
 			"tier": "Poziom",

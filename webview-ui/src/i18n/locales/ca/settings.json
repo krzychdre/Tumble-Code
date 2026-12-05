@@ -825,9 +825,9 @@
 	"serviceTier": {
 		"standard": "Estàndard",
 		"flex": "Flex",
-		"priority": "Prioritat",
+		"priority": "Ràpid",
 		"label": "Nivell de servei",
-		"tooltip": "Per a un processament més ràpid de les sol·licituds a l'API, prova el nivell de servei de processament prioritari. Per a preus més baixos amb més latència, prova el nivell de processament flexible.",
+		"tooltip": "Per a un processament més ràpid de les sol·licituds a l'API a un preu més alt, prova el nivell Ràpid. Per a preus més baixos amb més latència, prova el nivell Flex.",
 		"pricingTableTitle": "Preus per nivell de servei (preu per 1M de fitxes)",
 		"columns": {
 			"tier": "Nivell",

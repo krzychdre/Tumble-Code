@@ -64,7 +64,6 @@ describe("OpenAICodexRateLimitDashboard", () => {
 					values: {
 						primary: { usedPercent: 12.3, windowMinutes: 300, resetsAt: Date.now() + 60_000 },
 						secondary: { usedPercent: 45.6, windowMinutes: 10080, resetsAt: Date.now() + 120_000 },
-						credits: { hasCredits: true, unlimited: true },
 						fetchedAt: Date.now(),
 						planType: "pro",
 					},

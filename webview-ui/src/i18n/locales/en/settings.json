@@ -956,9 +956,9 @@
 	"serviceTier": {
 		"standard": "Standard",
 		"flex": "Flex",
-		"priority": "Priority",
+		"priority": "Fast",
 		"label": "Service tier",
-		"tooltip": "For faster processing of API requests, try the priority processing service tier. For lower prices with higher latency, try the flex processing tier.",
+		"tooltip": "For faster processing of API requests at a higher price, try the Fast tier. For lower prices with higher latency, try the Flex tier.",
 		"pricingTableTitle": "Pricing by service tier (price per 1M tokens)",
 		"columns": {
 			"tier": "Tier",

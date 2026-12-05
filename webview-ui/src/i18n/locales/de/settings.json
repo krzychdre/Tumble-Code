@@ -825,9 +825,9 @@
 	"serviceTier": {
 		"standard": "Standard",
 		"flex": "Flex",
-		"priority": "Priorität",
+		"priority": "Schnell",
 		"label": "Service-Stufe",
-		"tooltip": "Für eine schnellere Verarbeitung von API-Anfragen probiere die Service-Stufe mit Prioritätsverarbeitung. Für niedrigere Preise bei höherer Latenz probiere die Flex-Stufe.",
+		"tooltip": "Für eine schnellere Verarbeitung von API-Anfragen zu einem höheren Preis probiere die Stufe Schnell. Für niedrigere Preise bei höherer Latenz probiere die Flex-Stufe.",
 		"pricingTableTitle": "Preise nach Service-Stufe (Preis pro 1 Mio. Token)",
 		"columns": {
 			"tier": "Stufe",

@@ -569,7 +569,9 @@ export class ResponsesApiCore {
 	/** Keeps the service tier, output items and id a response event carries. */
 	private captureResponse(event: any): void {
 		if (event?.response?.service_tier) {
-			this.lastServiceTier = event.response.service_tier as ServiceTier
+			// OpenAI may report the Fast tier as "fast"; the model tables name it "priority".
+			const tier = event.response.service_tier
+			this.lastServiceTier = (tier === "fast" ? "priority" : tier) as ServiceTier
 		}
 		if (event?.response?.output && Array.isArray(event.response.output)) {
 			this.lastResponseOutput = event.response.output
