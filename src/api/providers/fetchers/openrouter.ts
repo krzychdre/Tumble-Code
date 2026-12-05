@@ -45,6 +45,7 @@ const openRouterReasoningSchema = z.object({
 	mandatory: z.boolean(),
 	supported_efforts: z.array(reasoningEffortExtendedSchema).nullish(),
 	default_effort: reasoningEffortExtendedSchema.nullish(),
+	default_enabled: z.boolean().nullish(),
 })
 
 type OpenRouterReasoning = z.infer<typeof openRouterReasoningSchema>
@@ -264,21 +265,37 @@ export const parseOpenRouterModel = ({
 
 	const adaptiveThinkingClaude = ADAPTIVE_THINKING_CLAUDE_IDS.has(id)
 
-	// OpenRouter's effort levels per model. Its "none" level (only where reasoning is optional) is
-	// offered as "disable", which sends no effort, so an untouched setting leaves OpenRouter's default.
+	// Claude switches reasoning off with the thinking toggle (budget or adaptive), so its effort list
+	// keeps the levels only.
+	const budgetModel = OPEN_ROUTER_REASONING_BUDGET_MODELS.has(id)
+	const thinkingToggle = adaptiveThinkingClaude || budgetModel
+
+	// OpenRouter's effort levels per model. "none" (listed only where reasoning is optional) is sent as
+	// `effort: "none"`, which turns reasoning off. The default is what OpenRouter does without a setting:
+	// off where `default_enabled` is false, else `default_effort`; it is shown and sent while the user
+	// has picked nothing.
 	const efforts = reasoning?.supported_efforts
 	if (reasoning && efforts) {
-		const levels = reasoningEffortsExtended.filter((level) => level !== "none" && efforts.includes(level))
-		modelInfo.supportsReasoningEffort = reasoning.mandatory ? levels : ["disable", ...levels]
+		const levels = reasoningEffortsExtended.filter((level) => efforts.includes(level))
 		modelInfo.requiredReasoningEffort = reasoning.mandatory
-		// Sent while the user has not picked a level. Adaptive Claude only shows it as the model default
-		// (getOpenRouterReasoning sends a picked level only).
-		if (reasoning.mandatory || adaptiveThinkingClaude) {
-			modelInfo.reasoningEffort = reasoning.default_effort ?? undefined
+		if (thinkingToggle) {
+			modelInfo.supportsReasoningEffort = levels.filter((level) => level !== "none")
+			// Adaptive Claude only shows it as the model default (getOpenRouterReasoning sends a picked level only).
+			if (reasoning.mandatory || adaptiveThinkingClaude) {
+				modelInfo.reasoningEffort = reasoning.default_effort ?? undefined
+			}
+		} else {
+			modelInfo.supportsReasoningEffort = levels
+			modelInfo.reasoningEffort =
+				reasoning.default_enabled === false ? "none" : (reasoning.default_effort ?? undefined)
 		}
+	} else if (reasoning && !reasoning.mandatory && !thinkingToggle) {
+		// No published levels: the generic ones, with "medium" standing for OpenRouter's default when on.
+		modelInfo.supportsReasoningEffort = ["none", "low", "medium", "high"]
+		modelInfo.reasoningEffort = reasoning.default_enabled === false ? "none" : "medium"
 	}
 
-	if (OPEN_ROUTER_REASONING_BUDGET_MODELS.has(id)) {
+	if (budgetModel) {
 		modelInfo.supportsReasoningBudget = true
 	}
 
