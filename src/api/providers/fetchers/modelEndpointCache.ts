@@ -71,6 +71,8 @@ export const getModelEndpoints = async ({
 			// Clone arrays to avoid shared mutable references
 			for (const endpointKey of Object.keys(modelProviders)) {
 				modelProviders[endpointKey].supportsReasoningEffort = parentModel.supportsReasoningEffort
+				modelProviders[endpointKey].requiredReasoningEffort = parentModel.requiredReasoningEffort
+				modelProviders[endpointKey].reasoningEffort = parentModel.reasoningEffort
 				modelProviders[endpointKey].supportedParameters = parentModel.supportedParameters
 					? [...parentModel.supportedParameters]
 					: undefined

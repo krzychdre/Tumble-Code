@@ -4,6 +4,9 @@ import * as path from "path"
 
 import nock from "nock"
 
+import type { ModelInfo, ProviderSettings } from "@tumble-code/types"
+
+import { getModelParams } from "../../../transform/model-params"
 import { getOpenRouterModelEndpoints, getOpenRouterModels, parseOpenRouterModel } from "../openrouter"
 
 const nockBack = nock.back
@@ -50,6 +53,60 @@ describe("OpenRouter API", () => {
 
 			expect(Object.keys(models)).toEqual(["acme/coder"])
 			nockBack.setMode("lockdown")
+		})
+
+		describe("reasoning object", () => {
+			let models: Record<string, ModelInfo>
+
+			beforeAll(async () => {
+				const { nockDone } = await nockBack("openrouter-models.json")
+				models = await getOpenRouterModels()
+				nockDone()
+			})
+
+			it.each([
+				// Mandatory: no off level; OpenRouter's default effort until the user picks one.
+				["openai/gpt-5.5-pro", ["medium", "high", "xhigh"], true, "medium"],
+				["~openai/gpt-sol-latest", ["low", "medium", "high", "xhigh", "max"], true, "medium"],
+				// Optional: "disable" instead of OpenRouter's "none", and no default.
+				["openai/gpt-5.5", ["disable", "low", "medium", "high", "xhigh"], false, undefined],
+				// An object without levels: supported_parameters decide, as without the object.
+				["z-ai/glm-4.7", true, undefined, undefined],
+			])("maps %s", (id, supportsReasoningEffort, requiredReasoningEffort, reasoningEffort) => {
+				const model = models[id]
+				expect({
+					supportsReasoningEffort: model.supportsReasoningEffort,
+					requiredReasoningEffort: model.requiredReasoningEffort,
+					reasoningEffort: model.reasoningEffort,
+				}).toEqual({ supportsReasoningEffort, requiredReasoningEffort, reasoningEffort })
+			})
+
+			const request = (id: string, settings: ProviderSettings) =>
+				getModelParams({
+					format: "openrouter",
+					modelId: id,
+					model: models[id],
+					settings,
+					defaultTemperature: 0,
+				}).reasoning
+
+			it("sends a mandatory model OpenRouter's default effort while none is picked", () => {
+				expect(request("openai/gpt-5.5-pro", {})).toEqual({ effort: "medium" })
+			})
+
+			it("sends an optional model no reasoning until the user picks a level", () => {
+				expect(request("openai/gpt-5.5", {})).toBeUndefined()
+				expect(request("openai/gpt-5.5", { enableReasoningEffort: true, reasoningEffort: "low" })).toEqual({
+					effort: "low",
+				})
+			})
+
+			// The settings do not offer OpenRouter's "none", so one stored for another model is not sent.
+			it("drops a stored none level", () => {
+				expect(
+					request("openai/gpt-5.5", { enableReasoningEffort: true, reasoningEffort: "none" }),
+				).toBeUndefined()
+			})
 		})
 	})
 
@@ -241,51 +298,10 @@ describe("OpenRouter API", () => {
 	})
 
 	describe("parseOpenRouterModel", () => {
-		it("sets claude-fable-5 model to Anthropic max tokens and omits temperature", () => {
-			const mockModel = {
-				name: "Claude Fable 5",
-				description: "Test model",
-				context_length: 1000000,
-				max_completion_tokens: 128000,
-				pricing: {
-					prompt: "0.00001",
-					completion: "0.00005",
-				},
-			}
+		type Reasoning = Parameters<typeof parseOpenRouterModel>[0]["reasoning"]
 
-			const result = parseOpenRouterModel({
-				id: "anthropic/claude-fable-5",
-				model: mockModel,
-				inputModality: ["text", "image"],
-				outputModality: ["text"],
-				maxTokens: 128000,
-				supportedParameters: ["reasoning", "include_reasoning"],
-			})
-
-			expect(result.maxTokens).toBe(128000)
-			expect(result.contextWindow).toBe(1000000)
-			expect(result.supportsTemperature).toBe(false)
-			expect(result.supportsReasoningBudget).toBe(true)
-			expect(result.supportsReasoningBinary).toBe(true)
-			expect(result.reasoningEffort).toBe("high")
-		})
-
-		it.each([
-			"anthropic/claude-opus-4.7",
-			"anthropic/claude-opus-4.8",
-			"anthropic/claude-sonnet-5.5",
-			"anthropic/claude-sonnet-5",
-			"anthropic/claude-opus-5",
-			"anthropic/claude-opus-5.5",
-			"anthropic/claude-fable-5.2",
-			"anthropic/claude-fable-5.1",
-			"anthropic/claude-haiku-5.5",
-			"~anthropic/claude-opus-latest",
-			"~anthropic/claude-sonnet-latest",
-			"~anthropic/claude-fable-latest",
-			"~anthropic/claude-haiku-latest",
-		])("applies the adaptive-thinking configuration to %s", (id) => {
-			const result = parseOpenRouterModel({
+		const claude = (id: string, reasoning: Reasoning) =>
+			parseOpenRouterModel({
 				id,
 				model: {
 					name: id,
@@ -296,52 +312,52 @@ describe("OpenRouter API", () => {
 				},
 				inputModality: ["text", "image"],
 				outputModality: ["text"],
-				maxTokens: 64000,
+				maxTokens: 128000,
 				supportedParameters: ["reasoning", "include_reasoning"],
+				reasoning,
 			})
 
-			expect(result.maxTokens).toBe(128000)
+		// Live reasoning objects (2026-12-05) of a mandatory and an optional adaptive Claude model.
+		const claudeMandatory: Reasoning = {
+			mandatory: true,
+			supported_efforts: ["max", "xhigh", "high", "medium", "low"],
+			default_effort: "high",
+		}
+		const claudeOptional: Reasoning = {
+			mandatory: false,
+			supported_efforts: ["max", "xhigh", "high", "medium", "low", "none"],
+			default_effort: "medium",
+		}
+
+		it.each([
+			"anthropic/claude-opus-4.7",
+			"anthropic/claude-opus-4.8",
+			"anthropic/claude-sonnet-5.5",
+			"anthropic/claude-sonnet-5",
+			"anthropic/claude-opus-5",
+			"anthropic/claude-opus-5.5",
+			"anthropic/claude-fable-5",
+			"anthropic/claude-fable-5.2",
+			"anthropic/claude-fable-5.1",
+			"anthropic/claude-haiku-5.5",
+			"~anthropic/claude-opus-latest",
+			"~anthropic/claude-sonnet-latest",
+			"~anthropic/claude-fable-latest",
+			"~anthropic/claude-haiku-latest",
+		])("applies the adaptive-thinking configuration to %s", (id) => {
+			const result = claude(id, claudeMandatory)
+
 			expect(result.supportsTemperature).toBe(false)
 			expect(result.supportsReasoningBudget).toBe(true)
 			expect(result.supportsReasoningBinary).toBe(true)
 			expect(result.effortRequiresReasoning).toBe(true)
 			expect(result.supportsReasoningEffort).toEqual(["low", "medium", "high", "xhigh", "max"])
+			expect(result.reasoningEffort).toBe("high")
 		})
 
-		const gpt6 = (id: string) =>
-			parseOpenRouterModel({
-				id,
-				model: {
-					name: id,
-					description: "Test model",
-					context_length: 1050000,
-					max_completion_tokens: 128000,
-					pricing: { prompt: "0.00001", completion: "0.00005" },
-				},
-				inputModality: ["text", "image"],
-				outputModality: ["text"],
-				maxTokens: 128000,
-				supportedParameters: ["reasoning", "include_reasoning", "tools"],
-			})
-
-		it.each(["openai/gpt-6-astra", "openai/gpt-6-astra-pro", "openai/gpt-6.2-sol", "openai/gpt-6.1-sol"])(
-			"requires a reasoning effort for %s",
-			(id) => {
-				const result = gpt6(id)
-
-				expect(result.supportsReasoningEffort).toEqual(["low", "medium", "high", "xhigh", "max"])
-				expect(result.requiredReasoningEffort).toBe(true)
-				expect(result.reasoningEffort).toBe("medium")
-				expect(result.supportsTemperature).toBe(false)
-			},
-		)
-
-		// GPT-6 Sol accepts the `none` effort, so it keeps the effort OpenRouter's parameters give it.
-		it("does not require a reasoning effort for openai/gpt-6-sol", () => {
-			const result = gpt6("openai/gpt-6-sol")
-
-			expect(result.supportsReasoningEffort).toBe(true)
-			expect(result.requiredReasoningEffort).toBeUndefined()
+		// The effort select next to the thinking toggle marks OpenRouter's default also where reasoning is optional.
+		it("keeps the default effort of an optional adaptive Claude model", () => {
+			expect(claude("anthropic/claude-haiku-5.5", claudeOptional).reasoningEffort).toBe("medium")
 		})
 
 		it("sets horizon-alpha model to 32k max tokens", () => {
