@@ -42,6 +42,20 @@ describe("writeFileAtomic", () => {
 		expect(await fs.readFile(target, "utf8")).toBe("new bytes")
 	})
 
+	it("replaces a file that a reader holds open for a moment", async () => {
+		await fs.writeFile(target, "old")
+		const reader = await fs.open(target, "r")
+		const closed = new Promise<void>((resolve) => setTimeout(() => void reader.close().then(resolve), 300))
+
+		try {
+			await writeFileAtomic(target, "new")
+		} finally {
+			await closed
+		}
+
+		expect(await fs.readFile(target, "utf8")).toBe("new")
+	})
+
 	it("does not create the parent directory", async () => {
 		await expect(writeFileAtomic(path.join(dir, "missing", "data.txt"), "x")).rejects.toMatchObject({
 			code: "ENOENT",
