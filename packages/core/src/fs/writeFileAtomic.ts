@@ -60,7 +60,7 @@ export async function replaceFileAtomically(
 			await fs.chmod(temporaryPath, mode)
 		}
 		await flushToDisk(temporaryPath)
-		await (options.rename ?? fs.rename)(temporaryPath, target)
+		await renameOverBusyTarget(options.rename ?? fs.rename, temporaryPath, target)
 		temporaryPath = ""
 	} finally {
 		if (temporaryPath) {
@@ -69,6 +69,32 @@ export async function replaceFileAtomically(
 			})
 		}
 	}
+}
+
+/** Pauses between rename attempts, about 1.3 s in total. */
+const BUSY_TARGET_RETRY_DELAYS_MS = [10, 20, 40, 80, 160, 320, 640]
+const BUSY_TARGET_CODES = new Set(["EPERM", "EACCES", "EBUSY"])
+
+/**
+ * Windows refuses to rename over a file that another handle holds open (a reader such as the CLI,
+ * an antivirus scan); the holder lets go within moments, so the rename is tried again.
+ */
+async function renameOverBusyTarget(
+	rename: (source: string, destination: string) => Promise<void>,
+	source: string,
+	destination: string,
+): Promise<void> {
+	for (const delay of BUSY_TARGET_RETRY_DELAYS_MS) {
+		try {
+			return await rename(source, destination)
+		} catch (error) {
+			if (process.platform !== "win32" || !BUSY_TARGET_CODES.has((error as NodeJS.ErrnoException).code ?? "")) {
+				throw error
+			}
+		}
+		await new Promise((resolve) => setTimeout(resolve, delay))
+	}
+	await rename(source, destination)
 }
 
 async function existingFileMode(filePath: string): Promise<number | undefined> {

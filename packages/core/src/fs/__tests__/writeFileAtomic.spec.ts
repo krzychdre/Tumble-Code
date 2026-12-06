@@ -56,6 +56,36 @@ describe("writeFileAtomic", () => {
 		expect(await fs.readFile(target, "utf8")).toBe("new")
 	})
 
+	it.each([
+		{ platform: "win32", attempts: 3, content: "new" },
+		{ platform: "linux", attempts: 1, content: "old" },
+	])(
+		"on $platform, a rename refused with EPERM is tried $attempts time(s)",
+		async ({ platform, attempts, content }) => {
+			await fs.writeFile(target, "old")
+			const actual = await vi.importActual<typeof import("fs/promises")>("fs/promises")
+			let calls = 0
+			const rename = async (source: string, destination: string) => {
+				calls++
+				if (calls < 3) {
+					throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" })
+				}
+				await actual.rename(source, destination)
+			}
+			const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!
+			Object.defineProperty(process, "platform", { value: platform })
+
+			try {
+				await writeFileAtomic(target, "new", { rename }).catch(() => {})
+			} finally {
+				Object.defineProperty(process, "platform", realPlatform)
+			}
+
+			expect(calls).toBe(attempts)
+			expect(await fs.readFile(target, "utf8")).toBe(content)
+		},
+	)
+
 	it("does not create the parent directory", async () => {
 		await expect(writeFileAtomic(path.join(dir, "missing", "data.txt"), "x")).rejects.toMatchObject({
 			code: "ENOENT",
