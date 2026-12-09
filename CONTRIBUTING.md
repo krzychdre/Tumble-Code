@@ -116,7 +116,8 @@ lists:
   efficiency, objective, doing tasks, capabilities, system information, memory. These bytes are identical for
   every mode and every profile on one workspace and machine; a delegated task (`isSubtask`) leaves out
   the memory-writing instructions.
-- **Variable tail** (`variableTail`): MCP availability, the mode's missing tools (only for a mode
+- **Variable tail** (`variableTail`): the thinking summary (only while the UI collapses thinking),
+  MCP availability, the mode's missing tools (only for a mode
   without `command`, `read` or `edit`), modes list, skills, rules, the SUBTASK contract (delegated
   tasks only), the mode's MODE section, user custom instructions, and last of all the deferred-tool catalog. These bytes may
   differ per mode, profile or user.

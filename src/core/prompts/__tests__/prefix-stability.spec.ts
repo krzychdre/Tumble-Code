@@ -102,6 +102,7 @@ import type { ClineProvider } from "../../webview/ClineProvider"
 import { buildNativeToolsArrayWithRestrictions } from "../../task/build-tools"
 import { SYSTEM_PROMPT, STABLE_PROMPT_OPENER } from "../system"
 import { COMPACT_PROMPT_OPENER } from "../sections/compact"
+import { getThinkingSummarySection } from "../sections/thinking-summary"
 import type { SystemPromptSettings } from "../types"
 
 /** Two servers, each with a tool and a resource, so every MCP prompt path has something to say. */
@@ -937,5 +938,33 @@ describe("terminal display section (CLI terminal UI only)", () => {
 
 		expect(prompt.indexOf(TERMINAL_DISPLAY)).toBeGreaterThan(prompt.indexOf("====\n\nRULES"))
 		expect(prompt).toContain("cannot show images")
+	})
+})
+
+describe("thinking summary section (thinking blocks collapsed in the UI)", () => {
+	const THINKING_SUMMARY = "====\n\nTHINKING SUMMARY"
+
+	it("is absent while the UI shows thinking", async () => {
+		expect(await buildPrompt("code", { ...baseSettings, reasoningCollapsed: false })).not.toContain(
+			THINKING_SUMMARY,
+		)
+	})
+
+	it.each([
+		["long", false, MEMORY_INDEX_STUB],
+		["compact", true, COMPACT_MEMORY_INDEX_STUB],
+	])("opens the %s tail and stays in the prefix every mode shares", async (_name, compactProfile, headEnd) => {
+		const settings: SystemPromptSettings = { ...baseSettings, compactProfile, reasoningCollapsed: true }
+		const prompts = await Promise.all(MODES.map((mode) => buildPrompt(mode, settings)))
+		const code = prompts[0]!
+		const sectionStart = code.indexOf(THINKING_SUMMARY)
+
+		expect(sectionStart).toBeGreaterThan(code.indexOf(headEnd))
+		expect(code.indexOf("====\n\nMODES")).toBeGreaterThan(sectionStart)
+		for (const prompt of prompts.slice(1)) {
+			expect(commonPrefixLength(code, prompt)).toBeGreaterThan(
+				sectionStart + getThinkingSummarySection(true).length,
+			)
+		}
 	})
 })
