@@ -886,6 +886,38 @@ describe("transcript reducer", () => {
 		expect(assistantMessages.map((m) => m.content)).toEqual(["Same answer", "Same answer"])
 	})
 
+	describe("user replies (user_feedback)", () => {
+		const prompt = { ts: 1, type: "say", say: "text", text: "prompt echo", partial: false }
+		const reply = (ts: number, text: string) => ({ ts, type: "say", say: "user_feedback", text, partial: false })
+
+		it("shows a reply sent from elsewhere (the cloud web page) once, across replayed pushes", () => {
+			stateMessage([prompt, reply(2, "from the web")])
+			stateMessage([prompt, reply(2, "from the web")])
+
+			expect(model.messages.filter((m) => m.role === "user")).toMatchObject([
+				{ id: "2", content: "from the web" },
+			])
+		})
+
+		it("does not show a reply typed here twice, and claims each typed row once", () => {
+			model.messages = [{ id: "typed", role: "user", content: "same", awaitsEcho: true }]
+
+			stateMessage([prompt, reply(2, "same")])
+			// The same words sent from the web page next are a reply of their own.
+			stateMessage([prompt, reply(2, "same"), reply(3, "same")])
+
+			expect(model.messages.filter((m) => m.role === "user").map((m) => m.id)).toEqual(["typed", "3"])
+		})
+
+		it("shows a reply whose words differ from the typed row", () => {
+			model.messages = [{ id: "typed", role: "user", content: "mine", awaitsEcho: true }]
+
+			stateMessage([prompt, reply(2, "theirs")])
+
+			expect(model.messages.filter((m) => m.role === "user").map((m) => m.content)).toEqual(["mine", "theirs"])
+		})
+	})
+
 	/**
 	 * Finalization of a streamed message (same ts, partial false).
 	 *
@@ -1256,7 +1288,7 @@ describe("transcript reducer", () => {
 
 			expect(model.pendingAsk).toBeNull()
 			expect(model.isLoading).toBe(false)
-			expect(model.messages.map((m) => m.content)).toEqual(["task", "done"])
+			expect(model.messages.map((m) => m.content)).toEqual(["task", "A", "done"])
 		})
 
 		it("still opens the dialog for the ask the history ends with", () => {
@@ -1270,7 +1302,7 @@ describe("transcript reducer", () => {
 			stateMessage([...history, { ts: 6, type: "ask", ask: "resume_task", text: "", partial: false }])
 
 			expect(model.pendingAsk).toBeNull()
-			expect(model.messages.map((m) => m.toolName ?? m.content)).toEqual(["task", "readFile", "done"])
+			expect(model.messages.map((m) => m.toolName ?? m.content)).toEqual(["task", "A", "readFile", "done"])
 		})
 	})
 

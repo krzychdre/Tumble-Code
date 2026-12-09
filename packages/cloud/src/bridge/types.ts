@@ -30,9 +30,10 @@ export interface BridgeProvider {
 	stopTask(taskId: string): Promise<boolean>
 	/**
 	 * Resumes a stopped task by id: shows it and answers its resume_task ask,
-	 * as the panel's Resume Task button does; false when it never asks that.
+	 * as the panel's Resume Task button does, or with `message` as typing into
+	 * the opened task does; false when it never asks that.
 	 */
-	resumeTask(taskId: string): Promise<boolean>
+	resumeTask(taskId: string, message?: { text: string; images?: string[] }): Promise<boolean>
 	postStateToWebview(): Promise<void>
 	contextProxy: {
 		setValue(key: string, value: unknown): Promise<void> | void

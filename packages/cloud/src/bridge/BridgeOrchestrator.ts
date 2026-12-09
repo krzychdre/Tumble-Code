@@ -9,6 +9,7 @@ import {
 	taskBridgeCommandSchema,
 	type TaskBridgeCommand,
 	type RemoteControlStatus,
+	type ClientKind,
 } from "@tumble-code/types"
 
 import { backoffDelayMs } from "@tumble-code/core/backoff"
@@ -57,6 +58,8 @@ export interface BridgeOrchestratorOptions {
 	workspacePath: string
 	/** The workspace's sanitized https remote (`getGitRepositoryInfo`); absent without git or a remote. */
 	repositoryUrl?: string
+	/** Which client this window is; the server opens and starts tasks only in a VS Code window. */
+	clientKind: ClientKind
 	/** Build the live header/control snapshot for the active task. */
 	snapshot: (taskId: string) => Promise<InstanceStatePayload | null>
 	/** Every task the extension holds, replayed to the server on each connect. */
@@ -308,6 +311,7 @@ export class BridgeOrchestrator {
 			userId: this.userId,
 			workspacePath: this.options.workspacePath,
 			repositoryUrl: this.options.repositoryUrl,
+			clientKind: this.options.clientKind,
 			lastHeartbeat: Date.now(),
 		})
 	}

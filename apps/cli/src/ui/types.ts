@@ -30,6 +30,8 @@ export interface TUIMessage {
 	previousTodos?: TodoItem[]
 	/** Structured tool data for rich rendering */
 	toolData?: ToolData
+	/** A reply typed in the CLI whose `user_feedback` echo from the core is not to be shown again. */
+	awaitsEcho?: boolean
 }
 
 export interface PendingAsk {

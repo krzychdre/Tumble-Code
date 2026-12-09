@@ -21,6 +21,8 @@ from __future__ import annotations
 import time
 from typing import Optional, TypedDict
 
+from src.services.client_kind import CLIENT_VSCODE
+
 
 # The bridge event `type` of a task's live header/control snapshot
 # (TaskBridgeEventName.InstanceState).
@@ -229,17 +231,31 @@ class ConnectionRegistry:
         return out
 
     def extension_sid(
-        self, user_id: str, task_id: Optional[str] = None
+        self,
+        user_id: str,
+        task_id: Optional[str] = None,
+        folder: Optional[str] = None,
     ) -> Optional[str]:
         """The extension socket a command for ``task_id`` goes to: the one that
-        streams the task, else the user's newest."""
+        streams the task; else, for a task of a known ``folder``, the newest
+        VS Code window on that folder (the window reopens the task, and the
+        CLI shows only the task it started itself); else the user's newest."""
         sids = self._ext_sids_by_user.get(user_id)
         if not sids:
             return None
         streaming = self._task_sid.get(task_id) if task_id else None
         if streaming in sids:
             return streaming
-        return sids[-1]
+        if folder is None:
+            return sids[-1]
+        for sid in reversed(sids):
+            inst = self._instance_by_sid[sid]
+            if (
+                inst.get("clientKind") == CLIENT_VSCODE
+                and inst.get("workspacePath") == folder
+            ):
+                return sid
+        return None
 
     def instance(self, user_id: str, task_id: Optional[str] = None) -> Optional[dict]:
         """What the extension that runs ``task_id`` registered with, merged

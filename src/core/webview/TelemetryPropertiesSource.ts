@@ -7,6 +7,7 @@ import {
 	type StaticAppProperties,
 	type TaskProperties,
 	type TelemetryProperties,
+	clientKindOf,
 	isRetiredProvider,
 	readCliRuntimeEnv,
 } from "@tumble-code/types"
@@ -72,7 +73,7 @@ export class TelemetryPropertiesSource {
 				vscodeVersion: vscode.version,
 				platform: process.platform,
 				editorName: vscode.env.appName,
-				clientKind: isCliRuntime ? "cli" : "vscode",
+				clientKind: clientKindOf(process.env),
 				...(isCliRuntime && cliVersion ? { clientVersion: cliVersion } : {}),
 			}
 		}

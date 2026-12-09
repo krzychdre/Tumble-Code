@@ -17,6 +17,7 @@ import {
 	type TelemetryProperties,
 	type TelemetryPropertiesProvider,
 	type HistoryItem,
+	type ClineAsk,
 	type ClineMessage,
 	type CreateTaskOptions,
 	type ExtensionMessage,
@@ -1882,15 +1883,22 @@ export class ClineProvider
 	 * Resumes a stopped task the way its Resume Task button does: shows it
 	 * (rebuilt from history when nothing runs it) and answers the resume_task
 	 * ask the rebuilt task waits on. Showing alone resumes nothing, and a task
-	 * just stopped is already on screen, so showing it is a no-op. False when
-	 * the task does not reach that ask in time (it runs, or it finished).
+	 * just stopped is already on screen, so showing it is a no-op. With
+	 * `message` it answers as typing into the opened task does, which also
+	 * continues a finished task (resume_completed_task). False when the task
+	 * does not reach such an ask in time (it runs, or it finished).
 	 */
-	public async resumeStoppedTask(taskId: string, timeoutMs = 10_000): Promise<boolean> {
+	public async resumeStoppedTask(
+		taskId: string,
+		message?: { text: string; images?: string[] },
+		timeoutMs = 10_000,
+	): Promise<boolean> {
 		await this.showTaskWithId(taskId)
+		const asks: ClineAsk[] = message ? ["resume_task", "resume_completed_task"] : ["resume_task"]
 		const waitingTask = () => {
 			const task = this.findLiveTask(taskId)
 			const last = task?.clineMessages.at(-1)
-			return last?.type === "ask" && last.ask === "resume_task" && !last.partial && !last.isAnswered
+			return last?.type === "ask" && asks.includes(last.ask!) && !last.partial && !last.isAnswered
 				? task
 				: undefined
 		}
@@ -1899,7 +1907,11 @@ export class ClineProvider
 		} catch {
 			return false
 		}
-		waitingTask()?.handleWebviewAskResponse("yesButtonClicked")
+		if (message) {
+			waitingTask()?.handleWebviewAskResponse("messageResponse", message.text, message.images)
+		} else {
+			waitingTask()?.handleWebviewAskResponse("yesButtonClicked")
+		}
 		return true
 	}
 

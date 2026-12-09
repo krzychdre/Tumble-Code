@@ -123,6 +123,7 @@ describe("BridgeOrchestrator", () => {
 			provider,
 			events: bus as unknown as BridgeEventSource,
 			workspacePath: "/work",
+			clientKind: "vscode",
 			repositoryUrl: "https://github.com/acme/tool.git",
 			snapshot: vi.fn(async () => ({ mode: "code", isRunning: true })),
 			liveTasks: () => [],
@@ -154,6 +155,7 @@ describe("BridgeOrchestrator", () => {
 		expect(register!.data).toMatchObject({
 			userId: "user-1",
 			workspacePath: "/work",
+			clientKind: "vscode",
 			repositoryUrl: "https://github.com/acme/tool.git",
 		})
 	})

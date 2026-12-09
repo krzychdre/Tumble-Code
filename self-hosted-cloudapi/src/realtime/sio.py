@@ -26,12 +26,14 @@ import socketio
 from limits import RateLimitItemPerMinute
 from limits.storage import MemoryStorage
 from limits.strategies import MovingWindowRateLimiter
+from sqlalchemy import select
 
 from src.auth.jwt_issuer import decode_token
 from src.auth.network_access import client_allowed, scope_client
 from src.auth.origins import is_trusted_origin
 from src.auth.web_session import COOKIE_NAME, live_session, resolve_web_user
 from src.database import async_session_factory
+from src.models.task import Task
 from src.services.projects import resolve_project
 from src.services.task_access import task_owner
 from src.services.telemetry_service import upsert_task_message
@@ -178,16 +180,25 @@ def _cookie_from_environ(environ: dict) -> Optional[str]:
     return None
 
 
-async def _ownership_refusal(user_id: str, task_id: str) -> Optional[dict]:
-    """The reply refusing a browser ``task_id``, or None if ``user_id`` owns it."""
+async def _owned_task(
+    user_id: str, task_id: str
+) -> tuple[Optional[dict], Optional[str]]:
+    """``(refusal, folder)``: the reply refusing a browser ``task_id``, None
+    when ``user_id`` owns it, and the folder the task ran in."""
     if not task_id:
-        return {"success": False, "error": "forbidden"}
+        return {"success": False, "error": "forbidden"}, None
     try:
         async with _user_session(user_id) as db:
-            owner = await task_owner(db, task_id)
+            row = (
+                await db.execute(
+                    select(Task.user_id, Task.workspace_path).where(Task.id == task_id)
+                )
+            ).one_or_none()
     except BridgeBusy:
-        return {"success": False, "error": "busy"}
-    return None if owner == user_id else {"success": False, "error": "forbidden"}
+        return {"success": False, "error": "busy"}, None
+    if row is None or row.user_id != user_id:
+        return {"success": False, "error": "forbidden"}, None
+    return None, row.workspace_path
 
 
 async def _task_access(user_id: str, task_id: str) -> Optional[bool]:
@@ -485,7 +496,7 @@ async def on_task_join(sid, data):
     if meta["role"] == "browser" and not await _browser_session_live(sid):
         return {"success": False, "error": "unauthenticated"}
     task_id = (data or {}).get("taskId")
-    refusal = await _ownership_refusal(meta["user_id"], task_id)
+    refusal, _ = await _owned_task(meta["user_id"], task_id)
     if refusal:
         return refusal
     await sio.enter_room(sid, _room(task_id))
@@ -519,13 +530,18 @@ async def on_task_command(sid, data):
     if not await _browser_session_live(sid):
         return {"success": False, "error": "unauthenticated"}
     task_id = data.get("taskId")
-    refusal = await _ownership_refusal(meta["user_id"], task_id)
+    refusal, folder = await _owned_task(meta["user_id"], task_id)
     if refusal:
         return refusal
     # The window that runs the task: with several windows open, the newest
-    # one used to get every command, so Stop missed a task run elsewhere.
-    ext_sid = registry.extension_sid(meta["user_id"], task_id)
+    # one used to get every command, so Stop missed a task run elsewhere. A
+    # task no window runs is reopened in a window of its folder.
+    ext_sid = registry.extension_sid(meta["user_id"], task_id, folder)
     if not ext_sid:
-        return {"success": False, "error": "extension offline"}
+        offline = not registry.has_extension(meta["user_id"])
+        return {
+            "success": False,
+            "error": "extension offline" if offline else "folder closed",
+        }
     await sio.emit(TASK_RELAYED_COMMAND, data, to=ext_sid)
     return {"success": True}

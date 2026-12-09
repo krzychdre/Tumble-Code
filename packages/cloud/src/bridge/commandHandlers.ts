@@ -39,14 +39,22 @@ async function applyAutoApproval(payload: AutoApprovalSettings, provider: Bridge
  * shape before calling this, so each branch can trust its payload.
  *
  * Commands that act on a live task address it by `command.taskId` and no-op
- * when nothing runs that task (e.g. the user closed it); `resume_task` reopens
- * one by id regardless and resumes it.
+ * when nothing runs that task (e.g. the user closed it); `resume_task` and a
+ * `message` for such a task reopen it by id and resume it.
  */
 export async function dispatchBridgeCommand(command: TaskBridgeCommand, provider: BridgeProvider): Promise<void> {
 	switch (command.type) {
 		case TaskBridgeCommandName.Message: {
 			const task = provider.findTask(command.taskId)
-			if (!task) return
+			if (!task) {
+				// Typed on the page of a task this window does not run: reopen it
+				// and resume it with the message, as typing into an opened task does.
+				await provider.resumeTask(command.taskId, {
+					text: command.payload.text,
+					images: command.payload.images,
+				})
+				return
+			}
 			await task.submitUserMessage(
 				command.payload.text,
 				command.payload.images,

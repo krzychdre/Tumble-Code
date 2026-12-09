@@ -531,6 +531,17 @@ export class TaskAskSay {
 		return result
 	}
 
+	/** Whether `ask()` is blocked on its last message right now, so an answer would be read at once. */
+	isWaitingForAnswer(): boolean {
+		const last = this.access.clineMessages.at(-1)
+		return (
+			last?.type === "ask" &&
+			!last.partial &&
+			last.ts === this.access.lastMessageTs &&
+			this.access.askResponse === undefined
+		)
+	}
+
 	handleWebviewAskResponse(askResponse: ClineAskResponse, text?: string, images?: string[]) {
 		// Clear any pending auto-approval timeout when user responds
 		this.cancelAutoApprovalTimeout()

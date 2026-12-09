@@ -1,3 +1,5 @@
+import type { ClientKind } from "./telemetry.js"
+
 /**
  * CLI runtime contract.
  *
@@ -109,6 +111,11 @@ export function readCliRuntimeEnv(env: Readonly<Record<string, string | undefine
 		extensionPath: text(CLI_RUNTIME_ENV.extensionPath),
 		ripgrepPath: text(CLI_RUNTIME_ENV.ripgrepPath),
 	}
+}
+
+/** Which client hosts this extension bundle: the CLI runs it on the vscode shim. */
+export function clientKindOf(env: Readonly<Record<string, string | undefined>>): ClientKind {
+	return readCliRuntimeEnv(env).isCliRuntime ? "cli" : "vscode"
 }
 
 /** `ROO_CLI_DISPLAY` as a `CliDisplay`; any other value counts as unset. */

@@ -82,7 +82,10 @@ interface StreamMarker {
  * message.
  */
 export interface TranscriptCursor {
-	/** Ids (ts as a string) already rendered or deliberately skipped. */
+	/**
+	 * Ids already rendered or deliberately skipped: a message's ts as a
+	 * string, or the id of a reply typed here whose echo arrived.
+	 */
 	readonly seenMessageIds: ReadonlySet<string>
 	/** Whether the first say:text of a new task (the prompt echo) was skipped. */
 	readonly firstTextMessageSkipped: boolean
@@ -389,6 +392,9 @@ function reduceSay(r: Reduction, ts: number, say: ClineSay, text: string, partia
 	}
 
 	if (say === "user_feedback") {
+		if (r.hasSeen(messageId)) {
+			return
+		}
 		r.markSeen(messageId)
 		// A new user turn begins here: the next assistant reply is a NEW
 		// answer, so the same text must be allowed to render again. Reset the
@@ -398,6 +404,14 @@ function reduceSay(r: Reduction, ts: number, say: ClineSay, text: string, partia
 		// append via `messageUpdated`), so the in-turn duplicate collapse keeps
 		// working.
 		r.lastStreamed = { answer: null, reasoning: null }
+		// A reply typed here is on screen already; one sent from elsewhere
+		// (the cloud web page) or read from a resumed task's history is not.
+		const echo = r.messages.find((m) => m.awaitsEcho && !r.hasSeen(m.id) && m.content === text)
+		if (echo) {
+			r.markSeen(echo.id)
+		} else {
+			r.addMessage({ id: messageId, role: "user", content: text, originalType: say })
+		}
 		return
 	}
 

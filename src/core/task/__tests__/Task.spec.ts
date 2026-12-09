@@ -720,6 +720,9 @@ describe("submitUserMessage", () => {
 		provider = makeProvider()
 		task = newTask(provider)
 		handleResponse = vi.spyOn(task.askSay, "handleWebviewAskResponse").mockImplementation(() => {})
+		// The task waits on its ask: the answer path. The queue path has its own tests.
+		task.clineMessages = [{ ts: 5, type: "ask", ask: "completion_result", text: "" }]
+		task.lastMessageTs = 5
 	})
 
 	it("hands the message to the task directly, not through the webview", async () => {
@@ -727,6 +730,22 @@ describe("submitUserMessage", () => {
 
 		expect(handleResponse).toHaveBeenCalledWith("messageResponse", "test message", ["image1.png"])
 		expect(provider.postMessageToWebview).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		["works (no ask)", { ts: 5, type: "say", say: "text", text: "" }, 5, undefined],
+		["streams its ask", { ts: 5, type: "ask", ask: "followup", text: "", partial: true }, 5, undefined],
+		["moved past its ask", { ts: 5, type: "ask", ask: "followup", text: "" }, 6, undefined],
+		["has its answer already", { ts: 5, type: "ask", ask: "followup", text: "" }, 5, "yesButtonClicked"],
+	] as const)("queues the message while the task %s", async (_label, last, lastTs, askResponse) => {
+		task.clineMessages = [{ ...last }]
+		task.lastMessageTs = lastTs
+		task.askResponse = askResponse
+
+		await task.submitUserMessage("later", ["image1.png"])
+
+		expect(handleResponse).not.toHaveBeenCalled()
+		expect(task.messageQueueService.messages).toMatchObject([{ text: "later", images: ["image1.png"] }])
 	})
 
 	it.each([
