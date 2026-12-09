@@ -243,12 +243,27 @@ describe("transcript reducer", () => {
 	// Characterization (CLI-9 step 3): the branches below had no spec before the
 	// interpreter moved out of this hook. They pin what the hook does today.
 	describe("characterization of the remaining branches", () => {
-		function askUpdate(ts: number, ask: string, text: string, partial = false): void {
+		function askUpdate(ts: number, ask: string, text: string, partial = false, isAnswered?: boolean): void {
 			handle({
 				type: "messageUpdated",
-				clineMessage: { ts, type: "ask", ask, text, partial } as never,
+				clineMessage: { ts, type: "ask", ask, text, partial, isAnswered } as never,
 			})
 		}
+
+		// An ask that took a message queued while the task worked: the task goes
+		// on, so the turn neither ends nor opens a dialog; the row still shows.
+		it.each([
+			["completion_result", JSON.stringify({ result: "First." }), "attempt_completion"],
+			["followup", JSON.stringify({ question: "Which?", suggest: [{ answer: "A" }] }), undefined],
+		])("keeps the turn going on an answered %s ask", (ask, text, toolName) => {
+			model.isLoading = true
+			askUpdate(902, ask, text, false, true)
+
+			expect(model.isComplete).toBe(false)
+			expect(model.isLoading).toBe(true)
+			expect(model.pendingAsk).toBeNull()
+			expect(model.messages.map((m) => m.toolName)).toEqual(toolName ? [toolName] : [])
+		})
 
 		it("turns a completion_result ask into a completion row and ends the turn", () => {
 			model.isLoading = true

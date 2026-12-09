@@ -637,9 +637,19 @@ function reduceSay(r: Reduction, ts: number, say: ClineSay, text: string, partia
 }
 
 /**
- * Map an extension "ask" message to a dialog, a row, or nothing.
+ * Map an extension "ask" message to a dialog, a row, or nothing. An
+ * `answered` ask (auto-approved, or one that took a queued message) waits for
+ * nobody: it is neither a dialog nor the end of the task.
  */
-function reduceAsk(r: Reduction, ts: number, ask: ClineAsk, text: string, partial: boolean, isLast: boolean): void {
+function reduceAsk(
+	r: Reduction,
+	ts: number,
+	ask: ClineAsk,
+	text: string,
+	partial: boolean,
+	isLast: boolean,
+	answered: boolean,
+): void {
 	const messageId = ts.toString()
 
 	if (partial) {
@@ -671,8 +681,10 @@ function reduceAsk(r: Reduction, ts: number, ask: ClineAsk, text: string, partia
 
 	if (ask === "completion_result") {
 		r.markSeen(messageId)
-		r.emit({ type: "setComplete", complete: true })
-		r.setLoading(false)
+		if (!answered) {
+			r.emit({ type: "setComplete", complete: true })
+			r.setLoading(false)
+		}
 
 		// Parse the completion result and add a row for CompletionTool to render.
 		try {
@@ -802,7 +814,7 @@ function reduceAsk(r: Reduction, ts: number, ask: ClineAsk, text: string, partia
 	// replays the whole history (a resumed task, every new message), and the
 	// core waits only on its last message, as the client's agent state reads
 	// it (detectAgentState): an older ask was answered long ago.
-	if (!isLast) {
+	if (!isLast || answered) {
 		return
 	}
 
@@ -836,7 +848,7 @@ function reduceClineMessage(r: Reduction, message: ClineMessage, isLast: boolean
 	if (message.type === "say" && message.say) {
 		reduceSay(r, message.ts, message.say, text, partial)
 	} else if (message.type === "ask" && message.ask) {
-		reduceAsk(r, message.ts, message.ask, text, partial, isLast)
+		reduceAsk(r, message.ts, message.ask, text, partial, isLast, message.isAnswered === true)
 	}
 }
 

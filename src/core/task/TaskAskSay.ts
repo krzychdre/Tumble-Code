@@ -189,7 +189,16 @@ export class TaskAskSay {
 						? { decision: "deny" }
 						: await checkAutoApproval({ state, ask: type, text, isProtected })
 		}
-		const isAutoAnswered = approval.decision === "approve" || approval.decision === "deny"
+		// Keep queued user messages intact during command_output asks. Those asks
+		// are terminal flow-control, not conversational turns.
+		const shouldDrainQueuedMessageForAsk = type !== "command_output"
+		// An ask that takes a message queued before it is answered at once, as an
+		// auto-approved one is: no client may show it as waiting (the CLI's print
+		// mode exited on such a completion while the task went on).
+		const isAutoAnswered =
+			approval.decision === "approve" ||
+			approval.decision === "deny" ||
+			(partial !== true && shouldDrainQueuedMessageForAsk && !this.access.messageQueueService.isEmpty())
 
 		if (partial !== undefined) {
 			const lastMessage = this.access.clineMessages.at(-1)
@@ -384,9 +393,6 @@ export class TaskAskSay {
 		// block (via the `pWaitFor`).
 		const isBlocking = !(this.access.askResponse !== undefined || this.access.lastMessageTs !== askTs)
 		const isMessageQueued = !this.access.messageQueueService.isEmpty()
-		// Keep queued user messages intact during command_output asks. Those asks
-		// are terminal flow-control, not conversational turns.
-		const shouldDrainQueuedMessageForAsk = type !== "command_output"
 		const isStatusMutable = !partial && isBlocking && !isMessageQueued && approval.decision === "ask"
 
 		// The task stops here until the user answers: write the coalesced message
