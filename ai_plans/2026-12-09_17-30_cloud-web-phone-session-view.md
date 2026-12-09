@@ -17,7 +17,7 @@ On a phone the task page showed the desktop page squeezed: a timeline, nine filt
 - `routers/web_tasks.py`: `_phone_view` picks `task_session.html` when the bridge is on and the user agent contains "Mobi" (every phone browser, no tablet or desktop one), unless `?view=full`.
 - `task_session.html` carries the full page's control ids, so `live.js` drives it unchanged. `_task_data.html` holds the data islands both pages share. `base.html` gained `body_class` and `topbar` blocks.
 - `render.js`: `mountConversation(container, onRow)` reports every row drawn or redrawn; `TumbleExport.download` is exported for the menu's download.
-- `session.js` builds the chat and the ribbons from those rows; a one-second tick reads the state word live.js writes and grows the running step, the now line and the clock. Ribbons are painted once per frame, so the stored history (one burst of rows) costs one layout.
+- `session.js` builds the chat and the ribbons from those rows; a one-second tick reads the state word live.js writes and grows the running step, the now line and the clock. Ribbons are painted once per burst of rows (a zero timeout), so the stored history costs one layout.
 - `follow.js` follows `#m-feed` when present.
 - Kept: the approval buttons keep the VS Code panel's labels (Run / Deny), which `live_checks.html` pins.
 
