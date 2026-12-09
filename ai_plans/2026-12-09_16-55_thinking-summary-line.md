@@ -13,11 +13,11 @@ owner asked for one short, plain sentence after the thinking that says what the 
 
 ## Fix
 
-- New prompt section THINKING SUMMARY (`getThinkingSummarySection`), rendered only when
-  `SystemPromptSettings.reasoningCollapsed` is `true`. It asks for one full sentence in the reply language, concrete
-  (file, error, decision), without unexplained abbreviations, with a good and a bad example for weak models.
-- The sentence is declared to be the one short sentence that Output Efficiency (long prompt) and the compact head
-  already allow before a tool call, so the two rules do not conflict and the section names no other section.
+- New prompt section PROGRESS SENTENCE (`getThinkingSummarySection`), rendered only when
+  `SystemPromptSettings.reasoningCollapsed` is `true`. The condition lives in code: the text never tells the model
+  that the interface hides its thinking, because the model cannot check that. It asks, in a round where the model
+  thought first or changes its plan, for one full sentence to the user before the tool call: what it found out and
+  what it does next, naming the file, error or decision, with one example.
 - `buildSystemPromptInput` reads `state.reasoningBlockCollapsed ?? SETTINGS_DEFAULTS.reasoningBlockCollapsed`. The
   live request and the "copy system prompt" preview both go through it. The CLI does not mirror the setting
   (`cliSettingsMirror.ts` lists it as editor-only), so the CLI takes the default `true`, which matches its own
@@ -35,8 +35,23 @@ owner asked for one short, plain sentence after the thinking that says what the 
 - Mutations checked: default `?? false` turns the input spec red; dropping the section from the compact tail turns
   the prefix-stability spec red.
 
+## Live check (CLI, Qwen4-35B-A3B, 3 runs per text)
+
+A copy of the installed extension bundle read the section text from a file at the same place in the prompt. Task: two
+bugs in a small Python project. Counted rounds after the first (which only reads files) where the model thought and
+then called a tool, and whether it wrote a sentence in between:
+
+| Text                                                                                   | Rounds | With sentence |
+| -------------------------------------------------------------------------------------- | ------ | ------------- |
+| no section                                                                             | 2      | 1             |
+| earlier long text (six rules, "the interface hides it", skip conditions)               | 1      | 0             |
+| short text with "start your visible text"                                              | 2      | 2             |
+| short text with "write one full sentence to the user before you call a tool" (shipped) | 4      | 4             |
+
+The first round, which only reads files, got no sentence with any text.
+
 ## Caveats
 
-- The section is unconditional on the model: a model that does not think is told to skip the sentence. Gating on the
-  model's reasoning capability was not added, because the capability flags differ per provider.
-- Not verified with a live model run yet.
+- The section is unconditional on the model: a model that does not think writes the sentence only when it changes its
+  plan. Gating on the model's reasoning capability was not added, because the capability flags differ per provider.
+- Three runs per text on one model; the difference between the two short texts is not significant.

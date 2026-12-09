@@ -942,7 +942,7 @@ describe("terminal display section (CLI terminal UI only)", () => {
 })
 
 describe("thinking summary section (thinking blocks collapsed in the UI)", () => {
-	const THINKING_SUMMARY = "====\n\nTHINKING SUMMARY"
+	const THINKING_SUMMARY = "====\n\nPROGRESS SENTENCE"
 
 	it("is absent while the UI shows thinking", async () => {
 		expect(await buildPrompt("code", { ...baseSettings, reasoningCollapsed: false })).not.toContain(

@@ -2,21 +2,21 @@
 
 exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > deferred tools on, one tool loaded 1`] = `
 {
-  "length": 15709,
-  "sha256": "f71ee346689f1d3f35d1f513d22960727dcc66e30951c13bce4365e27f5a9c10",
+  "length": 15263,
+  "sha256": "0b70eae13ddb221e99a267e4be34e3f1d7457c96e4531bfc55aef50480842020",
 }
 `;
 
 exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > plain task 1`] = `
 {
-  "length": 14981,
-  "sha256": "d2273a6250122e6dbc4a0c5d1644a07fb8af5a19666e96f14c6ce2bfe26c3b5b",
+  "length": 14535,
+  "sha256": "5bb4753ec602e2a1f5c5762628aa8671745fafe6559196d4d6fe764e9fa8d353",
 }
 `;
 
 exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > state without an mcpEnabled value 1`] = `
 {
-  "length": 14981,
-  "sha256": "d2273a6250122e6dbc4a0c5d1644a07fb8af5a19666e96f14c6ce2bfe26c3b5b",
+  "length": 14535,
+  "sha256": "5bb4753ec602e2a1f5c5762628aa8671745fafe6559196d4d6fe764e9fa8d353",
 }
 `;
