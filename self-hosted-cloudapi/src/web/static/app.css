@@ -93,6 +93,14 @@
 	--status-run: light-dark(#0b62c4, #58a6ff);
 	--status-run-wash: light-dark(rgba(11, 98, 196, 0.1), rgba(88, 166, 255, 0.12));
 
+	/* --- steps: a kind of step on the phone's ribbons (session.css). Hues no
+	   state uses, still told apart in red-green and blue-yellow colour
+	   blindness; a failed step is --d-error. */
+	--step-think: light-dark(#a16207, #fde047);
+	--step-read: light-dark(#0369a1, #7dd3fc);
+	--step-edit: light-dark(#9333ea, #c084fc);
+	--step-cmd: light-dark(#334155, #94a3b8);
+
 	/* --- spacing: 4px base ------------------------------------------------ */
 	--s1: 0.25rem;
 	--s2: 0.5rem;

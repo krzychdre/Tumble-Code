@@ -4,13 +4,15 @@
  * The conversation reads as a chat: your messages, the assistant's answers,
  * subtasks and the result. Everything the agent did between two of them (the
  * model's thinking, commands, file reads and edits, errors) is one ribbon on
- * one line, each step as wide as it took and the whole ribbon as long as the
- * time spent, on a log scale. A tap on a ribbon lists its steps.
+ * one line: what the stretch was made of, one segment per kind of step as long
+ * as that kind's time, and the whole ribbon as long as the time spent, on a
+ * log scale. A tap on a ribbon lists its steps with what each was about.
  *
  * Built from the rows render.js draws (mountConversation's onRow), so live
  * rows arrive here as they reach the full page. live.js drives the task and
  * writes the state word into #task-state; a one-second tick reads it to grow
- * the running step, the "now" line and the time since your last message.
+ * the running step, the capsule's "now" line and the time since your last
+ * message.
  */
 ;(function () {
 	"use strict"
@@ -27,13 +29,13 @@
 	var LONG_CHARS = 500
 	// A ribbon this long (seconds) fills the line.
 	var FULL_RIBBON_S = 900
-	// Room a ribbon's time, failures and chevron take beside the strip (px).
-	var LABELS_PX = 90
-	// Steps narrower than this (px) lose their gaps, then their minimum width.
-	var DENSE_PX = 5
-	var PACKED_PX = 2
 
 	var KIND_CLASS = { think: "k-think", cmd: "k-cmd", read: "k-read", edit: "k-edit", err: "k-err" }
+	// The kinds in a ribbon, always in this order so ribbons compare at a glance.
+	var KIND_ORDER = ["k-think", "k-read", "k-edit", "k-cmd", "k-err"]
+	// A command's output folded to its end: that is where it says how it went.
+	var TAIL_LINES = 3
+	var DIFF_CLASS = { "+": "add", "-": "del", "@": "hunk" }
 
 	// tool name -> [kind, verb when done, verb while running]
 	var TOOLS = {
@@ -126,24 +128,46 @@
 		var m = r.message || {}
 		switch (r.role) {
 			case "api":
+				return { kind: "think", done: "Thought", doing: "Thinking", target: "", meta: requestFigures(m) }
 			case "reasoning":
-				return { kind: "think", done: "Thinking", doing: "Thinking", target: "" }
+				return { kind: "think", done: "Thought", doing: "Thinking", target: "", body: r.body }
 			case "command":
-				return { kind: "cmd", done: "Ran", doing: "Running", target: r.detail }
+				return { kind: "cmd", done: "Ran", doing: "Running", target: r.detail, code: m.text || "" }
 			case "mcp": {
 				var call = parse(m.text)
 				var what = [call.serverName, call.toolName || call.uri].filter(Boolean).join(" · ")
 				return { kind: "cmd", done: "Used MCP", doing: "Using MCP", target: what }
 			}
 			case "error":
-				return { kind: "err", done: "Error", doing: "Error", target: firstLine(m.text), text: m.text || "" }
+				return { kind: "err", done: "Error", doing: "Error", target: "", body: r.body }
 			default: {
 				var obj = parse(m.text)
 				var spec = TOOLS[r.label] || ["read", r.label, r.label]
-				var target = obj.path || obj.regex || obj.query || obj.url || r.detail
-				return { kind: spec[0], done: spec[1], doing: spec[2], target: target || "" }
+				var target = obj.regex
+					? obj.regex + (obj.path ? " in " + obj.path : "")
+					: obj.path || obj.query || obj.url || r.detail
+				// What a search found; a read's content is only its path again.
+				var found = obj.content && obj.content !== obj.path ? obj.content : ""
+				return {
+					kind: spec[0],
+					done: spec[1],
+					doing: spec[2],
+					target: target || "",
+					diff: obj.diff || "",
+					text: found,
+				}
 			}
 		}
+	}
+
+	// "18.2k in · 412 out · $0.0310": what a request read, wrote and cost.
+	function requestFigures(m) {
+		var o = parse(m.text)
+		if (o.tokensIn == null) return ""
+		var f = window.TumbleFormat
+		var bits = [f.tokens(o.tokensIn) + " in", f.tokens(o.tokensOut || 0) + " out"]
+		if (o.cost != null) bits.push(f.cost(o.cost))
+		return bits.join(" · ")
 	}
 
 	function isFailed(step) {
@@ -206,43 +230,50 @@
 	}
 
 	function drawDirty() {
-		var room = feed.clientWidth - LABELS_PX
-		dirty.splice(0).forEach(function (r) {
-			paint(r, room)
-		})
+		dirty.splice(0).forEach(paint)
 	}
 
-	// Redraws in place: the running step's segment keeps its element, so its
-	// breathing does not restart every second. However many steps, they fit
-	// the strip: first their gaps go, then their minimum width.
-	function paint(r, room) {
+	// Redraws in place: the running kind's segment keeps its element, so its
+	// breathing does not restart every second.
+	function paint(r) {
 		var secs = durations(r)
 		var total = sum(secs)
 		var live = r === lastItem() && state() === "running"
-		while (r.strip.children.length < r.steps.length) r.strip.appendChild(el("i"))
+		var byKind = {}
 		r.steps.forEach(function (s, i) {
-			var seg = r.strip.children[i]
-			seg.className = kindClass(s)
-			seg.style.flexGrow = String(secs[i])
+			var k = kindClass(s)
+			byKind[k] = (byKind[k] || 0) + secs[i]
 		})
-		var perStep = (reach(total) * room) / r.steps.length
-		r.strip.classList.toggle("is-dense", perStep < DENSE_PX)
-		r.strip.classList.toggle("is-packed", perStep < PACKED_PX)
+		var kinds = KIND_ORDER.filter(function (k) {
+			return k in byKind
+		})
+		var now = live ? kindClass(r.steps[r.steps.length - 1]) : null
+		while (r.strip.children.length < kinds.length) r.strip.appendChild(el("i"))
+		while (r.strip.children.length > kinds.length) r.strip.lastChild.remove()
+		kinds.forEach(function (k, i) {
+			var seg = r.strip.children[i]
+			seg.className = k + (k === now ? " is-now" : "")
+			seg.style.flexGrow = String(byKind[k])
+		})
 		r.strip.style.width = (reach(total) * 100).toFixed(1) + "%"
 		r.el.classList.toggle("is-live", live)
-		r.time.textContent = seconds(total)
+		r.time.textContent = stepCount(r) + " · " + seconds(total)
 		var n = failures(r)
 		r.errs.textContent = n ? "✕ " + n : ""
 		r.errs.hidden = !n
 		r.el.setAttribute(
 			"aria-label",
-			r.steps.length +
-				(r.steps.length === 1 ? " step, " : " steps, ") +
+			stepCount(r) +
+				", " +
 				seconds(total) +
 				(n ? ", " + n + " failed" : "") +
 				(live ? ", working" : "") +
 				". Show steps",
 		)
+	}
+
+	function stepCount(r) {
+		return r.steps.length + (r.steps.length === 1 ? " step" : " steps")
 	}
 
 	// --- chat items -----------------------------------------------------------------
@@ -284,7 +315,11 @@
 	}
 
 	function say(r) {
-		var item = { type: "msg", ts: r.ts, el: el("div", "m-item m-say") }
+		var item = {
+			type: "msg",
+			ts: r.ts,
+			el: el("div", "m-item m-say" + (r.label === "Question" ? " m-question" : "")),
+		}
 		item.body = item.el
 		item.body.innerHTML = bodyOf(r)
 		return item
@@ -363,7 +398,11 @@
 		// Command output and system rows (checkpoints) are part of the step
 		// before them.
 		if (r.role === "output" || r.role === "system") {
-			if (hasRibbon) byKey[r.key] = ribbon.steps[ribbon.steps.length - 1]
+			if (hasRibbon) {
+				var owner = ribbon.steps[ribbon.steps.length - 1]
+				byKey[r.key] = owner
+				if (r.role === "output") owner.output = (r.message && r.message.text) || ""
+			}
 			return
 		}
 		if (!hasRibbon) {
@@ -375,6 +414,8 @@
 		var prev = ribbon.steps[ribbon.steps.length - 1]
 		// A request and its reasoning are one stretch of the model's time.
 		if (prev && prev.kind === "think" && step.kind === "think") {
+			if (step.body) prev.body = step.body
+			if (step.meta) prev.meta = step.meta
 			prev.failed = prev.failed || r.failed
 			byKey[r.key] = prev
 		} else {
@@ -397,14 +438,21 @@
 			known.active = r.active
 			return
 		}
-		// A step: a tool's path arrives as it streams, a request may fail.
-		if (r.role !== "output" && r.role !== "system" && known.kind !== "think") {
+		// A step: a tool's path arrives as it streams, output and reasoning
+		// grow, a request may fail.
+		if (r.role === "output") known.output = (r.message && r.message.text) || ""
+		else if (r.role === "reasoning") known.body = r.body
+		else if (r.role === "api") known.meta = requestFigures(r.message || {})
+		else if (r.role !== "system" && known.kind !== "think") {
 			var fresh = stepOf(r)
 			known.kind = fresh.kind
 			known.done = fresh.done
 			known.doing = fresh.doing
 			known.target = fresh.target
 			known.text = fresh.text
+			known.body = fresh.body
+			known.code = fresh.code
+			known.diff = fresh.diff
 		}
 		known.failed = known.failed || r.failed
 		drawRibbon(known.ribbon)
@@ -434,35 +482,92 @@
 		opener = null
 	}
 
+	function pre(text, cls) {
+		var node = el("pre", cls)
+		node.textContent = text
+		return node
+	}
+
+	// What a step was about: the model's reasoning, the command and how it
+	// ended, the change, what a search found, the error. Null when there is
+	// nothing beyond its heading (a file read).
+	function contentOf(s) {
+		var box = el("div", "m-step-body")
+		if (s.kind === "cmd" && s.code) {
+			box.appendChild(pre("$ " + s.code, "m-cmdline"))
+			var lines = (s.output || "").replace(/\n+$/, "").split("\n")
+			if (lines.length > TAIL_LINES) {
+				box.appendChild(pre("… " + lines.slice(-TAIL_LINES).join("\n"), "m-out-tail"))
+				box.appendChild(pre(s.output, "m-out-full"))
+			} else if (s.output) {
+				box.appendChild(pre(s.output))
+			}
+		} else if (s.diff) {
+			var diff = box.appendChild(el("pre", "m-diff"))
+			s.diff.split("\n").forEach(function (line, i) {
+				if (i) diff.appendChild(document.createTextNode("\n"))
+				diff.appendChild(el("span", DIFF_CLASS[line[0]] || "")).textContent = line
+			})
+		} else if (s.text) {
+			box.appendChild(pre(s.text))
+		} else if (s.body) {
+			box.innerHTML = s.body
+		} else {
+			return null
+		}
+		return box
+	}
+
 	function drawSteps(r) {
 		var secs = durations(r)
-		var longest = Math.max.apply(null, secs.concat([0.001]))
 		var live = r === lastItem() && state() === "running"
 		var n = failures(r)
-		$("m-steps-title").textContent = seconds(sum(secs)) + (live ? " so far" : "")
-		$("m-steps-sub").textContent =
-			r.steps.length + (r.steps.length === 1 ? " step" : " steps") + (n ? " · " + n + " failed" : "")
+		$("m-steps-title").textContent = stepCount(r) + " · " + seconds(sum(secs)) + (live ? " so far" : "")
+		$("m-steps-sub").textContent = n ? n + " failed" : ""
+		$("m-steps-sub").hidden = !n
 		var list = $("m-steps-list")
 		list.innerHTML = ""
 		r.steps.forEach(function (s, i) {
-			var li = el("li", "m-step" + (isFailed(s) ? " is-err" : "") + (secs[i] === longest ? " is-longest" : ""))
-			var what = el("span", "m-step-what")
-			what.textContent = live && i === r.steps.length - 1 ? s.doing : s.done
-			if (s.target) what.appendChild(el("span")).textContent = s.target
-			li.appendChild(what)
-			li.appendChild(el("span", "m-step-time")).textContent = seconds(secs[i])
-			var bar = li.appendChild(el("span", "m-step-bar"))
-			var fill = bar.appendChild(el("i", kindClass(s)))
-			fill.style.width = Math.max(1.5, (secs[i] / longest) * 100).toFixed(1) + "%"
-			if (s.text) li.appendChild(el("pre")).textContent = s.text
+			var running = live && i === r.steps.length - 1
+			var li = el("li", "m-step" + (isFailed(s) ? " is-err" : "") + (running ? " is-live" : ""))
+			li.setAttribute("data-kind", s.kind)
+			li.appendChild(el("span", "m-step-icon")).setAttribute("aria-hidden", "true")
+			var head = li.appendChild(el("div", "m-step-head"))
+			var what = head.appendChild(el("div", "m-step-what"))
+			what.appendChild(el("b")).textContent = running ? s.doing : s.done
+			// A command's line is in its content, above its output.
+			if (s.target && !s.code) what.appendChild(el("code")).textContent = s.target
+			head.appendChild(el("span", "m-step-time")).textContent = seconds(secs[i])
+			if (s.meta) li.appendChild(el("div", "m-step-meta")).textContent = s.meta
+			var box = contentOf(s)
+			if (box) {
+				// Opened stays open while a live ribbon redraws every second.
+				box.classList.toggle("is-open", !!s.open)
+				box.addEventListener("click", function () {
+					s.open = !s.open
+					box.classList.toggle("is-open", s.open)
+				})
+				li.appendChild(box)
+			}
 			list.appendChild(li)
 		})
+		if (!$("m-steps").hidden) markShort()
+	}
+
+	// Content that fits needs no "Show all".
+	function markShort() {
+		$("m-steps-list")
+			.querySelectorAll(".m-step-body:not(.is-open)")
+			.forEach(function (b) {
+				if (!b.querySelector(".m-out-full") && b.scrollHeight <= b.clientHeight + 1) b.classList.add("is-short")
+			})
 	}
 
 	function openSteps(r) {
 		sheetRibbon = r
 		drawSteps(r)
 		showSheet($("m-steps"))
+		markShort()
 	}
 
 	scrim.addEventListener("click", closeSheets)
@@ -487,7 +592,7 @@
 		if (convo && exp) exp.download(exp.fileName(title, "md"), convo.toMarkdown(title), "text/markdown")
 	})
 
-	// --- the composer: folded behind ✎, grows with what you type ----------------------
+	// --- the composer: ✎ turns the capsule into it, grows with what you type ----------
 
 	var input = $("chat-input")
 	var dock = $("live-controls")
@@ -509,6 +614,10 @@
 	write.addEventListener("click", function () {
 		setFolded(false)
 		input.focus()
+	})
+	// Back to the capsule; a started message waits in the box.
+	$("m-fold").addEventListener("click", function () {
+		setFolded(true)
 	})
 	// live.js empties the box when it sends.
 	$("btn-send").addEventListener("click", function () {

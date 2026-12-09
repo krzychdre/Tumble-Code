@@ -2,7 +2,7 @@
    static/session.js). Colours, radii and faces come from app.css. */
 
 body.m-session {
-	font: 400 1.0625rem/1.5 var(--sans);
+	font: 400 1.0625rem/1.55 var(--sans);
 }
 
 .m-session .content {
@@ -23,47 +23,40 @@ body.m-session {
 	outline-offset: 2px;
 }
 
-/* ---- Header: a tall back button beside two thin rows ------------------------
-   The title, then the "now" line with Stop or Resume. The line under the
-   header carries the state's colour. */
+/* ---- Header: back, title, menu --------------------------------------------
+   Navigation only: what the task does now is in the capsule at the bottom. */
 
 .m-head {
-	--band: var(--status-run);
 	position: sticky;
 	top: 0;
 	z-index: 20;
 	display: grid;
-	grid-template-columns: 56px minmax(0, 1fr) 44px;
-	grid-template-areas:
-		"back title menu"
-		"back band band";
+	grid-template-columns: 52px minmax(0, 1fr) 52px;
+	align-items: center;
+	height: 52px;
 	background: var(--surface-1);
-	border-bottom: 2px solid var(--band);
+	border-bottom: 1px solid var(--line);
 }
 
-.m-head:has([data-state="waiting"]) {
-	--band: var(--signal-bright);
-}
-
-.m-head:has([data-state="done"]) {
-	--band: var(--d-cache);
-}
-
-.m-head:has([data-state="offline"]),
-.m-head:has([data-state="connecting"]),
-.m-head:has([data-state="idle"]) {
-	--band: var(--text-faint);
+.m-back,
+.m-icon-btn {
+	place-self: center;
+	width: 44px;
+	height: 44px;
+	display: grid;
+	place-items: center;
+	border: 0;
+	border-radius: var(--r-md);
+	background: none;
+	color: var(--text);
+	text-decoration: none;
+	cursor: pointer;
 }
 
 .m-back {
-	grid-area: back;
-	display: grid;
-	place-items: center;
-	border-right: 1px solid var(--line);
-	color: var(--text);
-	font-size: 2rem;
+	padding-bottom: 3px;
+	font-size: 1.875rem;
 	line-height: 1;
-	text-decoration: none;
 }
 
 /* A phone keeps the hover after a tap; app.css's a:hover would stick. */
@@ -72,213 +65,41 @@ body.m-session {
 	text-decoration: none;
 }
 
-.m-back:active {
-	background: var(--surface-2);
-}
-
-.m-icon-btn {
-	width: 44px;
-	height: 44px;
-	flex: none;
-	display: grid;
-	place-items: center;
-	border: 0;
-	border-radius: var(--r-md);
-	background: none;
-	color: var(--text-dim);
-	font-size: 1.375rem;
-	text-decoration: none;
-	cursor: pointer;
-}
-
+.m-back:active,
 .m-icon-btn:active {
 	background: var(--surface-2);
 }
 
-.m-head .m-icon-btn {
-	grid-area: menu;
-	height: 36px;
+.m-icon-btn {
+	font-size: 1.375rem;
 }
 
 .m-title {
-	grid-area: title;
-	align-self: center;
 	min-width: 0;
 	margin: 0;
-	padding-left: 12px;
-	font-size: 0.9375rem;
-	font-weight: 600;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.m-band {
-	grid-area: band;
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	height: 38px;
-	padding: 0 8px 4px 0;
-}
-
-/* The "now" line: the state, or while the task runs, what it does. */
-.m-now {
-	flex: 1;
-	min-width: 0;
-	align-self: stretch;
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	padding: 0 0 0 12px;
-	border: 0;
-	border-radius: var(--r-md);
-	background: none;
-	color: var(--text-dim);
-	font: 0.8125rem var(--sans);
-	white-space: nowrap;
-	text-align: left;
-	cursor: pointer;
-}
-
-.m-now:active {
-	background: var(--surface-2);
-}
-
-.m-dot {
-	width: 8px;
-	height: 8px;
-	flex: none;
-	border-radius: 50%;
-	background: var(--band);
-}
-
-.m-head:has([data-state="running"]) .m-dot {
-	animation: m-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes m-pulse {
-	50% {
-		opacity: 0.4;
-	}
-}
-
-/* The band's own colour: app.css gives every [data-state] a --state of its
-   own, which is the list's palette, not this one. */
-.m-state {
-	flex: none;
+	font-size: 1rem;
 	font-weight: 650;
-	color: var(--band);
-}
-
-/* While the task runs, what it does takes the state word's place. */
-.m-now:has(.m-doing:not([hidden])) .m-state,
-.m-now:has(.m-doing:not([hidden])) .m-elapsed {
-	display: none;
-}
-
-.m-doing {
-	flex: 1;
-	min-width: 0;
-	display: flex;
-	align-items: baseline;
-	gap: 6px;
-}
-
-.m-doing[hidden] {
-	display: none;
-}
-
-.m-doing b {
-	flex: none;
-	font-weight: 650;
-	color: var(--band);
-}
-
-.m-doing code {
-	flex: 0 1 auto;
-	min-width: 0;
-	font: 0.75rem var(--mono);
-	color: var(--text);
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.m-now-time,
-.m-elapsed {
-	flex: none;
-	font-variant-numeric: tabular-nums;
-}
-
-/* Connection trouble only ("Command failed", "Server busy"); the state word
-   already says Offline. */
-.m-now .live-status {
-	display: block;
-	min-width: 0;
-	overflow: hidden;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: var(--d-error);
-	font: 500 0.75rem var(--sans);
-	letter-spacing: normal;
-	text-transform: none;
 	white-space: nowrap;
+	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.m-now .live-status:not(.offline),
-.m-head:has([data-state="offline"]) .live-status {
-	display: none;
-}
-
-.m-band-btn {
-	flex: none;
-	height: 32px;
-	padding: 0 14px;
-	border: 1.5px solid var(--line-strong);
-	border-radius: var(--r-pill);
-	background: transparent;
-	color: var(--text);
-	font: 600 0.875rem var(--sans);
-	cursor: pointer;
-}
-
-.m-band-btn.m-stop {
-	border-color: var(--d-error);
-	color: var(--d-error);
-}
-
-.m-band-btn:active {
-	background: var(--surface-2);
-}
-
-.m-band-btn.m-stop:active {
-	background: var(--d-error-wash);
-}
-
-.m-band-btn:disabled {
-	opacity: 0.4;
 }
 
 /* ---- Feed ------------------------------------------------------------------ */
 
 .m-feed {
 	flex: 1;
-	padding: 16px 16px 24px;
+	padding: 18px 18px 20px;
 	display: flex;
 	flex-direction: column;
-	gap: 18px;
+	gap: 20px;
 }
 
 .m-you {
 	align-self: flex-end;
-	max-width: 86%;
-	padding: 10px 14px;
-	border-radius: 18px 18px 4px 18px;
-	background: var(--d-you-wash);
-	border: 1px solid color-mix(in srgb, var(--d-you) 35%, transparent);
+	max-width: 85%;
+	padding: 11px 16px 9px;
+	border-radius: 20px 20px 6px 20px;
+	background: color-mix(in srgb, var(--d-you) 20%, var(--surface-1));
 	overflow-wrap: anywhere;
 }
 
@@ -306,9 +127,9 @@ body.m-session {
 
 .m-meta {
 	display: block;
-	margin-top: 4px;
+	margin-top: 2px;
 	font-size: 0.75rem;
-	color: var(--text-faint);
+	color: var(--text-dim);
 	text-align: right;
 }
 
@@ -373,19 +194,20 @@ body.m-session {
 	margin-bottom: 0;
 }
 
-/* The step ribbon: everything between two messages on one line. Each step is
-   as wide as it took; the whole strip grows with the time on a log scale. */
+/* The step ribbon: what the stretch between two messages was made of, one
+   segment per kind of step, always in the same order, as long as that kind's
+   time; the whole strip grows with the time on a log scale (session.js). */
 .m-ribbon {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 12px;
 	width: 100%;
-	min-height: 44px;
+	min-height: 40px;
 	padding: 0 2px;
 	border: 0;
 	background: none;
 	color: var(--text-dim);
-	font: 600 0.875rem var(--sans);
+	font: 500 0.875rem var(--sans);
 	font-variant-numeric: tabular-nums;
 	cursor: pointer;
 }
@@ -399,61 +221,37 @@ body.m-session {
 	gap: 2px;
 	flex: 0 1 auto;
 	min-width: 0;
-	height: 14px;
-	border-radius: 7px;
+	height: 9px;
+	border-radius: 4.5px;
 	overflow: hidden;
 	transition: width 0.9s linear;
 }
 
-/* A step is at least 3px wide; what is left is shared by time (flex-grow,
-   session.js). Too many steps for the strip shrink alike. */
+/* A kind is at least 4px wide; the rest is shared by time. */
 .m-strip i {
-	flex: 0 1 3px;
+	flex: 0 1 4px;
 	height: 100%;
-	background: var(--text-faint);
 	transition: flex-grow 0.9s linear;
 }
 
-.m-strip.is-dense {
-	gap: 1px;
-}
-
-.m-strip.is-dense i {
-	flex-basis: 1px;
-}
-
-.m-strip.is-packed {
-	gap: 0;
-}
-
-.m-strip.is-packed i {
-	flex-basis: 0;
-}
-
-.m-session .k-cmd {
-	background: var(--d-cache);
+.m-session .k-think {
+	background: var(--step-think);
 }
 .m-session .k-read {
-	background: var(--d-in);
+	background: var(--step-read);
 }
 .m-session .k-edit {
-	background: var(--signal);
+	background: var(--step-edit);
+}
+.m-session .k-cmd {
+	background: var(--step-cmd);
 }
 .m-session .k-err {
 	background: var(--d-error);
 }
-/* The model's own time is hatched, the tools' time is solid. */
-.m-session .k-think {
-	background: repeating-linear-gradient(
-		-45deg,
-		var(--d-out) 0 3px,
-		color-mix(in srgb, var(--d-out) 35%, transparent) 3px 6px
-	);
-}
 
-/* The running step: its leading edge breathes. */
-.m-ribbon.is-live .m-strip i:last-child {
-	position: relative;
+/* The kind running now breathes. */
+.m-ribbon.is-live .m-strip i.is-now {
 	animation: m-breathe 1.4s ease-in-out infinite;
 }
 
@@ -465,7 +263,6 @@ body.m-session {
 
 .m-rib-time {
 	flex: none;
-	color: var(--text);
 }
 
 .m-ribbon.is-live .m-rib-time::after {
@@ -475,6 +272,7 @@ body.m-session {
 
 .m-rib-err {
 	flex: none;
+	font-weight: 650;
 	color: var(--d-error);
 }
 
@@ -524,68 +322,291 @@ body.m-session {
 	color: var(--d-cache);
 }
 
-/* ---- Dock: the question / approval and the composer ------------------------ */
+/* The question waiting for your answer, marked where you read it; the dock
+   below holds only its answers. */
+.m-session:has(#ask-dock-own:not([hidden])) .m-feed > .m-question:last-child {
+	padding-left: 14px;
+	border-left: 3px solid var(--signal);
+}
+
+.m-session:has(#ask-dock-own:not([hidden])) .m-feed > .m-question:last-child::before {
+	content: "Question for you";
+	display: block;
+	margin-bottom: 4px;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	color: var(--signal-bright);
+}
+
+/* ---- Dock: answers or an approval, then the capsule or the message box ------
+   At the thumb. The capsule says what the task does now and holds the one
+   action that fits; ✎ turns it into the message box in the same place. */
 
 .m-dock {
+	--band: var(--status-run);
 	position: sticky;
 	bottom: 0;
 	z-index: 20;
-	background: var(--surface-1);
-	border-top: 1px solid var(--line-strong);
-	padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+	padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
+	background: linear-gradient(transparent, var(--bg) 22px);
+}
+
+.m-dock:has([data-state="waiting"]) {
+	--band: var(--signal-bright);
+}
+
+.m-dock:has([data-state="done"]) {
+	--band: var(--d-cache);
+}
+
+.m-dock:has([data-state="offline"]),
+.m-dock:has([data-state="connecting"]),
+.m-dock:has([data-state="idle"]) {
+	--band: var(--text-faint);
 }
 
 .m-dock.offline > :not(.follow-jump) {
 	opacity: 0.6;
 }
 
-/* Folded: no composer, and with no question an empty edge that still holds
-   follow.js's jump pill and ✎. */
+.m-status,
+.m-compose {
+	display: flex;
+	min-height: 56px;
+	padding: 5px;
+	border: 1px solid var(--line-strong);
+	border-radius: 28px;
+	background: var(--surface-2);
+	box-shadow: var(--shadow-lift);
+}
+
+.m-status {
+	align-items: center;
+	gap: 6px;
+}
+
+.m-dock:not(.is-folded) .m-status,
 .m-dock.is-folded .m-compose {
 	display: none;
 }
 
-.m-dock.is-folded:not(:has(.m-ask:not([hidden]))) {
+/* Your turn: the capsule lights up. */
+.m-dock:has([data-state="waiting"]) .m-status {
+	border-color: var(--signal);
+	box-shadow:
+		0 0 0 3px var(--signal-wash),
+		var(--shadow-lift);
+}
+
+/* The "now" line: the state, or while the task runs, what it does. */
+.m-now {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 46px;
+	padding: 0 6px 0 12px;
+	border: 0;
+	border-radius: 23px;
+	background: none;
+	color: var(--text);
+	font: 500 0.9375rem var(--sans);
+	white-space: nowrap;
+	text-align: left;
+	cursor: pointer;
+}
+
+.m-now:active {
+	background: var(--surface-3);
+}
+
+.m-now::after {
+	content: "\203A" / "";
+	flex: none;
+	margin-left: auto;
+	padding-left: 4px;
+	font-size: 1.25rem;
+	color: var(--text-faint);
+}
+
+.m-dot {
+	width: 10px;
+	height: 10px;
+	flex: none;
+	border-radius: 50%;
+	background: var(--band);
+}
+
+.m-dock:has([data-state="running"]) .m-dot,
+.m-dock:has([data-state="running"]) .m-fold::before {
+	animation: m-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes m-pulse {
+	50% {
+		opacity: 0.4;
+	}
+}
+
+/* The band's own colour: app.css gives every [data-state] a --state of its
+   own, which is the list's palette, not this one. */
+.m-state {
+	flex: none;
+	font-weight: 650;
+	color: var(--band);
+}
+
+/* While the task runs, what it does takes the state word's place. */
+.m-now:has(.m-doing:not([hidden])) .m-state,
+.m-now:has(.m-doing:not([hidden])) .m-elapsed {
+	display: none;
+}
+
+.m-doing {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 7px;
+	overflow: hidden;
+}
+
+.m-doing[hidden] {
+	display: none;
+}
+
+.m-doing b {
+	flex: none;
+	font-weight: 650;
+	color: var(--band);
+}
+
+.m-doing code {
+	flex: 0 1 auto;
+	min-width: 0;
+	font: 0.8125rem var(--mono);
+	color: var(--text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.m-now-time,
+.m-elapsed {
+	flex: none;
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Connection trouble only ("Command failed", "Server busy"); the state word
+   already says Offline. */
+.m-now .live-status {
+	display: block;
+	min-width: 0;
+	overflow: hidden;
 	padding: 0;
 	border: 0;
 	background: none;
+	color: var(--d-error);
+	font: 500 0.75rem var(--sans);
+	letter-spacing: normal;
+	text-transform: none;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
-.m-feed:has(~ .m-dock.is-folded) {
-	padding-bottom: 80px;
+.m-now .live-status:not(.offline),
+.m-dock:has([data-state="offline"]) .live-status {
+	display: none;
 }
 
-.m-write {
-	position: absolute;
-	right: 12px;
-	bottom: calc(12px + env(safe-area-inset-bottom));
-	width: 52px;
-	height: 52px;
+.m-write,
+.m-fold,
+.m-send {
+	flex: none;
+	width: 46px;
+	height: 46px;
 	display: grid;
 	place-items: center;
 	border: 0;
 	border-radius: 50%;
-	background: var(--signal);
-	color: var(--signal-ink);
-	font-size: 1.375rem;
-	box-shadow: var(--shadow-lift);
 	cursor: pointer;
 }
 
-.m-dock:not(.is-folded) .m-write {
+.m-write {
+	background: var(--surface-3);
+	color: var(--text);
+	font-size: 1.125rem;
+}
+
+/* The one action that fits: Stop while it runs, Resume when it stands. */
+.m-act {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 46px;
+	padding: 0 18px;
+	border: 0;
+	border-radius: 23px;
+	font: 650 0.9375rem var(--sans);
+	cursor: pointer;
+}
+
+.m-act::before {
+	content: "\25B6" / "";
+	font-size: 0.75rem;
+}
+
+.m-resume {
+	background: var(--signal);
+	color: var(--signal-ink);
+}
+
+.m-stop {
+	border: 1px solid color-mix(in srgb, var(--d-error) 55%, transparent);
+	background: var(--d-error-wash);
+	color: var(--d-error);
+}
+
+.m-stop::before {
+	content: "\25A0" / "";
+	font-size: 0.8125rem;
+}
+
+.m-act:disabled {
+	opacity: 0.4;
+}
+
+/* A question or an approval is the action: no Resume beside it. */
+.m-dock:has(#ask-dock:not([hidden])) .m-resume {
 	display: none;
 }
 
-/* The answers stay clear of ✎ in the corner. */
-.m-dock.is-folded .m-decide,
-.m-dock.is-folded .m-choices {
-	margin-right: 64px;
-}
+/* ---- The question or approval, above the capsule ------------------------- */
 
 .m-ask {
-	padding: 4px 4px 12px;
-	max-height: 60dvh;
+	max-height: 50dvh;
+	margin-bottom: 8px;
 	overflow-y: auto;
+}
+
+/* A question's text is in the chat right above; here are its answers, and a
+   question without any leaves nothing here. */
+.m-ask:has(#ask-dock-own:not([hidden])) :is(.m-ask-kind, .m-ask-q, .m-ask-note) {
+	display: none;
+}
+
+.m-ask:has(#ask-dock-own:not([hidden])):not(:has(#ask-dock-suggestions:not([hidden]))) {
+	display: none;
+}
+
+/* An approval: what to approve, then Deny | Approve. */
+.m-ask:has(#ask-dock-decide:not([hidden])) {
+	padding: 14px 14px 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: 20px;
+	background: var(--surface-1);
 }
 
 .m-ask-kind {
@@ -610,14 +631,14 @@ body.m-session {
 }
 
 .m-ask-q {
-	margin: 6px 0 12px;
-	font-size: 1.1875rem;
+	margin: 4px 0 10px;
+	font-size: 1.125rem;
 	line-height: 1.4;
-	font-weight: 550;
+	font-weight: 600;
 }
 
 .m-ask-code {
-	margin: 6px 0 12px;
+	margin: 0 0 12px;
 	padding: 10px 12px;
 	border-radius: var(--r-md);
 	background: var(--sunken);
@@ -635,11 +656,15 @@ body.m-session {
 
 /* The suggestions live.js draws (.btn.suggestion), made thumb-sized. */
 .m-choices .btn.suggestion {
-	min-height: 50px;
-	padding: 10px 16px;
-	border-radius: var(--r-lg);
+	justify-content: flex-start;
+	min-height: 52px;
+	padding: 10px 18px;
+	border: 1px solid var(--line-strong);
+	border-radius: 16px;
 	background: var(--surface-2);
-	font: 500 1rem/1.35 var(--sans);
+	color: var(--text);
+	font: 500 1.0625rem/1.35 var(--sans);
+	text-align: left;
 	flex-wrap: wrap;
 }
 
@@ -668,7 +693,7 @@ body.m-session {
 	flex: 1;
 	min-width: 0;
 	height: 52px;
-	border-radius: var(--r-lg);
+	border-radius: 16px;
 	font: 650 1.0625rem var(--sans);
 	cursor: pointer;
 }
@@ -686,36 +711,58 @@ body.m-session {
 	color: var(--signal-ink);
 }
 
+/* ---- The message box, where the capsule was ------------------------------- */
+
 .m-compose {
-	display: flex;
 	align-items: flex-end;
-	gap: 8px;
+	gap: 4px;
 }
 
-.m-compose textarea {
+.m-compose:focus-within {
+	border-color: var(--status-run);
+}
+
+/* The capsule's border shows the focus. */
+.m-compose textarea,
+.m-compose textarea:focus,
+.m-compose textarea:focus-visible {
 	flex: 1;
-	min-height: 48px;
+	min-height: 46px;
 	max-height: 9em;
-	padding: 12px 16px;
-	border: 1px solid var(--line-strong);
-	border-radius: 24px;
-	background: var(--sunken);
+	padding: 12px 6px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	outline: none;
 	color: var(--text);
 	font: 1rem/1.4 var(--sans);
 	resize: none;
 	field-sizing: content;
 }
 
-.m-send {
-	width: 48px;
-	height: 48px;
-	flex: none;
-	border: 0;
+.m-fold {
+	background: none;
+}
+
+.m-fold::before {
+	content: "";
+	width: 10px;
+	height: 10px;
 	border-radius: 50%;
+	background: var(--band);
+}
+
+.m-send {
 	background: var(--signal);
 	color: var(--signal-ink);
 	font-size: 1.25rem;
-	cursor: pointer;
+}
+
+/* Send lights up only when there is something to send. */
+.m-compose textarea:placeholder-shown ~ .m-send {
+	background: var(--surface-3);
+	color: var(--text-faint);
 }
 
 .m-btn:disabled,
@@ -777,6 +824,13 @@ body.m-session {
 	font-size: 0.875rem;
 }
 
+#m-steps .m-sheet-sub {
+	color: var(--d-error);
+	font-weight: 600;
+}
+
+/* The steps of a ribbon on a thread, each with an icon of its kind, what it
+   did, its time, and what it was about. */
 .m-steps {
 	list-style: none;
 	margin: 0;
@@ -784,73 +838,231 @@ body.m-session {
 }
 
 .m-step {
-	border-top: 1px solid var(--line);
+	position: relative;
+	padding: 10px 0 14px 36px;
 }
 
-.m-step {
-	display: grid;
-	grid-template-columns: 1fr auto;
-	align-items: center;
-	gap: 4px 12px;
-	padding: 10px 0;
-	font: 0.9375rem/1.3 var(--sans);
+.m-step::before {
+	content: "";
+	position: absolute;
+	left: 11px;
+	top: 0;
+	bottom: 0;
+	width: 2px;
+	background: var(--line-strong);
 }
 
-.m-step .m-step-what {
+.m-step:first-child::before {
+	top: 22px;
+}
+
+.m-step:last-child::before {
+	bottom: auto;
+	height: 22px;
+}
+
+.m-step-icon {
+	position: absolute;
+	left: 0;
+	top: 9px;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: var(--surface-1);
+	box-shadow: inset 0 0 0 1.5px var(--k);
+}
+
+.m-step-icon::before {
+	content: "";
+	position: absolute;
+	inset: 5px;
+	background: var(--k);
+	mask: var(--icon) center / contain no-repeat;
+}
+
+.m-step.is-live .m-step-icon {
+	animation: m-pulse 1.6s ease-in-out infinite;
+}
+
+.m-step[data-kind="think"] {
+	--k: var(--step-think);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l2.4 7.1L22 12l-7.6 2.9L12 22l-2.4-7.1L2 12l7.6-2.9z'/%3E%3C/svg%3E");
+}
+
+.m-step[data-kind="read"] {
+	--k: var(--step-read);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='6.5'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E");
+}
+
+.m-step[data-kind="edit"] {
+	--k: var(--step-edit);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 21v-4.5L16 3.5 20.5 8 7.5 21z'/%3E%3C/svg%3E");
+}
+
+.m-step[data-kind="cmd"] {
+	--k: var(--step-cmd);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l6 6-6 6M13 19h8'/%3E%3C/svg%3E");
+}
+
+/* A failed step of any kind. */
+.m-step.is-err {
+	--k: var(--d-error);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M5 5l14 14M19 5L5 19'/%3E%3C/svg%3E");
+}
+
+.m-step-head {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.m-step-what {
+	flex: 1;
 	min-width: 0;
+	font-size: 1rem;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
 }
 
-.m-step .m-step-what span {
-	display: block;
-	font: 0.8125rem var(--mono);
+.m-step-what b {
+	margin-right: 6px;
+	font-weight: 650;
+}
+
+.m-step.is-err .m-step-what b {
+	color: var(--d-error);
+}
+
+.m-step-what code {
+	font: 0.875rem var(--mono);
 	color: var(--text-dim);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
-.m-step .m-step-time {
+.m-step-time {
+	flex: none;
 	font-size: 0.875rem;
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;
 }
 
-.m-step.is-longest .m-step-time {
-	color: var(--text);
-	font-weight: 700;
+.m-step-meta {
+	margin-top: 2px;
+	font: 0.8125rem var(--mono);
+	color: var(--text-faint);
 }
 
-.m-step-bar {
-	grid-column: 1 / -1;
-	display: block;
-	height: 6px;
-	border-radius: 3px;
-	background: var(--surface-2);
+/* What the step was about: a few lines, the rest after a tap. */
+.m-step-body {
+	position: relative;
+	margin-top: 8px;
+	max-height: 9.5em;
 	overflow: hidden;
+	padding: 10px 12px;
+	border-radius: 12px;
+	background: var(--sunken);
+	font-size: 0.9375rem;
+	line-height: 1.5;
+	tab-size: 2;
+	cursor: pointer;
 }
 
-.m-step-bar i {
+.m-step-body::after {
+	content: "Show all";
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	padding: 18px 12px 6px;
+	background: linear-gradient(transparent, var(--sunken) 55%);
+	color: var(--status-run);
+	font: 600 0.8125rem var(--sans);
+	text-align: right;
+}
+
+.m-step-body.is-open,
+.m-step-body.is-short {
+	max-height: none;
+}
+
+.m-step-body.is-short {
+	cursor: default;
+}
+
+.m-step-body.is-open::after,
+.m-step-body.is-short::after {
+	display: none;
+}
+
+.m-step.is-err .m-step-body {
+	background: var(--d-error-wash);
+}
+
+.m-step-body p {
+	margin: 0 0 0.5em;
+}
+
+.m-step-body p:last-child {
+	margin: 0;
+}
+
+.m-step-body code {
+	font: 0.875em var(--mono);
+}
+
+.m-step-body pre {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	font: 0.8125rem/1.5 var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.m-step-body pre + pre {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--line);
+	color: var(--text-dim);
+}
+
+.m-cmdline {
+	font-weight: 600;
+}
+
+/* A command shows the end of its output whole, "Show all" under it. */
+.m-step-body:has(.m-out-tail) {
+	max-height: none;
+}
+
+.m-step-body:has(.m-out-tail)::after {
+	position: static;
 	display: block;
-	height: 100%;
-	border-radius: 3px;
+	padding: 6px 0 0;
+	background: none;
 }
 
-.m-step.is-err .m-step-what {
+.m-step-body.is-open:has(.m-out-tail)::after,
+.m-step-body .m-out-full,
+.m-step-body.is-open .m-out-tail {
+	display: none;
+}
+
+.m-step-body.is-open .m-out-full {
+	display: block;
+}
+
+.m-diff .add {
+	color: var(--d-cache);
+}
+
+.m-diff .del {
 	color: var(--d-error);
 }
 
-.m-step pre {
-	grid-column: 1 / -1;
-	margin: 4px 0 2px;
-	max-height: 12em;
-	overflow-y: auto;
-	padding: 10px;
-	border-radius: var(--r-md);
-	background: var(--sunken);
-	font: 0.75rem/1.45 var(--mono);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	color: var(--text-dim);
+.m-diff .hunk {
+	color: var(--text-faint);
 }
 
 .m-facts {
@@ -996,45 +1208,75 @@ body.m-session {
 	color: var(--text-faint);
 }
 
-/* ---- A phone held sideways: one header row, the chat at reading width,
-   a question beside its answers ---------------------------------------------- */
+/* ---- A phone held sideways: a thin header, the chat and the capsule at
+   reading width, answers side by side ---------------------------------------- */
 
 @media (orientation: landscape) and (max-height: 500px) {
 	.m-head {
-		grid-template-columns: 56px minmax(0, max-content) minmax(0, 1fr) 44px;
-		grid-template-areas: "back title band menu";
-	}
-
-	.m-title {
-		max-width: 40vw;
-	}
-
-	.m-band {
 		height: 44px;
-		padding-bottom: 0;
 	}
 
-	.m-feed {
+	.m-back,
+	.m-icon-btn {
+		height: 40px;
+	}
+
+	.m-feed,
+	.m-dock {
 		width: 100%;
 		max-width: 760px;
 		margin: 0 auto;
-		padding-top: 10px;
-		gap: 12px;
 	}
 
-	.m-ask {
+	.m-feed {
+		padding-top: 10px;
+		gap: 14px;
+	}
+
+	.m-dock {
+		padding-bottom: calc(8px + env(safe-area-inset-bottom));
+	}
+
+	.m-status,
+	.m-compose {
+		min-height: 52px;
+	}
+
+	.m-now,
+	.m-act,
+	.m-write,
+	.m-fold,
+	.m-send {
+		height: 42px;
+	}
+
+	.m-write,
+	.m-fold,
+	.m-send {
+		width: 42px;
+	}
+
+	.m-choices {
+		flex-direction: row;
+	}
+
+	.m-choices .btn.suggestion {
+		flex: 1;
+		min-height: 48px;
+	}
+
+	/* An approval: what to approve on the left, Deny | Approve on the right. */
+	.m-ask:has(#ask-dock-decide:not([hidden])) {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(240px, 38%);
+		grid-template-columns: minmax(0, 1fr) 260px;
 		gap: 4px 16px;
 		align-items: center;
-		max-height: 50dvh;
-		padding: 0;
+		padding: 10px 12px;
 	}
 
 	.m-ask-kind,
 	.m-ask-q,
-	.m-ask-code,
-	.m-ask-note {
+	.m-ask-code {
 		grid-column: 1;
 	}
 
@@ -1050,19 +1292,13 @@ body.m-session {
 		font-size: 0.8125rem;
 	}
 
-	.m-decide,
-	.m-choices {
+	.m-decide {
 		grid-column: 2;
-		grid-row: 1 / span 4;
+		grid-row: 1 / span 3;
 	}
 
 	.m-btn {
 		height: 44px;
-	}
-
-	.m-choices .btn.suggestion {
-		min-height: 40px;
-		padding: 6px 12px;
 	}
 }
 
