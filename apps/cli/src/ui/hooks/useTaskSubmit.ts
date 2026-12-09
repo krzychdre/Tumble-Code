@@ -318,7 +318,14 @@ export function useTaskSubmit({
 	/** A message for the task: an answer to its ask, the first prompt, a reply to its completion, or queued. */
 	const sendUserMessage = useCallback(
 		async (text: string) => {
-			addMessage({ id: randomUUID(), role: "user", content: text })
+			// Every message but a new task's prompt comes back as the core's
+			// user_feedback, which the reducer then does not show again.
+			addMessage({
+				id: randomUUID(),
+				role: "user",
+				content: text,
+				awaitsEcho: Boolean(pendingAsk) || hasStartedTask,
+			})
 
 			if (pendingAsk) {
 				sendToExtension({ type: "askResponse", askResponse: "messageResponse", text })

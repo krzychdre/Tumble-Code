@@ -73,15 +73,21 @@ describe("dispatchBridgeCommand", () => {
 		expect(provider.stopTask).toHaveBeenCalledWith("task-1")
 	})
 
-	it("a message for another task never reaches this one", async () => {
+	it("a message for a task this window does not run resumes that task with it", async () => {
 		await dispatchBridgeCommand(
-			{ type: TaskBridgeCommandName.Message, taskId: "task-2", payload: { text: "hi" }, timestamp: ts },
+			{
+				type: TaskBridgeCommandName.Message,
+				taskId: "task-2",
+				payload: { text: "hi", images: ["data:img"] },
+				timestamp: ts,
+			},
 			provider,
 		)
 		await dispatchBridgeCommand(
 			{ type: TaskBridgeCommandName.ApproveAsk, taskId: "task-2", payload: {}, timestamp: ts },
 			provider,
 		)
+		expect(provider.resumeTask).toHaveBeenCalledWith("task-2", { text: "hi", images: ["data:img"] })
 		expect(task.submitUserMessage).not.toHaveBeenCalled()
 		expect(task.handleWebviewAskResponse).not.toHaveBeenCalled()
 	})
@@ -123,12 +129,6 @@ describe("dispatchBridgeCommand", () => {
 
 	it("live-task commands no-op (no throw) when nothing runs the task", async () => {
 		const { provider: empty } = makeProvider(undefined)
-		await expect(
-			dispatchBridgeCommand(
-				{ type: TaskBridgeCommandName.Message, taskId: "x", payload: { text: "hi" }, timestamp: ts },
-				empty,
-			),
-		).resolves.toBeUndefined()
 		await expect(
 			dispatchBridgeCommand(
 				{ type: TaskBridgeCommandName.ApproveAsk, taskId: "x", payload: {}, timestamp: ts },

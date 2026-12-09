@@ -9,7 +9,7 @@ import {
 	type InstanceStatePayload,
 } from "@tumble-code/cloud"
 
-import { TaskStatus, type RemoteControlStatus } from "@tumble-code/types"
+import { TaskStatus, clientKindOf, type RemoteControlStatus } from "@tumble-code/types"
 
 import { ClineProvider } from "../core/webview/ClineProvider"
 import { panelRegistry } from "../core/webview/panelRegistry"
@@ -73,7 +73,7 @@ export function setupRemoteControlBridge(opts: {
 		findTask: (taskId: string) => panelRegistry.findTaskHost(taskId)?.findLiveTask(taskId),
 		stopTask: async (taskId: string) => (await panelRegistry.findTaskHost(taskId)?.stopTask(taskId)) ?? false,
 		// A task still live in a tab resumes there; any other opens in the sidebar.
-		resumeTask: (id: string) => (panelRegistry.findTaskHost(id) ?? provider).resumeStoppedTask(id),
+		resumeTask: (id, message) => (panelRegistry.findTaskHost(id) ?? provider).resumeStoppedTask(id, message),
 		// Auto-approval is one setting for every panel.
 		postStateToWebview: () => panelRegistry.postStateToAllWebviewsWithoutClineMessages(),
 		contextProxy: {
@@ -148,6 +148,7 @@ export function setupRemoteControlBridge(opts: {
 			events: api as unknown as BridgeEventSource,
 			workspacePath,
 			repositoryUrl,
+			clientKind: clientKindOf(process.env),
 			snapshot,
 			liveTasks: () =>
 				panelRegistry.liveTasks().map((task) => ({ taskId: task.taskId, messages: task.clineMessages })),

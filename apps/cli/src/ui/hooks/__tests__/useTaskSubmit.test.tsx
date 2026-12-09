@@ -269,7 +269,20 @@ describe("useTaskSubmit messages typed during a task", () => {
 		await api.handleSubmit("how far are the subagents?")
 
 		expect(sendToExtension).toHaveBeenCalledWith({ type: "queueMessage", text: "how far are the subagents?" })
-		expect(useCLIStore.getState().messages).toMatchObject([{ role: "user", content: "how far are the subagents?" }])
+		// The core echoes it as user_feedback once the task takes it; the reducer skips that echo.
+		expect(useCLIStore.getState().messages).toMatchObject([
+			{ role: "user", content: "how far are the subagents?", awaitsEcho: true },
+		])
+	})
+
+	it("expects no echo of a new task's prompt (the core says it as the task text)", async () => {
+		useCLIStore.getState().setHasStartedTask(false)
+		render(<Harness />)
+		await api.handleSubmit("start here")
+
+		expect(useCLIStore.getState().messages).toMatchObject([
+			{ role: "user", content: "start here", awaitsEcho: false },
+		])
 	})
 
 	it("answers the completion of a finished task with the message", async () => {

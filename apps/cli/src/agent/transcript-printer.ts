@@ -16,6 +16,8 @@
  * - answer, completion text and reasoning rows, and command output, are
  *   streamed: a header and the text so far when the row first appears, then
  *   only what was appended, and a line break when the row is final;
+ * - a user reply (one typed on the cloud web page, or a stdin answer) is
+ *   written once under `[user]`;
  * - an error row and an automatic retry row (the error and the seconds to the
  *   next attempt) are written to stderr once;
  * - the completion ask row writes `[task complete]` (with its text when no
@@ -44,6 +46,8 @@ function streamHeaderOf(row: TUIMessage): string | undefined {
 			return row.role === "assistant" ? "[assistant]" : undefined
 		case "reasoning":
 			return "[reasoning]"
+		case "user_feedback":
+			return "[user]"
 		case "command_output":
 			return "[command output]"
 		default:

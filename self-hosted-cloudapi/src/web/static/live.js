@@ -606,6 +606,7 @@
 	// The server's task:command refusals (realtime/sio.py) that say more than "failed".
 	var COMMAND_ERRORS = {
 		"extension offline": "Extension offline",
+		"folder closed": "Open this task's folder in VS Code first",
 		busy: "Server busy, try again",
 		"rate limited": "Too many commands, try again in a minute",
 	}

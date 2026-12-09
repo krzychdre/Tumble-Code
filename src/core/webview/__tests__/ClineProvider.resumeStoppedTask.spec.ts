@@ -4,7 +4,8 @@
 // call only showTaskWithId, which does nothing when the stopped task is
 // already the current one (cancelTask rehydrates it) and otherwise only
 // rebuilds a task that then waits on a `resume_task` ask. resumeStoppedTask must
-// also answer that ask with "yes", and only that ask.
+// also answer that ask with "yes", and only that ask. A message typed on the
+// page of a task no window runs answers either resume ask with its text.
 
 import { describe, expect, it, vi } from "vitest"
 import type { ClineMessage } from "@tumble-code/types"
@@ -30,8 +31,8 @@ function makeProvider(findLiveTask: (taskId: string) => FakeTask | undefined, sh
 		showTaskWithId: showTaskWithId.mockResolvedValue(undefined),
 		findLiveTask: vi.fn(findLiveTask),
 	}
-	const resume = (taskId: string, timeoutMs?: number) =>
-		ClineProvider.prototype.resumeStoppedTask.call(standIn as unknown as ClineProvider, taskId, timeoutMs)
+	const resume = (taskId: string, timeoutMs?: number, message?: { text: string; images?: string[] }) =>
+		ClineProvider.prototype.resumeStoppedTask.call(standIn as unknown as ClineProvider, taskId, message, timeoutMs)
 	return { standIn, resume }
 }
 
@@ -79,6 +80,18 @@ describe("ClineProvider.resumeStoppedTask", () => {
 		await expect(resume("t1", 250)).resolves.toBe(false)
 		expect(task.handleWebviewAskResponse).not.toHaveBeenCalled()
 	})
+
+	it.each(["resume_task", "resume_completed_task"] as const)(
+		"answers %s with a message's text, as typing into the opened task does",
+		async (ask) => {
+			const task = makeTask("t1", [resumeAsk({ ask })])
+			const { resume } = makeProvider(() => task)
+
+			await expect(resume("t1", 250, { text: "go on", images: ["data:img"] })).resolves.toBe(true)
+
+			expect(task.handleWebviewAskResponse).toHaveBeenCalledWith("messageResponse", "go on", ["data:img"])
+		},
+	)
 
 	it("returns false when no live task exists", async () => {
 		const { standIn, resume } = makeProvider(() => undefined)

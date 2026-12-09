@@ -1431,12 +1431,19 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					}
 				}
 
-				this.emit(TumbleCodeEventName.TaskUserMessage, this.taskId)
-
 				// Handle the message directly instead of routing through the webview.
 				// This avoids a race condition where the webview's message state hasn't
 				// hydrated yet, causing it to interpret the message as a new task request.
-				this.askSay.handleWebviewAskResponse("messageResponse", text, images)
+				// A task that asks nothing now never reads an answer (its next ask
+				// clears it), so the message is queued, as in the chat: the next ask
+				// takes it and shows it as the user's reply.
+				if (this.askSay.isWaitingForAnswer()) {
+					this.emit(TumbleCodeEventName.TaskUserMessage, this.taskId)
+					this.askSay.handleWebviewAskResponse("messageResponse", text, images)
+				} else {
+					// The queue's own change handler emits TaskUserMessage.
+					this.messageQueueService.addMessage(text, images)
+				}
 			} else {
 				logger.error("[Task#submitUserMessage] Provider reference lost")
 			}

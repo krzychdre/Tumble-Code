@@ -167,6 +167,27 @@ def test_registry_routes_a_task_to_the_window_that_streams_it():
     assert reg.instance("u1", "task-in-a")["workspacePath"] == "/ext_a"
 
 
+def test_registry_reopens_a_task_in_the_newest_vscode_window_of_its_folder():
+    """A task no window streams (a prompt or Resume on its page) goes to a VS
+    Code window of the folder it ran in: not to a newer window on another
+    project, nor to the CLI, which shows only the task it started."""
+    reg = ConnectionRegistry()
+    windows = [
+        ("vs_old", "/p/a", "vscode"),
+        ("vs_new", "/p/a", "vscode"),
+        ("cli", "/p/a", "cli"),
+        ("vs_other", "/p/b", "vscode"),
+    ]
+    for sid, folder, kind in windows:
+        reg.attach(sid, "extension", "u1")
+        reg.register_extension(sid, "u1", {"workspacePath": folder, "clientKind": kind})
+
+    assert reg.extension_sid("u1", "t1", "/p/a") == "vs_new"
+    assert reg.extension_sid("u1", "t1", "/p/c") is None
+    # A task stored without its folder keeps going to the newest window.
+    assert reg.extension_sid("u1", "t1") == "vs_other"
+
+
 def test_registry_detaching_a_window_forgets_its_tasks_but_keeps_the_user_online():
     reg = ConnectionRegistry()
     for sid in ("ext_a", "ext_b"):
@@ -493,6 +514,27 @@ async def test_task_command_reaches_the_window_that_runs_the_task(
     assert await sio_module.on_task_command("br_owner", cmd) == {"success": True}
 
     stub_emit.assert_awaited_once_with(TASK_RELAYED_COMMAND, cmd, to="ext_running")
+
+
+async def test_task_command_for_a_task_whose_folder_no_window_has_open(
+    patch_session_factory, db_session, stub_emit
+):
+    await _seed_user(db_session, "owner")
+    db_session.add(Task(id="task-own", user_id="owner", workspace_path="/p/a"))
+    await db_session.commit()
+
+    registry.attach("br_owner", "browser", "owner")
+    registry.attach("ext_owner", "extension", "owner")
+    registry.register_extension(
+        "ext_owner", "owner", {"workspacePath": "/p/b", "clientKind": "vscode"}
+    )
+
+    res = await sio_module.on_task_command(
+        "br_owner",
+        {"taskId": "task-own", "type": "message", "payload": {"text": "go on"}},
+    )
+    assert res == {"success": False, "error": "folder closed"}
+    stub_emit.assert_not_awaited()
 
 
 async def test_task_command_on_foreign_task_is_forbidden(

@@ -46,6 +46,16 @@ describe("TranscriptPrinter", () => {
 		expect(output()).toBe("\n[assistant] Dzień\n[reasoning] Hmm\n[assistant] Dzień dobry!\n")
 	})
 
+	it("writes a user reply once, under [user]", () => {
+		const { printer, output } = createPrinter()
+		const reply: TUIMessage = { id: "1", role: "user", content: "from the web", originalType: "user_feedback" }
+
+		printer.apply([add(reply)])
+		printer.apply([add(reply)])
+
+		expect(output()).toBe("\n[user] from the web\n")
+	})
+
 	it("writes an error row once, to stderr", () => {
 		const { printer, output } = createPrinter()
 

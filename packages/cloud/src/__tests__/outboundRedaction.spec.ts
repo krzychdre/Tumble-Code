@@ -92,6 +92,7 @@ async function bridgeText() {
 		provider: {} as any,
 		events: bus as BridgeEventSource,
 		workspacePath: "/work",
+		clientKind: "vscode",
 		snapshot: async () => null,
 		liveTasks: () => [],
 		secretValues,
