@@ -16,6 +16,7 @@ import pytest
 from src.auth.web_session import get_web_user_optional
 from src.models.task import Task, TaskShare
 from tests.web_helpers import (
+    PHONE_USER_AGENT,
     _store,
     _add_message,
     _llm_event,
@@ -90,6 +91,13 @@ async def rendered(client, session_factory, monkeypatch):
     await _seed_everything(session_factory)
     pages = _pages(client, *_PANEL)
     pages["/shared/tok-run"] = client.get("/shared/tok-run")
+    _override_web_user(client.app)
+    try:
+        pages["/app/tasks/run on a phone"] = client.get(
+            "/app/tasks/run", headers={"user-agent": PHONE_USER_AGENT}
+        )
+    finally:
+        client.app.dependency_overrides.pop(get_web_user_optional, None)
     pages["/app/signed-out"] = client.get("/app/signed-out")
     return pages
 

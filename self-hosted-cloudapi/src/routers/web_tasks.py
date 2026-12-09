@@ -198,7 +198,7 @@ async def task_detail(
     return render_page(
         request,
         web,
-        "task_detail.html",
+        "task_session.html" if live and _phone_view(request) else "task_detail.html",
         # No nav tab: the task page is reached from the list, not from the nav.
         "",
         task=task,
@@ -230,6 +230,15 @@ async def task_detail(
         # Where render.js asks for the images the messages point to by path.
         image_base=f"/app/tasks/{task_id}/images",
     )
+
+
+def _phone_view(request: Request) -> bool:
+    """A phone gets the session view (task_session.html) unless the reader asked
+    for the full page. "Mobi" is in the user agent of every phone browser and of
+    no tablet or desktop one."""
+    if request.query_params.get("view") == "full":
+        return False
+    return "Mobi" in request.headers.get("user-agent", "")
 
 
 def _delete_blocked(user_id: str, task_id: str) -> bool:

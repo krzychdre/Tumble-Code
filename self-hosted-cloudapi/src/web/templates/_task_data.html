@@ -1,0 +1,13 @@
+{# What the task page's scripts read, on the full page and the phone's session
+   view alike (task_detail.html, task_session.html). #}
+{% if live %}
+<script id="live-config" type="application/json">{{ live_config_json }}</script>
+{% endif %}
+
+{% if can_delete %}{% include "_delete_dialog.html" %}{% endif %}
+
+<script id="messages-data" type="application/json">{{ messages_json }}</script>
+{# Derived, not stored: message ts -> the model that answered that request.
+   Kept apart from the messages so the stored payload stays a verbatim copy of
+   what the client sent. #}
+<script id="request-models" type="application/json">{{ request_models_json | default("{}") }}</script>

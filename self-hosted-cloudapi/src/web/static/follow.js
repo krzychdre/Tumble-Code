@@ -11,7 +11,9 @@
 ;(function () {
 	"use strict"
 
-	var convo = document.getElementById("conversation")
+	// The phone's session view follows its chat, not the hidden conversation
+	// behind it (static/session.js).
+	var convo = document.getElementById("m-feed") || document.getElementById("conversation")
 	var controls = document.getElementById("live-controls")
 	if (!convo || !controls) return
 
@@ -74,7 +76,7 @@
 	})
 
 	function isRow(n) {
-		return n.nodeType === 1 && n.classList.contains("msg")
+		return n.nodeType === 1 && (n.classList.contains("msg") || n.classList.contains("m-item"))
 	}
 
 	function count(nodes) {

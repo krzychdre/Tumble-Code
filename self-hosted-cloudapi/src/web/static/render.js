@@ -927,7 +927,9 @@
 	// A live-updatable conversation: renders rows keyed by message `ts` so a
 	// streaming message (created → partial → final, all one ts) replaces its row
 	// in place instead of appending duplicates — mirroring the live VS Code view.
-	function mountConversation(container) {
+	// `onRow`, when given, hears every row drawn or redrawn (the phone's session
+	// view builds its chat from them, static/session.js).
+	function mountConversation(container, onRow) {
 		const byTs = {}
 		const rawByTs = {} // key -> latest raw message, for token/cost metrics
 		const activeByTs = {} // key -> { ts, label }, for the "executing now" indicator
@@ -1076,6 +1078,19 @@
 						foldByTs[key] = details.open
 					})
 				}
+			}
+			if (onRow) {
+				onRow({
+					key: key,
+					ts: ts,
+					role: info.role,
+					label: info.label,
+					detail: info.detail || "",
+					body: info.body,
+					active: active,
+					failed: !!info.failed,
+					message: m,
+				})
 			}
 		}
 
@@ -1360,8 +1375,9 @@
 		}, 1000)
 	}
 
-	// For the browser checks: the file names and the Markdown of one message.
-	window.TumbleExport = { fileName: fileName, messageMarkdown: messageMarkdown }
+	// The file names and the Markdown of one message (also for the browser
+	// checks), and the download the phone's menu offers (static/session.js).
+	window.TumbleExport = { fileName: fileName, messageMarkdown: messageMarkdown, download: download }
 
 	function init() {
 		const container = document.getElementById("conversation")
@@ -1389,7 +1405,7 @@
 		}
 
 		container.innerHTML = ""
-		const convo = mountConversation(container)
+		const convo = mountConversation(container, window.TumbleSession ? window.TumbleSession.onRow : null)
 		convo.renderAll(messages)
 		if (convo.count > 0 && container.parentNode) {
 			mountToolbar(container.parentNode, container, convo)

@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{# A task on a phone (routers/web_tasks.py, _phone_view): the state, what the
+   agent does now, the conversation as a chat with the steps between messages
+   folded into one ribbon each, and the question or approval at the bottom.
+   Everything else is behind "⋯". The controls carry the ids of the full page,
+   so live.js drives both; session.js draws the chat. #}
+{% block title %}{{ title }} · Tumble Code{% endblock %}
+{% block body_class %}m-session{% endblock %}
+{% block topbar %}{% endblock %}
+{% block content %}
+{% set parent = ancestors[-1] if ancestors else none %}
+<header class="m-head">
+  <div class="m-titlebar">
+    <a class="m-icon-btn" href="{{ '/app/tasks/' ~ parent.id if parent else '/app' }}" aria-label="{{ 'Parent task' if parent else 'All tasks' }}">‹</a>
+    <h1 class="m-title" id="m-title">{{ title }}</h1>
+    <button type="button" class="m-icon-btn" id="m-open-menu" aria-label="Task menu" aria-haspopup="dialog" aria-controls="m-menu">⋯</button>
+  </div>
+  <div class="m-band">
+    <span class="m-dot" aria-hidden="true"></span>
+    {# Set by live.js: Working, Waiting for you, Idle, Done or Offline. #}
+    <span id="task-state" class="m-state" data-state="connecting" role="status">Connecting…</span>
+    <span class="m-elapsed" id="m-elapsed" hidden></span>
+    {# live.js writes connection trouble here; the stylesheet shows only that. #}
+    <span id="live-status" class="live-status"></span>
+    <span class="m-spacer"></span>
+    <button type="button" id="head-stop" class="m-band-btn m-stop" hidden>Stop</button>
+    <button type="button" id="btn-resume" class="m-band-btn">Resume</button>
+  </div>
+  <div class="m-now" id="m-now" hidden>
+    <b id="m-now-verb"></b><code id="m-now-what"></code><span class="m-now-time" id="m-now-time"></span>
+  </div>
+</header>
+
+<div class="m-feed" id="m-feed" aria-live="polite"></div>
+
+{# The conversation as the full page renders it, which live.js and the
+   download read; the reader sees the chat above instead. #}
+<div hidden><div id="conversation" class="conversation"{% if image_base %} data-image-base="{{ image_base }}"{% endif %}></div></div>
+
+<footer id="live-controls" class="m-dock offline">
+  <section id="ask-dock" class="m-ask" aria-live="polite" aria-labelledby="ask-dock-kind" hidden>
+    <div id="ask-dock-kind" class="m-ask-kind"></div>
+    <div id="ask-dock-question" class="m-ask-q"></div>
+    <div id="ask-dock-detail" class="m-ask-code" hidden></div>
+    <div id="ask-dock-suggestions" class="m-choices" hidden></div>
+    <p id="ask-dock-own" class="m-ask-note" hidden>…or type your own answer below.</p>
+    <div id="ask-dock-decide" class="m-decide" hidden>
+      <button type="button" id="ask-dock-deny" class="m-btn m-btn-no">Deny</button>
+      <button type="button" id="ask-dock-approve" class="m-btn m-btn-yes">Approve</button>
+      <p id="ask-dock-comment" class="m-ask-note">Text in the box below goes along as your comment.</p>
+    </div>
+  </section>
+  <div class="m-compose">
+    <textarea id="chat-input" rows="1" placeholder="Message the task…" aria-label="Message"></textarea>
+    <button type="button" id="btn-send" class="m-send" aria-label="Send">↑</button>
+  </div>
+</footer>
+
+<div class="m-scrim" id="m-scrim" hidden></div>
+
+<section class="m-sheet" id="m-steps" role="dialog" aria-labelledby="m-steps-title" hidden>
+  <div class="m-grab" aria-hidden="true"></div>
+  <h2 id="m-steps-title"></h2>
+  <p class="m-sheet-sub" id="m-steps-sub"></p>
+  <ul class="m-steps" id="m-steps-list"></ul>
+</section>
+
+<section class="m-sheet" id="m-menu" role="dialog" aria-labelledby="m-menu-title" hidden>
+  <div class="m-grab" aria-hidden="true"></div>
+  <h2 id="m-menu-title">This task</h2>
+  <dl class="m-facts">
+    <dt>Mode</dt><dd id="hdr-mode">&#8212;</dd>
+    {% if models %}<dt>Model</dt><dd>{{ models | map(attribute='name') | join(', ') }}</dd>{% endif %}
+    <dt>Context</dt><dd id="hdr-context">&#8212;</dd>
+    {% if spend_table %}
+    {% for r in spend_table.rows if r.key in ('own', 'run') %}
+    <dt>{{ 'Spent' if r.key == 'own' else 'Whole run, with ' ~ subtask_count ~ ' subtask' ~ ('' if subtask_count == 1 else 's') }}</dt>
+    <dd><span id="hdr-{{ r.key }}-tokens">{{ r.tokens }}</span> tokens · <span id="hdr-{{ r.key }}-cost">{{ r.cost }}</span></dd>
+    {% endfor %}
+    {% endif %}
+  </dl>
+
+  <h3>Auto-approve</h3>
+  <div class="m-switch-row">
+    <label for="auto-enabled">Approve actions without asking</label>
+    <input class="m-switch" type="checkbox" id="auto-enabled">
+  </div>
+  <label class="m-select">Mode
+    <select id="auto-mode">
+      <option value="default">Default</option>
+      <option value="bypass">Bypass</option>
+      <option value="autonomous">Autonomous</option>
+    </select>
+  </label>
+  <div class="m-chips">
+    <label><input id="auto-ReadOnly" type="checkbox">Read</label>
+    <label><input id="auto-Write" type="checkbox">Write</label>
+    <label><input id="auto-Execute" type="checkbox">Run commands</label>
+    <label><input id="auto-Mcp" type="checkbox">MCP</label>
+    <label><input id="auto-ModeSwitch" type="checkbox">Switch mode</label>
+    <label><input id="auto-Subtasks" type="checkbox">Subtasks</label>
+  </div>
+
+  <h3>More</h3>
+  <nav class="m-links" aria-label="More">
+    {% if subtask_count %}<a href="?view=full#subtasks">Subtasks ({{ subtask_count }})</a>{% endif %}
+    <a href="?view=full">Full view with timeline and filters</a>
+    <button type="button" id="m-download">Download as Markdown</button>
+    {% if can_delete %}
+    {# live.js keeps it disabled while the task runs, as on the full page. #}
+    <form method="post" action="/app/tasks/{{ task.id }}/delete">
+      <button type="submit" id="task-delete" class="m-danger"{% if delete_blocked %} disabled{% endif %}
+              data-delete-dialog data-title="{{ title }}" data-messages="{{ task.message_count }}" data-subtasks="{{ subtask_count }}">Delete task</button>
+    </form>
+    {% endif %}
+  </nav>
+</section>
+
+{% include "_task_data.html" %}
+{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/session.css?v={{ asset_v }}">
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/marked.min.js?v={{ asset_v }}"></script>
+<script src="/static/vendor/purify.min.js?v={{ asset_v }}"></script>
+<script src="/static/vendor/katex/katex.min.js?v={{ asset_v }}"></script>
+<script src="/static/format.js?v={{ asset_v }}"></script>
+<script src="/static/session.js?v={{ asset_v }}"></script>
+<script src="/static/render.js?v={{ asset_v }}"></script>
+<script src="/static/vendor/socket.io.min.js?v={{ asset_v }}"></script>
+<script src="/static/follow.js?v={{ asset_v }}"></script>
+<script src="/static/live.js?v={{ asset_v }}"></script>
+{% endblock %}

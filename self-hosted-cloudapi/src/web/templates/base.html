@@ -12,9 +12,10 @@
   <link rel="stylesheet" href="/static/app.css?v={{ asset_v }}">
   {% block head %}{% endblock %}
 </head>
-<body{% if page_zone %} data-tz="{{ page_zone }}"{% endif %}>
+<body{% if self.body_class() %} class="{% block body_class %}{% endblock %}"{% endif %}{% if page_zone %} data-tz="{{ page_zone }}"{% endif %}>
   {# First thing a keyboard reaches: past the top bar straight to the page. #}
   <a class="skip-link" href="#main">Skip to content</a>
+  {% block topbar %}
   <header class="topbar">
     <a class="brand" href="/app">Tumble&nbsp;Code <span class="brand-sub">Cloud</span></a>
     {% if user %}
@@ -42,6 +43,7 @@
       {% endif %}
     </div>
   </header>
+  {% endblock %}
   {# tabindex="-1" so the skip link moves focus here, not only the scroll. #}
   <main id="main" tabindex="-1" class="content{% if read_measure %} read{% endif %}">
     {% block content %}{% endblock %}

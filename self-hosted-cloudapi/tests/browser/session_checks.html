@@ -1,0 +1,167 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<!--
+  The phone's session view (static/session.js): the chat it builds from the
+  rows render.js draws, the step ribbons with their times, the steps sheet,
+  and what the one-second tick shows while the task runs. The markup is the
+  part of templates/task_session.html session.js reads; live.js is not loaded,
+  so the state word is set by hand.
+-->
+<h1 id="m-title">Fix the probe</h1>
+<button type="button" id="m-open-menu">⋯</button>
+<span id="task-state" data-state="done">Done</span>
+<span id="m-elapsed" hidden></span>
+<div id="m-now" hidden><b id="m-now-verb"></b><code id="m-now-what"></code><span id="m-now-time"></span></div>
+<div id="m-feed"></div>
+<div hidden><div id="conversation"></div></div>
+<textarea id="chat-input"></textarea><button type="button" id="btn-send">↑</button>
+<div id="m-scrim" hidden></div>
+<section id="m-steps" hidden><h2 id="m-steps-title"></h2><p id="m-steps-sub"></p><ul id="m-steps-list"></ul></section>
+<section id="m-menu" hidden><button type="button" id="m-download">Download as Markdown</button></section>
+<!-- ts in ms. Between the task and the first answer: 9s of the model
+     (a request and its reasoning, one step), a command with its output, a
+     file read, an error (with a checkpoint after it), and 30s of the model. -->
+<script id="messages-data" type="application/json">[
+ {"ts":1000000,"type":"say","say":"text","text":"Fix the probe"},
+ {"ts":1001000,"type":"say","say":"api_req_started","text":"{\"tokensIn\":100,\"tokensOut\":20,\"cost\":0.01}"},
+ {"ts":1003000,"type":"say","say":"reasoning","text":"Looking at the log"},
+ {"ts":1010000,"type":"ask","ask":"command","text":"curl -s https://art.example/ping"},
+ {"ts":1011000,"type":"say","say":"command_output","text":"200"},
+ {"ts":1012000,"type":"say","say":"tool","text":"{\"tool\":\"readFile\",\"path\":\"ci/probe.sh\"}"},
+ {"ts":1013000,"type":"say","say":"error","text":"curl: 401\nexit 22"},
+ {"ts":1014000,"type":"say","say":"checkpoint_saved","text":"abc"},
+ {"ts":1020000,"type":"say","say":"api_req_started","text":"{\"tokensIn\":100,\"tokensOut\":20,\"cost\":0.01}"},
+ {"ts":1050000,"type":"say","say":"text","text":"The token is missing."},
+ {"ts":1060000,"type":"say","say":"tool","text":"{\"tool\":\"newTask\",\"mode\":\"reviewer\",\"content\":\"Check the script\\nfor secrets\",\"toolCallId\":\"c1\"}"},
+ {"ts":1061000,"type":"say","say":"tool","text":"{\"tool\":\"newTask\",\"mode\":\"Reviewer\",\"content\":\"Check the script\\nfor secrets\",\"toolCallId\":\"c1\"}"},
+ {"ts":1070000,"type":"say","say":"user_feedback","text":"log:\n1\n2\n3\n4\n5\n6\n7"},
+ {"ts":1071000,"type":"say","say":"api_req_started","text":"{\"tokensIn\":100,\"tokensOut\":20,\"cost\":0.01}"},
+ {"ts":1075000,"type":"ask","ask":"followup","text":"{\"question\":\"Which branch?\",\"suggest\":[\"main\",\"release\"]}"},
+ {"ts":1080000,"type":"say","say":"completion_result","text":"Done."}
+]</script>
+<script src="../../src/web/static/vendor/marked.min.js"></script>
+<script src="../../src/web/static/vendor/purify.min.js"></script>
+<script src="../../src/web/static/format.js"></script>
+<script src="../../src/web/static/session.js"></script>
+<script src="../../src/web/static/render.js"></script>
+<script>
+var downloads = []
+window.addEventListener("load", function () {
+  window.TumbleExport.download = function (name, text, type) { downloads.push([name, text, type]) }
+  var out = [], fail = 0
+  function check(name, cond) { out.push((cond ? "PASS " : "FAIL ") + name); if (!cond) fail++ }
+  function $(id) { return document.getElementById(id) }
+  function items() { return Array.prototype.slice.call($("m-feed").children) }
+  function kinds() {
+    return items().map(function (e) {
+      return ["m-you", "m-ribbon", "m-result", "m-subtask", "m-say"].filter(function (c) { return e.classList.contains(c) })[0]
+    }).join(",")
+  }
+  function segs(ribbon) { return Array.prototype.slice.call(ribbon.querySelectorAll(".m-strip i")) }
+  function press(key) { document.dispatchEvent(new KeyboardEvent("keydown", { key: key })) }
+  var convo = window.__tumbleConversation
+
+  // Ribbons are drawn after the burst of rows.
+  setTimeout(function () {
+    check("the chat: you, steps, answer, subtask, you, steps, question, result",
+          kinds() === "m-you,m-ribbon,m-say,m-subtask,m-you,m-ribbon,m-say,m-result")
+    check("the task's instruction is yours", items()[0].querySelector(".m-you-body").textContent.trim() === "Fix the probe")
+
+    var r1 = items()[1]
+    check("a step per stretch: the request and its reasoning are one, output and checkpoint are none",
+          segs(r1).map(function (i) { return i.className }).join(",") === "k-think,k-cmd,k-read,k-err,k-think")
+    check("each step as wide as it took",
+          segs(r1).map(function (i) { return i.style.flexGrow }).join(",") === "9,2,1,7,30")
+    check("the ribbon's time and failures", r1.querySelector(".m-rib-time").textContent === "49s" &&
+          r1.querySelector(".m-rib-err").textContent === "✕ 1" && !r1.querySelector(".m-rib-err").hidden)
+    check("the ribbon's length is its time on a log scale",
+          r1.querySelector(".m-strip").style.width === (Math.log(50) / Math.log(901) * 100).toFixed(1) + "%")
+    check("the ribbon names itself", r1.getAttribute("aria-label") === "5 steps, 49s, 1 failed. Show steps")
+    var r2 = items()[5]
+    check("a ribbon without failures says none",
+          r2.querySelector(".m-rib-time").textContent === "4.0s" && r2.querySelector(".m-rib-err").hidden)
+
+    var cards = $("m-feed").querySelectorAll(".m-subtask")
+    check("one card per delegation, the final message updating it",
+          cards.length === 1 && cards[0].querySelector(".m-subtask-what").firstChild.textContent === "Check the script" &&
+          cards[0].querySelector("small").textContent === "Subtask · Reviewer" &&
+          cards[0].getAttribute("href") === "?view=full#subtasks")
+
+    var long = items()[4], more = long.querySelector(".m-you-more")
+    check("a long message folds", long.classList.contains("is-long") && more.textContent === "Show all 8 lines")
+    more.click()
+    check("and opens", long.classList.contains("is-open") && more.textContent === "Show less")
+    check("a short one does not", !items()[0].classList.contains("is-long") && !items()[0].querySelector(".m-you-more"))
+
+    var question = items()[6]
+    check("a question keeps the question alone", question.textContent.trim() === "Which branch?" && !question.querySelector("li"))
+    check("the result card", items()[7].querySelector(".m-result-label").textContent === "✓ Result")
+
+    // The steps sheet.
+    r1.click()
+    var rows = $("m-steps-list").children
+    check("a tap lists the steps", !$("m-steps").hidden && !$("m-scrim").hidden && rows.length === 5)
+    check("the sheet's head", $("m-steps-title").textContent === "49s" && $("m-steps-sub").textContent === "5 steps · 1 failed")
+    check("each step with what it did and its time",
+          rows[1].querySelector(".m-step-what").textContent === "Ran" + "curl -s https://art.example/ping" &&
+          rows[2].querySelector(".m-step-what").textContent === "Read" + "ci/probe.sh" &&
+          rows[1].querySelector(".m-step-time").textContent === "2.0s")
+    check("the longest step stands out, its bar full",
+          rows[4].classList.contains("is-longest") && rows[4].querySelector(".m-step-bar i").style.width === "100%" &&
+          !rows[0].classList.contains("is-longest"))
+    check("a failed step shows what failed", rows[3].classList.contains("is-err") && rows[3].querySelector("pre").textContent === "curl: 401\nexit 22")
+    press("Escape")
+    check("Escape closes it", $("m-steps").hidden && $("m-scrim").hidden)
+    $("m-open-menu").click()
+    check("the menu opens", !$("m-menu").hidden)
+    $("m-scrim").click()
+    check("a tap beside it closes it", $("m-menu").hidden)
+
+    $("m-download").click()
+    check("Download as Markdown: the conversation under the title",
+          downloads.length === 1 && downloads[0][0] === "Fix-the-probe.md" && downloads[0][1].indexOf("# Fix the probe") === 0 &&
+          downloads[0][2] === "text/markdown")
+
+    // A row redrawn: the request at the end of the first ribbon failed.
+    convo.upsert({ ts: 1020000, type: "say", say: "api_req_started", text: JSON.stringify({ cancelReason: "streaming_failed" }) })
+    check("nothing is idle: no now line, no clock", $("m-now").hidden && $("m-elapsed").hidden)
+
+    // The task runs: you wrote 65s ago, a command started 5s ago.
+    $("task-state").setAttribute("data-state", "running")
+    var now = Date.now()
+    convo.upsert({ ts: now - 65000, type: "say", say: "user_feedback", text: "only gitlab" })
+    convo.upsert({ ts: now - 5000, type: "ask", ask: "command", text: "glab ci status --wait\n--live" })
+  }, 300)
+
+  // After a tick.
+  setTimeout(function () {
+    var r1 = items()[1]
+    check("a redrawn row updates its step", segs(r1)[4].className === "k-err" && r1.querySelector(".m-rib-err").textContent === "✕ 2")
+    var live = items()[items().length - 1]
+    check("the running step's ribbon is live", live.classList.contains("m-ribbon") && live.classList.contains("is-live") &&
+          !r1.classList.contains("is-live"))
+    check("its step grows with the time", Number(segs(live)[0].style.flexGrow) >= 5)
+    check("the now line: what runs, on what, for how long",
+          !$("m-now").hidden && $("m-now-verb").textContent === "Running" &&
+          $("m-now-what").textContent === "glab ci status --wait" && /^[5-9]\.\ds$/.test($("m-now-time").textContent))
+    check("the time since your message", !$("m-elapsed").hidden && /^1:0\d$/.test($("m-elapsed").textContent))
+
+    // Hundreds of steps in a short ribbon fit its strip: no gaps, no minimum.
+    var t = Date.now()
+    for (var i = 0; i < 200; i++) convo.upsert({ ts: t + i * 10, type: "ask", ask: "command", text: "true " + i })
+  }, 1600)
+
+  setTimeout(function () {
+    var live = items()[items().length - 1]
+    var strip = live.querySelector(".m-strip")
+    check("a crowded ribbon packs its steps", strip.classList.contains("is-packed") && strip.classList.contains("is-dense") &&
+          segs(live).length === 201)
+    check("the feed never reaches past the screen", strip.getBoundingClientRect().right <= live.getBoundingClientRect().right + 1)
+
+    var pre = document.createElement("pre")
+    pre.id = "results"
+    pre.textContent = out.join("\n") + "\nTOTAL_FAILURES=" + fail
+    document.body.appendChild(pre)
+  }, 2000)
+})
+</script>
+</body></html>
