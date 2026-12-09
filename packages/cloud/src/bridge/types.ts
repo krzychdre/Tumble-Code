@@ -34,6 +34,8 @@ export interface BridgeProvider {
 	 * the opened task does; false when it never asks that.
 	 */
 	resumeTask(taskId: string, message?: { text: string; images?: string[] }): Promise<boolean>
+	/** Starts a new task with this id and prompt, as typing a prompt into the panel does. */
+	startTask(taskId: string, text: string): Promise<void>
 	postStateToWebview(): Promise<void>
 	contextProxy: {
 		setValue(key: string, value: unknown): Promise<void> | void

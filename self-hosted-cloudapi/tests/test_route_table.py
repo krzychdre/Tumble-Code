@@ -147,6 +147,7 @@ EXPECTED = {
         "merge_project_action",
         "APIRoute",
     ),
+    ("/app/sessions", ("POST",), "start_session_action", "APIRoute"),
     ("/app/tasks/bulk-delete", ("POST",), "bulk_delete_tasks", "APIRoute"),
     ("/shared/{share_token}", ("GET",), "shared_task", "APIRoute"),
     ("/shared/{share_token}/images", ("GET",), "shared_task_image", "APIRoute"),
@@ -457,6 +458,12 @@ def test_web_routes_keep_their_openapi_operations():
             ("web",),
             json_,
             (("project_id", "path", True),),
+        ),
+        ("/app/sessions", "post"): (
+            "start_session_action_app_sessions_post",
+            ("web",),
+            json_,
+            (),
         ),
         ("/app/tasks/bulk-delete", "post"): (
             "bulk_delete_tasks_app_tasks_bulk_delete_post",

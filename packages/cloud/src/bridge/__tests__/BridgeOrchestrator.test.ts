@@ -86,6 +86,7 @@ function makeProvider() {
 		findTask: vi.fn(() => undefined),
 		stopTask: vi.fn(async () => false),
 		resumeTask: vi.fn(async () => true),
+		startTask: vi.fn(async () => {}),
 		postStateToWebview: vi.fn(async () => {}),
 		contextProxy: { setValue: vi.fn(async () => {}) },
 	}
@@ -287,16 +288,20 @@ describe("BridgeOrchestrator", () => {
 		})
 	})
 
-	it("dispatches a relayed stop_task command to the provider", async () => {
+	it.each([
+		[{ type: TaskBridgeCommandName.StopTask, taskId: "task-9", timestamp: 1 }, "stopTask", ["task-9"]],
+		// As the server sends it when a session is started on the web page.
+		[
+			{ type: TaskBridgeCommandName.StartTask, taskId: "task-9", payload: { text: "fix it" }, timestamp: 1 },
+			"startTask",
+			["task-9", "fix it"],
+		],
+	] as const)("dispatches a relayed %o to the provider", async (command, method, args) => {
 		const orch = build()
 		await orch.start()
-		socket.fire(TaskSocketEvents.RELAYED_COMMAND, {
-			type: TaskBridgeCommandName.StopTask,
-			taskId: "task-9",
-			timestamp: 1,
-		})
+		socket.fire(TaskSocketEvents.RELAYED_COMMAND, command)
 		await vi.runAllTimersAsync()
-		expect(provider.stopTask).toHaveBeenCalledWith("task-9")
+		expect(provider[method]).toHaveBeenCalledWith(...args)
 	})
 
 	it("ignores malformed relayed commands without throwing", async () => {

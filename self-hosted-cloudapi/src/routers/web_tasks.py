@@ -40,6 +40,7 @@ from src.web.presenters.task_detail import (
     conversation_json,
 )
 from src.web.presenters.live_tasks import attention_items, live_states
+from src.web.presenters.new_session import startable_projects
 from src.web.presenters.task_list import ListView, list_page
 from src.web.presenters.task_rows import _workspace_label
 
@@ -117,6 +118,7 @@ async def task_list(
         # What the empty state tells the reader to point the extension at.
         api_url=settings.api_base_url,
         attention=await attention_items(web["db"], user_id, snapshots),
+        startable=await startable_projects(web["db"], user_id),
         live_config_json=json_for_script({"bridgePath": settings.bridge_path})
         if settings.bridge_enabled
         else None,

@@ -26,6 +26,8 @@ const cloud = vi.hoisted(() => {
 		repositoryUrl?: string
 		secretValues?: () => readonly string[]
 		liveTasks?: () => Array<{ taskId: string; messages: readonly unknown[] }>
+		clientKind?: string
+		provider?: { startTask: (taskId: string, text: string) => Promise<void> }
 	}
 	const created: Array<Options> = []
 	class BridgeOrchestrator {
@@ -157,6 +159,7 @@ describe("setupRemoteControlBridge retry (DEF-C50)", () => {
 describe("setupRemoteControlBridge status", () => {
 	let subscriptions: Array<{ dispose: () => void }>
 	const postState = vi.fn(async () => {})
+	const createTask = vi.fn(async () => ({}))
 
 	beforeEach(() => {
 		vi.useFakeTimers()
@@ -177,10 +180,19 @@ describe("setupRemoteControlBridge status", () => {
 		setupRemoteControlBridge({
 			context: { subscriptions } as unknown as vscode.ExtensionContext,
 			api: {} as never,
-			provider: { postStateToWebview: postState } as never,
+			provider: { postStateToWebview: postState, createTask } as never,
 			log: () => {},
 		})
 	}
+
+	it("registers as a VS Code window and starts a web session in the sidebar under the server's id", async () => {
+		setup()
+		await vi.advanceTimersByTimeAsync(0)
+
+		expect(cloud.created[0]!.clientKind).toBe("vscode")
+		await cloud.created[0]!.provider!.startTask("t-new", "fix the build")
+		expect(createTask).toHaveBeenCalledWith("fix the build", undefined, undefined, { taskId: "t-new" })
+	})
 
 	it("follows the orchestrator and pushes state on every change", async () => {
 		setup()

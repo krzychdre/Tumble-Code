@@ -93,6 +93,7 @@
     {% endfor %}
 {%- endmacro %}
 {% include "_attention.html" %}
+{% import "_new_session.html" as new_session %}
 
 <div class="list-head">
   {# The pill counts the rows of this view, so it names them: under "Runs" a
@@ -119,6 +120,13 @@
     </nav>
   </div>
 </div>
+
+<details class="new-session" id="new-session">
+  <summary>New session</summary>
+  <div class="panel settings-panel">
+    {% if startable %}{{ new_session.form(choices=startable) }}{% else %}{{ new_session.no_window() }}{% endif %}
+  </div>
+</details>
 
 {# A plain GET form: without scripting, "Apply" (or Enter) reloads the list
    filtered. tasklist.js submits it 300 ms after the last change instead and

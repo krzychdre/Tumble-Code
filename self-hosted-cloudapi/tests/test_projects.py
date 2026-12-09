@@ -605,3 +605,133 @@ async def test_a_foreign_project_is_not_listed_and_answers_404(
         == 404
     )
     assert _post(client, f"/app/projects/{project}/merge", into="x").status_code == 404
+
+
+# --- starting a session from the web -------------------------------------------
+
+NOTES = "/home/a/notes"
+
+
+def _window(sid, folder, kind="vscode", user_id=ADMIN):
+    registry.attach(sid, "extension", user_id)
+    registry.register_extension(
+        sid, user_id, {"workspacePath": folder, "clientKind": kind}
+    )
+
+
+@pytest.fixture
+async def web_start(db_session, session_factory, monkeypatch):
+    """ADMIN's personal project of NOTES, with the bridge's sessions and sends
+    on the test engine; returns the project id and the commands sent."""
+    await _seed_user(db_session, ADMIN)
+    monkeypatch.setattr(sio_module, "async_session_factory", session_factory)
+    sent = []
+
+    async def emit(event, data=None, to=None, room=None, **kwargs):
+        sent.append((event, data, to))
+
+    monkeypatch.setattr(sio_module.sio, "emit", emit)
+    return await _resolve(session_factory, ADMIN, None, NOTES), sent
+
+
+def _starts(sent):
+    return [(data, to) for _, data, to in sent if data.get("type") == "start_task"]
+
+
+async def test_a_session_started_on_the_web_opens_in_the_projects_vscode_window(
+    web_start, client, session_factory, monkeypatch
+):
+    project, sent = web_start
+    _window("vs_notes", NOTES)
+    _window("cli_notes", NOTES, kind="cli")
+    _window("vs_elsewhere", "/home/a/other")
+
+    async def window_answers(event, data=None, to=None, room=None, **kwargs):
+        sent.append((event, data, to))
+        if data.get("type") == "start_task":
+            # The window says the prompt as the new task's first message.
+            opening = {
+                "ts": 1,
+                "type": "say",
+                "say": "text",
+                "text": data["payload"]["text"],
+            }
+            await sio_module.on_task_event(
+                to,
+                {
+                    "type": EVT_MESSAGE,
+                    "taskId": data["taskId"],
+                    "message": opening,
+                    "workspacePath": NOTES,
+                },
+            )
+
+    monkeypatch.setattr(sio_module.sio, "emit", window_answers)
+    _override_web_user(client.app, ADMIN)
+    resp = _post(client, "/app/sessions", project=project, text=" fix the build ")
+
+    [(command, window)] = _starts(sent)
+    assert window == "vs_notes" and command["payload"] == {"text": "fix the build"}
+    assert resp.headers["location"] == f"/app/tasks/{command['taskId']}"
+    assert await _task_project(session_factory, command["taskId"]) == project
+
+
+@pytest.mark.parametrize(
+    "windows, text, code",
+    [
+        ([("vs_notes", NOTES, "vscode")], " ", "no_prompt"),
+        (
+            [("cli_notes", NOTES, "cli"), ("vs_other", "/home/a/other", "vscode")],
+            "go",
+            "no_window",
+        ),
+        # The window never says the task's first message.
+        ([("vs_notes", NOTES, "vscode")], "go", "not_started"),
+    ],
+)
+async def test_a_session_that_cannot_start_returns_to_the_project_with_why(
+    web_start, client, monkeypatch, windows, text, code
+):
+    project, sent = web_start
+    for sid, folder, kind in windows:
+        _window(sid, folder, kind)
+    monkeypatch.setattr(sio_module, "START_TIMEOUT_S", 0.05)
+    _override_web_user(client.app, ADMIN)
+
+    resp = _post(client, "/app/sessions", project=project, text=text)
+
+    assert resp.headers["location"] == f"/app/projects/{project}?error={code}"
+    assert ERROR_MESSAGES[code] in client.get(resp.headers["location"]).text
+    assert len(_starts(sent)) == (1 if code == "not_started" else 0)
+
+
+async def test_a_session_cannot_start_in_another_users_project(
+    web_start, db_session, client
+):
+    project, sent = web_start
+    await _seed_user(db_session, OUTSIDER, email="o@example.com")
+    _window("vs_notes", NOTES)
+    _override_web_user(client.app, OUTSIDER, email="o@example.com")
+
+    assert _post(client, "/app/sessions", project=project, text="go").status_code == 404
+    assert _starts(sent) == []
+
+
+async def test_the_form_offers_only_projects_a_vscode_window_has_open(
+    web_start, client
+):
+    project, _ = web_start
+    _override_web_user(client.app, ADMIN)
+    closed = "Open the project's folder in VS Code"
+    assert closed in client.get("/app").text
+    assert closed in client.get(f"/app/projects/{project}").text
+
+    _window("vs_notes", NOTES)
+    listed = client.get("/app").text
+    assert (
+        f'<option value="{project}">notes</option>' in listed and closed not in listed
+    )
+    page = client.get(f"/app/projects/{project}").text
+    assert (
+        f'name="project" value="{project}"' in page and f"<code>{NOTES}</code>" in page
+    )

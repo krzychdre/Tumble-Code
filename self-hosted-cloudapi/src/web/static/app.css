@@ -4441,6 +4441,40 @@ table.diag-table th.diag-num {
 	color: var(--text-faint);
 }
 
+/* Starting a session from the web: a button on the task list that opens the
+   form below it, and the same form on a project's page. */
+.new-session {
+	margin: 0 0 var(--s3);
+}
+.new-session > summary {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--control-h);
+	padding: 0 var(--s3);
+	border: 1px solid var(--line);
+	border-radius: var(--r-sm);
+	font-size: var(--t-sm);
+	cursor: pointer;
+	list-style: none;
+}
+.new-session > summary::-webkit-details-marker {
+	display: none;
+}
+.new-session > summary::before {
+	content: "+";
+	margin-right: var(--s2);
+}
+.new-session > .settings-panel {
+	margin-top: var(--s2);
+}
+.new-session-form .field-input,
+.new-session-form textarea,
+.new-session-form select {
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+}
+
 /* The projects list: a key can be longer than its column, the full one is
    in the title. */
 .project-key {

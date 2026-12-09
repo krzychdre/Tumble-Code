@@ -18,9 +18,11 @@ extension's task event is relayed and saved only for a task its user owns.
 
 import asyncio
 import logging
+import time
+import uuid
 from collections import Counter
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import socketio
 from limits import RateLimitItemPerMinute
@@ -34,7 +36,8 @@ from src.auth.origins import is_trusted_origin
 from src.auth.web_session import COOKIE_NAME, live_session, resolve_web_user
 from src.database import async_session_factory
 from src.models.task import Task
-from src.services.projects import resolve_project
+from src.services.client_kind import CLIENT_VSCODE
+from src.services.projects import project_id_for_folder, resolve_project
 from src.services.task_access import task_owner
 from src.services.telemetry_service import upsert_task_message
 from src.realtime.hub import registry
@@ -58,6 +61,8 @@ USER_TASKS_CHANGED = "user:tasks_changed"
 
 # Bridge event `type` discriminators (TaskBridgeEventName).
 EVT_MESSAGE = "message"
+# The command that starts a task (TaskBridgeCommandName.StartTask).
+CMD_START_TASK = "start_task"
 
 
 def _origin_allowed(origin: Optional[str], environ: Optional[dict] = None) -> bool:
@@ -402,6 +407,7 @@ async def on_task_event(sid, data):
         return
     registry.remember_task_access(sid, task_id, owned)
     if owned:
+        _first_save(task_id)
         await _note(sid, task_id, user_id, data)
         await sio.emit(TASK_RELAYED_EVENT, data, room=_room(task_id))
 
@@ -483,6 +489,64 @@ partial_messages = PartialMessageBuffer(_write_held)
 async def flush_pending_messages() -> None:
     """Write every held partial row now (app shutdown)."""
     await partial_messages.flush_all()
+
+
+# --- a session started from the web ---------------------------------------
+
+# How long starting a session waits for the new task's first stored message.
+START_TIMEOUT_S = 15
+# task id -> resolved once the started task's first message is stored
+_first_saves: dict[str, asyncio.Future] = {}
+
+
+class OpenWindow(NamedTuple):
+    sid: str
+    folder: str
+
+
+async def project_windows(db, user_id: str) -> dict[str, OpenWindow]:
+    """The user's VS Code windows by the project of their folder, the newest
+    window of each project. Only VS Code starts a session: the CLI shows only
+    the task it started itself."""
+    found = {}
+    for sid, inst in registry.windows(user_id):
+        folder = inst.get("workspacePath")
+        if inst.get("clientKind") != CLIENT_VSCODE or not folder:
+            continue
+        org_id = registry.meta(sid)["org_id"]
+        project_id = await project_id_for_folder(db, user_id, org_id, folder)
+        if project_id:
+            found[project_id] = OpenWindow(sid, folder)
+    return found
+
+
+async def start_task(window: OpenWindow, text: str) -> Optional[str]:
+    """Start a task with ``text`` in ``window``; its id once its first message
+    is stored (so its page exists), None when that did not happen in time."""
+    task_id = str(uuid.uuid4())
+    stored = asyncio.get_running_loop().create_future()
+    _first_saves[task_id] = stored
+    command = {
+        "type": CMD_START_TASK,
+        "taskId": task_id,
+        "payload": {"text": text},
+        "timestamp": int(time.time() * 1000),
+    }
+    try:
+        await sio.emit(TASK_RELAYED_COMMAND, command, to=window.sid)
+        await asyncio.wait_for(stored, START_TIMEOUT_S)
+    except TimeoutError:
+        return None
+    finally:
+        _first_saves.pop(task_id, None)
+    return task_id
+
+
+def _first_save(task_id: str) -> None:
+    """Tell a waiting ``start_task`` that its task's first message is stored."""
+    stored = _first_saves.get(task_id)
+    if stored is not None and not stored.done():
+        stored.set_result(None)
 
 
 # --- browser → server -----------------------------------------------------

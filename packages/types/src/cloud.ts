@@ -412,6 +412,8 @@ export enum TaskBridgeCommandName {
 	StopTask = "stop_task",
 	SetAutoApproval = "set_auto_approval",
 	ResumeTask = "resume_task",
+	/** Starts a new task with the id the server chose (a session started on the web page). */
+	StartTask = "start_task",
 }
 
 export const taskBridgeCommandSchema = z.discriminatedUnion("type", [
@@ -458,6 +460,12 @@ export const taskBridgeCommandSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal(TaskBridgeCommandName.ResumeTask),
 		taskId: z.string(),
+		timestamp: z.number(),
+	}),
+	z.object({
+		type: z.literal(TaskBridgeCommandName.StartTask),
+		taskId: z.string(),
+		payload: z.object({ text: z.string() }),
 		timestamp: z.number(),
 	}),
 ])

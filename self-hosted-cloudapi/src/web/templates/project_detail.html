@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ project.name }} · Tumble Code{% endblock %}
 {% import "_breadcrumbs.html" as crumbs %}
+{% import "_new_session.html" as new_session %}
 {% block content %}
 {% macro scope_hint() %}
   {% if project.organization_id is none %}
@@ -22,6 +23,16 @@
 
 {% if error %}<div class="notice" role="alert">{{ error }}</div>{% endif %}
 {% if project.wanted_name %}<div class="notice">Renamed automatically because another project of this space was already called {{ project.wanted_name }}.{% if access.can_manage %} Rename it if you like: saving a name hides this note.{% endif %}</div>{% endif %}
+
+<section class="panel settings-panel" id="new-session" aria-labelledby="project-new-session">
+  <h2 class="chart-title" id="project-new-session">New session</h2>
+  {% if window %}
+  <p class="settings-meta project-meta">In the VS Code window open on <code>{{ window.folder }}</code>.</p>
+  {{ new_session.form(project_id=project.id) }}
+  {% else %}
+  {{ new_session.no_window() }}
+  {% endif %}
+</section>
 
 <section class="panel settings-panel" aria-labelledby="project-recall">
   <h2 class="chart-title" id="project-recall">Name and recall</h2>
