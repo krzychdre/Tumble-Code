@@ -42,6 +42,11 @@ _MIN_CHECKS = {
     # stops on scrolling up and counts what arrives; resumes on the pill or at
     # the bottom.
     "follow_checks.html": 19,
+    # The phone's session view: the chat and its step ribbons (steps merged and
+    # absorbed, widths by time, length on a log scale, failures), the steps
+    # sheet, the delegation card, the folded message, a redrawn row, the live
+    # step, the now line, the clock, and a crowded ribbon packed.
+    "session_checks.html": 31,
     "render_checks.html": 44,
     # Inline/display math, dollar amounts, code, tables, KaTeX trust off.
     "math_checks.html": 12,

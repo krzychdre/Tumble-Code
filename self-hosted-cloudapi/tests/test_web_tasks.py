@@ -22,6 +22,7 @@ from tests.web_helpers import (
     _summarize,
     _backfill_files,
     _backfill,
+    PHONE_USER_AGENT,
 )
 
 
@@ -272,6 +273,98 @@ async def test_owner_task_detail_renders_live_controls(
     assert 'aria-controls="detail-more"' in body
     folded = body[body.index('id="detail-more"') :]
     assert folded.index('class="task-stats panel"') < folded.index('id="conversation"')
+
+
+_DESKTOP_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0 Safari/537.36"
+)
+
+
+async def _task_page(client, session_factory, path, user_agent):
+    async with session_factory() as s:
+        await _seed_user(s)
+        s.add(Task(id="task-live", user_id="user_test", title="Fix the probe"))
+        await _add_message(s, "task-live", _msgs()[0])
+        await _summarize(s, "task-live")
+        await s.commit()
+    from src.main import app
+
+    _override_web_user(app)
+    try:
+        return client.get(path, headers={"user-agent": user_agent}).text
+    finally:
+        app.dependency_overrides.pop(get_web_user_optional, None)
+
+
+@pytest.mark.parametrize(
+    "user_agent, query, bridge, session_view",
+    [
+        (PHONE_USER_AGENT, "", True, True),
+        # "Full view" in the session view's menu.
+        (PHONE_USER_AGENT, "?view=full", True, False),
+        (_DESKTOP_USER_AGENT, "", True, False),
+        # Nothing to drive without the bridge: the read-only full page.
+        (PHONE_USER_AGENT, "", False, False),
+    ],
+)
+async def test_a_phone_gets_the_session_view(
+    client, session_factory, monkeypatch, user_agent, query, bridge, session_view
+):
+    from config.settings import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "bridge_enabled", bridge)
+    body = await _task_page(
+        client, session_factory, "/app/tasks/task-live" + query, user_agent
+    )
+
+    assert ('id="m-feed"' in body) is session_view
+    assert ('id="timeline"' in body) is not session_view
+
+
+async def test_the_session_view_carries_the_controls_live_js_drives(
+    client, session_factory, monkeypatch
+):
+    """live.js finds its controls by id, so the session view drives the task
+    with the full page's controller; session.js hooks render.js before it
+    renders the stored conversation."""
+    from config.settings import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "bridge_enabled", True)
+    body = await _task_page(
+        client, session_factory, "/app/tasks/task-live", PHONE_USER_AGENT
+    )
+
+    for control in (
+        "task-state",
+        "head-stop",
+        "btn-resume",
+        "live-status",
+        "live-controls",
+        "ask-dock",
+        "ask-dock-approve",
+        "ask-dock-deny",
+        "ask-dock-comment",
+        "chat-input",
+        "btn-send",
+        "auto-enabled",
+        "auto-mode",
+        "auto-Execute",
+        "hdr-mode",
+        "hdr-context",
+        "hdr-own-tokens",
+        "hdr-own-cost",
+        "task-delete",
+        "conversation",
+        "live-config",
+        "messages-data",
+    ):
+        assert f'id="{control}"' in body, control
+    assert '<body class="m-session"' in body and 'class="topbar"' not in body
+    assert body.index("/static/session.js") < body.index("/static/render.js")
+    assert "/static/live.js" in body and "/static/timeline.js" not in body
+    assert 'href="?view=full"' in body
+    assert "data-delete-dialog data-title=" in body
 
 
 @pytest.mark.parametrize("live", [False, True])

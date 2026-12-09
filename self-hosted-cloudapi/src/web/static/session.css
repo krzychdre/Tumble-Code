@@ -1,0 +1,919 @@
+/* The phone's session view of a task (templates/task_session.html,
+   static/session.js). Colours, radii and faces come from app.css. */
+
+body.m-session {
+	font: 400 1.0625rem/1.5 var(--sans);
+}
+
+.m-session .content {
+	display: flex;
+	flex-direction: column;
+	min-height: 100dvh;
+	max-width: none;
+	margin: 0;
+	padding: 0;
+}
+
+.m-session * {
+	box-sizing: border-box;
+}
+
+.m-session :focus-visible {
+	outline: 2px solid var(--signal);
+	outline-offset: 2px;
+}
+
+/* ---- Header: title row, state band, now line ------------------------------ */
+
+.m-head {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	background: var(--surface-1);
+	border-bottom: 1px solid var(--line);
+}
+
+.m-titlebar {
+	display: flex;
+	align-items: center;
+	height: 48px;
+	padding: 0 4px;
+}
+
+.m-icon-btn {
+	width: 44px;
+	height: 44px;
+	flex: none;
+	display: grid;
+	place-items: center;
+	border: 0;
+	border-radius: var(--r-md);
+	background: none;
+	color: var(--text-dim);
+	font-size: 1.375rem;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.m-icon-btn:active {
+	background: var(--surface-2);
+}
+
+.m-title {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.m-band {
+	--band: var(--status-run);
+	--band-wash: var(--status-run-wash);
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 52px;
+	padding: 6px 12px 6px 16px;
+	background: var(--band-wash);
+	border-top: 1px solid var(--line);
+}
+
+.m-band:has([data-state="waiting"]) {
+	--band: var(--signal-bright);
+	--band-wash: var(--signal-wash);
+}
+
+.m-band:has([data-state="done"]) {
+	--band: var(--d-cache);
+	--band-wash: var(--d-cache-wash);
+}
+
+.m-band:has([data-state="offline"]),
+.m-band:has([data-state="connecting"]),
+.m-band:has([data-state="idle"]) {
+	--band: var(--text-faint);
+	--band-wash: var(--surface-2);
+}
+
+.m-dot {
+	width: 10px;
+	height: 10px;
+	flex: none;
+	border-radius: 50%;
+	background: var(--band);
+}
+
+.m-band:has([data-state="running"]) .m-dot {
+	animation: m-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes m-pulse {
+	50% {
+		box-shadow:
+			0 0 0 6px transparent,
+			0 0 0 3px var(--band-wash);
+		opacity: 0.55;
+	}
+}
+
+/* The band's own colour: app.css gives every [data-state] a --state of its
+   own, which is the list's palette, not this one. */
+.m-state {
+	flex: none;
+	font-weight: 650;
+	color: var(--band);
+}
+
+.m-elapsed {
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
+}
+
+.m-band .m-spacer {
+	flex: 1;
+}
+
+/* Connection trouble only ("Command failed", "Server busy"); the state word
+   already says Offline. */
+.m-band .live-status {
+	display: block;
+	min-width: 0;
+	overflow: hidden;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--d-error);
+	font: 500 0.8125rem var(--sans);
+	letter-spacing: normal;
+	text-transform: none;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.m-band .live-status:not(.offline),
+.m-band:has([data-state="offline"]) .live-status {
+	display: none;
+}
+
+.m-band-btn {
+	height: 40px;
+	padding: 0 16px;
+	border: 1.5px solid var(--line-strong);
+	border-radius: var(--r-pill);
+	background: transparent;
+	color: var(--text);
+	font: 600 0.9375rem var(--sans);
+	cursor: pointer;
+}
+
+.m-band-btn.m-stop {
+	border-color: var(--d-error);
+	color: var(--d-error);
+}
+
+.m-band-btn:active {
+	background: var(--surface-2);
+}
+
+.m-band-btn.m-stop:active {
+	background: var(--d-error-wash);
+}
+
+.m-band-btn:disabled {
+	opacity: 0.4;
+}
+
+.m-now {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 8px 16px 10px;
+	font-size: 0.9375rem;
+	color: var(--text-dim);
+	border-top: 1px solid var(--line);
+}
+
+.m-now b {
+	flex: none;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.m-now code {
+	flex: 1;
+	min-width: 0;
+	font: 0.875rem var(--mono);
+	color: var(--text);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.m-now .m-now-time {
+	flex: none;
+	margin-left: auto;
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---- Feed ------------------------------------------------------------------ */
+
+.m-feed {
+	flex: 1;
+	padding: 16px 16px 24px;
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.m-you {
+	align-self: flex-end;
+	max-width: 86%;
+	padding: 10px 14px;
+	border-radius: 18px 18px 4px 18px;
+	background: var(--d-you-wash);
+	border: 1px solid color-mix(in srgb, var(--d-you) 35%, transparent);
+	overflow-wrap: anywhere;
+}
+
+.m-you.is-long .m-you-body {
+	max-height: 7.5em;
+	overflow: hidden;
+	mask-image: linear-gradient(#000 55%, transparent);
+}
+
+.m-you.is-open .m-you-body {
+	max-height: none;
+	mask-image: none;
+}
+
+.m-you-more {
+	display: block;
+	margin-top: 4px;
+	padding: 6px 0 0;
+	border: 0;
+	background: none;
+	color: var(--d-you);
+	font: 600 0.875rem var(--sans);
+	cursor: pointer;
+}
+
+.m-meta {
+	display: block;
+	margin-top: 4px;
+	font-size: 0.75rem;
+	color: var(--text-faint);
+	text-align: right;
+}
+
+.m-say {
+	overflow-wrap: anywhere;
+}
+
+.m-say p {
+	margin: 0 0 0.6em;
+}
+
+.m-say p:last-child {
+	margin-bottom: 0;
+}
+
+.m-say code {
+	font: 0.875em var(--mono);
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--surface-2);
+}
+
+.m-say ul,
+.m-say ol {
+	margin: 0 0 0.6em;
+	padding-left: 1.2em;
+}
+
+.m-say pre,
+.m-you-body pre {
+	margin: 0 0 0.6em;
+	padding: 10px;
+	border-radius: var(--r-md);
+	background: var(--sunken);
+	font: 0.8125rem/1.45 var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.m-say pre code {
+	padding: 0;
+	background: none;
+}
+
+.m-say table {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.m-say img,
+.m-you-body img {
+	max-width: 100%;
+	height: auto;
+}
+
+.m-you-body p {
+	margin: 0 0 0.5em;
+}
+
+.m-you-body p:last-child {
+	margin-bottom: 0;
+}
+
+/* The step ribbon: everything between two messages on one line. Each step is
+   as wide as it took; the whole strip grows with the time on a log scale. */
+.m-ribbon {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 44px;
+	padding: 0 2px;
+	border: 0;
+	background: none;
+	color: var(--text-dim);
+	font: 600 0.875rem var(--sans);
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+
+.m-ribbon:active .m-strip {
+	filter: brightness(1.25);
+}
+
+.m-strip {
+	display: flex;
+	gap: 2px;
+	flex: 0 1 auto;
+	min-width: 0;
+	height: 14px;
+	border-radius: 7px;
+	overflow: hidden;
+	transition: width 0.9s linear;
+}
+
+/* A step is at least 3px wide; what is left is shared by time (flex-grow,
+   session.js). Too many steps for the strip shrink alike. */
+.m-strip i {
+	flex: 0 1 3px;
+	height: 100%;
+	background: var(--text-faint);
+	transition: flex-grow 0.9s linear;
+}
+
+.m-strip.is-dense {
+	gap: 1px;
+}
+
+.m-strip.is-dense i {
+	flex-basis: 1px;
+}
+
+.m-strip.is-packed {
+	gap: 0;
+}
+
+.m-strip.is-packed i {
+	flex-basis: 0;
+}
+
+.m-session .k-cmd {
+	background: var(--d-cache);
+}
+.m-session .k-read {
+	background: var(--d-in);
+}
+.m-session .k-edit {
+	background: var(--signal);
+}
+.m-session .k-err {
+	background: var(--d-error);
+}
+/* The model's own time is hatched, the tools' time is solid. */
+.m-session .k-think {
+	background: repeating-linear-gradient(
+		-45deg,
+		var(--d-out) 0 3px,
+		color-mix(in srgb, var(--d-out) 35%, transparent) 3px 6px
+	);
+}
+
+/* The running step: its leading edge breathes. */
+.m-ribbon.is-live .m-strip i:last-child {
+	position: relative;
+	animation: m-breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes m-breathe {
+	50% {
+		opacity: 0.45;
+	}
+}
+
+.m-rib-time {
+	flex: none;
+	color: var(--text);
+}
+
+.m-ribbon.is-live .m-rib-time::after {
+	content: " …";
+	color: var(--text-faint);
+}
+
+.m-rib-err {
+	flex: none;
+	color: var(--d-error);
+}
+
+.m-ribbon .m-chev {
+	flex: none;
+	margin-left: auto;
+	font-size: 1.125rem;
+	font-weight: 400;
+	color: var(--text-faint);
+}
+
+.m-subtask {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 14px;
+	border-radius: var(--r-lg);
+	border: 1px dashed var(--line-strong);
+	color: var(--text);
+	text-decoration: none;
+	font-size: 0.9375rem;
+}
+
+.m-subtask-what {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.m-subtask small {
+	display: block;
+	color: var(--text-dim);
+	font-size: 0.8125rem;
+}
+
+.m-result {
+	padding: 14px 16px;
+	border-radius: var(--r-lg);
+	background: var(--d-cache-wash);
+	border: 1px solid color-mix(in srgb, var(--d-cache) 40%, transparent);
+}
+
+.m-result-label {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	color: var(--d-cache);
+}
+
+/* ---- Dock: the question / approval and the composer ------------------------ */
+
+.m-dock {
+	position: sticky;
+	bottom: 0;
+	z-index: 20;
+	background: var(--surface-1);
+	border-top: 1px solid var(--line-strong);
+	padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+}
+
+.m-dock.offline > :not(.follow-jump) {
+	opacity: 0.6;
+}
+
+.m-ask {
+	padding: 4px 4px 12px;
+	max-height: 60dvh;
+	overflow-y: auto;
+}
+
+.m-ask-kind {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	color: var(--signal-bright);
+}
+
+.m-ask-kind::before {
+	content: "●";
+}
+
+.m-ask-q > :first-child {
+	margin-top: 0;
+}
+
+.m-ask-q > :last-child {
+	margin-bottom: 0;
+}
+
+.m-ask-q {
+	margin: 6px 0 12px;
+	font-size: 1.1875rem;
+	line-height: 1.4;
+	font-weight: 550;
+}
+
+.m-ask-code {
+	margin: 6px 0 12px;
+	padding: 10px 12px;
+	border-radius: var(--r-md);
+	background: var(--sunken);
+	border: 1px solid var(--line);
+	font: 0.875rem/1.45 var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.m-choices {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* The suggestions live.js draws (.btn.suggestion), made thumb-sized. */
+.m-choices .btn.suggestion {
+	min-height: 50px;
+	padding: 10px 16px;
+	border-radius: var(--r-lg);
+	background: var(--surface-2);
+	font: 500 1rem/1.35 var(--sans);
+	flex-wrap: wrap;
+}
+
+.m-choices .btn.suggestion:active {
+	background: var(--signal-wash);
+	border-color: var(--signal);
+}
+
+.m-ask-note {
+	margin: 8px 0 0;
+	font-size: 0.8125rem;
+	color: var(--text-dim);
+}
+
+/* The composer's placeholder says it already. */
+.m-decide .m-ask-note {
+	display: none;
+}
+
+.m-decide {
+	display: flex;
+	gap: 10px;
+}
+
+.m-btn {
+	flex: 1;
+	min-width: 0;
+	height: 52px;
+	border-radius: var(--r-lg);
+	font: 650 1.0625rem var(--sans);
+	cursor: pointer;
+}
+
+.m-btn-no {
+	border: 1.5px solid var(--line-strong);
+	background: transparent;
+	color: var(--text);
+}
+
+.m-btn-yes {
+	flex: 1.4;
+	border: 0;
+	background: var(--signal);
+	color: var(--signal-ink);
+}
+
+.m-compose {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+}
+
+.m-compose textarea {
+	flex: 1;
+	min-height: 48px;
+	max-height: 9em;
+	padding: 12px 16px;
+	border: 1px solid var(--line-strong);
+	border-radius: 24px;
+	background: var(--sunken);
+	color: var(--text);
+	font: 1rem/1.4 var(--sans);
+	resize: none;
+	field-sizing: content;
+}
+
+.m-send {
+	width: 48px;
+	height: 48px;
+	flex: none;
+	border: 0;
+	border-radius: 50%;
+	background: var(--signal);
+	color: var(--signal-ink);
+	font-size: 1.25rem;
+	cursor: pointer;
+}
+
+.m-btn:disabled,
+.m-send:disabled {
+	opacity: 0.4;
+}
+
+/* ---- Bottom sheets: steps and the menu -------------------------------------- */
+
+.m-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 30;
+	background: rgba(0, 0, 0, 0.45);
+}
+
+.m-sheet {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 31;
+	max-height: 86dvh;
+	overflow-y: auto;
+	padding: 8px 16px calc(20px + env(safe-area-inset-bottom));
+	border-radius: 18px 18px 0 0;
+	background: var(--surface-1);
+	box-shadow: var(--shadow-lift);
+}
+
+.m-sheet[hidden],
+.m-scrim[hidden] {
+	display: none;
+}
+
+.m-grab {
+	width: 40px;
+	height: 5px;
+	margin: 2px auto 10px;
+	border-radius: 3px;
+	background: var(--surface-3);
+}
+
+.m-sheet h2 {
+	margin: 0 0 4px;
+	font-size: 1.125rem;
+}
+
+.m-sheet h3 {
+	margin: 18px 0 8px;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	color: var(--text-dim);
+}
+
+.m-sheet-sub {
+	margin: 0 0 12px;
+	color: var(--text-dim);
+	font-size: 0.875rem;
+}
+
+.m-steps {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.m-step {
+	border-top: 1px solid var(--line);
+}
+
+.m-step {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	align-items: center;
+	gap: 4px 12px;
+	padding: 10px 0;
+	font: 0.9375rem/1.3 var(--sans);
+}
+
+.m-step .m-step-what {
+	min-width: 0;
+}
+
+.m-step .m-step-what span {
+	display: block;
+	font: 0.8125rem var(--mono);
+	color: var(--text-dim);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.m-step .m-step-time {
+	font-size: 0.875rem;
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
+}
+
+.m-step.is-longest .m-step-time {
+	color: var(--text);
+	font-weight: 700;
+}
+
+.m-step-bar {
+	grid-column: 1 / -1;
+	display: block;
+	height: 6px;
+	border-radius: 3px;
+	background: var(--surface-2);
+	overflow: hidden;
+}
+
+.m-step-bar i {
+	display: block;
+	height: 100%;
+	border-radius: 3px;
+}
+
+.m-step.is-err .m-step-what {
+	color: var(--d-error);
+}
+
+.m-step pre {
+	grid-column: 1 / -1;
+	margin: 4px 0 2px;
+	max-height: 12em;
+	overflow-y: auto;
+	padding: 10px;
+	border-radius: var(--r-md);
+	background: var(--sunken);
+	font: 0.75rem/1.45 var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--text-dim);
+}
+
+.m-facts {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 8px 16px;
+	margin: 0;
+	font-size: 0.9375rem;
+}
+
+.m-facts dt {
+	color: var(--text-dim);
+}
+
+.m-facts dd {
+	margin: 0;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.m-switch-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 48px;
+	font-size: 1rem;
+}
+
+.m-switch {
+	appearance: none;
+	width: 50px;
+	height: 30px;
+	margin: 0;
+	border-radius: 15px;
+	background: var(--surface-3);
+	position: relative;
+	cursor: pointer;
+}
+
+.m-switch::after {
+	content: "";
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: #fff;
+	transition: transform 0.15s;
+}
+
+.m-switch:checked {
+	background: var(--signal);
+}
+
+.m-switch:checked::after {
+	transform: translateX(20px);
+}
+
+.m-select {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 48px;
+	font-size: 1rem;
+}
+
+.m-select select {
+	min-width: 0;
+	height: 40px;
+	padding: 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-md);
+	background: var(--surface-2);
+	color: var(--text);
+	font: 1rem var(--sans);
+}
+
+.m-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.m-chips label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 40px;
+	padding: 0 14px;
+	border-radius: var(--r-pill);
+	border: 1px solid var(--line-strong);
+	font-size: 0.9375rem;
+	cursor: pointer;
+}
+
+.m-chips label:has(input:checked) {
+	background: var(--signal-wash);
+	border-color: var(--signal);
+	color: var(--signal-bright);
+}
+
+.m-chips input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.m-links form {
+	margin: 0;
+}
+
+.m-links a,
+.m-links button {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	min-height: 52px;
+	padding: 0;
+	border: 0;
+	border-top: 1px solid var(--line);
+	background: none;
+	color: var(--text);
+	font: 1rem var(--sans);
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.m-links a::after {
+	content: "›";
+	margin-left: auto;
+	color: var(--text-faint);
+	font-size: 1.25rem;
+}
+
+.m-links .m-danger {
+	color: var(--d-error);
+}
+
+.m-links button:disabled {
+	color: var(--text-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.m-session *,
+	.m-session *::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}

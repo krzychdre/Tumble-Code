@@ -40,6 +40,7 @@ from src.services.projects import repository_key, resolve_project
 from src.services.problem_catalogue import problem_signature
 from tests.test_browser_js import _find_browser
 from tests.web_helpers import (
+    PHONE_USER_AGENT,
     _add_message,
     _llm_event,
     _override_web_user,
@@ -115,6 +116,8 @@ window.addEventListener("load", function () {
         messages: document.querySelectorAll("#conversation .msg").length,
         spendTable: document.querySelectorAll(".spend-table").length,
         controls: document.querySelectorAll("#live-controls").length,
+        feed: document.querySelectorAll("#m-feed .m-item").length,
+        ribbons: document.querySelectorAll("#m-feed .m-ribbon").length,
       },
     }), "*")
   }, 300)
@@ -684,6 +687,35 @@ async def test_long_text_stays_inside_its_box(
     assert layout["spill"] == [], (
         f"{path} at {width}px: text outside its box: {layout['spill']}"
     )
+
+
+@pytest.mark.parametrize("seed", ["phone_sized_problem", "hostile_text"])
+async def test_the_session_view_fits_a_phone(
+    seed, client, session_factory, monkeypatch, tmp_path
+):
+    """The view a phone gets for a task (task_session.html), with the same
+    long titles, paths, commands and figures as the pages above."""
+    from config.settings import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "bridge_enabled", True)
+    if seed == "phone_sized_problem":
+        await _seed_a_phone_sized_problem(session_factory)
+    else:
+        await _seed_hostile_text(session_factory)
+    _override_web_user(client.app)
+    try:
+        html = client.get(
+            "/app/tasks/run", headers={"user-agent": PHONE_USER_AGENT}
+        ).text
+    finally:
+        client.app.dependency_overrides.pop(get_web_user_optional, None)
+
+    layout = _lay_out_on_a_phone(html, tmp_path)
+
+    assert layout["rendered"]["feed"] > 0 and layout["rendered"]["ribbons"] > 0, layout
+    assert layout["wide"] == [], layout["wide"]
+    assert layout["scrollWidth"] <= layout["contentWidth"], layout
+    assert layout["spill"] == [], layout["spill"]
 
 
 # --- The rules that keep it there -------------------------------------------

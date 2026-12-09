@@ -16,6 +16,13 @@ from src.models.task import TaskMessage
 from src.models.event import TelemetryEvent
 from src.services.telemetry_service import add_to_rollup, event_values
 
+# A phone's browser: the task page answers it with the session view
+# (routers/web_tasks.py, _phone_view).
+PHONE_USER_AGENT = (
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+)
+
 
 async def _seed_user(db_session, user_id="user_test", email="t@example.com"):
     user = User(
