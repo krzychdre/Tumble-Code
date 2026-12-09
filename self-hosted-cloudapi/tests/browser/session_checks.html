@@ -60,7 +60,7 @@ window.addEventListener("load", function () {
   function press(key) { document.dispatchEvent(new KeyboardEvent("keydown", { key: key })) }
   var convo = window.__tumbleConversation
 
-  // Ribbons are drawn on the next frame.
+  // Ribbons are drawn after the burst of rows.
   setTimeout(function () {
     check("the chat: you, steps, answer, subtask, you, steps, question, result",
           kinds() === "m-you,m-ribbon,m-say,m-subtask,m-you,m-ribbon,m-say,m-result")

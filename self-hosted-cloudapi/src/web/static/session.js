@@ -66,7 +66,7 @@
 	var cardByCall = {}
 	var lastUserTs = null
 	var sheetRibbon = null // the ribbon the steps sheet shows
-	var dirty = [] // ribbons to redraw on the next frame
+	var dirty = [] // ribbons to redraw once the current burst of rows is in
 
 	function el(tag, cls, html) {
 		var e = document.createElement(tag)
@@ -198,11 +198,11 @@
 		return r
 	}
 
-	// Ribbons are drawn once per frame, however many rows arrived: the stored
-	// history arrives as one burst of rows.
+	// Ribbons are drawn once the current burst of rows is in, however many
+	// rows it held: the stored history arrives as one burst.
 	function drawRibbon(r) {
 		if (dirty.indexOf(r) === -1) dirty.push(r)
-		if (dirty.length === 1) requestAnimationFrame(drawDirty)
+		if (dirty.length === 1) setTimeout(drawDirty)
 	}
 
 	function drawDirty() {
