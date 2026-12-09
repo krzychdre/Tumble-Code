@@ -178,5 +178,6 @@ export function taskCompleted(previous: AgentStateInfo, current: AgentStateInfo)
 	const completionAsks = ["completion_result", "resume_completed_task"]
 	const wasNotComplete = !previous.currentAsk || !completionAsks.includes(previous.currentAsk)
 	const isNowComplete = current.currentAsk !== undefined && completionAsks.includes(current.currentAsk)
-	return wasNotComplete && isNowComplete
+	// A completion that took a queued message at once goes on with it.
+	return wasNotComplete && isNowComplete && current.lastMessage?.isAnswered !== true
 }

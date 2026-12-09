@@ -22,6 +22,17 @@ describe("taskCompleted", () => {
 		expect(taskCompleted(previous, current)).toBe(true)
 	})
 
+	// The core marks a completion that took a queued message (one sent from
+	// the cloud web page while the task worked) answered: the task goes on.
+	it("returns false for a completion that was answered at once", () => {
+		const previous = detectAgentState([createMessage({ type: "say", say: "text", text: "working" })])
+		const current = detectAgentState([
+			createMessage({ type: "ask", ask: "completion_result", partial: false, isAnswered: true }),
+		])
+
+		expect(taskCompleted(previous, current)).toBe(false)
+	})
+
 	it("returns false for recoverable idle asks", () => {
 		const previous = detectAgentState([createMessage({ type: "say", say: "text", text: "working" })])
 		const mistakeLimit = detectAgentState([
