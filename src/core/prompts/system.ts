@@ -33,6 +33,7 @@ import {
 	getMemorySection,
 	getMemoryIndexSection,
 	getSubtaskSection,
+	getThinkingSummarySection,
 } from "./sections"
 import {
 	COMPACT_PROMPT_OPENER,
@@ -272,6 +273,8 @@ async function generatePrompt(
 	// Ordered so the pieces that change least often come first.
 	// ------------------------------------------------------------------
 	const variableTail: string[] = [
+		// Per-user: a UI setting that rarely changes, so it leads the tail.
+		getThinkingSummarySection(settings?.reasoningCollapsed),
 		// Per-mode: depends on the mode's MCP group and its server allowlist.
 		// The hub is forwarded only when the mode exposes the MCP group, and the
 		// allowlist goes with it, so this text follows the SAME convention as the
@@ -392,9 +395,11 @@ async function generateCompactPrompt(
 		memoryIndex,
 	]
 
-	// COMPACT VARIABLE TAIL: the modes list is the same for every mode, so it
-	// comes first; then the mode-dependent and per-profile pieces.
+	// COMPACT VARIABLE TAIL: the thinking summary and the modes list are the
+	// same for every mode, so they come first; then the mode-dependent and
+	// per-profile pieces.
 	const variableTail: string[] = [
+		getThinkingSummarySection(settings?.reasoningCollapsed),
 		modesSection,
 		getCompactModeToolLimitsSection(modeConfig.groups, {
 			removedTools: settings?.removedTools,

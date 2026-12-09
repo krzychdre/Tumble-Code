@@ -278,6 +278,13 @@ Contents of /mock/settings/path/memory/projects/_test_path/memory/MEMORY.md (use
 
 ====
 
+PROGRESS SENTENCE
+
+In a round where you thought first or change your plan, write one full sentence to the user before you call a tool: what you found out and what you do next. Name the file, error or decision.
+Example: "The test fails because the cache key ignores the language, so I am fixing the key in cache.ts."
+
+====
+
 MODES
 
 - These are the currently available modes:

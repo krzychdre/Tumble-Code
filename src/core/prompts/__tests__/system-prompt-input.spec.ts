@@ -92,3 +92,15 @@ describe("buildSystemPromptInput cliDisplay", () => {
 		expect(input.settings?.cliDisplay).toBeUndefined()
 	})
 })
+
+describe("buildSystemPromptInput reasoningCollapsed", () => {
+	it.each([
+		[undefined, true],
+		[true, true],
+		[false, false],
+	])("reasoningBlockCollapsed %j gives %j", (reasoningBlockCollapsed, expected) => {
+		const input = buildSystemPromptInput({ ...source, mode: "code", state: { reasoningBlockCollapsed } })
+
+		expect(input.settings?.reasoningCollapsed).toBe(expected)
+	})
+})

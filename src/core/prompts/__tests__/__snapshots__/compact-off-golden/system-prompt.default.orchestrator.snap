@@ -278,6 +278,13 @@ Contents of /mock/settings/path/memory/projects/_test_path/memory/MEMORY.md (use
 
 ====
 
+PROGRESS SENTENCE
+
+In a round where you thought first or change your plan, write one full sentence to the user before you call a tool: what you found out and what you do next. Name the file, error or decision.
+Example: "The test fails because the cache key ignores the language, so I am fixing the key in cache.ts."
+
+====
+
 TOOLS IN THIS MODE
 
 This mode cannot run shell commands (there is no execute_command tool), cannot read or search files (there is no read_file, list_files or search_files tool) and cannot edit files (there is no write_to_file or apply_diff tool). Do not call those tools: a call to a tool that is not in your tool list is rejected and you get no result. When the work needs commands or files, delegate it with new_task to a mode that has those tools (for example code), or switch with switch_mode.

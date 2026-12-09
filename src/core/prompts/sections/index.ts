@@ -10,6 +10,7 @@ export { getCapabilitiesSection, getMcpAvailabilitySection } from "./capabilitie
 export { getModesSection } from "./modes"
 export { markdownFormattingSection } from "./markdown-formatting"
 export { terminalDisplaySection } from "./terminal-display"
+export { getThinkingSummarySection } from "./thinking-summary"
 export { getSkillsSection } from "./skills"
 export { getDeferredToolsSection } from "./deferred-tools"
 export { getMemorySection, getMemoryIndexSection } from "./memory"

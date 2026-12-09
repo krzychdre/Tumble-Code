@@ -50,6 +50,11 @@ export interface SystemPromptSettings {
 	 * mention it.
 	 */
 	cliDisplay?: CliDisplay
+	/**
+	 * The user's interface collapses thinking blocks (`reasoningBlockCollapsed`):
+	 * the prompt asks for one visible sentence saying what the thinking concluded.
+	 */
+	reasoningCollapsed?: boolean
 }
 
 /**

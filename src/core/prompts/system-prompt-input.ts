@@ -26,6 +26,7 @@ export interface SystemPromptState {
 	enableSubfolderRules?: boolean
 	disabledTools?: string[]
 	parallelTasksMaxConcurrency?: number
+	reasoningBlockCollapsed?: boolean
 	/**
 	 * The ACTIVE profile, so the slim-toolset flags follow every mode switch.
 	 * `compactProfile` is deliberately not read from here: it follows the profile
@@ -152,6 +153,7 @@ export function buildSystemPromptInput(source: SystemPromptSource): SystemPrompt
 			compactProfile: source.compactProfile,
 			isSubtask: source.origin !== "user",
 			cliDisplay: readCliRuntimeEnv(process.env).display,
+			reasoningCollapsed: state?.reasoningBlockCollapsed ?? SETTINGS_DEFAULTS.reasoningBlockCollapsed,
 			removedTools: [
 				...getRequestDisabledTools(state, source.origin),
 				...(source.modelInfo?.excludedTools ?? []),
