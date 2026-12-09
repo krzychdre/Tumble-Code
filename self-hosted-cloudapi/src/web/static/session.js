@@ -472,6 +472,14 @@
 	$("m-open-menu").addEventListener("click", function () {
 		showSheet($("m-menu"))
 	})
+	// The "now" line opens the newest ribbon's steps; before the first step, the menu.
+	$("m-now").addEventListener("click", function () {
+		var ribbons = items.filter(function (it) {
+			return it.type === "ribbon"
+		})
+		if (ribbons.length) openSteps(ribbons[ribbons.length - 1])
+		else showSheet($("m-menu"))
+	})
 	$("m-download").addEventListener("click", function () {
 		var convo = window.__tumbleConversation
 		var title = $("m-title").textContent.trim()
@@ -479,26 +487,44 @@
 		if (convo && exp) exp.download(exp.fileName(title, "md"), convo.toMarkdown(title), "text/markdown")
 	})
 
-	// --- the composer grows with what you type ---------------------------------------
+	// --- the composer: folded behind ✎, grows with what you type ----------------------
 
 	var input = $("chat-input")
+	var dock = $("live-controls")
+	var write = $("m-write")
 	function fit() {
 		input.style.height = "auto"
 		input.style.height = input.scrollHeight + 2 + "px"
 	}
+	function setFolded(folded) {
+		dock.classList.toggle("is-folded", folded)
+		write.setAttribute("aria-expanded", String(!folded))
+	}
+	// A started message keeps the box open.
+	function foldIfEmpty() {
+		if (!input.value.trim()) setFolded(true)
+	}
 	input.addEventListener("input", fit)
+	input.addEventListener("blur", foldIfEmpty)
+	write.addEventListener("click", function () {
+		setFolded(false)
+		input.focus()
+	})
 	// live.js empties the box when it sends.
 	$("btn-send").addEventListener("click", function () {
-		setTimeout(fit)
+		setTimeout(function () {
+			fit()
+			foldIfEmpty()
+		})
 	})
 
 	// --- every second: the running step, the "now" line, the time since you wrote ---
 
 	function drawNow() {
 		var last = lastItem()
-		var now = $("m-now")
-		now.hidden = state() !== "running" || !last
-		if (now.hidden) return
+		var doing = $("m-doing")
+		doing.hidden = state() !== "running" || !last
+		if (doing.hidden) return
 		var verb = "Working"
 		var what = ""
 		var since = last.ts

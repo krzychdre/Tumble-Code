@@ -9,25 +9,26 @@
 {% block topbar %}{% endblock %}
 {% block content %}
 {% set parent = ancestors[-1] if ancestors else none %}
+{# Two thin rows beside a tall back button: the title, then the "now" line
+   with Stop or Resume. A tap on the "now" line opens its steps. On a phone
+   held sideways it is all one row. #}
 <header class="m-head">
-  <div class="m-titlebar">
-    <a class="m-icon-btn" href="{{ '/app/tasks/' ~ parent.id if parent else '/app' }}" aria-label="{{ 'Parent task' if parent else 'All tasks' }}">‹</a>
-    <h1 class="m-title" id="m-title">{{ title }}</h1>
-    <button type="button" class="m-icon-btn" id="m-open-menu" aria-label="Task menu" aria-haspopup="dialog" aria-controls="m-menu">⋯</button>
-  </div>
+  <a class="m-back" href="{{ '/app/tasks/' ~ parent.id if parent else '/app' }}" aria-label="{{ 'Parent task' if parent else 'All tasks' }}">‹</a>
+  <h1 class="m-title" id="m-title">{{ title }}</h1>
+  <button type="button" class="m-icon-btn" id="m-open-menu" aria-label="Task menu" aria-haspopup="dialog" aria-controls="m-menu">⋯</button>
   <div class="m-band">
-    <span class="m-dot" aria-hidden="true"></span>
-    {# Set by live.js: Working, Waiting for you, Idle, Done or Offline. #}
-    <span id="task-state" class="m-state" data-state="connecting" role="status">Connecting…</span>
-    <span class="m-elapsed" id="m-elapsed" hidden></span>
-    {# live.js writes connection trouble here; the stylesheet shows only that. #}
-    <span id="live-status" class="live-status"></span>
-    <span class="m-spacer"></span>
+    <button type="button" class="m-now" id="m-now" aria-haspopup="dialog">
+      <span class="m-dot" aria-hidden="true"></span>
+      {# Set by live.js: Working, Waiting for you, Idle, Done or Offline. #}
+      <span id="task-state" class="m-state" data-state="connecting" role="status">Connecting…</span>
+      {# While the task runs, session.js shows what it does in place of the state word. #}
+      <span class="m-doing" id="m-doing" hidden><b id="m-now-verb"></b><code id="m-now-what"></code><span class="m-now-time" id="m-now-time"></span></span>
+      <span class="m-elapsed" id="m-elapsed" hidden></span>
+      {# live.js writes connection trouble here; the stylesheet shows only that. #}
+      <span id="live-status" class="live-status"></span>
+    </button>
     <button type="button" id="head-stop" class="m-band-btn m-stop" hidden>Stop</button>
     <button type="button" id="btn-resume" class="m-band-btn">Resume</button>
-  </div>
-  <div class="m-now" id="m-now" hidden>
-    <b id="m-now-verb"></b><code id="m-now-what"></code><span class="m-now-time" id="m-now-time"></span>
   </div>
 </header>
 
@@ -37,13 +38,14 @@
    download read; the reader sees the chat above instead. #}
 <div hidden><div id="conversation" class="conversation"{% if image_base %} data-image-base="{{ image_base }}"{% endif %}></div></div>
 
-<footer id="live-controls" class="m-dock offline">
+{# The composer stays folded behind ✎ until you write (session.js). #}
+<footer id="live-controls" class="m-dock offline is-folded">
   <section id="ask-dock" class="m-ask" aria-live="polite" aria-labelledby="ask-dock-kind" hidden>
     <div id="ask-dock-kind" class="m-ask-kind"></div>
     <div id="ask-dock-question" class="m-ask-q"></div>
     <div id="ask-dock-detail" class="m-ask-code" hidden></div>
     <div id="ask-dock-suggestions" class="m-choices" hidden></div>
-    <p id="ask-dock-own" class="m-ask-note" hidden>…or type your own answer below.</p>
+    <p id="ask-dock-own" class="m-ask-note" hidden>…or write your own answer.</p>
     <div id="ask-dock-decide" class="m-decide" hidden>
       <button type="button" id="ask-dock-deny" class="m-btn m-btn-no">Deny</button>
       <button type="button" id="ask-dock-approve" class="m-btn m-btn-yes">Approve</button>
@@ -54,6 +56,7 @@
     <textarea id="chat-input" rows="1" placeholder="Message the task…" aria-label="Message"></textarea>
     <button type="button" id="btn-send" class="m-send" aria-label="Send">↑</button>
   </div>
+  <button type="button" id="m-write" class="m-write" aria-label="Write a message" aria-controls="chat-input" aria-expanded="false">✎</button>
 </footer>
 
 <div class="m-scrim" id="m-scrim" hidden></div>
