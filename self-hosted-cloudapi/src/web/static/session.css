@@ -23,21 +23,57 @@ body.m-session {
 	outline-offset: 2px;
 }
 
-/* ---- Header: title row, state band, now line ------------------------------ */
+/* ---- Header: a tall back button beside two thin rows ------------------------
+   The title, then the "now" line with Stop or Resume. The line under the
+   header carries the state's colour. */
 
 .m-head {
+	--band: var(--status-run);
 	position: sticky;
 	top: 0;
 	z-index: 20;
+	display: grid;
+	grid-template-columns: 56px minmax(0, 1fr) 44px;
+	grid-template-areas:
+		"back title menu"
+		"back band band";
 	background: var(--surface-1);
-	border-bottom: 1px solid var(--line);
+	border-bottom: 2px solid var(--band);
 }
 
-.m-titlebar {
-	display: flex;
-	align-items: center;
-	height: 48px;
-	padding: 0 4px;
+.m-head:has([data-state="waiting"]) {
+	--band: var(--signal-bright);
+}
+
+.m-head:has([data-state="done"]) {
+	--band: var(--d-cache);
+}
+
+.m-head:has([data-state="offline"]),
+.m-head:has([data-state="connecting"]),
+.m-head:has([data-state="idle"]) {
+	--band: var(--text-faint);
+}
+
+.m-back {
+	grid-area: back;
+	display: grid;
+	place-items: center;
+	border-right: 1px solid var(--line);
+	color: var(--text);
+	font-size: 2rem;
+	line-height: 1;
+	text-decoration: none;
+}
+
+/* A phone keeps the hover after a tap; app.css's a:hover would stick. */
+.m-back:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+
+.m-back:active {
+	background: var(--surface-2);
 }
 
 .m-icon-btn {
@@ -59,10 +95,17 @@ body.m-session {
 	background: var(--surface-2);
 }
 
+.m-head .m-icon-btn {
+	grid-area: menu;
+	height: 36px;
+}
+
 .m-title {
-	flex: 1;
+	grid-area: title;
+	align-self: center;
 	min-width: 0;
 	margin: 0;
+	padding-left: 12px;
 	font-size: 0.9375rem;
 	font-weight: 600;
 	white-space: nowrap;
@@ -71,52 +114,53 @@ body.m-session {
 }
 
 .m-band {
-	--band: var(--status-run);
-	--band-wash: var(--status-run-wash);
+	grid-area: band;
 	display: flex;
 	align-items: center;
-	gap: 10px;
-	min-height: 52px;
-	padding: 6px 12px 6px 16px;
-	background: var(--band-wash);
-	border-top: 1px solid var(--line);
+	gap: 6px;
+	min-width: 0;
+	height: 38px;
+	padding: 0 8px 4px 0;
 }
 
-.m-band:has([data-state="waiting"]) {
-	--band: var(--signal-bright);
-	--band-wash: var(--signal-wash);
+/* The "now" line: the state, or while the task runs, what it does. */
+.m-now {
+	flex: 1;
+	min-width: 0;
+	align-self: stretch;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 0 0 12px;
+	border: 0;
+	border-radius: var(--r-md);
+	background: none;
+	color: var(--text-dim);
+	font: 0.8125rem var(--sans);
+	white-space: nowrap;
+	text-align: left;
+	cursor: pointer;
 }
 
-.m-band:has([data-state="done"]) {
-	--band: var(--d-cache);
-	--band-wash: var(--d-cache-wash);
-}
-
-.m-band:has([data-state="offline"]),
-.m-band:has([data-state="connecting"]),
-.m-band:has([data-state="idle"]) {
-	--band: var(--text-faint);
-	--band-wash: var(--surface-2);
+.m-now:active {
+	background: var(--surface-2);
 }
 
 .m-dot {
-	width: 10px;
-	height: 10px;
+	width: 8px;
+	height: 8px;
 	flex: none;
 	border-radius: 50%;
 	background: var(--band);
 }
 
-.m-band:has([data-state="running"]) .m-dot {
+.m-head:has([data-state="running"]) .m-dot {
 	animation: m-pulse 1.6s ease-in-out infinite;
 }
 
 @keyframes m-pulse {
 	50% {
-		box-shadow:
-			0 0 0 6px transparent,
-			0 0 0 3px var(--band-wash);
-		opacity: 0.55;
+		opacity: 0.4;
 	}
 }
 
@@ -128,18 +172,48 @@ body.m-session {
 	color: var(--band);
 }
 
-.m-elapsed {
-	color: var(--text-dim);
-	font-variant-numeric: tabular-nums;
+/* While the task runs, what it does takes the state word's place. */
+.m-now:has(.m-doing:not([hidden])) .m-state,
+.m-now:has(.m-doing:not([hidden])) .m-elapsed {
+	display: none;
 }
 
-.m-band .m-spacer {
+.m-doing {
 	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+}
+
+.m-doing[hidden] {
+	display: none;
+}
+
+.m-doing b {
+	flex: none;
+	font-weight: 650;
+	color: var(--band);
+}
+
+.m-doing code {
+	flex: 0 1 auto;
+	min-width: 0;
+	font: 0.75rem var(--mono);
+	color: var(--text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.m-now-time,
+.m-elapsed {
+	flex: none;
+	font-variant-numeric: tabular-nums;
 }
 
 /* Connection trouble only ("Command failed", "Server busy"); the state word
    already says Offline. */
-.m-band .live-status {
+.m-now .live-status {
 	display: block;
 	min-width: 0;
 	overflow: hidden;
@@ -147,26 +221,27 @@ body.m-session {
 	border: 0;
 	background: none;
 	color: var(--d-error);
-	font: 500 0.8125rem var(--sans);
+	font: 500 0.75rem var(--sans);
 	letter-spacing: normal;
 	text-transform: none;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
 
-.m-band .live-status:not(.offline),
-.m-band:has([data-state="offline"]) .live-status {
+.m-now .live-status:not(.offline),
+.m-head:has([data-state="offline"]) .live-status {
 	display: none;
 }
 
 .m-band-btn {
-	height: 40px;
-	padding: 0 16px;
+	flex: none;
+	height: 32px;
+	padding: 0 14px;
 	border: 1.5px solid var(--line-strong);
 	border-radius: var(--r-pill);
 	background: transparent;
 	color: var(--text);
-	font: 600 0.9375rem var(--sans);
+	font: 600 0.875rem var(--sans);
 	cursor: pointer;
 }
 
@@ -185,38 +260,6 @@ body.m-session {
 
 .m-band-btn:disabled {
 	opacity: 0.4;
-}
-
-.m-now {
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-	padding: 8px 16px 10px;
-	font-size: 0.9375rem;
-	color: var(--text-dim);
-	border-top: 1px solid var(--line);
-}
-
-.m-now b {
-	flex: none;
-	font-weight: 600;
-	color: var(--text);
-}
-
-.m-now code {
-	flex: 1;
-	min-width: 0;
-	font: 0.875rem var(--mono);
-	color: var(--text);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.m-now .m-now-time {
-	flex: none;
-	margin-left: auto;
-	font-variant-numeric: tabular-nums;
 }
 
 /* ---- Feed ------------------------------------------------------------------ */
@@ -494,6 +537,49 @@ body.m-session {
 
 .m-dock.offline > :not(.follow-jump) {
 	opacity: 0.6;
+}
+
+/* Folded: no composer, and with no question an empty edge that still holds
+   follow.js's jump pill and ✎. */
+.m-dock.is-folded .m-compose {
+	display: none;
+}
+
+.m-dock.is-folded:not(:has(.m-ask:not([hidden]))) {
+	padding: 0;
+	border: 0;
+	background: none;
+}
+
+.m-feed:has(~ .m-dock.is-folded) {
+	padding-bottom: 80px;
+}
+
+.m-write {
+	position: absolute;
+	right: 12px;
+	bottom: calc(12px + env(safe-area-inset-bottom));
+	width: 52px;
+	height: 52px;
+	display: grid;
+	place-items: center;
+	border: 0;
+	border-radius: 50%;
+	background: var(--signal);
+	color: var(--signal-ink);
+	font-size: 1.375rem;
+	box-shadow: var(--shadow-lift);
+	cursor: pointer;
+}
+
+.m-dock:not(.is-folded) .m-write {
+	display: none;
+}
+
+/* The answers stay clear of ✎ in the corner. */
+.m-dock.is-folded .m-decide,
+.m-dock.is-folded .m-choices {
+	margin-right: 64px;
 }
 
 .m-ask {
@@ -908,6 +994,76 @@ body.m-session {
 
 .m-links button:disabled {
 	color: var(--text-faint);
+}
+
+/* ---- A phone held sideways: one header row, the chat at reading width,
+   a question beside its answers ---------------------------------------------- */
+
+@media (orientation: landscape) and (max-height: 500px) {
+	.m-head {
+		grid-template-columns: 56px minmax(0, max-content) minmax(0, 1fr) 44px;
+		grid-template-areas: "back title band menu";
+	}
+
+	.m-title {
+		max-width: 40vw;
+	}
+
+	.m-band {
+		height: 44px;
+		padding-bottom: 0;
+	}
+
+	.m-feed {
+		width: 100%;
+		max-width: 760px;
+		margin: 0 auto;
+		padding-top: 10px;
+		gap: 12px;
+	}
+
+	.m-ask {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(240px, 38%);
+		gap: 4px 16px;
+		align-items: center;
+		max-height: 50dvh;
+		padding: 0;
+	}
+
+	.m-ask-kind,
+	.m-ask-q,
+	.m-ask-code,
+	.m-ask-note {
+		grid-column: 1;
+	}
+
+	.m-ask-q {
+		margin: 0;
+		font-size: 1rem;
+	}
+
+	.m-ask-code {
+		margin: 0;
+		max-height: 5.5em;
+		overflow-y: auto;
+		font-size: 0.8125rem;
+	}
+
+	.m-decide,
+	.m-choices {
+		grid-column: 2;
+		grid-row: 1 / span 4;
+	}
+
+	.m-btn {
+		height: 44px;
+	}
+
+	.m-choices .btn.suggestion {
+		min-height: 40px;
+		padding: 6px 12px;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

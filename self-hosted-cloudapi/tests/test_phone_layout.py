@@ -49,6 +49,7 @@ from tests.web_helpers import (
 )
 
 PHONE_WIDTH = 390
+PHONE_HEIGHT = 844
 _STATIC = Path(__file__).resolve().parent.parent / "src" / "web" / "static"
 
 # Runs inside the page once it has rendered (the conversation and the charts
@@ -126,7 +127,7 @@ window.addEventListener("load", function () {
 """
 
 _FRAME = """<!DOCTYPE html><html><body style="margin:0">
-<iframe src="page.html" style="border:0;width:WIDTHpx;height:844px"></iframe>
+<iframe src="page.html" style="border:0;width:WIDTHpx;height:HEIGHTpx"></iframe>
 <script>
 window.addEventListener("message", function (e) {
   var pre = document.createElement("pre")
@@ -138,9 +139,12 @@ window.addEventListener("message", function (e) {
 </body></html>"""
 
 
-def _lay_out_on_a_phone(html: str, tmp_path: Path, width: int = PHONE_WIDTH) -> dict:
-    """Lay ``html`` out ``width`` px wide (a phone by default) and report what
-    reaches past the edge and what text runs past its box."""
+def _lay_out_on_a_phone(
+    html: str, tmp_path: Path, width: int = PHONE_WIDTH, height: int = PHONE_HEIGHT
+) -> dict:
+    """Lay ``html`` out ``width`` by ``height`` px (a phone held upright by
+    default) and report what reaches past the edge and what text runs past
+    its box."""
     browser = _find_browser()
     if browser is None:
         pytest.skip("no headless Chrome/Chromium available")
@@ -149,7 +153,8 @@ def _lay_out_on_a_phone(html: str, tmp_path: Path, width: int = PHONE_WIDTH) -> 
     )
     (tmp_path / "page.html").write_text(page, encoding="utf-8")
     (tmp_path / "frame.html").write_text(
-        _FRAME.replace("WIDTH", str(width)), encoding="utf-8"
+        _FRAME.replace("WIDTH", str(width)).replace("HEIGHT", str(height)),
+        encoding="utf-8",
     )
     result = subprocess.run(
         [
@@ -689,12 +694,16 @@ async def test_long_text_stays_inside_its_box(
     )
 
 
+@pytest.mark.parametrize(
+    "width, height", [(PHONE_WIDTH, PHONE_HEIGHT), (PHONE_HEIGHT, PHONE_WIDTH)]
+)
 @pytest.mark.parametrize("seed", ["phone_sized_problem", "hostile_text"])
 async def test_the_session_view_fits_a_phone(
-    seed, client, session_factory, monkeypatch, tmp_path
+    seed, width, height, client, session_factory, monkeypatch, tmp_path
 ):
-    """The view a phone gets for a task (task_session.html), with the same
-    long titles, paths, commands and figures as the pages above."""
+    """The view a phone gets for a task (task_session.html), upright and held
+    sideways, with the same long titles, paths, commands and figures as the
+    pages above."""
     from config.settings import settings as app_settings
 
     monkeypatch.setattr(app_settings, "bridge_enabled", True)
@@ -710,7 +719,7 @@ async def test_the_session_view_fits_a_phone(
     finally:
         client.app.dependency_overrides.pop(get_web_user_optional, None)
 
-    layout = _lay_out_on_a_phone(html, tmp_path)
+    layout = _lay_out_on_a_phone(html, tmp_path, width, height)
 
     assert layout["rendered"]["feed"] > 0 and layout["rendered"]["ribbons"] > 0, layout
     assert layout["wide"] == [], layout["wide"]

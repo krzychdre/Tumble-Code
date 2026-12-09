@@ -46,7 +46,7 @@ _MIN_CHECKS = {
     # absorbed, widths by time, length on a log scale, failures), the steps
     # sheet, the delegation card, the folded message, a redrawn row, the live
     # step, the now line, the clock, and a crowded ribbon packed.
-    "session_checks.html": 31,
+    "session_checks.html": 35,
     "render_checks.html": 44,
     # Inline/display math, dollar amounts, code, tables, KaTeX trust off.
     "math_checks.html": 12,

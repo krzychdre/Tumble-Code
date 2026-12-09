@@ -8,12 +8,13 @@
 -->
 <h1 id="m-title">Fix the probe</h1>
 <button type="button" id="m-open-menu">⋯</button>
-<span id="task-state" data-state="done">Done</span>
-<span id="m-elapsed" hidden></span>
-<div id="m-now" hidden><b id="m-now-verb"></b><code id="m-now-what"></code><span id="m-now-time"></span></div>
+<button type="button" id="m-now"><span id="task-state" data-state="done">Done</span>
+<span id="m-doing" hidden><b id="m-now-verb"></b><code id="m-now-what"></code><span id="m-now-time"></span></span>
+<span id="m-elapsed" hidden></span></button>
 <div id="m-feed"></div>
 <div hidden><div id="conversation"></div></div>
-<textarea id="chat-input"></textarea><button type="button" id="btn-send">↑</button>
+<footer id="live-controls" class="is-folded"><textarea id="chat-input"></textarea><button type="button" id="btn-send">↑</button>
+<button type="button" id="m-write" aria-expanded="false">✎</button></footer>
 <div id="m-scrim" hidden></div>
 <section id="m-steps" hidden><h2 id="m-steps-title"></h2><p id="m-steps-sub"></p><ul id="m-steps-list"></ul></section>
 <section id="m-menu" hidden><button type="button" id="m-download">Download as Markdown</button></section>
@@ -115,6 +116,22 @@ window.addEventListener("load", function () {
     check("the menu opens", !$("m-menu").hidden)
     $("m-scrim").click()
     check("a tap beside it closes it", $("m-menu").hidden)
+    $("m-now").click()
+    check("a tap on the now line lists the newest ribbon's steps",
+          !$("m-steps").hidden && $("m-steps-title").textContent === "4.0s" && $("m-steps-list").children.length === 1)
+    press("Escape")
+
+    // The composer: folded until ✎, open while it holds a message.
+    var dock = $("live-controls"), input = $("chat-input")
+    $("m-write").click()
+    check("✎ opens the composer and puts the cursor in it",
+          !dock.classList.contains("is-folded") && document.activeElement === input &&
+          $("m-write").getAttribute("aria-expanded") === "true")
+    input.value = "draft"
+    input.blur()
+    check("a started message keeps it open", !dock.classList.contains("is-folded"))
+    input.value = ""
+    $("btn-send").click()
 
     $("m-download").click()
     check("Download as Markdown: the conversation under the title",
@@ -123,7 +140,7 @@ window.addEventListener("load", function () {
 
     // A row redrawn: the request at the end of the first ribbon failed.
     convo.upsert({ ts: 1020000, type: "say", say: "api_req_started", text: JSON.stringify({ cancelReason: "streaming_failed" }) })
-    check("nothing is idle: no now line, no clock", $("m-now").hidden && $("m-elapsed").hidden)
+    check("nothing is idle: the state word alone, no clock", $("m-doing").hidden && $("m-elapsed").hidden)
 
     // The task runs: you wrote 65s ago, a command started 5s ago.
     $("task-state").setAttribute("data-state", "running")
@@ -134,6 +151,8 @@ window.addEventListener("load", function () {
 
   // After a tick.
   setTimeout(function () {
+    check("an empty box folds after sending", $("live-controls").classList.contains("is-folded") &&
+          $("m-write").getAttribute("aria-expanded") === "false")
     var r1 = items()[1]
     check("a redrawn row updates its step", segs(r1)[4].className === "k-err" && r1.querySelector(".m-rib-err").textContent === "✕ 2")
     var live = items()[items().length - 1]
@@ -141,7 +160,7 @@ window.addEventListener("load", function () {
           !r1.classList.contains("is-live"))
     check("its step grows with the time", Number(segs(live)[0].style.flexGrow) >= 5)
     check("the now line: what runs, on what, for how long",
-          !$("m-now").hidden && $("m-now-verb").textContent === "Running" &&
+          !$("m-doing").hidden && $("m-now-verb").textContent === "Running" &&
           $("m-now-what").textContent === "glab ci status --wait" && /^[5-9]\.\ds$/.test($("m-now-time").textContent))
     check("the time since your message", !$("m-elapsed").hidden && /^1:0\d$/.test($("m-elapsed").textContent))
 
