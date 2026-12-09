@@ -87,5 +87,9 @@ export async function dispatchBridgeCommand(command: TaskBridgeCommand, provider
 			await provider.resumeTask(command.taskId)
 			return
 		}
+		case TaskBridgeCommandName.StartTask: {
+			await provider.startTask(command.taskId, command.payload.text)
+			return
+		}
 	}
 }

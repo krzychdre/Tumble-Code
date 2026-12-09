@@ -270,6 +270,13 @@ class ConnectionRegistry:
             inst.update(state)
         return inst
 
+    def windows(self, user_id: str) -> list[tuple[str, dict]]:
+        """The user's extension sockets with what each registered, oldest first."""
+        return [
+            (sid, self._instance_by_sid[sid])
+            for sid in self._ext_sids_by_user.get(user_id, [])
+        ]
+
     def has_extension(self, user_id: str) -> bool:
         return bool(self._ext_sids_by_user.get(user_id))
 

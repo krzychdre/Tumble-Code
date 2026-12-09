@@ -304,6 +304,7 @@ async def test_backfill_falls_back_to_registry_workspace_path(
     from src.main import app
 
     ws = "/home/krzych/Projekty/QUB-IT/Roo-Code"
+    registry.attach("ext_fallback", "extension", "user_test")
     registry.register_extension("ext_fallback", "user_test", {"workspacePath": ws})
 
     _override_current_user(app)

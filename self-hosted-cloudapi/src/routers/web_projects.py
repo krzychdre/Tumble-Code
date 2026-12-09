@@ -1,5 +1,6 @@
 """Projects (/app/projects): a filtered, paged list of the reader's projects,
-and each project's own page with its recall scope and merging.
+and each project's own page with its recall scope and merging; starting a
+session in a project (/app/sessions).
 
 Reached from the Settings page and highlighted under its tab, like the
 organizations pages. The rules live in services/projects. A project the reader
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from src.models.project import Project
+from src.realtime.sio import START_TIMEOUT_S, project_windows, start_task
 from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
 from src.services.projects import (
     NAME_MAX,
@@ -39,6 +41,9 @@ ERROR_MESSAGES = {
     "bad_scope": "That recall choice is not available for this project.",
     "bad_merge": "A project can only be merged into another project of the same space.",
     "name_taken": "Another project of this space already has that name. Choose another one.",
+    "no_prompt": "Write what the new session should do.",
+    "no_window": "No VS Code window has this project open now. Open one of its folders in VS Code and try again.",
+    "not_started": f"The VS Code window did not start the session within {START_TIMEOUT_S} seconds. It may still start: look for it in Tasks.",
 }
 
 
@@ -92,6 +97,7 @@ async def project_page(
             back_label="Back to your projects",
         )
     task_count, folders = await project_facts(web["db"], access.project)
+    windows = await project_windows(web["db"], web["user"]["user_id"])
     return render_page(
         request,
         web,
@@ -107,6 +113,7 @@ async def project_page(
         else [],
         error=ERROR_MESSAGES.get(error),
         name_max=NAME_MAX,
+        window=windows.get(access.project.id),
     )
 
 
@@ -123,7 +130,7 @@ async def update_project_action(
             web["db"], project, str(form.get("name", "")), str(form.get("scope", ""))
         )
     except ProjectError as error:
-        return _back(project, error)
+        return _back(project, error.code)
     await web["db"].commit()
     return RedirectResponse(f"/app/projects/{project.id}", status_code=303)
 
@@ -140,9 +147,33 @@ async def merge_project_action(
         target = await merge_target(web["db"], source, str(form.get("into", "")))
         await merge_project(web["db"], source, target)
     except ProjectError as error:
-        return _back(source, error)
+        return _back(source, error.code)
     await web["db"].commit()
     return RedirectResponse(f"/app/projects/{target.id}", status_code=303)
+
+
+@router.post("/app/sessions")
+async def start_session_action(
+    request: Request,
+    web: WebPage = Depends(require_web_page),
+):
+    """Start a session in a project from the web: a new task in the newest
+    VS Code window that has the project's folder open, then its live page."""
+    form = await request.form()
+    user_id = web["user"]["user_id"]
+    access = await project_access(web["db"], user_id, str(form.get("project", "")))
+    if access is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    text = str(form.get("text", "")).strip()
+    if not text:
+        return _back(access.project, "no_prompt")
+    window = (await project_windows(web["db"], user_id)).get(access.project.id)
+    if window is None:
+        return _back(access.project, "no_window")
+    task_id = await start_task(window, text)
+    if task_id is None:
+        return _back(access.project, "not_started")
+    return RedirectResponse(f"/app/tasks/{task_id}", status_code=303)
 
 
 async def _manageable(web: WebPage, project_id: str) -> Project:
@@ -152,9 +183,9 @@ async def _manageable(web: WebPage, project_id: str) -> Project:
     return project
 
 
-def _back(project: Project, error: ProjectError) -> RedirectResponse:
+def _back(project: Project, error: str) -> RedirectResponse:
     return RedirectResponse(
-        f"/app/projects/{project.id}?error={error.code}", status_code=303
+        f"/app/projects/{project.id}?error={error}", status_code=303
     )
 
 

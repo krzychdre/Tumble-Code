@@ -58,6 +58,7 @@ function makeProvider() {
 		findTask: vi.fn(() => undefined),
 		stopTask: vi.fn(async () => false),
 		resumeTask: vi.fn(async () => true),
+		startTask: vi.fn(async () => {}),
 		postStateToWebview: vi.fn(async () => {}),
 		contextProxy: { setValue: vi.fn(async () => {}) },
 	}

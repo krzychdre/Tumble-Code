@@ -1,0 +1,24 @@
+{#- Starting a session from the web (POST /app/sessions): the prompt opens a new
+    task in a VS Code window that has the project's folder open. -#}
+{% macro form(choices=none, project_id=none) %}
+<form method="post" action="/app/sessions" class="settings-form new-session-form">
+  {% if project_id %}<input type="hidden" name="project" value="{{ project_id }}">{% else %}
+  <label class="field">
+    <span class="field-label">Project</span>
+    <span class="field-input"><select name="project" required>
+      {% for id, name in choices %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
+    </select></span>
+  </label>
+  {% endif %}
+  <label class="field">
+    <span class="field-label">Prompt</span>
+    <span class="field-input"><textarea name="text" rows="4" required placeholder="What should Tumble Code do?"></textarea></span>
+  </label>
+  <p class="field-hint">The session opens in the Tumble Code panel of that VS Code window and shows there as if typed in it.</p>
+  <div class="settings-actions"><button class="btn" type="submit">Start session</button></div>
+</form>
+{% endmacro %}
+
+{% macro no_window() %}
+<p class="field-hint">Open the project's folder in VS Code, signed in to Tumble Cloud, to start a session from here. The CLI cannot take a session started from the web.</p>
+{% endmacro %}

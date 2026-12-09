@@ -22,6 +22,7 @@ function makeProvider(task: BridgeTask | undefined) {
 		findTask: (taskId: string) => (task?.taskId === taskId ? task : undefined),
 		stopTask: vi.fn(async () => true),
 		resumeTask: vi.fn(async () => true),
+		startTask: vi.fn(async () => {}),
 		postStateToWebview: vi.fn(async () => {}),
 		contextProxy: { setValue },
 	}
@@ -125,6 +126,14 @@ describe("dispatchBridgeCommand", () => {
 			provider,
 		)
 		expect(provider.resumeTask).toHaveBeenCalledWith("task-hist")
+	})
+
+	it("start_task → provider.startTask(taskId, text)", async () => {
+		await dispatchBridgeCommand(
+			{ type: TaskBridgeCommandName.StartTask, taskId: "task-new", payload: { text: "fix it" }, timestamp: ts },
+			provider,
+		)
+		expect(provider.startTask).toHaveBeenCalledWith("task-new", "fix it")
 	})
 
 	it("live-task commands no-op (no throw) when nothing runs the task", async () => {
