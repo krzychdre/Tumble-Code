@@ -57,9 +57,12 @@ describe("buildProviderOverride", () => {
 		openAiBaseUrl: "http://local/v1",
 		openAiCustomModelInfo: { ...openAiModelInfoSaneDefaults, contextWindow: 262144 },
 	}
+	const qwenInfo = { ...openAiModelInfoSaneDefaults, contextWindow: 524288 }
+	const qwen: ProviderSettings = { ...openai, openAiModelId: "Qwen4-35B-A3B", openAiCustomModelInfo: qwenInfo }
+	const otherProfiles = [{ name: "qwen", settings: qwen }]
 
 	it("makes no override without provider flags", () => {
-		expect(buildProviderOverride({}, anthropic)).toBeUndefined()
+		expect(buildProviderOverride({}, anthropic, otherProfiles)).toBeUndefined()
 	})
 
 	it.each<[string, Parameters<typeof buildProviderOverride>[0], ProviderSettings | undefined, ProviderSettings]>([
@@ -78,6 +81,23 @@ describe("buildProviderOverride", () => {
 				openAiApiKey: "sk-local",
 				openAiModelId: "Qwen3.8-4B",
 				openAiBaseUrl: "http://local/v1",
+			},
+		],
+		[
+			"--model takes the model info of a profile running that model on the same server",
+			{ model: "Qwen4-35B-A3B" },
+			openai,
+			{ ...openai, openAiModelId: "Qwen4-35B-A3B", openAiCustomModelInfo: qwenInfo },
+		],
+		[
+			"--base-url to another server keeps the model info off",
+			{ model: "Qwen4-35B-A3B", baseUrl: "http://elsewhere/v1" },
+			openai,
+			{
+				apiProvider: "openai",
+				openAiApiKey: "sk-local",
+				openAiModelId: "Qwen4-35B-A3B",
+				openAiBaseUrl: "http://elsewhere/v1",
 			},
 		],
 		[
@@ -127,7 +147,7 @@ describe("buildProviderOverride", () => {
 			},
 		],
 	])("%s", (_case, flags, profile, expected) => {
-		expect(buildProviderOverride(flags, profile)).toEqual(expected)
+		expect(buildProviderOverride(flags, profile, otherProfiles)).toEqual(expected)
 	})
 
 	it.each<[string, Parameters<typeof buildProviderOverride>[0], ProviderSettings | undefined, string]>([
@@ -140,7 +160,7 @@ describe("buildProviderOverride", () => {
 			"'xai' does not support a base URL",
 		],
 	])("rejects %s", (_case, flags, profile, message) => {
-		expect(() => buildProviderOverride(flags, profile)).toThrow(message)
+		expect(() => buildProviderOverride(flags, profile, otherProfiles)).toThrow(message)
 	})
 })
 

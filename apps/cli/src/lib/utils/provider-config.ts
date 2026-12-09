@@ -9,6 +9,7 @@ import {
 	apiKeyEnvVarFor,
 	openAiModelInfoSaneDefaults,
 	withApiKeyFromEnv,
+	type ModelInfo,
 	type ProviderSettings,
 } from "@tumble-code/types"
 
@@ -109,6 +110,18 @@ export function findProfileProblem(settings: ProviderSettings, label: string): s
 
 type ProviderFlags = Pick<FlagOptions, "provider" | "model" | "baseUrl" | "reasoningEffort">
 
+/** The model info of a profile that runs the same OpenAI-compatible model on the same server. */
+function findOpenAiModelInfo(profiles: Profile[], settings: Record<string, unknown>): ModelInfo | undefined {
+	return (
+		profiles.find(
+			({ settings: other }) =>
+				other.apiProvider === "openai" &&
+				other.openAiModelId === settings.openAiModelId &&
+				other.openAiBaseUrl === settings.openAiBaseUrl,
+		)?.settings.openAiCustomModelInfo ?? undefined
+	)
+}
+
 /**
  * The provider settings the flags make of the start profile's, for every mode
  * of the session, or undefined without provider flags. A flag that names
@@ -119,6 +132,7 @@ type ProviderFlags = Pick<FlagOptions, "provider" | "model" | "baseUrl" | "reaso
 export function buildProviderOverride(
 	flags: ProviderFlags,
 	profile: ProviderSettings | undefined,
+	profiles: Profile[],
 ): ProviderSettings | undefined {
 	const { provider: providerFlag, model, baseUrl, reasoningEffort } = flags
 	if ([providerFlag, model, baseUrl, reasoningEffort].every((flag) => flag === undefined)) {
@@ -152,6 +166,13 @@ export function buildProviderOverride(
 			throw new Error(`Provider '${provider}' does not support a base URL`)
 		}
 		settings[baseUrlField] = baseUrl
+	}
+
+	if (provider === "openai" && !settings.openAiCustomModelInfo) {
+		const info = findOpenAiModelInfo(profiles, settings)
+		if (info) {
+			settings.openAiCustomModelInfo = info
+		}
 	}
 
 	if (reasoningEffort === "disabled") {

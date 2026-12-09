@@ -213,7 +213,7 @@ async function resolveStartProvider(settings: CliSettings, flagOptions: FlagOpti
 	const profile = startProfile(profiles, mode)
 	let flagOverride: ProviderSettings | undefined
 	try {
-		flagOverride = buildProviderOverride(flagOptions, profile?.settings)
+		flagOverride = buildProviderOverride(flagOptions, profile?.settings, profiles.list)
 	} catch (error) {
 		console.error(`[CLI] Error: ${(error as Error).message}`)
 		process.exit(1)
