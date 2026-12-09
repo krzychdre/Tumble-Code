@@ -1,7 +1,8 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
 <!--
   The phone's session view (static/session.js): the chat it builds from the
-  rows render.js draws, the step ribbons with their times, the steps sheet,
+  rows render.js draws, the step ribbons (what each stretch was made of), the
+  steps sheet with what each step was about, the capsule and the message box,
   and what the one-second tick shows while the task runs. The markup is the
   part of templates/task_session.html session.js reads; live.js is not loaded,
   so the state word is set by hand.
@@ -13,20 +14,21 @@
 <span id="m-elapsed" hidden></span></button>
 <div id="m-feed"></div>
 <div hidden><div id="conversation"></div></div>
-<footer id="live-controls" class="is-folded"><textarea id="chat-input"></textarea><button type="button" id="btn-send">↑</button>
-<button type="button" id="m-write" aria-expanded="false">✎</button></footer>
+<footer id="live-controls" class="is-folded"><button type="button" id="m-write" aria-expanded="false">✎</button>
+<button type="button" id="m-fold"></button><textarea id="chat-input"></textarea><button type="button" id="btn-send">↑</button></footer>
 <div id="m-scrim" hidden></div>
 <section id="m-steps" hidden><h2 id="m-steps-title"></h2><p id="m-steps-sub"></p><ul id="m-steps-list"></ul></section>
 <section id="m-menu" hidden><button type="button" id="m-download">Download as Markdown</button></section>
 <!-- ts in ms. Between the task and the first answer: 9s of the model
-     (a request and its reasoning, one step), a command with its output, a
-     file read, an error (with a checkpoint after it), and 30s of the model. -->
+     (a request and its reasoning, one step), a command with five lines of
+     output, a file read, an error (with a checkpoint after it), and 30s of
+     the model. -->
 <script id="messages-data" type="application/json">[
  {"ts":1000000,"type":"say","say":"text","text":"Fix the probe"},
  {"ts":1001000,"type":"say","say":"api_req_started","text":"{\"tokensIn\":100,\"tokensOut\":20,\"cost\":0.01}"},
  {"ts":1003000,"type":"say","say":"reasoning","text":"Looking at the log"},
  {"ts":1010000,"type":"ask","ask":"command","text":"curl -s https://art.example/ping"},
- {"ts":1011000,"type":"say","say":"command_output","text":"200"},
+ {"ts":1011000,"type":"say","say":"command_output","text":"1\n2\n3\n4\n200"},
  {"ts":1012000,"type":"say","say":"tool","text":"{\"tool\":\"readFile\",\"path\":\"ci/probe.sh\"}"},
  {"ts":1013000,"type":"say","say":"error","text":"curl: 401\nexit 22"},
  {"ts":1014000,"type":"say","say":"checkpoint_saved","text":"abc"},
@@ -68,18 +70,18 @@ window.addEventListener("load", function () {
     check("the task's instruction is yours", items()[0].querySelector(".m-you-body").textContent.trim() === "Fix the probe")
 
     var r1 = items()[1]
-    check("a step per stretch: the request and its reasoning are one, output and checkpoint are none",
-          segs(r1).map(function (i) { return i.className }).join(",") === "k-think,k-cmd,k-read,k-err,k-think")
-    check("each step as wide as it took",
-          segs(r1).map(function (i) { return i.style.flexGrow }).join(",") === "9,2,1,7,30")
-    check("the ribbon's time and failures", r1.querySelector(".m-rib-time").textContent === "49s" &&
+    check("a segment per kind in a fixed order: the request and its reasoning are one step, output and checkpoint none",
+          segs(r1).map(function (i) { return i.className }).join(",") === "k-think,k-read,k-cmd,k-err")
+    check("each kind as long as its steps took together",
+          segs(r1).map(function (i) { return i.style.flexGrow }).join(",") === "39,1,2,7")
+    check("the ribbon's steps, time and failures", r1.querySelector(".m-rib-time").textContent === "5 steps · 49s" &&
           r1.querySelector(".m-rib-err").textContent === "✕ 1" && !r1.querySelector(".m-rib-err").hidden)
     check("the ribbon's length is its time on a log scale",
           r1.querySelector(".m-strip").style.width === (Math.log(50) / Math.log(901) * 100).toFixed(1) + "%")
     check("the ribbon names itself", r1.getAttribute("aria-label") === "5 steps, 49s, 1 failed. Show steps")
     var r2 = items()[5]
     check("a ribbon without failures says none",
-          r2.querySelector(".m-rib-time").textContent === "4.0s" && r2.querySelector(".m-rib-err").hidden)
+          r2.querySelector(".m-rib-time").textContent === "1 step · 4.0s" && r2.querySelector(".m-rib-err").hidden)
 
     var cards = $("m-feed").querySelectorAll(".m-subtask")
     check("one card per delegation, the final message updating it",
@@ -94,22 +96,33 @@ window.addEventListener("load", function () {
     check("a short one does not", !items()[0].classList.contains("is-long") && !items()[0].querySelector(".m-you-more"))
 
     var question = items()[6]
-    check("a question keeps the question alone", question.textContent.trim() === "Which branch?" && !question.querySelector("li"))
+    check("a question keeps the question alone, marked as one",
+          question.textContent.trim() === "Which branch?" && !question.querySelector("li") && question.classList.contains("m-question"))
     check("the result card", items()[7].querySelector(".m-result-label").textContent === "✓ Result")
 
     // The steps sheet.
     r1.click()
     var rows = $("m-steps-list").children
-    check("a tap lists the steps", !$("m-steps").hidden && !$("m-scrim").hidden && rows.length === 5)
-    check("the sheet's head", $("m-steps-title").textContent === "49s" && $("m-steps-sub").textContent === "5 steps · 1 failed")
-    check("each step with what it did and its time",
-          rows[1].querySelector(".m-step-what").textContent === "Ran" + "curl -s https://art.example/ping" &&
-          rows[2].querySelector(".m-step-what").textContent === "Read" + "ci/probe.sh" &&
-          rows[1].querySelector(".m-step-time").textContent === "2.0s")
-    check("the longest step stands out, its bar full",
-          rows[4].classList.contains("is-longest") && rows[4].querySelector(".m-step-bar i").style.width === "100%" &&
-          !rows[0].classList.contains("is-longest"))
-    check("a failed step shows what failed", rows[3].classList.contains("is-err") && rows[3].querySelector("pre").textContent === "curl: 401\nexit 22")
+    function body(row) { return row.querySelector(".m-step-body") }
+    check("a tap lists the steps in order", !$("m-steps").hidden && !$("m-scrim").hidden && rows.length === 5 &&
+          Array.prototype.map.call(rows, function (r) { return r.getAttribute("data-kind") }).join(",") === "think,cmd,read,err,think")
+    check("the sheet's head", $("m-steps-title").textContent === "5 steps · 49s" &&
+          $("m-steps-sub").textContent === "1 failed" && !$("m-steps-sub").hidden)
+    check("the model's step: its reasoning and what the request read, wrote and cost",
+          rows[0].querySelector(".m-step-what").textContent === "Thought" &&
+          rows[0].querySelector(".m-step-meta").textContent === "100 in · 20 out · $0.0100" &&
+          body(rows[0]).textContent.indexOf("Looking at the log") !== -1)
+    check("a command: its line, the end of its output, all of it on a tap",
+          rows[1].querySelector(".m-step-what").textContent === "Ran" &&
+          rows[1].querySelector(".m-step-time").textContent === "2.0s" &&
+          body(rows[1]).querySelector(".m-cmdline").textContent === "$ curl -s https://art.example/ping" &&
+          body(rows[1]).querySelector(".m-out-tail").textContent === "… 3\n4\n200" &&
+          body(rows[1]).querySelector(".m-out-full").textContent === "1\n2\n3\n4\n200")
+    body(rows[1]).click()
+    check("a tap opens it", body(rows[1]).classList.contains("is-open"))
+    check("a read: what it read, nothing more", rows[2].querySelector(".m-step-what").textContent === "Read" + "ci/probe.sh" && !body(rows[2]))
+    check("a failed step shows what failed, whole", rows[3].classList.contains("is-err") &&
+          body(rows[3]).textContent.indexOf("curl: 401") !== -1 && body(rows[3]).classList.contains("is-short"))
     press("Escape")
     check("Escape closes it", $("m-steps").hidden && $("m-scrim").hidden)
     $("m-open-menu").click()
@@ -118,18 +131,21 @@ window.addEventListener("load", function () {
     check("a tap beside it closes it", $("m-menu").hidden)
     $("m-now").click()
     check("a tap on the now line lists the newest ribbon's steps",
-          !$("m-steps").hidden && $("m-steps-title").textContent === "4.0s" && $("m-steps-list").children.length === 1)
+          !$("m-steps").hidden && $("m-steps-title").textContent === "1 step · 4.0s" && $("m-steps-list").children.length === 1)
     press("Escape")
 
-    // The composer: folded until ✎, open while it holds a message.
+    // The message box: ✎ turns the capsule into it, open while it holds a message.
     var dock = $("live-controls"), input = $("chat-input")
     $("m-write").click()
-    check("✎ opens the composer and puts the cursor in it",
+    check("✎ opens the message box and puts the cursor in it",
           !dock.classList.contains("is-folded") && document.activeElement === input &&
           $("m-write").getAttribute("aria-expanded") === "true")
     input.value = "draft"
     input.blur()
     check("a started message keeps it open", !dock.classList.contains("is-folded"))
+    $("m-fold").click()
+    check("the dot goes back to the capsule and keeps the draft", dock.classList.contains("is-folded") && input.value === "draft")
+    $("m-write").click()
     input.value = ""
     $("btn-send").click()
 
@@ -154,17 +170,20 @@ window.addEventListener("load", function () {
     check("an empty box folds after sending", $("live-controls").classList.contains("is-folded") &&
           $("m-write").getAttribute("aria-expanded") === "false")
     var r1 = items()[1]
-    check("a redrawn row updates its step", segs(r1)[4].className === "k-err" && r1.querySelector(".m-rib-err").textContent === "✕ 2")
+    check("a redrawn row updates its step: the failed request's time joins the failures",
+          segs(r1).map(function (i) { return i.className + ":" + i.style.flexGrow }).join(",") === "k-think:9,k-read:1,k-cmd:2,k-err:37" &&
+          r1.querySelector(".m-rib-err").textContent === "✕ 2")
     var live = items()[items().length - 1]
     check("the running step's ribbon is live", live.classList.contains("m-ribbon") && live.classList.contains("is-live") &&
           !r1.classList.contains("is-live"))
-    check("its step grows with the time", Number(segs(live)[0].style.flexGrow) >= 5)
+    check("its running kind breathes and grows with the time",
+          segs(live)[0].className === "k-cmd is-now" && Number(segs(live)[0].style.flexGrow) >= 5)
     check("the now line: what runs, on what, for how long",
           !$("m-doing").hidden && $("m-now-verb").textContent === "Running" &&
           $("m-now-what").textContent === "glab ci status --wait" && /^[5-9]\.\ds$/.test($("m-now-time").textContent))
     check("the time since your message", !$("m-elapsed").hidden && /^1:0\d$/.test($("m-elapsed").textContent))
 
-    // Hundreds of steps in a short ribbon fit its strip: no gaps, no minimum.
+    // Hundreds of steps make no mosaic: still a segment per kind.
     var t = Date.now()
     for (var i = 0; i < 200; i++) convo.upsert({ ts: t + i * 10, type: "ask", ask: "command", text: "true " + i })
   }, 1600)
@@ -172,8 +191,8 @@ window.addEventListener("load", function () {
   setTimeout(function () {
     var live = items()[items().length - 1]
     var strip = live.querySelector(".m-strip")
-    check("a crowded ribbon packs its steps", strip.classList.contains("is-packed") && strip.classList.contains("is-dense") &&
-          segs(live).length === 201)
+    check("a crowded ribbon is still a segment per kind",
+          segs(live).length === 1 && live.querySelector(".m-rib-time").textContent.indexOf("201 steps · ") === 0)
     check("the feed never reaches past the screen", strip.getBoundingClientRect().right <= live.getBoundingClientRect().right + 1)
 
     var pre = document.createElement("pre")
