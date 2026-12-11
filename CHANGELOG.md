@@ -1,5 +1,30 @@
 # Tumble Code Changelog
 
+## 1.5.0
+
+Released 2026-12-11
+
+### New
+
+- **Self-hosted cloud: a task on a phone reads as a chat.** On a phone the task page shows the task's state with one Stop, what the agent is doing right now, and the conversation as a chat in which everything between two messages is one ribbon of steps, each as wide as it took; a tap lists the steps. Questions and approvals sit at the bottom with thumb-sized buttons, and the rest (model, cost, auto-approve, the full view) is behind "⋯".
+- **Self-hosted cloud: start a session in a project from the web page.** The task list has a "New session" button and every project's page a "New session" form: pick a project that a VS Code window has open, write the prompt, and the session starts in that window's Tumble Code panel, as if typed there, while the page opens its live view. The CLI does not take sessions started from the web.
+
+### Improved
+
+- **A sentence after hidden thinking.** While thinking blocks are collapsed, the model follows its thinking with one plain sentence saying what it found out or what it is doing now, so you can follow the task without expanding the block.
+- **Self-hosted cloud: more room for the chat on a phone, also held sideways.** The task's title and what the agent is doing now are two thin lines beside a large back button, and a tap on the "now" line lists its steps. The message box folds into a ✎ button until you write, and on a phone held sideways the whole header is one line and a question sits beside its answers.
+- **Self-hosted cloud: on a phone, the task's state and its Stop or Resume sit in a capsule at your thumb.** The ✎ in it turns it into the message box, a question's answers appear right above it, and a tap lists the agent's steps with what each one did: the model's reasoning, a command and how it ended, the change made, what a search found. Each ribbon now shows what a stretch was made of, one colour per kind of step, readable however many steps it holds.
+- **Self-hosted cloud: the task list on a phone shows what runs or waits on you first, then your projects, two lines a task.** Each task shows its state, title, cost, when it last changed and what ran it, grouping, sorting and filters are behind one View button, and deleting happens in a select mode instead of a button on every row. On every phone page the sections are at the bottom of the screen (at the left edge when the phone is held sideways), and New session waits at your thumb.
+
+### Fixed
+
+- **CLI: context window with --model.** Starting the CLI with `--model` on an OpenAI-compatible server now uses the context window, image support and prices of the profile that runs that model on the same server, instead of the 128K default, so the context gauge and condensing use the real size.
+- **Self-hosted cloud: a task's web page catches up by itself after the phone was locked or the connection dropped.** Coming back to the page reconnects at once and fills in the messages it missed, without reloading. A streaming answer now reaches the cloud and the page a few times a second instead of on every token, so VS Code and the CLI do no cloud work per token and the page stays smooth on long answers.
+- **CLI: a message sent while the task works keeps `-p` running until the task has answered it.** When the task finished its turn and at once took a message queued meanwhile (typed in the CLI or sent from the cloud web page), print mode exited as if the task were done and the message was lost; the interactive CLI showed the task as finished while it went on.
+- **Fast models stream smoothly.** The answer appears in the chat as fast as the model writes it, even at hundreds of tokens per second; before, the chat redrew itself for every token and fell far behind.
+- **Self-hosted cloud: what you type on a task's web page always reaches the task and shows in VS Code and the CLI.** A message sent while the task was working used to vanish; it now waits in the task's queue and is taken at the task's next question, as in the VS Code chat. A message to a task no window has open reopens it in a VS Code window of its folder and continues it, and the CLI now shows replies that were typed elsewhere (also in a resumed task's history and as `[user]` in `-p` output).
+- **Self-hosted cloud: a session started from the web page opens in the Tumble Code panel you used last.** It used to start in the sidebar every time, so clicking it in an editor tab still showed it in the sidebar. Now, if you were last in an editor tab, the session starts in that tab and stays there.
+
 ## 1.4.0
 
 Released 2026-12-06
