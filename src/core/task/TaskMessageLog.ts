@@ -59,6 +59,7 @@ import {
 } from "./TaskMessageLog.helpers"
 import { logger } from "../../utils/logging"
 import { type ResponseThinking, placeThinkingBlocks } from "./thinkingHistory"
+import { PARTIAL_ARGS_PARSE_INTERVAL_MS } from "../assistant-message/NativeToolCallParser"
 
 export interface TaskMessageLogAccess
 	extends
@@ -117,6 +118,16 @@ export const CLINE_MESSAGES_SAVE_IDLE_MS = 1_000
 /** ...and at least this often while messages keep coming (the most a crash can lose). */
 export const CLINE_MESSAGES_SAVE_MAX_WAIT_MS = 3_000
 
+/**
+ * A streaming message's partial updates are posted at most once per this
+ * interval, the rate of the streamed tool-argument previews (API P2). Each post
+ * carries the whole message, and the webview re-renders the chat for each one:
+ * a post per streamed token is quadratic in the message length and, at a few
+ * hundred tokens per second, left the chat far behind the model. The message in
+ * memory is still updated on every chunk.
+ */
+export const PARTIAL_UPDATE_POST_INTERVAL_MS = PARTIAL_ARGS_PARSE_INTERVAL_MS
+
 /** Every TaskMessageLog with a coalesced write pending (for {@link flushPendingClineMessageSaves}). */
 const historiesWithPendingSave = new Set<TaskMessageLog>()
 
@@ -135,6 +146,10 @@ export class TaskMessageLog {
 	/** Writes run one after another, each with the list as it is when it starts. */
 	private saveChain: Promise<unknown> = Promise.resolve()
 	private hasWrittenClineMessages = false
+	/** The partial message whose update was posted last, and when. */
+	private lastPartialPost?: { message: ClineMessage; at: number }
+	/** A partial update the interval held back; its timer posts it, or the next post does first. */
+	private heldPartialPost?: { message: ClineMessage; timer: NodeJS.Timeout }
 
 	constructor(private readonly access: TaskMessageLogAccess) {}
 
@@ -415,6 +430,11 @@ export class TaskMessageLog {
 	}
 
 	async addToClineMessages(message: ClineMessage) {
+		this.releaseHeldPartialPost()
+		if (message.partial === true) {
+			// Its first post; the next updates wait for the interval.
+			this.lastPartialPost = { message, at: Date.now() }
+		}
 		this.access.clineMessages.push(message)
 		const provider = this.access.providerRef.deref()
 		if (!this.access.isBackground) {
@@ -462,6 +482,9 @@ export class TaskMessageLog {
 	 * cloud capture: those follow the message's own add and updates.
 	 */
 	async postEditedClineMessage(message: ClineMessage): Promise<void> {
+		// Posted even when it is this message: a view that does not take edited
+		// messages (the CLI) still gets the text it was holding back.
+		this.releaseHeldPartialPost()
 		if (this.access.isBackground) {
 			return
 		}
@@ -469,6 +492,8 @@ export class TaskMessageLog {
 	}
 
 	async overwriteClineMessages(newMessages: ClineMessage[]) {
+		// The state push below carries the new list.
+		this.dropHeldPartialPost()
 		this.access.clineMessages = newMessages
 		this.access.restoreTodoListForTask()
 
@@ -492,18 +517,12 @@ export class TaskMessageLog {
 	}
 
 	async updateClineMessage(message: ClineMessage) {
-		const provider = this.access.providerRef.deref()
-		// Tag every update with its source task so the webview can route it:
-		// current task → main chat, watched subagent → its live tail. Unwatched
-		// background tasks and tasks working off screen post nothing (the
-		// webview would drop them anyway, after the trip).
-		const isWatched = this.access.isBackground && provider?.subagentRegistry.isWatched(this.access.taskId)
-		if ((!this.access.isBackground && this.isOnScreen()) || isWatched) {
-			await provider?.postMessageToWebview({
-				type: "messageUpdated",
-				sourceTaskId: this.access.taskId,
-				clineMessage: message,
-			})
+		if (message.partial === true) {
+			await this.postPartialUpdate(message)
+		} else {
+			// A held update of this message is superseded by this post.
+			this.releaseHeldPartialPost(message)
+			await this.postMessageUpdated(message)
 		}
 		this.access.emit(TumbleCodeEventName.Message, { action: "updated", message })
 
@@ -518,6 +537,71 @@ export class TaskMessageLog {
 			})
 			// Track that this message has been synced to cloud
 			this.access.cloudSyncedMessageTimestamps.add(message.ts)
+		}
+	}
+
+	/**
+	 * Posts a partial update at once when it is the first of its message or the
+	 * interval has passed since the last post; otherwise holds it back until the
+	 * interval ends. The held message is the live object, so the post carries
+	 * the text it has by then.
+	 */
+	private async postPartialUpdate(message: ClineMessage): Promise<void> {
+		if (this.heldPartialPost?.message === message) {
+			return
+		}
+		this.releaseHeldPartialPost()
+
+		const now = Date.now()
+		const last = this.lastPartialPost
+		if (last?.message === message && now - last.at < PARTIAL_UPDATE_POST_INTERVAL_MS) {
+			const timer = setTimeout(
+				() => this.releaseHeldPartialPost(),
+				last.at + PARTIAL_UPDATE_POST_INTERVAL_MS - now,
+			)
+			timer.unref?.()
+			this.heldPartialPost = { message, timer }
+			return
+		}
+
+		this.lastPartialPost = { message, at: now }
+		await this.postMessageUpdated(message)
+	}
+
+	/** Posts the held partial update now, unless it is `supersededBy`, whose own post carries it. */
+	private releaseHeldPartialPost(supersededBy?: ClineMessage): void {
+		const held = this.heldPartialPost
+		this.dropHeldPartialPost()
+		if (!held || held.message === supersededBy) {
+			return
+		}
+		this.lastPartialPost = { message: held.message, at: Date.now() }
+		void this.postMessageUpdated(held.message)
+	}
+
+	/** Forgets the held partial update and its timer (also when the task is disposed). */
+	dropHeldPartialPost(): void {
+		if (this.heldPartialPost) {
+			clearTimeout(this.heldPartialPost.timer)
+			this.heldPartialPost = undefined
+		}
+	}
+
+	/**
+	 * Posts `message` to the view showing this task, tagged with the task so the
+	 * webview can route it: the task on screen to the main chat, a watched
+	 * subagent to its live tail. Unwatched background tasks and tasks working off
+	 * screen post nothing (the webview would drop them anyway, after the trip).
+	 */
+	private async postMessageUpdated(message: ClineMessage): Promise<void> {
+		const provider = this.access.providerRef.deref()
+		const isWatched = this.access.isBackground && provider?.subagentRegistry.isWatched(this.access.taskId)
+		if ((!this.access.isBackground && this.isOnScreen()) || isWatched) {
+			await provider?.postMessageToWebview({
+				type: "messageUpdated",
+				sourceTaskId: this.access.taskId,
+				clineMessage: message,
+			})
 		}
 	}
 
