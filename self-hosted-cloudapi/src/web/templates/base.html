@@ -48,6 +48,8 @@
   <main id="main" tabindex="-1" class="content{% if read_measure %} read{% endif %}">
     {% block content %}{% endblock %}
   </main>
+  {# On a phone the sections sit at the thumb instead of in the top bar. #}
+  {% block bottom_nav %}{% if phone %}{% include "_bottom_nav.html" %}{% endif %}{% endblock %}
   {# Page-wide behaviour (data-confirm forms, copy buttons). No page carries
      inline script, so the panel can run under script-src 'self'. #}
   <script src="/static/app.js?v={{ asset_v }}" defer></script>

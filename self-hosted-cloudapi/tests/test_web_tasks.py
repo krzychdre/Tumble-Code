@@ -322,6 +322,56 @@ async def test_a_phone_gets_the_session_view(
     assert ('id="timeline"' in body) is not session_view
 
 
+@pytest.mark.parametrize(
+    "path, user_agent, phone_list, bottom_nav",
+    [
+        ("/app", PHONE_USER_AGENT, True, True),
+        ("/app", _DESKTOP_USER_AGENT, False, False),
+        # Every page of the panel puts the sections at the bottom on a phone...
+        ("/app/metrics", PHONE_USER_AGENT, False, True),
+        # ...but the session view, whose capsule holds the bottom edge.
+        ("/app/tasks/task-live", PHONE_USER_AGENT, False, False),
+    ],
+)
+async def test_a_phone_gets_its_list_and_the_sections_at_the_bottom(
+    client, session_factory, monkeypatch, path, user_agent, phone_list, bottom_nav
+):
+    from config.settings import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "bridge_enabled", True)
+    body = await _task_page(client, session_factory, path, user_agent)
+
+    assert ('id="view-button"' in body) is phone_list
+    assert ('class="bottom-nav"' in body) is bottom_nav
+    if path == "/app":
+        # The full list's column heads; the phone's rows have none.
+        assert ('class="task-head"' in body) is not phone_list
+        # What tasklist.js binds to is on both.
+        for hook in ('id="filter-form"', 'id="task-results"', 'id="bulk-form"', 'class="task-node"', "live-slot"):
+            assert hook in body, hook
+
+
+@pytest.mark.parametrize(
+    "user_agent, strip_class",
+    [(PHONE_USER_AGENT, "l-now-list"), (_DESKTOP_USER_AGENT, "attention-list")],
+)
+async def test_the_live_strip_matches_the_list_it_refreshes(
+    client, session_factory, monkeypatch, user_agent, strip_class
+):
+    """/app/attention answers in the markup of the list that asked, with what
+    tasklist.js copies onto the rows: the task, its state, its state word."""
+    from src.realtime.hub import registry
+
+    monkeypatch.setattr(
+        registry, "live_tasks", lambda user_id: {"task-live": {"isRunning": True}}
+    )
+    body = await _task_page(client, session_factory, "/app/attention", user_agent)
+
+    assert f'class="{strip_class}"' in body
+    assert 'class="attention-card" data-task-id="task-live" data-state="running"' in body
+    assert 'class="state-pill">Working<' in body
+
+
 async def test_the_session_view_carries_the_controls_live_js_drives(
     client, session_factory, monkeypatch
 ):

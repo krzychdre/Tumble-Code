@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% import "_pager.html" as pager %}
+{% import "_list_parts.html" as parts %}
+{% import "_new_session.html" as new_session %}
+{# The task list on a phone (routers/web_tasks.py, task_list): what runs or
+   waits on you first, then the projects (or days) with their tasks, two lines
+   each. Grouping, sorting, filters and selecting are in the View sheet, the
+   sections at the bottom (base.html). The ids and classes tasklist.js binds to
+   are the full page's, so it drives both; phonelist.js opens the sheets. #}
+{% block title %}Tasks · Tumble Code{% endblock %}
+{% block body_class %}m-list{% endblock %}
+{% block topbar %}
+<header class="l-bar">
+  <h1 class="l-title">Tasks</h1>
+  <button type="button" class="l-avatar" data-sheet="l-account" aria-haspopup="dialog" aria-controls="l-account"
+          aria-label="Account: {{ user.name }}"><span aria-hidden="true">{{ (user.name or '?')[:1] | upper }}</span></button>
+</header>
+{% endblock %}
+{% block content %}
+{%- set unit = 'run' if scope == 'roots' else 'task' %}
+{# A task: its state, its title and cost, then when, what ran it and where:
+   the folder only where it says more than the group's name. .live-slot is
+   where tasklist.js puts the state word of a task gone live. #}
+{% macro task_rows(rows, group_label=none) -%}
+  {% for t in rows recursive %}
+  <li class="task-node" data-task-id="{{ t.id }}" data-state="{{ t.state }}" data-rest="{{ t.rest_state }}">
+    <div class="task-item l-row">
+      <label class="task-check l-check"><input type="checkbox" name="task_ids" value="{{ t.id }}"
+             data-child-count="{{ t.descendant_count }}" aria-label="Select “{{ t.title }}”"></label>
+      <a class="l-link" href="/app/tasks/{{ t.id }}">
+        <span class="l-state" data-grade="{{ t.grade }}" role="img" aria-label="{{ t.grade_label }}"></span>
+        <span class="l-main">
+          <span class="l-line1"><span class="l-name">{{ t.title }}</span>{% if t.cost %}<span class="l-cost"{% if t.cost_title %} title="{{ t.cost_title }}"{% endif %}>{{ t.cost }}</span>{% endif %}</span>
+          <span class="l-meta live-slot">
+            {%- if t.live_label %}<b class="state-pill">{{ t.live_label }}</b>{% endif -%}
+            <span{% if t.updated_at %} title="{{ t.updated_at | localtime }}"{% endif %}>{{ t.updated_at | ago }}</span>
+            {%- if t.models %}<span class="l-model" title="{{ t.models.title }}">{{ t.models.name }}{{ ' ' ~ t.models.more if t.models.more }}</span>{% endif -%}
+            {%- if t.client == 'cli' %}<span class="l-tag">CLI</span>{% endif -%}
+            {%- if t.is_subtask and loop.depth0 == 0 %}<span class="l-tag">subtask</span>{% endif -%}
+            {%- if t.workspace_label and t.workspace_label != group_label %}<span class="l-tag" title="{{ t.workspace }}">{{ t.workspace_label }}</span>{% endif -%}
+          </span>
+        </span>
+      </a>
+      {% if t.children %}
+      <button type="button" class="tree-toggle l-kids" aria-expanded="false" aria-controls="subtree-{{ t.id }}"
+              aria-label="Subtasks of “{{ t.title }}” ({{ t.child_count }})"><span aria-hidden="true">↳ {{ t.child_count }}</span></button>
+      {% endif %}
+    </div>
+    {% if t.children %}
+    <ul class="task-children l-children" id="subtree-{{ t.id }}" hidden>{{ loop(t.children) }}</ul>
+    {% endif %}
+  </li>
+  {% endfor %}
+{%- endmacro %}
+
+{% include "_attention_phone.html" %}
+
+{# A plain GET form: "View" holds its other fields (form="filter-form"), and
+   Apply or Enter in the search reloads the list (tasklist.js swaps it in). #}
+<form id="filter-form" class="l-find" method="get" action="/app" role="search">
+  {% for name, value in view.hidden_fields(keep_filters=False) %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <input class="l-search" type="search" name="q" value="{{ query }}" placeholder="Search tasks and projects" aria-label="Search tasks">
+  <button type="button" class="l-view-btn" id="view-button" data-swap data-sheet="l-view" aria-haspopup="dialog" aria-controls="l-view">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+    View{% if view.has_filters %}<span class="l-badge" aria-label="{{ view.chips(only_label, project_label) | length }} filters on">{{ view.chips(only_label, project_label) | length }}</span>{% endif %}
+  </button>
+</form>
+
+{# Outside the swapped region, so it stays the same live region. #}
+<p id="list-status" class="sr-only" role="status" aria-live="polite"></p>
+
+<div id="task-results" class="task-results" data-swap>
+{% if tasks or groups %}
+{% if view.has_filters %}{{ parts.chip_list(view, only_label, project_label) }}{% endif %}
+<h2 class="l-h" id="list-count"><span class="count-pill">{{ total }} {{ unit }}{{ '' if total == 1 else 's' }}{% if view.grouped %} · {{ group_count }} {{ group_unit }}{{ '' if group_count == 1 else 's' }}{% endif %}</span></h2>
+<form id="bulk-form" method="post" action="/app/tasks/bulk-delete">
+  {% for name, value in view.hidden_fields() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  {# Ticked by "Select tasks to delete" in the View sheet; the boxes and the
+     bar show while it is (phonelist.css). Never submitted: it has no name. #}
+  <input type="checkbox" id="select-mode" class="l-select-mode" hidden>
+  {% if groups %}
+  {# Every group starts closed; tasklist.js reopens the ones left open. #}
+  {% for g in groups %}
+  <details class="task-group l-group" data-group="{{ g.key }}">
+    <summary class="l-group-head">
+      <span class="l-group-name" title="{{ g.sub or g.label }}">{{ g.label }}</span>
+      <span class="l-group-facts">{{ g.count }} {{ unit }}{{ '' if g.count == 1 else 's' }}{% if g.cost %} · {{ g.cost }}{% endif %}{% if g.updated %} · {{ g.updated | ago }}{% endif %}</span>
+      <svg class="l-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
+    <ul class="task-list l-list">{{ task_rows(g.rows, g.label) }}</ul>
+    {% if g.more_url %}<a class="l-more" href="{{ g.more_url }}">All {{ g.count }} {{ unit }}s in {{ g.label }} ›</a>{% endif %}
+  </details>
+  {% endfor %}
+  {% elif days %}
+  {% for d in days %}
+  <h3 class="l-day"><span>{{ d.label }}</span><span class="l-day-facts">{{ d.count }}{% if d.cost %} · {{ d.cost }}{% endif %}</span></h3>
+  <ul class="task-list l-list">{{ task_rows(d.rows) }}</ul>
+  {% endfor %}
+  {% else %}
+  <ul class="task-list l-list">{{ task_rows(tasks) }}</ul>
+  {% endif %}
+
+  <div id="bulk-bar" class="bulk-bar l-bulk" hidden>
+    <span class="bulk-count"><b id="bulk-n">0</b> selected</span>
+    <label class="bulk-subtasks" id="bulk-subtasks-wrap" hidden>
+      <input type="checkbox" name="include_subtasks" value="1" id="include-subtasks">
+      <span>+ subtasks (<b id="bulk-children">0</b>)</span>
+    </label>
+    <span class="spacer"></span>
+    <button type="button" class="btn ghost" id="bulk-clear">Cancel</button>
+    <button type="submit" class="btn btn-danger" id="bulk-delete">Delete</button>
+  </div>
+</form>
+{% if page_count > 1 %}{% call pager.pager(page, page_count, pages, view.url, "Pagination") %}{% endcall %}{% endif %}
+{% elif view.has_filters %}
+<div class="empty l-empty">
+  <p class="empty-lead">No tasks match these filters.</p>
+  {{ parts.chip_list(view, only_label, project_label) }}
+</div>
+{% else %}
+{{ parts.connect(api_url) }}
+{% endif %}
+</div>
+
+<button type="button" class="l-fab" data-sheet="l-new" aria-haspopup="dialog" aria-controls="l-new" aria-label="New session">
+  <span aria-hidden="true">+</span><span class="l-fab-label" aria-hidden="true">New session</span>
+</button>
+
+<div class="l-scrim" id="l-scrim" hidden></div>
+
+<section class="l-sheet" id="l-view" role="dialog" aria-labelledby="l-view-title" hidden>
+  <div class="l-grab" aria-hidden="true"></div>
+  <h2 id="l-view-title">View</h2>
+  <p class="l-sheet-label" id="l-group-label">Group by</p>
+  <nav class="l-seg" aria-labelledby="l-group-label">
+    {% for key, label in (('project', 'Project'), ('none', 'Day'), ('model', 'Model'), ('user', 'User')) %}
+    <a{% if view.group == key %} class="on" aria-current="true"{% endif %} href="{{ view.group_url(key) }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <p class="l-sheet-label" id="l-scope-label">Show</p>
+  <nav class="l-seg" aria-labelledby="l-scope-label">
+    <a{% if scope == 'roots' %} class="on" aria-current="true"{% endif %} href="{{ view.scope_url('roots') }}">Runs</a>
+    <a{% if scope == 'all' %} class="on" aria-current="true"{% endif %} href="{{ view.scope_url('all') }}">All {{ all_total }}</a>
+  </nav>
+  <p class="l-sheet-label" id="l-sort-label">Sort by</p>
+  <nav class="l-seg" aria-labelledby="l-sort-label">
+    {% for key, label in (('updated', 'Latest'), ('cost', 'Cost'), ('tokens', 'Tokens'), ('messages', 'Messages')) %}
+    {%- set how = view.sorted_as(key) %}
+    <a{% if how %} class="on" aria-current="true"{% endif %} href="{{ view.sort_url(key) }}">{{ label }}{% if how %}<span aria-hidden="true">{{ ' ↑' if how == 'ascending' else ' ↓' }}</span><span class="sr-only">, sorted {{ how }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <p class="l-sheet-label">Filter</p>
+  <div class="l-fields">
+    {% for name, label, options in (('project', 'Project', project_options), ('model', 'Model', model_options)) %}
+    <label>{{ label }}<select name="{{ name }}" form="filter-form"><option value="">Any</option>{% for value, text in options %}<option value="{{ value }}"{% if view[name] == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+    {% endfor %}
+    <label>Client<select name="client" form="filter-form"><option value="">Any</option>{% for key, label in (('vscode', 'VS Code'), ('cli', 'CLI')) %}<option value="{{ key }}"{% if view.client == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Result<select name="grade" form="filter-form"><option value="">Any</option>{% for key, label in (('clean', 'Clean'), ('friction', 'With problems'), ('unfinished', 'Unfinished')) %}<option value="{{ key }}"{% if view.grade == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>From<input type="date" name="since" form="filter-form" value="{{ view.since.isoformat() if view.since else '' }}"></label>
+    <label>To<input type="date" name="until" form="filter-form" value="{{ view.until.isoformat() if view.until else '' }}"></label>
+    <label class="l-field-check"><input type="checkbox" name="subtasks" value="1" form="filter-form"{% if view.subtasks %} checked{% endif %}> Has subtasks</label>
+  </div>
+  <div class="l-sheet-actions">
+    {% if tasks or groups %}<button type="button" class="l-sheet-btn" id="l-select">Select tasks to delete</button>{% endif %}
+    <button type="submit" class="btn l-apply" form="filter-form">Apply</button>
+  </div>
+</section>
+
+<section class="l-sheet" id="l-new" role="dialog" aria-labelledby="l-new-title" hidden>
+  <div class="l-grab" aria-hidden="true"></div>
+  <h2 id="l-new-title">New session</h2>
+  {% if startable %}{{ new_session.form(choices=startable) }}{% else %}{{ new_session.no_window() }}{% endif %}
+</section>
+
+<section class="l-sheet" id="l-account" role="dialog" aria-labelledby="l-account-title" hidden>
+  <div class="l-grab" aria-hidden="true"></div>
+  <h2 id="l-account-title">{{ user.name }}</h2>
+  <div class="l-theme-row"><span>Theme</span>
+    {# Revealed and wired by theme.js. #}
+    <button type="button" id="theme-toggle" class="btn ghost icon-btn theme-toggle" hidden>Theme</button></div>
+  <form method="post" action="/app/logout"><button type="submit" class="l-sheet-btn">Sign out</button></form>
+</section>
+{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/phonelist.css?v={{ asset_v }}">
+{% endblock %}
+{% block scripts %}
+{% if live_config_json %}
+<script id="list-live-config" type="application/json">{{ live_config_json }}</script>
+<script src="/static/vendor/socket.io.min.js?v={{ asset_v }}"></script>
+{% endif %}
+<script src="/static/tasklist.js?v={{ asset_v }}"></script>
+<script src="/static/phonelist.js?v={{ asset_v }}"></script>
+{% endblock %}

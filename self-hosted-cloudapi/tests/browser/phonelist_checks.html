@@ -1,0 +1,148 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body class="m-list">
+<!--
+  The task list on a phone (static/phonelist.js with static/tasklist.js),
+  driven against a DOM that mirrors templates/tasks_list_phone.html: the
+  sheets, select mode, the subtasks, "+ New session" folding as the list
+  scrolls, and a task going live and back on a row with no delete of its own.
+-->
+<header><button type="button" id="avatar" data-sheet="l-account">T</button></header>
+<section id="attention" class="l-now" hidden></section>
+<form id="filter-form" method="get" action="/app" role="search">
+  <input type="search" name="q" value="">
+  <button type="button" id="view-button" data-swap data-sheet="l-view">View</button>
+</form>
+<div id="task-results" data-swap>
+<form id="bulk-form" method="post" action="/app/tasks/bulk-delete">
+  <input type="checkbox" id="select-mode" hidden>
+  <ul class="task-list">
+    <li class="task-node" data-task-id="t1" data-state="done" data-rest="done"><div class="task-item">
+      <label class="task-check"><input type="checkbox" name="task_ids" value="t1" data-child-count="0"></label>
+      <a class="l-link" href="/app/tasks/t1"><span class="l-meta live-slot"><span>18 min ago</span></span></a>
+    </div></li>
+    <li class="task-node" data-task-id="t2" data-state="done" data-rest="done"><div class="task-item">
+      <label class="task-check"><input type="checkbox" name="task_ids" value="t2" data-child-count="1"></label>
+      <a class="l-link" href="/app/tasks/t2"><span class="l-meta live-slot"><span>1 h ago</span></span></a>
+      <button type="button" class="tree-toggle" aria-expanded="false" aria-controls="subtree-t2">↳ 1</button>
+    </div>
+    <ul class="task-children" id="subtree-t2" hidden>
+      <li class="task-node" data-task-id="t3" data-state="done" data-rest="done"><div class="task-item">
+        <label class="task-check"><input type="checkbox" name="task_ids" value="t3" data-child-count="0"></label>
+        <a class="l-link" href="/app/tasks/t3"><span class="l-meta live-slot"><span>1 h ago</span></span></a>
+      </div></li>
+    </ul></li>
+  </ul>
+  <div id="bulk-bar" hidden><b id="bulk-n">0</b>
+    <label id="bulk-subtasks-wrap" hidden><input type="checkbox" id="include-subtasks"><b id="bulk-children">0</b></label>
+    <button type="button" id="bulk-clear">Cancel</button><button type="submit" id="bulk-delete">Delete</button>
+  </div>
+</form>
+</div>
+<div style="height: 3000px"></div>
+<button type="button" class="l-fab" data-sheet="l-new">+</button>
+<div class="l-scrim" id="l-scrim" hidden></div>
+<section class="l-sheet" id="l-view" hidden>
+  <button type="button" id="l-select">Select tasks to delete</button>
+  <button type="submit" id="l-apply" form="filter-form">Apply</button>
+</section>
+<section class="l-sheet" id="l-new" hidden></section>
+<section class="l-sheet" id="l-account" hidden></section>
+<script id="list-live-config" type="application/json">{"bridgePath": "/bridge/socket.io"}</script>
+<script>
+  // The bridge and the server, stood in for.
+  var socketHandlers = {}
+  window.io = function () {
+    return { on: function (name, fn) { socketHandlers[name] = fn } }
+  }
+  var serverHtml = ""
+  window.fetch = function () {
+    var html = serverHtml
+    return Promise.resolve({ ok: true, text: function () { return Promise.resolve(html) } })
+  }
+</script>
+<script src="../../src/web/static/tasklist.js"></script>
+<script src="../../src/web/static/phonelist.js"></script>
+<script>
+window.addEventListener("load", function () {
+  var out = [], fail = 0
+  function check(name, cond) { out.push((cond ? "PASS " : "FAIL ") + name); if (!cond) fail++ }
+  function $(id) { return document.getElementById(id) }
+  function tick() { return new Promise(function (r) { setTimeout(r, 30) }) }
+  function node(id) { return document.querySelector('.task-node[data-task-id="' + id + '"]') }
+
+  // The sheets.
+  $("view-button").focus()
+  $("view-button").click()
+  check("a sheet opens from its button, over the backdrop, and takes the focus",
+        !$("l-view").hidden && !$("l-scrim").hidden && document.activeElement === $("l-view"))
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+  check("Escape closes it and gives the focus back",
+        $("l-view").hidden && $("l-scrim").hidden && document.activeElement === $("view-button"))
+  $("avatar").click()
+  $("l-scrim").click()
+  check("a tap beside it closes it", $("l-account").hidden && $("l-scrim").hidden)
+
+  // Select mode: entered from the View sheet, left by Cancel without ticks.
+  $("view-button").click()
+  $("l-select").click()
+  check("Select tasks to delete enters select mode and closes the sheet", $("select-mode").checked && $("l-view").hidden)
+  var box = document.querySelector('input[value="t1"]')
+  box.click()
+  check("a tick shows the bar with its count", !$("bulk-bar").hidden && $("bulk-n").textContent === "1")
+  $("bulk-clear").click()
+  check("Cancel leaves select mode and drops the ticks", !$("select-mode").checked && !box.checked && $("bulk-bar").hidden)
+
+  // Subtasks.
+  document.querySelector(".tree-toggle").click()
+  check("the subtasks button unfolds them", !$("subtree-t2").hidden &&
+        document.querySelector(".tree-toggle").getAttribute("aria-expanded") === "true")
+
+  // Apply in the sheet submits the filter form and closes the sheet.
+  $("view-button").click()
+  $("l-apply").click()
+  check("Apply closes the sheet", $("l-view").hidden && $("l-scrim").hidden)
+
+  // "+ New session" folds to "+" once the list scrolls, and unfolds at the top.
+  var fab = document.querySelector(".l-fab")
+  check("the button starts whole", !fab.classList.contains("is-mini"))
+  // A headless page paints no frames, so it sends no scroll event of its own.
+  window.scrollTo(0, 400)
+  window.dispatchEvent(new Event("scroll"))
+  tick().then(function () {
+    check("scrolled, it folds to its +", fab.classList.contains("is-mini"))
+    window.scrollTo(0, 0)
+    window.dispatchEvent(new Event("scroll"))
+    return tick()
+  }).then(function () {
+    check("back at the top, it unfolds", !fab.classList.contains("is-mini"))
+
+    // A task goes live: the phone's Now row says so, and its row follows.
+    serverHtml = '<section id="attention" class="l-now"><ul>' +
+      '<li class="attention-card" data-task-id="t1" data-state="waiting"><b class="state-pill">Waiting for you</b></li>' +
+      '<li class="attention-card" data-task-id="t2" data-state="running"><b class="state-pill">Working</b></li></ul></section>'
+    socketHandlers["user:tasks_changed"]()
+    return tick()
+  }).then(function () {
+    var slot = node("t1").querySelector(".live-slot")
+    check("a row with no delete of its own takes the live state",
+          node("t1").getAttribute("data-state") === "waiting" &&
+          slot.firstChild.className === "state-pill" && slot.firstChild.textContent === "Waiting for you")
+    check("the rows after it follow too", node("t2").getAttribute("data-state") === "running" &&
+          node("t2").querySelector(".live-slot > .state-pill").textContent === "Working")
+    serverHtml = '<section id="attention" class="l-now" hidden></section>'
+    socketHandlers["user:tasks_changed"]()
+    return tick()
+  }).then(function () {
+    check("no longer live, they fall back and their words go",
+          node("t1").getAttribute("data-state") === "done" && node("t2").getAttribute("data-state") === "done" &&
+          document.querySelector("#task-results .state-pill") === null)
+  }).catch(function (err) {
+    check("checks threw: " + err, false)
+  }).then(function () {
+    var pre = document.createElement("pre")
+    pre.id = "results"
+    pre.textContent = out.join("\n") + "\nTOTAL_FAILURES=" + fail
+    document.body.appendChild(pre)
+  })
+})
+</script>
+</body></html>

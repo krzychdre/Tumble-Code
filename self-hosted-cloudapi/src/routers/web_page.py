@@ -46,6 +46,12 @@ async def require_web_page(
     return WebPage(user=user, db=db, zone=client_zone(request))
 
 
+def is_phone(request: Request) -> bool:
+    """A phone browser: "Mobi" is in the user agent of every phone browser and
+    of no tablet or desktop one."""
+    return "Mobi" in request.headers.get("user-agent", "")
+
+
 def render_page(
     request: Request,
     page: WebPage,
@@ -54,8 +60,9 @@ def render_page(
     /,
     **context,
 ) -> HTMLResponse:
-    """Render an /app page: the user, the highlighted nav tab and the zone the
-    page was computed in (``app.js`` reloads once if the browser's differs),
+    """Render an /app page: the user, the highlighted nav tab, the zone the
+    page was computed in (``app.js`` reloads once if the browser's differs)
+    and whether a phone asked (base.html puts the sections at the bottom),
     plus whatever the page itself has to say."""
     return templates.TemplateResponse(
         request,
@@ -64,6 +71,7 @@ def render_page(
             "user": page["user"],
             "nav_active": nav_active,
             "page_zone": page["zone"].key,
+            "phone": is_phone(request),
             **context,
         },
     )

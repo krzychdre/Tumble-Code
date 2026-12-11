@@ -1,0 +1,26 @@
+{# The reader's tasks that run or wait on them, on a phone: one row each,
+   the one waiting first (presenters/live_tasks). Served with the phone's list
+   and alone at /app/attention; tasklist.js replaces it whenever the bridge
+   says this changed and copies each row's .state-pill onto its task's row.
+   Always present, empty and hidden when nothing is live. #}
+{% if attention %}
+<section id="attention" class="l-now" aria-labelledby="l-now-title">
+  <h2 class="l-h" id="l-now-title">Now</h2>
+  <ul class="l-now-list">
+    {% for a in attention %}
+    <li class="attention-card" data-task-id="{{ a.id }}" data-state="{{ a.state }}">
+      <a class="l-now-card" href="/app/tasks/{{ a.id }}" aria-label="{{ a.action }}: {{ a.title }}">
+        <span class="l-state" aria-hidden="true"></span>
+        <span class="l-main">
+          <span class="l-name">{{ a.title }}</span>
+          <span class="l-now-what"><b class="state-pill">{{ a.label }}</b>{% if a.summary %} · {{ a.summary }}{% endif %}</span>
+        </span>
+        <span class="l-go" aria-hidden="true">›</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<section id="attention" class="l-now" hidden></section>
+{% endif %}

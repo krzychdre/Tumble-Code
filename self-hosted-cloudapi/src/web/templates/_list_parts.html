@@ -1,0 +1,27 @@
+{#- What the task list says the same way on every screen
+    (tasks_list.html, tasks_list_phone.html). -#}
+
+{# The active filters, each a link that removes it. #}
+{% macro chip_list(view, only_label, project_label) -%}
+<ul class="filter-chips" aria-label="Active filters">
+  {% for c in view.chips(only_label, project_label) %}
+  <li><a class="filter-chip" href="{{ c.href }}" aria-label="Remove filter {{ c.label }}{% if c.value %}: {{ c.value }}{% endif %}">{{ c.label }}{% if c.value %}: <b>{{ c.value }}</b>{% endif %} <span class="filter-chip-x" aria-hidden="true">✕</span></a></li>
+  {% endfor %}
+  <li><a class="filter-chip-clear" href="{{ view.cleared_url() }}">Clear all</a></li>
+</ul>
+{%- endmacro %}
+
+{# Nothing has ever arrived: say how to connect the extension, with the one
+   value it needs ready to copy. #}
+{% macro connect(api_url) -%}
+<section class="connect panel" aria-labelledby="connect-title">
+  <h2 class="chart-title" id="connect-title">No tasks yet: connect the extension</h2>
+  <ol class="connect-steps">
+    <li>In VS Code, open the settings and set <code>tumble-code.cloudApiUrl</code> to
+      <span class="copy-row"><code id="api-url">{{ api_url }}</code>
+      <button type="button" class="btn ghost small copy-btn" data-copy="#api-url" hidden>Copy</button></span></li>
+    <li>Sign in from the Tumble Code panel (the account icon).</li>
+    <li>Open a task and click <strong>Share</strong>. It appears here, and live tasks can be followed and steered from this page.</li>
+  </ol>
+</section>
+{%- endmacro %}

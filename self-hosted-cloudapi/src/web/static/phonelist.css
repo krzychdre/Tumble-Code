@@ -1,0 +1,859 @@
+/* The task list on a phone (templates/tasks_list_phone.html, phonelist.js).
+   Colours, radii and faces come from app.css; so do the sections at the
+   bottom (.bottom-nav). */
+
+body.m-list {
+	font: 400 1rem/1.45 var(--sans);
+}
+
+.m-list .content {
+	max-width: none;
+	margin: 0;
+	/* Clear of "+ New session" over the bottom bar. */
+	padding: 0 0 88px;
+}
+
+.m-list :focus-visible {
+	outline: 2px solid var(--signal);
+	outline-offset: 2px;
+}
+
+/* ---- Top bar: the page and the account ------------------------------------- */
+
+.l-bar {
+	position: sticky;
+	top: 0;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	height: var(--topbar-h);
+	padding: 0 8px 0 18px;
+	background: var(--surface-1);
+	border-bottom: 1px solid var(--line);
+}
+
+.l-title {
+	flex: 1;
+	margin: 0;
+	font-size: 1.25rem;
+	font-weight: 700;
+}
+
+.l-avatar {
+	width: 44px;
+	height: 44px;
+	display: grid;
+	place-items: center;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+.l-avatar span {
+	width: 34px;
+	height: 34px;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	background: var(--surface-3);
+	color: var(--text);
+	font: 650 0.9375rem var(--sans);
+}
+
+.l-h {
+	margin: 18px 18px 8px;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	color: var(--text-dim);
+}
+
+/* The count is a heading here, not app.css's mono pill. */
+.l-h .count-pill {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+}
+
+/* ---- Now: what runs or waits on you ------------------------------------------ */
+
+.l-now-list,
+.l-list,
+.l-children {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.l-now-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0 10px;
+}
+
+/* The card is the link inside: app.css draws .attention-card itself as one. */
+.m-list .attention-card {
+	display: block;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+
+.l-now-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 68px;
+	padding: 10px 12px 10px 14px;
+	border: 1px solid var(--line-strong);
+	border-radius: 18px;
+	background: var(--surface-2);
+	color: var(--text);
+	text-decoration: none;
+}
+
+.l-now-card:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+
+.attention-card[data-state="waiting"] .l-now-card {
+	border-color: var(--signal);
+	box-shadow: 0 0 0 3px var(--signal-wash);
+}
+
+.l-now-what {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	font-size: 0.875rem;
+	color: var(--text-dim);
+}
+
+.l-go {
+	flex: none;
+	font-size: 1.375rem;
+	color: var(--text-faint);
+}
+
+/* A live task's state word: app.css draws it as a mono pill; here it is the
+   word, in the state's colour. */
+.m-list .state-pill {
+	display: inline;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--status-run);
+	font: 650 1em var(--sans);
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+.m-list .state-pill::before {
+	content: none;
+}
+
+:is(.attention-card, .task-node)[data-state="waiting"] .state-pill {
+	color: var(--signal-bright);
+}
+
+/* ---- Search and the View button ------------------------------------------------ */
+
+.l-find {
+	display: flex;
+	gap: 8px;
+	margin: 18px 10px 4px;
+}
+
+.m-list .l-search {
+	flex: 1;
+	min-width: 0;
+	min-height: 46px;
+	padding: 0 18px;
+	border: 1px solid var(--line-strong);
+	border-radius: 23px;
+	background: var(--surface-2);
+	color: var(--text);
+	font: 1rem var(--sans);
+}
+
+.l-view-btn {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 46px;
+	padding: 0 16px;
+	border: 1px solid var(--line-strong);
+	border-radius: 23px;
+	background: var(--surface-2);
+	color: var(--text);
+	font: 600 0.9375rem var(--sans);
+	cursor: pointer;
+}
+
+.l-view-btn svg {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+.l-badge {
+	min-width: 20px;
+	height: 20px;
+	padding: 0 6px;
+	border-radius: 10px;
+	background: var(--signal);
+	color: var(--signal-ink);
+	font-size: 0.75rem;
+	line-height: 20px;
+	text-align: center;
+}
+
+.m-list .filter-chips {
+	margin: 10px 10px 0;
+}
+
+/* ---- Projects: a row each, its tasks under it -------------------------------- */
+
+.l-group {
+	margin: 0 10px 8px;
+	border: 1px solid var(--line);
+	border-radius: 18px;
+	background: var(--surface-1);
+	overflow: hidden;
+}
+
+.l-group-head {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 24px;
+	grid-template-areas:
+		"name chev"
+		"facts chev";
+	align-items: center;
+	min-height: 64px;
+	padding: 10px 14px 10px 16px;
+	color: var(--text);
+	list-style: none;
+	cursor: pointer;
+}
+
+.l-group-head::-webkit-details-marker {
+	display: none;
+}
+
+.l-group-name {
+	grid-area: name;
+	min-width: 0;
+	font-size: 1.0625rem;
+	font-weight: 650;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.l-group-facts {
+	grid-area: facts;
+	font-size: 0.875rem;
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
+}
+
+.l-chev {
+	grid-area: chev;
+	justify-self: end;
+	width: 22px;
+	height: 22px;
+	fill: none;
+	stroke: var(--text-dim);
+	stroke-width: 2.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: transform 0.15s;
+}
+
+.l-group[open] .l-chev {
+	transform: rotate(180deg);
+}
+
+.l-group[open] .l-group-head {
+	border-bottom: 1px solid var(--line);
+}
+
+.l-more {
+	display: block;
+	padding: 12px 16px 14px;
+	color: var(--status-run);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+/* ---- Days, when grouped by none -------------------------------------------------- */
+
+.l-day {
+	position: sticky;
+	top: var(--topbar-h);
+	z-index: 5;
+	display: flex;
+	justify-content: space-between;
+	margin: 0;
+	padding: 14px 18px 8px;
+	background: var(--bg);
+	font-size: 0.875rem;
+	font-weight: 650;
+}
+
+.l-day-facts {
+	font-weight: 400;
+	color: var(--text-dim);
+	font-variant-numeric: tabular-nums;
+}
+
+.l-day + .l-list {
+	margin: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: 18px;
+	background: var(--surface-1);
+	overflow: hidden;
+}
+
+/* ---- A task: two lines -------------------------------------------------------------
+   app.css draws every run as a card with a state edge; here a row is a line in
+   its project's card. */
+
+.m-list .task-list {
+	display: block;
+}
+
+.m-list .task-list > .task-node {
+	background: none;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	overflow: visible;
+}
+
+.m-list .task-list > .task-node > .task-item {
+	padding-left: 0;
+}
+
+.m-list .task-list .task-item:hover {
+	background: none;
+}
+
+.m-list .task-list .task-item.selected {
+	background: var(--signal-wash);
+}
+
+.m-list .task-children .task-item {
+	border-top: 0;
+}
+
+.l-row {
+	display: flex;
+	align-items: center;
+	border-top: 1px solid var(--line);
+}
+
+.l-list > .task-node:first-child > .l-row {
+	border-top: 0;
+}
+
+.l-link {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 64px;
+	padding: 9px 12px 9px 16px;
+	color: var(--text);
+	text-decoration: none;
+}
+
+.l-link:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+
+.l-link:active,
+.l-now-card:active,
+.l-group-head:active {
+	background: var(--surface-2);
+}
+
+.l-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.l-line1 {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.l-name {
+	flex: 1;
+	min-width: 0;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	font-size: 1rem;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.l-cost {
+	flex: none;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	color: var(--d-cost);
+	font-variant-numeric: tabular-nums;
+}
+
+.l-meta {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	font-size: 0.8125rem;
+	color: var(--text-dim);
+}
+
+/* A dot between the facts of the second line. */
+.l-meta > * + span:not(.l-tag)::before {
+	content: "·";
+	margin-right: 6px;
+	color: var(--text-faint);
+}
+
+.l-model {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.l-tag {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid var(--line-strong);
+	border-radius: 6px;
+	font: 0.75rem/1.5 var(--mono);
+	color: var(--text-dim);
+}
+
+/* ---- A task's state: a shape and a colour ------------------------------------------ */
+
+.l-state {
+	flex: none;
+	position: relative;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+}
+
+/* Clean: a green check. */
+.l-state[data-grade="clean"] {
+	background: var(--d-cache-wash);
+}
+
+.l-state[data-grade="clean"]::after {
+	content: "";
+	position: absolute;
+	left: 7px;
+	top: 4px;
+	width: 6px;
+	height: 11px;
+	border-right: 2.5px solid var(--d-cache);
+	border-bottom: 2.5px solid var(--d-cache);
+	transform: rotate(40deg);
+}
+
+/* With problems: an amber warning triangle. */
+.l-state[data-grade="friction"] {
+	border-radius: 0;
+	background: var(--signal);
+	clip-path: polygon(50% 4%, 98% 92%, 2% 92%);
+}
+
+.l-state[data-grade="friction"]::after {
+	content: "!";
+	position: absolute;
+	inset: 6px 0 0;
+	color: var(--signal-ink);
+	font: 800 0.75rem/1 var(--sans);
+	text-align: center;
+}
+
+/* Unfinished: an empty ring. */
+.l-state[data-grade="unfinished"] {
+	box-shadow: inset 0 0 0 2px var(--text-faint);
+}
+
+/* A live task, whatever its grade: running spins, waiting is an amber dot.
+   tasklist.js keeps the row's data-state in step with the Now list. */
+:is(.task-node[data-state="running"] > .l-row, .attention-card[data-state="running"]) .l-state {
+	border-radius: 50%;
+	background: none;
+	box-shadow: none;
+	clip-path: none;
+	border: 2.5px solid var(--status-run-wash);
+	border-top-color: var(--status-run);
+	animation: l-spin 1s linear infinite;
+}
+
+:is(.task-node[data-state="waiting"] > .l-row, .attention-card[data-state="waiting"]) .l-state {
+	border-radius: 50%;
+	background: var(--signal-bright);
+	box-shadow: 0 0 0 4px var(--signal-wash);
+	clip-path: none;
+}
+
+:is(.task-node[data-state="running"] > .l-row, .task-node[data-state="waiting"] > .l-row, .attention-card)
+	.l-state::after {
+	content: none;
+}
+
+@keyframes l-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* ---- Subtasks ------------------------------------------------------------------------ */
+
+.l-kids {
+	flex: none;
+	min-width: 52px;
+	height: 40px;
+	margin-right: 10px;
+	border: 1px solid var(--line-strong);
+	border-radius: 20px;
+	background: none;
+	color: var(--text-dim);
+	font: 600 0.875rem var(--sans);
+	cursor: pointer;
+}
+
+.l-kids[aria-expanded="true"] {
+	background: var(--surface-3);
+	color: var(--text);
+}
+
+.m-list .l-children {
+	padding: 0 0 4px 27px;
+	background: var(--sunken);
+	border-top: 1px solid var(--line);
+}
+
+.l-children .l-row {
+	border-top: 0;
+	border-left: 2px solid var(--line-strong);
+}
+
+.l-children .l-link {
+	min-height: 56px;
+	padding-left: 12px;
+}
+
+/* ---- Select mode: the boxes appear, the bar says what goes -------------------------- */
+
+.l-check {
+	display: none;
+	padding-left: 16px;
+}
+
+.l-check input {
+	width: 22px;
+	height: 22px;
+}
+
+.m-list:has(#select-mode:checked) .l-check {
+	display: block;
+}
+
+/* In select mode the bar stays, so Cancel is there before anything is ticked. */
+.m-list:has(#select-mode:checked) #bulk-bar[hidden] {
+	display: flex !important;
+}
+
+.l-bulk {
+	position: fixed;
+	left: 10px;
+	right: 10px;
+	bottom: calc(var(--bottom-nav-h) + 10px + env(safe-area-inset-bottom));
+	z-index: 25;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 8px 8px 16px;
+	border: 1px solid var(--line-strong);
+	border-radius: 28px;
+	background: var(--surface-2);
+	box-shadow: var(--shadow-lift);
+}
+
+.l-bulk .bulk-count {
+	font: inherit;
+	color: var(--text);
+}
+
+/* ---- New session: at the thumb, folded to "+" once the list scrolls ----------------- */
+
+.l-fab {
+	position: fixed;
+	right: 14px;
+	bottom: calc(var(--bottom-nav-h) + 14px + env(safe-area-inset-bottom));
+	z-index: 22;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 56px;
+	padding: 0 22px 0 18px;
+	border: 0;
+	border-radius: 28px;
+	background: var(--signal);
+	color: var(--signal-ink);
+	font: 650 1rem var(--sans);
+	box-shadow: var(--shadow-lift);
+	cursor: pointer;
+	transition:
+		width 0.2s,
+		padding 0.2s;
+}
+
+.l-fab > span:first-child {
+	font-size: 1.5rem;
+	line-height: 1;
+}
+
+.l-fab.is-mini {
+	width: 56px;
+	padding: 0;
+	justify-content: center;
+}
+
+.l-fab.is-mini .l-fab-label {
+	display: none;
+}
+
+.m-list:has(#select-mode:checked) .l-fab {
+	display: none;
+}
+
+/* ---- Sheets -------------------------------------------------------------------------- */
+
+.l-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 30;
+	background: rgba(0, 0, 0, 0.45);
+}
+
+.l-sheet {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 31;
+	max-height: 88dvh;
+	overflow-y: auto;
+	padding: 8px 16px calc(20px + env(safe-area-inset-bottom));
+	border-radius: 20px 20px 0 0;
+	background: var(--surface-1);
+	box-shadow: var(--shadow-lift);
+}
+
+/* Focused when it opens, for a screen reader; it is not a control. */
+.l-sheet:focus-visible {
+	outline: none;
+}
+
+.l-grab {
+	width: 40px;
+	height: 5px;
+	margin: 2px auto 12px;
+	border-radius: 3px;
+	background: var(--surface-3);
+}
+
+.l-sheet h2 {
+	margin: 0 0 6px;
+	font-size: 1.125rem;
+}
+
+.l-sheet-label {
+	margin: 16px 0 8px;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	color: var(--text-dim);
+}
+
+.l-seg {
+	display: flex;
+	gap: 4px;
+	padding: 4px;
+	border-radius: 14px;
+	background: var(--surface-2);
+}
+
+.l-seg a {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	min-height: 42px;
+	padding: 0 4px;
+	border-radius: 10px;
+	color: var(--text-dim);
+	font-weight: 600;
+	text-align: center;
+	text-decoration: none;
+}
+
+.l-seg a.on {
+	background: var(--surface-1);
+	color: var(--text);
+	box-shadow: 0 1px 3px var(--shadow-ink);
+}
+
+.l-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.l-fields label {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 48px;
+}
+
+.m-list .l-fields :is(select, input[type="date"]) {
+	width: 62%;
+	min-height: 42px;
+	padding: 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: 10px;
+	background: var(--surface-2);
+	font-size: 1rem;
+}
+
+.l-fields .l-field-check {
+	justify-content: flex-start;
+}
+
+.l-field-check input {
+	width: 22px;
+	height: 22px;
+}
+
+.l-sheet-actions {
+	display: flex;
+	gap: 10px;
+	margin-top: 20px;
+}
+
+.l-sheet-btn {
+	flex: 1;
+	width: 100%;
+	min-height: 50px;
+	border: 1px solid var(--line-strong);
+	border-radius: 14px;
+	background: none;
+	color: var(--text);
+	font: 600 1rem var(--sans);
+	cursor: pointer;
+}
+
+.l-apply {
+	flex: 1;
+	min-height: 50px;
+	border-radius: 14px;
+	font-size: 1rem;
+}
+
+.l-theme-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 56px;
+	margin: 8px 0;
+}
+
+.l-empty {
+	margin: 24px 18px;
+}
+
+/* ---- Held sideways: the list at reading width, "+" on the rail ----------------------- */
+
+@media (orientation: landscape) and (max-height: 500px) {
+	.m-list .content {
+		padding-bottom: 24px;
+	}
+
+	.l-now,
+	.l-find,
+	.task-results {
+		max-width: 760px;
+		margin-left: auto;
+		margin-right: auto;
+	}
+
+	.l-now-list {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	/* Room above the sections for "+". */
+	.m-list .bottom-nav {
+		padding-top: 72px;
+	}
+
+	.l-fab {
+		top: 8px;
+		right: auto;
+		bottom: auto;
+		left: calc(10px + env(safe-area-inset-left));
+		z-index: 26;
+		width: 56px;
+		padding: 0;
+		justify-content: center;
+		box-shadow: none;
+	}
+
+	.l-fab .l-fab-label {
+		display: none;
+	}
+
+	.l-bulk {
+		left: calc(var(--rail-w) + 10px);
+		bottom: calc(12px + env(safe-area-inset-bottom));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.m-list *,
+	.m-list *::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}

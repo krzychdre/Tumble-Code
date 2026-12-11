@@ -233,11 +233,14 @@
 			})
 		}
 
+		// Clearing also leaves select mode, which drops the ticks the same way.
+		var selectMode = document.getElementById("select-mode")
 		if (clearBtn) {
 			clearBtn.addEventListener("click", function () {
 				boxes().forEach(function (b) {
 					b.checked = false
 				})
+				if (selectMode) selectMode.checked = false
 				lastBox = null
 				refresh()
 			})
@@ -339,7 +342,6 @@
 		// --- select mode ---------------------------------------------------------
 		// On a phone the checkboxes only show in select mode (CSS). Leaving it must
 		// not leave ticks behind that the reader can no longer see.
-		var selectMode = document.getElementById("select-mode")
 		if (selectMode) {
 			selectMode.addEventListener("change", function () {
 				if (selectMode.checked) return
@@ -445,7 +447,9 @@
 	var STOP_FIRST = "Stop the task before deleting it"
 
 	// Rows follow the strip: a task on it is live, any other falls back to the
-	// state it was rendered with (data-rest). Mirrors templates/tasks_list.html.
+	// state it was rendered with (data-rest). Mirrors templates/tasks_list.html
+	// and tasks_list_phone.html: the strip's pill goes first into the row's
+	// .live-slot (the title there, the second line on a phone).
 	function syncRows() {
 		var live = {}
 		Array.prototype.slice.call(document.querySelectorAll("#attention .attention-card")).forEach(function (card) {
@@ -454,11 +458,13 @@
 		Array.prototype.slice.call(document.querySelectorAll(".task-node[data-task-id]")).forEach(function (node) {
 			var card = live[node.getAttribute("data-task-id")]
 			node.setAttribute("data-state", card ? card.getAttribute("data-state") : node.getAttribute("data-rest"))
-			var title = node.querySelector(":scope > .task-item .cell-title")
-			var pill = title.querySelector(":scope > .state-pill")
+			var slot = node.querySelector(":scope > .task-item .live-slot")
+			var pill = slot.querySelector(":scope > .state-pill")
 			if (pill) pill.remove()
-			if (card) title.insertBefore(card.querySelector(".state-pill").cloneNode(true), title.firstChild)
+			if (card) slot.insertBefore(card.querySelector(".state-pill").cloneNode(true), slot.firstChild)
+			// A phone's row has no delete of its own: it deletes in select mode.
 			var holder = node.querySelector(":scope > .task-item .task-delete")
+			if (!holder) return
 			var btn = holder.querySelector(".btn-delete")
 			btn.disabled = !!card
 			if (card) {

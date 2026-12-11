@@ -29,6 +29,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from src.auth.web_session import get_web_user_optional
 from src.models.error_report import ErrorReport
@@ -722,6 +723,53 @@ async def test_the_session_view_fits_a_phone(
     layout = _lay_out_on_a_phone(html, tmp_path, width, height)
 
     assert layout["rendered"]["feed"] > 0 and layout["rendered"]["ribbons"] > 0, layout
+    assert layout["wide"] == [], layout["wide"]
+    assert layout["scrollWidth"] <= layout["contentWidth"], layout
+    assert layout["spill"] == [], layout["spill"]
+
+
+def _unfold_the_phone_list(html: str) -> str:
+    """Every project and run tree of the phone's list open: closed ones are not
+    laid out, so they would never be measured."""
+    opened = html.replace('<details class="task-group l-group"', '<details open class="task-group l-group"')
+    opened = re.sub(r'(<ul class="task-children l-children" id="subtree-[^"]+") hidden>', r"\1>", opened)
+    assert "<details open" in opened, "no project to open"
+    return opened
+
+
+@pytest.mark.parametrize(
+    "width, height", [(PHONE_WIDTH, PHONE_HEIGHT), (PHONE_HEIGHT, PHONE_WIDTH)]
+)
+@pytest.mark.parametrize("seed", ["phone_sized_problem", "hostile_text"])
+async def test_the_phone_list_fits_a_phone(
+    seed, width, height, client, session_factory, monkeypatch, tmp_path
+):
+    """The list a phone gets (tasks_list_phone.html), upright and held sideways,
+    with its projects and run trees open and the longest titles, model ids
+    and folders the pages above are held to."""
+    from config.settings import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "bridge_enabled", True)
+    if seed == "phone_sized_problem":
+        await _seed_a_phone_sized_problem(session_factory)
+    else:
+        await _seed_hostile_text(session_factory)
+    # The second line's longest fact: a model id as long as they get.
+    async with session_factory() as s:
+        for task in (await s.execute(select(Task))).scalars():
+            task.models = _REPORT_MODEL
+        await s.commit()
+    _override_web_user(client.app)
+    try:
+        html = client.get(
+            "/app?group=project", headers={"user-agent": PHONE_USER_AGENT}
+        ).text
+    finally:
+        client.app.dependency_overrides.pop(get_web_user_optional, None)
+
+    layout = _lay_out_on_a_phone(_unfold_the_phone_list(html), tmp_path, width, height)
+
+    assert layout["rendered"]["taskRows"] > 0, layout
     assert layout["wide"] == [], layout["wide"]
     assert layout["scrollWidth"] <= layout["contentWidth"], layout
     assert layout["spill"] == [], layout["spill"]

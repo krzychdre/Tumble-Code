@@ -20,6 +20,7 @@ from src.routers.web_page import (
     not_found_page,
     render_page,
     require_web_page,
+    is_phone,
 )
 from src.routers.task_images import TS_MAX, TS_MIN, image_response
 from src.services.client_kind import CLIENT_LABELS
@@ -110,7 +111,7 @@ async def task_list(
     response = render_page(
         request,
         web,
-        "tasks_list.html",
+        "tasks_list_phone.html" if is_phone(request) else "tasks_list.html",
         "tasks",
         view=view,
         query=view.q,
@@ -156,7 +157,7 @@ async def attention_strip(
     return render_page(
         request,
         web,
-        "_attention.html",
+        "_attention_phone.html" if is_phone(request) else "_attention.html",
         "tasks",
         attention=await attention_items(
             web["db"], user_id, registry.live_tasks(user_id)
@@ -236,11 +237,8 @@ async def task_detail(
 
 def _phone_view(request: Request) -> bool:
     """A phone gets the session view (task_session.html) unless the reader asked
-    for the full page. "Mobi" is in the user agent of every phone browser and of
-    no tablet or desktop one."""
-    if request.query_params.get("view") == "full":
-        return False
-    return "Mobi" in request.headers.get("user-agent", "")
+    for the full page."""
+    return request.query_params.get("view") != "full" and is_phone(request)
 
 
 def _delete_blocked(user_id: str, task_id: str) -> bool:
