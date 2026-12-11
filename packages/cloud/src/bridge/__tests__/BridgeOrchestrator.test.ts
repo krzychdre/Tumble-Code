@@ -9,7 +9,12 @@ import {
 	TaskBridgeCommandName,
 } from "@tumble-code/types"
 
-import { BridgeOrchestrator, type BridgeEventSource, type BridgeOrchestratorOptions } from "../BridgeOrchestrator.js"
+import {
+	BridgeOrchestrator,
+	PARTIAL_SEND_INTERVAL_MS,
+	type BridgeEventSource,
+	type BridgeOrchestratorOptions,
+} from "../BridgeOrchestrator.js"
 import type { BridgeProvider } from "../types.js"
 
 /** Minimal EventEmitter standing in for both the socket and the API bus. */
@@ -175,6 +180,60 @@ describe("BridgeOrchestrator", () => {
 			// Each window stamps its own worktree root so the backend can attribute
 			// the task correctly even when several windows share one cloud account.
 			workspacePath: "/work",
+		})
+	})
+
+	describe("a streaming message", () => {
+		const say = (action: string, ts: number, text: string, partial: boolean) =>
+			bus.fire(TumbleCodeEventName.Message, {
+				taskId: "t",
+				action,
+				message: { ts, type: "say", say: "text", text, partial },
+			})
+		const sent = () =>
+			socket.emitted
+				.filter((e) => e.event === TaskSocketEvents.EVENT)
+				.map((e) => [e.data.message.ts, e.data.message.text, e.data.message.partial])
+
+		it("sends its newest revision once per interval, redacted when sent", async () => {
+			const orch = build({ secretValues: () => ["sk-secret-1"] })
+			await orch.start()
+			say("created", 1, "a", true)
+			say("updated", 1, "ab", true)
+			say("updated", 1, "abc sk-secret-1", true)
+			expect(sent()).toEqual([[1, "a", true]])
+
+			await vi.advanceTimersByTimeAsync(PARTIAL_SEND_INTERVAL_MS)
+			expect(sent()).toEqual([
+				[1, "a", true],
+				[1, "abc [redacted]", true],
+			])
+			// What was sent is not sent again with the next message.
+			say("created", 2, "next", false)
+			expect(sent()).toHaveLength(3)
+		})
+
+		it("a final message sends the held ones first and replaces its own held revision", async () => {
+			const orch = build()
+			await orch.start()
+			say("updated", 1, "one", true)
+			say("updated", 2, "two", true)
+			say("updated", 2, "two done", false)
+			expect(sent()).toEqual([
+				[1, "one", true],
+				[2, "two done", false],
+			])
+			await vi.advanceTimersByTimeAsync(PARTIAL_SEND_INTERVAL_MS)
+			expect(sent()).toHaveLength(2)
+		})
+
+		it("stop() sends what is held before unregistering", async () => {
+			const orch = build()
+			await orch.start()
+			say("updated", 1, "half", true)
+			await orch.stop()
+			expect(sent()).toEqual([[1, "half", true]])
+			expect(socket.emitted.at(-1)!.event).toBe(ExtensionSocketEvents.UNREGISTER)
 		})
 	})
 
