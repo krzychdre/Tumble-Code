@@ -74,9 +74,11 @@ export function setupRemoteControlBridge(opts: {
 		stopTask: async (taskId: string) => (await panelRegistry.findTaskHost(taskId)?.stopTask(taskId)) ?? false,
 		// A task still live in a tab resumes there; any other opens in the sidebar.
 		resumeTask: (id, message) => (panelRegistry.findTaskHost(id) ?? provider).resumeStoppedTask(id, message),
-		// In the sidebar, as a prompt typed there; a task running there goes on off screen.
+		// In the panel the user was in last, as a prompt typed there; a task running
+		// there goes on off screen. A task stays in the panel it started in.
 		startTask: async (taskId, text) => {
-			await provider.createTask(text, undefined, undefined, { taskId })
+			const host = panelRegistry.getLastActiveInstance() ?? provider
+			await host.createTask(text, undefined, undefined, { taskId })
 		},
 		// Auto-approval is one setting for every panel.
 		postStateToWebview: () => panelRegistry.postStateToAllWebviewsWithoutClineMessages(),

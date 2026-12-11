@@ -168,6 +168,7 @@ describe("setupRemoteControlBridge status", () => {
 		cloud.starts.length = 0
 		cloud.created.length = 0
 		postState.mockClear()
+		createTask.mockClear()
 		subscriptions = []
 	})
 
@@ -192,6 +193,27 @@ describe("setupRemoteControlBridge status", () => {
 		expect(cloud.created[0]!.clientKind).toBe("vscode")
 		await cloud.created[0]!.provider!.startTask("t-new", "fix the build")
 		expect(createTask).toHaveBeenCalledWith("fix the build", undefined, undefined, { taskId: "t-new" })
+	})
+
+	it("starts a web session in the panel the user was in last", async () => {
+		const tabCreateTask = vi.fn(async () => ({}))
+		const editorTab = {
+			isDisposed: false,
+			panelView: { onDidChangeViewState: () => {} },
+			createTask: tabCreateTask,
+		} as never
+		panelRegistry.add(editorTab)
+		panelRegistry.markActivated(editorTab)
+		try {
+			setup()
+			await vi.advanceTimersByTimeAsync(0)
+
+			await cloud.created[0]!.provider!.startTask("t-new", "fix the build")
+			expect(tabCreateTask).toHaveBeenCalledWith("fix the build", undefined, undefined, { taskId: "t-new" })
+			expect(createTask).not.toHaveBeenCalled()
+		} finally {
+			panelRegistry.remove(editorTab)
+		}
 	})
 
 	it("follows the orchestrator and pushes state on every change", async () => {
