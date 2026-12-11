@@ -271,9 +271,11 @@ describe("CORE-R7 request-cycle counts (TaskAskSay + TaskMessageLog)", () => {
 		expect(counts).toMatchObject({
 			// One full state push per added message.
 			statePushes: 4,
-			// Every streamed chunk after the first of a message, plus the finish of the
-			// three streamed messages (the auto-approved ask is finished already answered).
-			messageUpdatedPosts: 19 + 29 + 9 + 3,
+			// The finish of the three streamed messages (the auto-approved ask is
+			// finished already answered). Their chunks all come within one
+			// PARTIAL_UPDATE_POST_INTERVAL_MS, so each held chunk update is
+			// superseded by the finish (was 19 + 29 + 9 + 3, one per chunk).
+			messageUpdatedPosts: 3,
 			// The first write of the task, then one coalesced write for the rest of the
 			// cycle (CORE-R7 step 4; was 7: one per added and one per finished message).
 			saves: 2,
@@ -323,7 +325,7 @@ describe("CORE-R7 request-cycle counts (TaskAskSay + TaskMessageLog)", () => {
 			// No state push carries the message list any more (was 4, one per message).
 			statePushes: 0,
 			messageAddedPosts: 4,
-			messageUpdatedPosts: 19 + 29 + 9 + 3,
+			messageUpdatedPosts: 3,
 			saves: 2,
 			metadataRuns: 2,
 			getState: 1,

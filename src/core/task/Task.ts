@@ -1618,12 +1618,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			}
 		}
 
-		// The last recorded LLM exchange sends what it still owes (read before the stream
-		// processor goes, since an unfinished exchange records the partial answer).
+		// The last recorded LLM exchange sends what it still owes (an unfinished
+		// exchange records the partial answer).
 		flushExchanges(this)
 
-		// A deferred partial reasoning post and its timer go with the task.
-		this.streamProcessor?.dispose()
+		// A held partial message post and its timer go with the task.
+		this.history.dropHeldPartialPost()
 
 		// Delegate most cleanup to lifecycle module
 		this.lifecycle.dispose()

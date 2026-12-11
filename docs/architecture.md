@@ -172,7 +172,10 @@ by no source file. The unused-key scan is per tree: a host key counts as used on
    request thinks (the same `getClaudeThinking` call the Claude handlers make), in
    `src/core/task/thinkingHistory.ts` (`ApiRequestBuilder.buildRequestMessages` applies it).
 3. `TaskAskSay` records the result as a `ClineMessage`; `TaskMessageLog.addToClineMessages` pushes a state update and
-   `TaskMessageLog.updateClineMessage` sends a `messageUpdated` message for a streaming partial.
+   `TaskMessageLog.updateClineMessage` sends a `messageUpdated` message for a streaming partial. Each post carries
+   the whole message and the webview re-renders the chat for it, so a streaming message's partial updates are posted
+   at most once per `PARTIAL_UPDATE_POST_INTERVAL_MS` (100 ms); a held update goes out when the interval ends, before
+   any other post of the task, or is replaced by the message's final post.
 4. In the webview, `ChatView.tsx` shapes the message list (`modifiedMessages`, `visibleMessages`,
    `groupedMessages`) with the pure functions in `webview-ui/src/components/chat/rows/` (WEB-1) and renders one
    `ChatRow` per entry.
