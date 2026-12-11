@@ -72,7 +72,10 @@ window.__tumbleConversation = {
     return { totalTokensIn: 297800, totalTokensOut: 5900, totalCost: 0.1656, contextTokens: 32200 }
   },
   getActivity: function () { return null },
-  upsert: function () {},
+  upsert: function (m, opts) { this.calls.push(["upsert", m.ts, m.text, !!(opts && opts.history)]) },
+  // The rows the page shows, oldest first (render.js toMessages).
+  messages: [],
+  toMessages: function () { return this.messages },
   // What live.js asked of the conversation, newest last.
   calls: [],
   setActiveAsk: function (ts) { this.calls.push(["setActiveAsk", ts]) },
@@ -84,7 +87,8 @@ window.__tumbleConversation = {
 window.TumbleFollow = { calls: 0, toTail: function () { this.calls++ } }
 
 // One fake socket per load of live.js. `join` is what the server acknowledges
-// task:join with; `fire` delivers a server event to the handlers live.js set.
+// task:join with (null: no answer, as socket.io's timeout() reports it); `fire`
+// delivers a server event to the handlers live.js set.
 var sockets = []
 window.io = function () {
   var handlers = {}
@@ -96,6 +100,20 @@ window.io = function () {
       sock.emitted.push({ evt: evt, payload: payload })
       if (evt === "task:join" && ack) ack(sock.join)
     },
+    timeout: function () {
+      return {
+        emit: function (evt, payload, ack) {
+          sock.emitted.push({ evt: evt, payload: payload })
+          if (sock.holdJoin) sock.answerJoin = ack
+          else if (sock.join === null) ack(new Error("operation has timed out"))
+          else ack(null, sock.join)
+        },
+      }
+    },
+    connected: false,
+    reconnects: [],
+    connect: function () { sock.reconnects.push("connect"); return sock },
+    disconnect: function () { sock.reconnects.push("disconnect"); return sock },
     fire: function (evt, data) { if (handlers[evt]) handlers[evt](data) },
   }
   sockets.push(sock)
@@ -285,7 +303,10 @@ window.addEventListener("load", function () {
                   scenario(
                     { success: true, instanceOnline: true, instance: { taskId: "task-a", isRunning: true, currentAsk: followup(100) } },
                     askDockChecks,
-                    finish,
+                    function () {
+                      var sock = sockets[sockets.length - 1]
+                      streamChecks(sock, function () { rejoinChecks(sock, finish) })
+                    },
                   )
                 },
               )
@@ -394,6 +415,87 @@ window.addEventListener("load", function () {
     check("offline: the header says so", text("task-state") === "Offline" &&
           document.getElementById("task-state").getAttribute("data-state") === "offline")
     check("offline: the task can be deleted", deletable())
+  }
+
+  // Relayed messages are drawn together, the newest revision of each.
+  function streamChecks(sock, done) {
+    var convo = window.__tumbleConversation
+    function upserts() {
+      return convo.calls
+        .filter(function (c) { return c[0] === "upsert" })
+        .map(function (c) { return c[1] + ":" + c[2] })
+        .join()
+    }
+    function say(ts, text) {
+      sock.fire("task:relayed_event", {
+        type: "message", taskId: "task-a",
+        message: { ts: ts, type: "say", say: "text", text: text, partial: true },
+      })
+    }
+    say(300, "a")
+    say(300, "ab")
+    say(301, "x")
+    check("streamed chunks are not drawn one by one", upserts() === "")
+    setTimeout(function () {
+      check("a batch draws the newest revision of each message, in order", upserts() === "300:ab,301:x")
+      say(302, "y")
+      sock.fire("task:relayed_event", { type: "instanceState", taskId: "task-a", isRunning: true })
+      check("a state snapshot draws the held messages first", upserts() === "300:ab,301:x,302:y")
+      done()
+    }, 150)
+  }
+
+  // A join asks for what the page missed and draws it; coming back to the
+  // page checks the connection.
+  function rejoinChecks(sock, done) {
+    var convo = window.__tumbleConversation
+    function joins() { return sock.emitted.filter(function (e) { return e.evt === "task:join" }) }
+    convo.calls.length = 0
+    convo.messages = [
+      { ts: 400, say: "api_req_started" }, { ts: 401, say: "text" },
+      { ts: 410, say: "api_req_started" }, { ts: 411, say: "text" },
+    ]
+    function upserts() {
+      return convo.calls.filter(function (c) { return c[0] === "upsert" })
+        .map(function (c) { return c.slice(1).join(":") }).join()
+    }
+    sock.holdJoin = true
+    sock.connected = true
+    document.dispatchEvent(new Event("visibilitychange"))
+    check("back on the page, a live connection joins again", joins().length === 2)
+    check("the join asks from the newest request shown", joins()[1].payload.since === 410)
+    // Relayed before the join answers: newer than the stored revision.
+    sock.fire("task:relayed_event", {
+      type: "message", taskId: "task-a",
+      message: { ts: 412, say: "text", text: "missed and more", partial: true },
+    })
+    setTimeout(function () {
+      check("while the join waits, relayed rows wait too", upserts() === "")
+      sock.holdJoin = false
+      sock.answerJoin(null, {
+        success: true, instanceOnline: true, instance: null,
+        messages: [
+          { ts: 410, say: "api_req_started", text: "stored" },
+          { ts: 412, say: "text", text: "missed", partial: true },
+        ],
+      })
+      check("the missed rows are drawn in order, stored ones as history, relayed ones newest",
+            upserts() === "410:stored:true,412:missed and more:false")
+      offlineChecks(sock, done)
+    }, 150)
+  }
+
+  // An unanswered join, and coming back while offline.
+  function offlineChecks(sock, done) {
+    sock.join = null
+    document.dispatchEvent(new Event("visibilitychange"))
+    check("an unanswered join opens a new connection", sock.reconnects.join() === "disconnect,connect")
+
+    sock.connected = false
+    sock.reconnects.length = 0
+    document.dispatchEvent(new Event("visibilitychange"))
+    check("back on the page while offline, it connects at once", sock.reconnects.join() === "connect")
+    done()
   }
 
   function finish() {

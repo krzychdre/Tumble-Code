@@ -214,15 +214,19 @@ async def _model_context(
     }
 
 
-async def _load_task_messages(db: AsyncSession, task_id: str) -> list[dict]:
-    """The task's conversation, oldest first.
+async def _load_task_messages(
+    db: AsyncSession, task_id: str, since: Optional[int] = None
+) -> list[dict]:
+    """The task's conversation, oldest first; with ``since``, only the
+    messages from that ``ts`` on (the rows without a ``ts`` are older).
 
     Only the JSON column is read, and it is decoded in a worker thread: the
     decode is pure and grows with the conversation (10 MB for the largest
     real one).
     """
-    result = await db.execute(
-        select(TaskMessage.message_data).where(TaskMessage.task_id == task_id)
-    )
+    query = select(TaskMessage.message_data).where(TaskMessage.task_id == task_id)
+    if since is not None:
+        query = query.where(TaskMessage.message_ts >= since)
+    result = await db.execute(query)
     payloads = [payload for (payload,) in result.all()]
     return await anyio.to_thread.run_sync(_parse_messages, payloads)

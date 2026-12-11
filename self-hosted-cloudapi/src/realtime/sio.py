@@ -42,6 +42,7 @@ from src.services.task_access import task_owner
 from src.services.telemetry_service import upsert_task_message
 from src.realtime.hub import registry
 from src.realtime.partial_buffer import PartialMessageBuffer
+from src.web.presenters.task_detail import _load_task_messages
 
 logger = logging.getLogger(__name__)
 
@@ -565,12 +566,23 @@ async def on_task_join(sid, data):
         return refusal
     await sio.enter_room(sid, _room(task_id))
     instance = registry.instance(meta["user_id"], task_id)
-    return {
+    reply = {
         "success": True,
         "taskId": task_id,
         "instanceOnline": registry.has_extension(meta["user_id"]),
         "instance": instance,
     }
+    # What the page missed while it was away (static/live.js sends the ts of
+    # the newest request it shows). Read after entering the room, so a message
+    # saved meanwhile is either in this read or relayed.
+    since = (data or {}).get("since")
+    if type(since) is int:
+        try:
+            async with _user_session(meta["user_id"]) as db:
+                reply["messages"] = await _load_task_messages(db, task_id, since)
+        except BridgeBusy:
+            return {"success": False, "error": "busy"}
+    return reply
 
 
 @sio.on(TASK_LEAVE)

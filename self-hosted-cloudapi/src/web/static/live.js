@@ -246,8 +246,73 @@
 		}
 	}
 
-	socket.on("connect", function () {
-		socket.emit("task:join", { taskId: taskId }, function (res) {
+	// Relayed messages are drawn together once per DRAW_MS, the newest revision
+	// of each: a streaming answer or a reconnect's replay is not drawn chunk by
+	// chunk, each draw recounting the metrics.
+	var DRAW_MS = 100
+	var heldMessages = new Map() // ts -> newest message
+	var drawTimer = null
+	// While a join waits for its answer, relayed messages are held: the
+	// answer's stored rows are drawn first (drawJoined).
+	var joining = false
+
+	function drawHeldMessages() {
+		clearTimeout(drawTimer)
+		drawTimer = null
+		if (joining || !heldMessages.size) return
+		var c = getConvo()
+		if (c)
+			heldMessages.forEach(function (m) {
+				c.upsert(m)
+			})
+		heldMessages.clear()
+		refreshActivity()
+		applyMetrics()
+	}
+
+	// Draws the stored messages a join answered with, oldest first, then the
+	// ones relayed since. A relayed revision is newer than the stored one; a
+	// stored row is drawn as history, as on page load, so a row the extension
+	// never finished does not stay "running".
+	function drawJoined(stored) {
+		var c = getConvo()
+		if (c)
+			stored.forEach(function (m) {
+				var relayed = heldMessages.get(m.ts)
+				heldMessages.delete(m.ts)
+				c.upsert(relayed || m, relayed ? undefined : { history: true })
+			})
+		drawHeldMessages()
+		refreshActivity()
+		applyMetrics()
+	}
+
+	// How long a join may go unanswered before the connection counts as dead.
+	var JOIN_TIMEOUT_MS = 5000
+
+	// Where the page asks the server to resend from on a join: its newest API
+	// request. That request's rows may still change (its cost, a streaming
+	// answer, a command's output); the rows before it are final.
+	function resumeFrom() {
+		var c = getConvo()
+		var messages = c ? c.toMessages() : []
+		for (var i = messages.length - 1; i >= 0; i--) {
+			if (messages[i].say === "api_req_started") return messages[i].ts
+		}
+		return 0
+	}
+
+	// Joins the task's room and draws what the page missed while it was away.
+	function join() {
+		drawHeldMessages()
+		joining = true
+		socket.timeout(JOIN_TIMEOUT_MS).emit("task:join", { taskId: taskId, since: resumeFrom() }, function (err, res) {
+			joining = false
+			if (err) {
+				// Unanswered: the server dropped the connection while the page slept.
+				socket.disconnect().connect()
+				return
+			}
 			joined = true
 			if (!res || !res.success) {
 				setStatus("Cannot control this task", "offline")
@@ -258,8 +323,19 @@
 			setStatus(online ? "Live" : "Extension offline", online ? "live" : "offline")
 			setControlsEnabled(online)
 			if (!online) setRunning(false)
+			drawJoined(res.messages || [])
 			if (res.instance) applyInstanceState(ownSnapshot(res.instance))
 		})
+	}
+
+	socket.on("connect", join)
+
+	// A phone back from the lock screen or another app: socket.io notices a
+	// dropped connection only when its ping deadline passes, so check now.
+	document.addEventListener("visibilitychange", function () {
+		if (document.visibilityState !== "visible") return
+		if (socket.connected) join()
+		else socket.connect()
 	})
 
 	// The join answers with what the window running this task registered with
@@ -286,11 +362,11 @@
 	socket.on("task:relayed_event", function (data) {
 		if (!data || typeof data !== "object") return
 		if (data.type === "message" && data.message) {
-			var c = getConvo()
-			if (c) c.upsert(data.message)
-			refreshActivity()
-			applyMetrics()
+			heldMessages.set(data.message.ts, data.message)
+			if (!drawTimer) drawTimer = setTimeout(drawHeldMessages, DRAW_MS)
 		} else if (data.type === "instanceState") {
+			// The state may name a held message (its ask): draw them first.
+			drawHeldMessages()
 			applyInstanceState(data)
 		}
 	})

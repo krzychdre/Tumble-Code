@@ -28,6 +28,12 @@ const RETRY_MAX_MS = 60_000
 const REPLAY_ACK_TIMEOUT_MS = 10_000
 
 /**
+ * How often a streaming message is sent. The task updates it on every chunk
+ * with its whole text so far; only the newest revision is sent per interval.
+ */
+export const PARTIAL_SEND_INTERVAL_MS = 250
+
+/**
  * Delay before the given retry (0-based) of a bridge connection the server
  * refused: 1 s, 2 s, 4 s, ... capped at one minute, with equal jitter so
  * windows that restart together do not reconnect on the same tick (R11).
@@ -125,6 +131,10 @@ export class BridgeOrchestrator {
 
 	/** Bumped on every connect, so a replay still running from the previous one stops. */
 	private replayRun = 0
+
+	/** The newest unsent revision of each streaming message, by `taskId:ts`. */
+	private readonly heldPartials = new Map<string, Record<string, unknown>>()
+	private partialTimer: ReturnType<typeof setTimeout> | null = null
 
 	constructor(private readonly options: BridgeOrchestratorOptions) {}
 
@@ -241,6 +251,7 @@ export class BridgeOrchestrator {
 		this.clearRearm()
 		this.stopHeartbeat()
 		this.unsubscribeFromBus()
+		this.sendHeldPartials()
 		if (this.socket) {
 			try {
 				this.socket.emit(ExtensionSocketEvents.UNREGISTER, {})
@@ -364,8 +375,8 @@ export class BridgeOrchestrator {
 
 	private subscribeToBus() {
 		const onMessage: BusListener = (...args) => {
-			const payload = args[0] as { taskId: string; action?: string; message: unknown }
-			this.emitTaskEvent(this.messageEvent(payload.taskId, payload.action ?? "", payload.message))
+			const payload = args[0] as { taskId: string; action?: string; message: { ts: number; partial?: boolean } }
+			this.onTaskMessage(payload.taskId, payload.action ?? "", payload.message)
 		}
 		const onState: BusListener = (...args) => void this.pushInstanceState(args[0] as string)
 
@@ -392,6 +403,36 @@ export class BridgeOrchestrator {
 			this.options.events.off(event, listener)
 		}
 		this.listeners.length = 0
+	}
+
+	/**
+	 * Sends a task message, holding back an update of a streaming one (see
+	 * {@link PARTIAL_SEND_INTERVAL_MS}). Any other message first sends what is
+	 * held, so the server gets the messages in order; a held revision of the
+	 * same message is dropped, this one replaces it.
+	 */
+	private onTaskMessage(taskId: string, action: string, message: { ts: number; partial?: boolean }) {
+		const key = `${taskId}:${message.ts}`
+		const event = this.messageEvent(taskId, action, message)
+		if (action === "updated" && message.partial === true) {
+			this.heldPartials.set(key, event)
+			this.partialTimer ??= setTimeout(() => this.sendHeldPartials(), PARTIAL_SEND_INTERVAL_MS)
+			return
+		}
+		this.heldPartials.delete(key)
+		this.sendHeldPartials()
+		this.emitTaskEvent(event)
+	}
+
+	private sendHeldPartials() {
+		if (this.partialTimer) {
+			clearTimeout(this.partialTimer)
+			this.partialTimer = null
+		}
+		for (const event of this.heldPartials.values()) {
+			this.emitTaskEvent(event)
+		}
+		this.heldPartials.clear()
 	}
 
 	private async pushInstanceState(taskId: string) {

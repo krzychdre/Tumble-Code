@@ -466,6 +466,33 @@ async def test_task_join_only_owned_task(patch_session_factory, db_session, stub
     assert missing == {"success": False, "error": "forbidden"}
 
 
+async def test_task_join_answers_with_the_messages_from_since(
+    patch_session_factory, db_session, stub_emit
+):
+    """A page coming back asks for what it missed: the stored messages from
+    the ``ts`` it names on, oldest first; a page that names none gets none."""
+    await _seed_user(db_session, "owner")
+    db_session.add(Task(id="task-own", user_id="owner"))
+    for ts in (None, 100, 300, 200):
+        db_session.add(
+            TaskMessage(
+                task_id="task-own",
+                message_ts=ts,
+                message_data=json.dumps({"ts": ts, "say": "text", "text": str(ts)}),
+            )
+        )
+    await db_session.commit()
+    registry.attach("brsid", "browser", "owner")
+
+    joined = await sio_module.on_task_join(
+        "brsid", {"taskId": "task-own", "since": 200}
+    )
+    assert [m["ts"] for m in joined["messages"]] == [200, 300]
+
+    plain = await sio_module.on_task_join("brsid", {"taskId": "task-own"})
+    assert "messages" not in plain
+
+
 # --- (c) task:command relayed only to the owner's extension ----------------
 
 

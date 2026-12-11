@@ -36,8 +36,10 @@ _MIN_CHECKS = {
     # the run row of the spend table following this task's figures; the phone
     # fold; a live task sent to its tail once, an idle one not; the ask dock:
     # suggestions, own answer, approvals with a comment, no dock; the cockpit
-    # header: its state word, its Stop, the Details summary and fold.
-    "live_checks.html": 78,
+    # header: its state word, its Stop, the Details summary and fold; relayed
+    # messages drawn in batches; a join drawing what the page missed, and the
+    # connection checked on coming back to the page.
+    "live_checks.html": 87,
     # Opens at the top unless live; follows new and growing rows at the bottom;
     # stops on scrolling up and counts what arrives; resumes on the pill or at
     # the bottom.
