@@ -1,10 +1,9 @@
 # Throttle partial message posts to the webview
 
-Status: done, branch `perf/throttle-partial-message-posts`
+Status: done, merged as #1458
 
-Related plans: [2026-12-11_16-50_webview-chat-derivations-cache.md](2026-12-11_16-50_webview-chat-derivations-cache.md)
-(the webview side of the same symptom), `archive/2026-09/2026-09-26_reasoning-partial-throttle.md` (the reasoning-only
-throttle this replaces).
+Related plans: `archive/2026-09/2026-09-26_reasoning-partial-throttle.md` (the reasoning-only throttle this
+replaces).
 
 Touched:
 
@@ -109,5 +108,11 @@ update still posted (2), a final update not settling the held one (3).
 
 - The CLI receives the same throttled posts (it ran the reasoning at this rate already).
 - The webview still re-renders the whole Markdown of the streaming row on each post; at 10 posts per second that is
-  about 10% of a core for an 8 KB answer. The list derivations are the subject of the related plan.
+  about 10% of a core for an 8 KB answer. Rendering only the last Markdown block anew would cut that to about 1 ms
+  per post, at the cost of splitting the answer into blocks safely (code fences, lists).
+- The `ChatView` list derivations stay as they are. Profiled per update: 1.2 ms in a 1328-message task, 3.8 ms in a
+  4006-message task, spread evenly over eight linear passes (`computeRowMeta` 1.2 ms, `consolidateTokenUsage` and
+  `consolidateCommands` 0.8 ms each, the rest less). At 10 posts per second that is 1 to 4% of a core, so neither a
+  parse cache in `consolidateTokenUsage` nor reusing the derived rows while only the streaming tail changes is worth
+  its code (owner decision, 2026-12-11).
 - The `Message` event per chunk is unchanged: the cloud bridge batches partials itself (`PARTIAL_SEND_INTERVAL_MS`).
