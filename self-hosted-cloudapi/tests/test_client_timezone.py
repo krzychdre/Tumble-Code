@@ -17,7 +17,7 @@ from src.models.task import Task
 from src.services.metrics_service import compute_user_metrics, period_start
 from src.services.problems.base import SOURCE_TELEMETRY, Occurrence
 from src.services.problems.views import _group_view
-from src.utils.clientzone import UTC, as_utc, day_start_utc, local_day, parse_zone
+from src.utils.clientzone import UTC, as_utc, day_start_utc, fmt_ago, local_day, parse_zone
 from src.services.problems.collect import _request_counts
 from tests.web_helpers import (
     _event_row,
@@ -79,6 +79,29 @@ def test_day_start_utc_follows_the_zone_and_dst(day, zone, start, hours):
 
 
 # --- periods ---------------------------------------------------------------------
+
+
+_WARSAW = ZoneInfo("Europe/Warsaw")
+# Thursday 2026-12-10, 10:40 in Warsaw.
+_NOW = datetime(2026, 12, 10, 9, 40, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    "stamp, zone, expected",
+    [
+        (_NOW - timedelta(seconds=30), _WARSAW, "now"),
+        (_NOW - timedelta(minutes=18), _WARSAW, "18 min ago"),
+        (_NOW - timedelta(hours=3, minutes=5), _WARSAW, "3 h ago"),
+        # 00:30 today in Warsaw, still yesterday in UTC.
+        (datetime(2026, 12, 9, 23, 30, tzinfo=timezone.utc), _WARSAW, "10 h ago"),
+        (datetime(2026, 12, 9, 23, 30, tzinfo=timezone.utc), UTC, "Yesterday"),
+        (datetime(2026, 12, 8, 12, 0), _WARSAW, "Tue"),
+        (datetime(2026, 11, 20, 12, 0), _WARSAW, "20 Nov"),
+        (datetime(2025, 12, 1, 12, 0), _WARSAW, "1 Dec 2025"),
+    ],
+)
+def test_fmt_ago_reads_at_a_glance_on_the_readers_clock(stamp, zone, expected):
+    assert fmt_ago(stamp, zone, _NOW) == expected
 
 
 @pytest.mark.parametrize(

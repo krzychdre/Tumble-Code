@@ -7,6 +7,8 @@
 {% block title %}{{ title }} · Tumble Code{% endblock %}
 {% block body_class %}m-session{% endblock %}
 {% block topbar %}{% endblock %}
+{# The capsule holds the bottom edge. #}
+{% block bottom_nav %}{% endblock %}
 {% block content %}
 {% set parent = ancestors[-1] if ancestors else none %}
 {# Navigation only; what the task does now is in the capsule at the bottom. #}

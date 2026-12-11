@@ -147,6 +147,10 @@
 	--control-h: 30px;
 	--control-h-sm: 26px;
 	--topbar-h: 52px;
+	/* A phone's sections (base.html, _bottom_nav.html): the bar at the bottom,
+	   the rail at the left edge when the phone is held sideways. */
+	--bottom-nav-h: 60px;
+	--rail-w: 76px;
 
 	/* Widths for the two measures. The scanning one carries one more column
 	   than it used to (which model answered), and at 1180px that column could
@@ -394,6 +398,77 @@ table.breakdown th {
 .mainnav a.active::after,
 .tabs a.active::after {
 	background: var(--signal);
+}
+
+/* A phone's sections at the thumb (_bottom_nav.html), in place of the top
+   bar's tabs. */
+body:has(.bottom-nav) {
+	padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+}
+body:has(.bottom-nav) .mainnav {
+	display: none;
+}
+.bottom-nav {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 24;
+	display: grid;
+	grid-template-columns: repeat(5, 1fr);
+	height: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+	padding-bottom: env(safe-area-inset-bottom);
+	background: var(--surface-1);
+	border-top: 1px solid var(--line);
+}
+.bottom-nav a {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	color: var(--text-dim);
+	font-size: var(--t-micro);
+	font-weight: 600;
+	text-decoration: none;
+}
+.bottom-nav a:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+.bottom-nav svg {
+	width: 44px;
+	height: 26px;
+	padding: 3px 12px;
+	border-radius: 13px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.bottom-nav a.active {
+	color: var(--text);
+}
+.bottom-nav a.active svg {
+	background: var(--surface-3);
+}
+@media (orientation: landscape) and (max-height: 500px) {
+	body:has(.bottom-nav) {
+		padding-bottom: env(safe-area-inset-bottom);
+		padding-left: calc(var(--rail-w) + env(safe-area-inset-left));
+	}
+	.bottom-nav {
+		top: 0;
+		right: auto;
+		width: calc(var(--rail-w) + env(safe-area-inset-left));
+		height: auto;
+		grid-template-columns: none;
+		grid-template-rows: repeat(5, 1fr);
+		padding: 8px 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+		border-top: 0;
+		border-right: 1px solid var(--line);
+	}
 }
 
 /* Theme, account and Sign out: one cluster, every piece the same height. */

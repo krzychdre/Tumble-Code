@@ -7,12 +7,13 @@ in the routes.
 """
 
 import hashlib
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 
-from src.utils.clientzone import as_utc, fmt_local, parse_zone
+from src.utils.clientzone import as_utc, fmt_ago, fmt_local, parse_zone
 from src.utils.format import JINJA_FILTERS
 
 _WEB_DIR = Path(__file__).resolve().parent
@@ -55,6 +56,15 @@ def localtime(context, stamp, zone_label: bool = True) -> str:
     return f"{as_utc(stamp).astimezone(zone):%Y-%m-%d %H:%M}"
 
 
+@pass_context
+def ago(context, stamp) -> str:
+    """How long ago ``stamp`` was, on the reader's clock (utils/clientzone)."""
+    if stamp is None:
+        return ""
+    return fmt_ago(stamp, parse_zone(context.get("page_zone")), datetime.now(timezone.utc))
+
+
 templates.env.globals["asset_v"] = ASSET_VERSION
 templates.env.filters.update(JINJA_FILTERS)
 templates.env.filters["localtime"] = localtime
+templates.env.filters["ago"] = ago

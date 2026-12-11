@@ -66,6 +66,28 @@ def today(zone: ZoneInfo, now: Optional[datetime] = None) -> date:
     return local_day(now or datetime.now(timezone.utc), zone)
 
 
+def fmt_ago(stamp: datetime, zone: ZoneInfo, now: datetime) -> str:
+    """How long ago ``stamp`` was, for a glance: "now", "12 min ago", "3 h ago"
+    within today, then "Yesterday", a weekday within the week, a date after
+    that (with the year once it is not this one), all on the reader's clock."""
+    seconds = (as_utc(now) - as_utc(stamp)).total_seconds()
+    local = as_utc(stamp).astimezone(zone)
+    days = (today(zone, now) - local.date()).days
+    if seconds < 60:
+        return "now"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} min ago"
+    if days == 0:
+        return f"{int(seconds // 3600)} h ago"
+    if days == 1:
+        return "Yesterday"
+    if days < 7:
+        return f"{local:%a}"
+    if local.year == today(zone, now).year:
+        return f"{local.day} {local:%b}"
+    return f"{local.day} {local:%b %Y}"
+
+
 def fmt_local(stamp: datetime, zone: ZoneInfo) -> str:
     """``2026-10-05 10:18 CEST``: the reader's wall clock, with the zone's
     abbreviation so no one has to guess which clock it is."""

@@ -50,6 +50,10 @@ _MIN_CHECKS = {
     # box in place of the capsule, a redrawn row, the live kind, the now line,
     # the clock, and a crowded ribbon still a segment per kind.
     "session_checks.html": 38,
+    # The task list on a phone: its sheets (open, focus, Escape, a tap beside,
+    # Apply), select mode in and out, subtasks, "+ New session" folding as the
+    # list scrolls, and a row with no delete of its own going live and back.
+    "phonelist_checks.html": 14,
     "render_checks.html": 44,
     # Inline/display math, dollar amounts, code, tables, KaTeX trust off.
     "math_checks.html": 12,

@@ -1,19 +1,12 @@
 {% extends "base.html" %}
 {% import "_spend.html" as spend %}
 {% import "_pager.html" as pager %}
+{% import "_list_parts.html" as parts %}
 {% block title %}Your tasks · Tumble Code{% endblock %}
 {% block content %}
 {# Every link and form on this page builds its URL from `view`
    (web/presenters/task_list.ListView), so scope, search, filters and sort all
    travel together and none of them is silently dropped. #}
-{% macro chip_list(view) -%}
-<ul class="filter-chips" aria-label="Active filters">
-  {% for c in view.chips(only_label, project_label) %}
-  <li><a class="filter-chip" href="{{ c.href }}" aria-label="Remove filter {{ c.label }}{% if c.value %}: {{ c.value }}{% endif %}">{{ c.label }}{% if c.value %}: <b>{{ c.value }}</b>{% endif %} <span class="filter-chip-x" aria-hidden="true">✕</span></a></li>
-  {% endfor %}
-  <li><a class="filter-chip-clear" href="{{ view.cleared_url() }}">Clear all</a></li>
-</ul>
-{%- endmacro %}
 {# A column header that sorts: the link flips the direction on the active
    column; the state is said in words for a screen reader, not only drawn. #}
 {% macro head_cell(key, label) -%}
@@ -60,7 +53,7 @@
            did it ride on a second line under it, so neither costs the title
            a column. #}
         <span class="cell-main">
-          <span class="cell-title">{% if t.live_label %}<span class="state-pill">{{ t.live_label }}</span>{% endif %}{% if t.is_subtask and not tree_view %}<span class="subtask-mark" title="Subtask of another run">↳</span>{% endif %}{{ t.title }}{% if t.child_count %}<span class="child-count" title="{{ t.child_count }} subtask{{ '' if t.child_count == 1 else 's' }}">{{ t.child_count }}</span>{% endif %}</span>
+          <span class="cell-title live-slot">{% if t.live_label %}<span class="state-pill">{{ t.live_label }}</span>{% endif %}{% if t.is_subtask and not tree_view %}<span class="subtask-mark" title="Subtask of another run">↳</span>{% endif %}{{ t.title }}{% if t.child_count %}<span class="child-count" title="{{ t.child_count }} subtask{{ '' if t.child_count == 1 else 's' }}">{{ t.child_count }}</span>{% endif %}</span>
           <span class="cell-meta">
             {#- The folder the task ran in: a project groups all of its worktrees. #}
             {%- if t.workspace_label %}<span class="badge badge-workspace" title="{{ t.workspace }}">{{ t.workspace_label }}</span>{% endif -%}
@@ -185,7 +178,7 @@
 
 <div id="task-results" class="task-results" data-swap>
 {% if tasks or groups %}
-{% if view.has_filters %}{{ chip_list(view) }}{% endif %}
+{% if view.has_filters %}{{ parts.chip_list(view, only_label, project_label) }}{% endif %}
 {# One form wraps the whole list, so the checkboxes, the per-row delete and the
    bulk action are all the same submission and nothing has to be mirrored into
    hidden fields by script. The per-row button uses formaction to post to its
@@ -317,22 +310,11 @@
 {% elif view.has_filters %}
 <div class="empty">
   <p class="empty-lead">No tasks match these filters.</p>
-  {{ chip_list(view) }}
+  {{ parts.chip_list(view, only_label, project_label) }}
   <p class="empty-hint">Remove a filter above, or <a href="{{ view.cleared_url() }}">clear them all</a>.</p>
 </div>
 {% else %}
-{# Nothing has ever arrived: say how to connect the extension, with the one
-   value it needs ready to copy. #}
-<section class="connect panel" aria-labelledby="connect-title">
-  <h2 class="chart-title" id="connect-title">No tasks yet: connect the extension</h2>
-  <ol class="connect-steps">
-    <li>In VS Code, open the settings and set <code>tumble-code.cloudApiUrl</code> to
-      <span class="copy-row"><code id="api-url">{{ api_url }}</code>
-      <button type="button" class="btn ghost small copy-btn" data-copy="#api-url" hidden>Copy</button></span></li>
-    <li>Sign in from the Tumble Code panel (the account icon).</li>
-    <li>Open a task and click <strong>Share</strong>. It appears here, and live tasks can be followed and steered from this page.</li>
-  </ol>
-</section>
+{{ parts.connect(api_url) }}
 {% endif %}
 </div>
 {# Outside the swapped regions, so it stays bound. #}

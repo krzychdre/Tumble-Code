@@ -168,7 +168,7 @@ async def test_the_title_gets_the_free_width_and_project_and_model_ride_under_it
         re.DOTALL,
     )
     assert main, row
-    assert 'class="cell-title"' in main.group(
+    assert 'class="cell-title' in main.group(
         1
     ) and 'class="badge badge-workspace"' in main.group(1)
     # No badge columns left beside the title.
