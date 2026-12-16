@@ -398,6 +398,20 @@
 				"label": "Dukungan Gambar",
 				"description": "Apakah model ini mampu memproses dan memahami gambar?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Maks. token per gambar",
+					"description": "Jumlah token terbanyak yang dipakai model untuk satu gambar, misalnya max_image_tokens di konfigurasinya. Gambar yang lebih besar diperkecil sebelum dikirim; kosong berarti tanpa batas."
+				},
+				"imagePatchSize": {
+					"label": "Ukuran token gambar (px)",
+					"description": "Sisi dalam piksel dari persegi yang dicakup satu token gambar: patch_size dikali spatial merge size atau downsample ratio dari config.json model (kosong berarti 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "Maks. gambar per permintaan",
+					"description": "Jumlah gambar terbanyak yang diterima server dalam satu permintaan, misalnya --limit-mm-per-prompt di vLLM. Gambar yang lebih lama tidak disertakan dalam permintaan; kosong berarti tanpa batas."
+				}
+			},
 			"promptCache": {
 				"label": "Prompt Caching",
 				"description": "Apakah model ini mampu melakukan caching prompt?"

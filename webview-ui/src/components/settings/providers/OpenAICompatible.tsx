@@ -65,6 +65,13 @@ const ModelInfoNumberField = ({
 	)
 }
 
+/** The image limits of the custom model info, shown while it takes images; an empty field leaves the limit unset. */
+const IMAGE_LIMIT_FIELDS = [
+	{ key: "maxImageTokens", placeholder: "" },
+	{ key: "imagePatchSize", placeholder: "28" },
+	{ key: "maxImagesPerRequest", placeholder: "" },
+] as const
+
 type OpenAICompatibleProps = ProviderFormProps & {
 	organizationAllowList: OrganizationAllowList
 	modelValidationError?: string
@@ -380,6 +387,32 @@ export const OpenAICompatible = ({
 						{t("settings:providers.customModel.imageSupport.description")}
 					</div>
 				</div>
+
+				{(apiConfiguration?.openAiCustomModelInfo?.supportsImages ??
+					openAiModelInfoSaneDefaults.supportsImages) &&
+					IMAGE_LIMIT_FIELDS.map(({ key, placeholder }) => (
+						<div key={key}>
+							<ModelInfoNumberField
+								label={
+									<span className="block font-medium mb-1">
+										{t(`settings:providers.customModel.imageLimits.${key}.label`)}
+									</span>
+								}
+								value={apiConfiguration?.openAiCustomModelInfo?.[key]?.toString() ?? ""}
+								placeholder={placeholder}
+								onText={(text) => {
+									const parsed = parseInt(text)
+									setApiConfigurationField("openAiCustomModelInfo", {
+										...(apiConfiguration?.openAiCustomModelInfo || openAiModelInfoSaneDefaults),
+										[key]: parsed > 0 ? parsed : undefined,
+									})
+								}}
+							/>
+							<div className="text-sm text-vscode-descriptionForeground">
+								{t(`settings:providers.customModel.imageLimits.${key}.description`)}
+							</div>
+						</div>
+					))}
 
 				<div>
 					<div className="flex items-center gap-1">

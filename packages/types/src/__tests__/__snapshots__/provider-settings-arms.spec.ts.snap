@@ -378,6 +378,12 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
             "maxImageSide": {
               "type": "number",
             },
+            "maxImageTokens": {
+              "type": "number",
+            },
+            "maxImagesPerRequest": {
+              "type": "number",
+            },
             "maxThinkingTokens": {
               "type": [
                 "number",

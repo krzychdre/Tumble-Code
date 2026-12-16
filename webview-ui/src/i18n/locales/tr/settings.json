@@ -398,6 +398,20 @@
 				"label": "Görüntü Desteği",
 				"description": "Bu model görüntüleri işleyip anlayabilir mi?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Görsel başına maks. token",
+					"description": "Modelin bir görsel için harcadığı en fazla token sayısı, örneğin yapılandırmasındaki max_image_tokens. Daha büyük görseller gönderilmeden önce küçültülür; boş bırakmak sınır yok demektir."
+				},
+				"imagePatchSize": {
+					"label": "Görsel token boyutu (px)",
+					"description": "Bir görsel tokenının kapladığı karenin piksel cinsinden kenarı: modelin config.json dosyasındaki patch_size ile spatial merge size veya downsample ratio çarpımı (boş bırakmak 28 demektir)."
+				},
+				"maxImagesPerRequest": {
+					"label": "İstek başına maks. görsel",
+					"description": "Sunucunun bir istekte kabul ettiği en fazla görsel sayısı, örneğin vLLM'in --limit-mm-per-prompt ayarı. Daha eski görseller istekten çıkarılır; boş bırakmak sınır yok demektir."
+				}
+			},
 			"promptCache": {
 				"label": "İstem Önbelleği",
 				"description": "Bu model istemleri önbelleğe alabilir mi?"

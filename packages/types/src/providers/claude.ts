@@ -11,12 +11,12 @@ const CLAUDE_DEFAULT_MAX_TOKENS = 32_000
 // models past 1568 px or 1568 tokens.
 const CLAUDE_HIGH_RES_IMAGES = {
 	maxImageSide: 2576,
-	maxImagePixels: 4784 * 28 * 28,
+	maxImageTokens: 4784,
 	imagePatchSize: 28,
 } satisfies Partial<ModelInfo>
 const CLAUDE_STANDARD_IMAGES = {
 	maxImageSide: 1568,
-	maxImagePixels: 1568 * 28 * 28,
+	maxImageTokens: 1568,
 	imagePatchSize: 28,
 } satisfies Partial<ModelInfo>
 

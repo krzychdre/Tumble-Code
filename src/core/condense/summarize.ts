@@ -8,6 +8,7 @@ import { t } from "../../i18n"
 import { ApiHandler, ApiHandlerCreateMessageMetadata } from "../../api"
 import { ApiMessage } from "../task-persistence/apiMessages"
 import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
+import { maxImagesForModel } from "../images/imageLimits"
 import { supportPrompt } from "../../shared/support-prompt"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import type { ContextLedger } from "../context-management/ledger/types"
@@ -357,7 +358,7 @@ export async function summarizeConversation(options: SummarizeConversationOption
 		// The condense handler may run another profile, whose learned limits are not known here.
 		maybeRemoveImageBlocks(
 			[...messagesWithToolResults, finalRequestMessage],
-			apiHandler.getModel().info.supportsImages === true,
+			maxImagesForModel(apiHandler.getModel().info, undefined),
 		),
 	)
 

@@ -1,27 +1,28 @@
 import { ApiMessage } from "../../core/task-persistence/apiMessages"
 
-/** Replaces image blocks by a text note for a model that takes no images (see modelSeesImages). */
-export function maybeRemoveImageBlocks(messages: ApiMessage[], supportsImages: boolean): ApiMessage[] {
-	return messages.map((message) => {
-		// Handle array content (could contain image blocks).
-		let { content } = message
-		if (Array.isArray(content)) {
-			if (!supportsImages) {
-				// Convert image blocks to text descriptions.
-				content = content.map((block) => {
-					if (block.type === "image") {
-						// Convert image blocks to text descriptions.
-						// Note: We can't access the actual image content/url due to API limitations,
-						// but we can indicate that an image was present in the conversation.
-						return {
-							type: "text",
-							text: "[Referenced image in conversation]",
-						}
+/**
+ * Keeps the newest `maxImages` image blocks of the conversation (see
+ * maxImagesForModel: 0 for none, undefined for all) and replaces the older
+ * ones by a text note.
+ */
+export function maybeRemoveImageBlocks(messages: ApiMessage[], maxImages: number | undefined): ApiMessage[] {
+	const total = messages.flatMap(({ content }) =>
+		Array.isArray(content) ? content.filter((block) => block.type === "image") : [],
+	).length
+	const dropped = maxImages === undefined ? 0 : total - maxImages
+	let seen = 0
+	return messages.map((message) => ({
+		...message,
+		content: Array.isArray(message.content)
+			? message.content.map((block) => {
+					if (block.type !== "image") {
+						return block
 					}
-					return block
+					seen++
+					return seen <= dropped
+						? { type: "text" as const, text: "[Referenced image in conversation]" }
+						: block
 				})
-			}
-		}
-		return { ...message, content }
-	})
+			: message.content,
+	}))
 }

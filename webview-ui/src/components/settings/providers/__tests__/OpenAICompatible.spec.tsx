@@ -289,22 +289,18 @@ describe("OpenAICompatible Component - includeMaxTokens checkbox", () => {
 	})
 })
 
+const setField = vi.fn()
+
+const renderWith = (apiConfiguration: Partial<ProviderSettings>) =>
+	render(
+		<OpenAICompatible
+			apiConfiguration={apiConfiguration as ProviderSettings}
+			setApiConfigurationField={setField}
+			organizationAllowList={{ allowAll: true, providers: {} }}
+		/>,
+	)
+
 describe("OpenAICompatible Component - reasoning", () => {
-	const mockSetApiConfigurationField = vi.fn()
-	const mockOrganizationAllowList = {
-		allowAll: true,
-		providers: {},
-	}
-
-	const renderWith = (apiConfiguration: Partial<ProviderSettings>) =>
-		render(
-			<OpenAICompatible
-				apiConfiguration={apiConfiguration as ProviderSettings}
-				setApiConfigurationField={mockSetApiConfigurationField}
-				organizationAllowList={mockOrganizationAllowList}
-			/>,
-		)
-
 	beforeEach(() => {
 		vi.clearAllMocks()
 	})
@@ -334,7 +330,7 @@ describe("OpenAICompatible Component - reasoning", () => {
 
 		fireEvent.click(screen.getByTestId("checkbox-input-settings:providers.preservereasoning.label"))
 
-		expect(mockSetApiConfigurationField).toHaveBeenCalledWith("openAiPreserveReasoning", true)
+		expect(setField).toHaveBeenCalledWith("openAiPreserveReasoning", true)
 	})
 
 	it("hides the trim-old-reasoning checkbox while reasoning is not returned", () => {
@@ -356,7 +352,7 @@ describe("OpenAICompatible Component - reasoning", () => {
 
 		fireEvent.click(screen.getByTestId("checkbox-input-settings:providers.trimoldreasoning.label"))
 
-		expect(mockSetApiConfigurationField).toHaveBeenCalledWith("openAiTrimOldReasoning", true)
+		expect(setField).toHaveBeenCalledWith("openAiTrimOldReasoning", true)
 	})
 
 	it("offers the max reasoning effort", () => {
@@ -369,5 +365,41 @@ describe("OpenAICompatible Component - reasoning", () => {
 		renderWith({})
 
 		expect(screen.queryByText("settings:modelInfo.enableR1Format")).not.toBeInTheDocument()
+	})
+})
+
+describe("OpenAICompatible Component - image limits", () => {
+	const LABELS = ["maxImageTokens", "imagePatchSize", "maxImagesPerRequest"].map(
+		(key) => `settings:providers.customModel.imageLimits.${key}.label`,
+	)
+	const info = { contextWindow: 128_000, supportsPromptCache: false }
+
+	beforeEach(() => {
+		vi.clearAllMocks()
+	})
+
+	it("hides the image limit fields while the model takes no images", () => {
+		renderWith({ openAiCustomModelInfo: { ...info, supportsImages: false, maxImageTokens: 1024 } })
+
+		for (const label of LABELS) {
+			expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
+		}
+	})
+
+	it("shows the image limits and writes a typed positive integer, or unsets the field", () => {
+		const custom = { ...info, supportsImages: true, maxImageTokens: 1024, imagePatchSize: 42 }
+		renderWith({ openAiCustomModelInfo: custom })
+
+		expect(LABELS.map((label) => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual([
+			"1024",
+			"42",
+			"",
+		])
+
+		fireEvent.change(screen.getByLabelText(LABELS[2]), { target: { value: "8" } })
+		expect(setField).toHaveBeenLastCalledWith("openAiCustomModelInfo", { ...custom, maxImagesPerRequest: 8 })
+
+		fireEvent.change(screen.getByLabelText(LABELS[0]), { target: { value: "0" } })
+		expect(setField).toHaveBeenLastCalledWith("openAiCustomModelInfo", { ...custom, maxImageTokens: undefined })
 	})
 })

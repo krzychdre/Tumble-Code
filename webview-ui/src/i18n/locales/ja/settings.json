@@ -398,6 +398,20 @@
 				"label": "画像サポート",
 				"description": "このモデルは画像の処理と理解が可能ですか？"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "画像あたりの最大トークン数",
+					"description": "モデルが1枚の画像に使う最大トークン数です（例: 設定の max_image_tokens）。大きな画像は送信前に縮小されます。空欄は無制限です。"
+				},
+				"imagePatchSize": {
+					"label": "画像トークンのサイズ (px)",
+					"description": "1つの画像トークンが覆う正方形の一辺のピクセル数で、モデルの config.json の patch_size に spatial merge size または downsample ratio を掛けた値です（空欄は 28）。"
+				},
+				"maxImagesPerRequest": {
+					"label": "リクエストあたりの最大画像数",
+					"description": "サーバーが1回のリクエストで受け付ける最大画像数です（例: vLLM の --limit-mm-per-prompt）。古い画像はリクエストから除外されます。空欄は無制限です。"
+				}
+			},
 			"promptCache": {
 				"label": "プロンプトキャッシュ",
 				"description": "このモデルはプロンプトのキャッシュが可能ですか？"

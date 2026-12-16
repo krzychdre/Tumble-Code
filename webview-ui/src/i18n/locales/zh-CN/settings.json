@@ -398,6 +398,20 @@
 				"label": "图像支持",
 				"description": "此模型是否能够处理和理解图像？"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "每张图片的最大 token 数",
+					"description": "模型在一张图片上使用的最大 token 数，例如其配置中的 max_image_tokens。较大的图片会在发送前缩小；留空表示不限制。"
+				},
+				"imagePatchSize": {
+					"label": "图片 token 尺寸 (px)",
+					"description": "一个图片 token 覆盖的正方形边长（像素），即模型 config.json 中的 patch_size 乘以 spatial merge size 或 downsample ratio（留空表示 28）。"
+				},
+				"maxImagesPerRequest": {
+					"label": "每个请求的最大图片数",
+					"description": "服务器在一个请求中接受的最大图片数，例如 vLLM 的 --limit-mm-per-prompt。较早的图片会从请求中省略；留空表示不限制。"
+				}
+			},
 			"promptCache": {
 				"label": "提示缓存",
 				"description": "此模型是否能够缓存提示？"

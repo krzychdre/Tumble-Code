@@ -398,6 +398,20 @@
 				"label": "Support des images",
 				"description": "Ce modèle est-il capable de traiter et de comprendre les images ?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Tokens max. par image",
+					"description": "Le nombre maximal de tokens que le modèle consacre à une image, par exemple max_image_tokens dans sa configuration. Les images plus grandes sont réduites avant l'envoi ; vide signifie aucune limite."
+				},
+				"imagePatchSize": {
+					"label": "Taille d'un token d'image (px)",
+					"description": "Le côté en pixels du carré couvert par un token d'image : patch_size multiplié par la taille de spatial merge ou le downsample ratio du config.json du modèle (vide signifie 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "Images max. par requête",
+					"description": "Le nombre maximal d'images que le serveur accepte dans une requête, par exemple --limit-mm-per-prompt de vLLM. Les images plus anciennes sont omises de la requête ; vide signifie aucune limite."
+				}
+			},
 			"promptCache": {
 				"label": "Mise en cache des prompts",
 				"description": "Ce modèle est-il capable de mettre en cache les prompts ?"

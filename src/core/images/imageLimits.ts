@@ -22,6 +22,7 @@ import type { ImageLimits } from "./imageFitRules"
  */
 interface LearnedImageLimit {
 	maxImagePixels?: number
+	maxImagesPerRequest?: number
 	/** The server runs the model without image input. */
 	noImages?: true
 	learnedAt: number
@@ -31,8 +32,11 @@ export const LEARNED_IMAGE_LIMIT_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 /** vLLM: the image's tokens do not fit the encoder cache. */
 const ENCODER_CACHE_REFUSAL = /(\d+) embedding tokens, which exceeds the pre-allocated encoder cache size (\d+)/
-/** vLLM and others: the model is served without image input. */
-const NO_IMAGES_REFUSAL = "At most 0 image(s)"
+/** vLLM and others: at most this many images per request, 0 when the model is served without image input. */
+const IMAGE_COUNT_REFUSAL = /At most (\d+) image\(s\)/
+
+/** The token cell of Qwen-VL and most local vision models: 14 px patches merged 2x2. */
+const DEFAULT_IMAGE_PATCH_SIZE = 28
 
 /** Shared by every task of this extension host, so parallel subagents learn once. */
 const learned = new Map<string, LearnedImageLimit>()
@@ -75,12 +79,15 @@ export function modelSeesImages(info: ModelInfo, apiConfiguration: ProviderSetti
 	return info.supportsImages === true && !learnedFor(apiConfiguration)?.noImages
 }
 
+/** Whether the model info limits the size of an image: then a learned area does not apply. */
+function hasSizeLimit(info: ModelInfo): boolean {
+	return info.maxImageSide !== undefined || info.maxImagePixels !== undefined || info.maxImageTokens !== undefined
+}
+
 /**
- * The limits an image sent to this model must keep: the documented, the
- * learned and the `maxImageFileSize` byte limit; of two areas the smaller. A
- * documented area counted in patches stays a patch limit: a learned one is
- * plain pixels. None for a model that takes no images: its history only gets
- * the format fixed.
+ * The limits an image sent to this model must keep: the model info's, else the
+ * learned area, and the `maxImageFileSize` byte limit. None for a model that
+ * takes no images: its history only gets the format fixed.
  */
 export function imageLimitsForModel(
 	info: ModelInfo,
@@ -90,19 +97,23 @@ export function imageLimitsForModel(
 	if (!modelSeesImages(info, apiConfiguration)) {
 		return {}
 	}
-	const { maxImageSide, maxImagePixels, imagePatchSize } = info
-	const areas = [imagePatchSize ? undefined : maxImagePixels, learnedFor(apiConfiguration)?.maxImagePixels].filter(
-		(area) => area !== undefined,
-	)
+	const { maxImageSide, maxImagePixels, maxImageTokens, imagePatchSize } = info
 	return {
 		maxImageSide,
-		maxImagePixels: areas.length > 0 ? Math.min(...areas) : undefined,
-		maxImagePatches:
-			imagePatchSize && maxImagePixels
-				? { size: imagePatchSize, count: Math.floor(maxImagePixels / imagePatchSize ** 2) }
-				: undefined,
+		maxImagePixels: hasSizeLimit(info) ? maxImagePixels : learnedFor(apiConfiguration)?.maxImagePixels,
+		maxImagePatches: maxImageTokens
+			? { size: imagePatchSize ?? DEFAULT_IMAGE_PATCH_SIZE, count: maxImageTokens }
+			: undefined,
 		maxImageBytes: maxImageFileSizeMb * 1024 * 1024,
 	}
+}
+
+/** How many images a request to this model may hold: 0 for none, undefined for no limit. The model info's count wins over a learned one. */
+export function maxImagesForModel(info: ModelInfo, apiConfiguration: ProviderSettings | undefined): number | undefined {
+	if (!modelSeesImages(info, apiConfiguration)) {
+		return 0
+	}
+	return info.maxImagesPerRequest ?? learnedFor(apiConfiguration)?.maxImagesPerRequest
 }
 
 /** Pixels of every top-level image block of `messages` (a request also holds reasoning items, which have no content). */
@@ -124,24 +135,36 @@ function imagePixels(messages: readonly object[]): number[] {
 /**
  * Learns a limit from a refusal whose text names the cause, for the server
  * and model of `apiConfiguration`. `sent` is the request refused. True when a
- * limit was learned: the request is worth sending again, refitted.
+ * limit was learned: the request is worth sending again, refitted. False when
+ * `info` (the model settings) already sets the refused limit: sending the same
+ * request again would be refused again, so the error reaches the user.
  */
 export async function learnFromImageRefusal(
 	error: unknown,
 	sent: readonly object[],
+	info: ModelInfo,
 	apiConfiguration: ProviderSettings,
 ): Promise<boolean> {
 	const message = error instanceof Error ? error.message : ""
 	const encoderCache = message.match(ENCODER_CACHE_REFUSAL)
-	const noImages = message.includes(NO_IMAGES_REFUSAL)
+	const imageCount = message.match(IMAGE_COUNT_REFUSAL)
+	const maxImages = imageCount ? Number(imageCount[1]) : undefined
 	const pixels = imagePixels(sent)
-	if (getApiErrorStatus(error) !== 400 || (!encoderCache && !noImages) || pixels.length === 0) {
+	if (
+		getApiErrorStatus(error) !== 400 ||
+		(!encoderCache && !imageCount) ||
+		pixels.length === 0 ||
+		(encoderCache && hasSizeLimit(info)) ||
+		(!!maxImages && info.maxImagesPerRequest !== undefined)
+	) {
 		return false
 	}
 	const previous = learnedFor(apiConfiguration)
 	const limit: LearnedImageLimit = { ...previous, learnedAt: Date.now() }
-	if (noImages) {
+	if (maxImages === 0) {
 		limit.noImages = true
+	} else if (maxImages !== undefined) {
+		limit.maxImagesPerRequest = maxImages
 	} else {
 		// The refused item's tokens scale with its pixels; it need not be the largest image, so this may take another round.
 		const [, tokens, cacheSize] = encoderCache!

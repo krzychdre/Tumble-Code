@@ -398,6 +398,20 @@
 				"label": "Ondersteuning voor afbeeldingen",
 				"description": "Kan dit model afbeeldingen verwerken en begrijpen?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Max. tokens per afbeelding",
+					"description": "Het maximale aantal tokens dat het model aan één afbeelding besteedt, bijvoorbeeld max_image_tokens in de configuratie. Grotere afbeeldingen worden vóór het verzenden verkleind; leeg betekent geen limiet."
+				},
+				"imagePatchSize": {
+					"label": "Grootte afbeeldingstoken (px)",
+					"description": "De zijde in pixels van het vierkant dat één afbeeldingstoken beslaat: patch_size maal de spatial merge size of downsample ratio uit de config.json van het model (leeg betekent 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "Max. afbeeldingen per verzoek",
+					"description": "Het maximale aantal afbeeldingen dat de server in één verzoek accepteert, bijvoorbeeld --limit-mm-per-prompt van vLLM. Oudere afbeeldingen worden uit het verzoek weggelaten; leeg betekent geen limiet."
+				}
+			},
 			"promptCache": {
 				"label": "Prompt caching",
 				"description": "Kan dit model prompts cachen?"
