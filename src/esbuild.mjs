@@ -53,7 +53,7 @@ export function createBuildOptions({ production = false } = {}) {
 		},
 		worker: {
 			...createSharedBuildOptions({ production, sourcemap: true }),
-			entryPoints: ["workers/countTokens.ts"],
+			entryPoints: ["workers/countTokens.ts", "workers/fitImage.ts"],
 			outdir: "dist/workers",
 		},
 	}

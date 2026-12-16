@@ -47,6 +47,13 @@ describe.each([false, true])("extension build options (production: %s)", (produc
 		expect(nightly.absWorkingDir).toBe(srcDir)
 	})
 
+	it("both build the same workers, each from its source file", () => {
+		const releaseWorkers = createReleaseBuildOptions({ production }).worker.entryPoints
+		const nightlyWorkers = createNightlyBuildOptions({ production, ...nightlyArgs }).worker.entryPoints
+		expect(releaseWorkers).toEqual(["workers/countTokens.ts", "workers/fitImage.ts"])
+		expect(nightlyWorkers).toEqual(releaseWorkers.map((entry) => path.join(srcDir, entry)))
+	})
+
 	it("both bundle the same way apart from nightly-only defines and output paths", () => {
 		for (const key of ["bundle", "minify", "format", "platform", "sourcesContent", "logLevel"]) {
 			expect(nightly[key], key).toEqual(release[key])

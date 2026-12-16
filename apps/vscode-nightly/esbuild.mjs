@@ -49,7 +49,7 @@ export function createBuildOptions({ production = false, version, gitSha }) {
 		},
 		worker: {
 			...createSharedBuildOptions(shared),
-			entryPoints: [path.join(srcDir, "workers", "countTokens.ts")],
+			entryPoints: [path.join(srcDir, "workers", "countTokens.ts"), path.join(srcDir, "workers", "fitImage.ts")],
 			outdir: path.join(distDir, "workers"),
 		},
 	}

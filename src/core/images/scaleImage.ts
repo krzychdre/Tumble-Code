@@ -1,0 +1,41 @@
+import { Jimp } from "jimp"
+
+import { type FitImageRequest, type FitImageResponse, JPEG_QUALITY, fitSize } from "./imageFitRules"
+
+type Encoded = "image/png" | "image/jpeg"
+
+/**
+ * Decodes an image, crops it to the region, scales it to the largest size
+ * within the limits and encodes it: a JPEG stays JPEG, anything else becomes
+ * PNG. An image over the byte limit is encoded as JPEG, then made smaller
+ * until it fits. Runs in the fitImage worker only: decoding takes seconds.
+ */
+export async function scaleImage({ data, sourceMime, limits, region }: FitImageRequest): Promise<FitImageResponse> {
+	const image = await Jimp.read(Buffer.from(data, "base64"))
+	if (region) {
+		image.crop({ x: region.x, y: region.y, w: region.width, h: region.height })
+	}
+	let { width, height } = fitSize(image.bitmap.width, image.bitmap.height, limits)
+	let mime: Encoded = sourceMime === "image/jpeg" ? "image/jpeg" : "image/png"
+	for (;;) {
+		const sized = image.clone()
+		if (width !== image.bitmap.width || height !== image.bitmap.height) {
+			sized.resize({ w: width, h: height })
+		}
+		const bytes =
+			mime === "image/jpeg"
+				? await sized.getBuffer("image/jpeg", { quality: JPEG_QUALITY })
+				: await sized.getBuffer("image/png")
+		if (!limits.maxImageBytes || bytes.length <= limits.maxImageBytes) {
+			return { mime, data: bytes.toString("base64"), width, height }
+		}
+		if (mime === "image/png") {
+			mime = "image/jpeg"
+			continue
+		}
+		// JPEG size grows about with the area; 0.9 leaves room for that estimate's error.
+		const shrink = Math.sqrt(limits.maxImageBytes / bytes.length) * 0.9
+		width = Math.max(1, Math.floor(width * shrink))
+		height = Math.max(1, Math.floor(height * shrink))
+	}
+}
