@@ -78,11 +78,22 @@ describe("learnFromImageRefusal", () => {
 		await learnFromImageRefusal(refusal(ENCODER_CACHE_TEXT), [imageMessage(100, 100)], profile)
 
 		expect(imageLimitsForModel(VISION, profile, 5).maxImagePixels).toBeLessThan(first)
+		const learned = imageLimitsForModel(VISION, profile, 5).maxImagePixels
 		expect(imageLimitsForModel({ ...VISION, maxImagePixels: 5_000 }, profile, 5)).toEqual({
 			maxImageSide: undefined,
 			maxImagePixels: 5_000,
+			maxImagePatches: undefined,
 			maxImageBytes: 5 * 1024 * 1024,
 		})
+		// A documented area counted in patches stays a patch budget beside the learned plain area.
+		const claude = { ...VISION, maxImageSide: 1568, maxImagePixels: 1568 * 784, imagePatchSize: 28 }
+		expect(imageLimitsForModel(claude, profile, 5)).toEqual({
+			maxImageSide: 1568,
+			maxImagePixels: learned,
+			maxImagePatches: { size: 28, count: 1568 },
+			maxImageBytes: 5 * 1024 * 1024,
+		})
+		expect(imageLimitsForModel(claude, { ...profile, openAiModelId: "untaught" }, 5).maxImagePixels).toBeUndefined()
 	})
 
 	it("learns that the server takes no images, without a limit for the history", async () => {

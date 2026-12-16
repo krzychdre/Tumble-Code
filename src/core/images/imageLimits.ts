@@ -13,7 +13,7 @@ import {
 
 import { getApiErrorStatus } from "../../api/apiErrors"
 import { getCacheDirectoryPath } from "../../utils/storage"
-import { type ImageLimits, combineImageLimits } from "./imageFitRules"
+import type { ImageLimits } from "./imageFitRules"
 
 /**
  * A limit learned from a provider's refusal. Nothing ever raises one, and a
@@ -74,9 +74,11 @@ export function modelSeesImages(info: ModelInfo, apiConfiguration: ProviderSetti
 }
 
 /**
- * The limits an image sent to this model must keep: the smallest of the
- * documented, the learned and the `maxImageFileSize` byte limit. None for a
- * model that takes no images: its history only gets the format fixed.
+ * The limits an image sent to this model must keep: the documented, the
+ * learned and the `maxImageFileSize` byte limit; of two areas the smaller. A
+ * documented area counted in patches stays a patch limit: a learned one is
+ * plain pixels. None for a model that takes no images: its history only gets
+ * the format fixed.
  */
 export function imageLimitsForModel(
 	info: ModelInfo,
@@ -86,11 +88,19 @@ export function imageLimitsForModel(
 	if (!modelSeesImages(info, apiConfiguration)) {
 		return {}
 	}
-	return combineImageLimits(
-		{ maxImageSide: info.maxImageSide, maxImagePixels: info.maxImagePixels },
-		{ maxImagePixels: learnedFor(apiConfiguration)?.maxImagePixels },
-		{ maxImageBytes: maxImageFileSizeMb * 1024 * 1024 },
+	const { maxImageSide, maxImagePixels, imagePatchSize } = info
+	const areas = [imagePatchSize ? undefined : maxImagePixels, learnedFor(apiConfiguration)?.maxImagePixels].filter(
+		(area) => area !== undefined,
 	)
+	return {
+		maxImageSide,
+		maxImagePixels: areas.length > 0 ? Math.min(...areas) : undefined,
+		maxImagePatches:
+			imagePatchSize && maxImagePixels
+				? { size: imagePatchSize, count: Math.floor(maxImagePixels / imagePatchSize ** 2) }
+				: undefined,
+		maxImageBytes: maxImageFileSizeMb * 1024 * 1024,
+	}
 }
 
 /** Pixels of every top-level image block of `messages` (a request also holds reasoning items, which have no content). */

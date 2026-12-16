@@ -1,6 +1,6 @@
 // npx vitest run core/images/__tests__/imageFitRules.spec.ts
 
-import { combineImageLimits, fitSize } from "../imageFitRules"
+import { fitSize } from "../imageFitRules"
 
 describe("fitSize", () => {
 	it.each([
@@ -26,19 +26,22 @@ describe("fitSize", () => {
 	})
 })
 
-describe("combineImageLimits", () => {
-	it("takes the smallest value of each kind; a kind no source has stays absent", () => {
-		expect(
-			combineImageLimits(
-				{ maxImageSide: 2576, maxImagePixels: 3_750_656 },
-				{ maxImagePixels: 3_000_000 },
-				{ maxImageBytes: 5 * 1024 * 1024 },
-			),
-		).toEqual({ maxImageSide: 2576, maxImagePixels: 3_000_000, maxImageBytes: 5 * 1024 * 1024 })
-		expect(combineImageLimits({}, {})).toEqual({
-			maxImageSide: undefined,
-			maxImagePixels: undefined,
-			maxImageBytes: undefined,
+describe("fitSize with a patch budget", () => {
+	it("follows Anthropic's reference: Claude's A4 page", () => {
+		expect(fitSize(1075, 1520, { maxImageSide: 1568, maxImagePatches: { size: 28, count: 1568 } })).toEqual({
+			width: 924,
+			height: 1307,
 		})
+	})
+
+	it("stays within OpenAI's patch budget where scaling by area overshoots it", () => {
+		const limits = { maxImagePatches: { size: 32, count: 30_000 } }
+		// By area: sqrt(30_000 * 32 * 32 / (8000 * 5000)) gives 7010 x 4381, which is 220 x 137 = 30_140 patches.
+		const { width, height } = fitSize(8000, 5000, limits)
+
+		expect({ width, height }).toEqual({ width: 6976, height: 4360 })
+		expect(Math.ceil(width / 32) * Math.ceil(height / 32)).toBe(29_866)
+		// One pixel longer is over the budget: 219 x 137 patches.
+		expect(fitSize(8000, 5000, { maxImagePatches: { size: 32, count: 30_002 } }).width).toBe(6976)
 	})
 })
