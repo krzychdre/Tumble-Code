@@ -198,11 +198,14 @@ points lead there:
    array stays the one other code holds. A worker failure leaves the image as it was in the history (read_file
    reports it); only a cause in the image itself turns it into a note.
 
-Decoding and scaling run in a second `workerpool` worker, `src/workers/fitImage.ts` (Jimp, at most two workers),
-because decoding on the extension host's thread freezes it for seconds. Both `src/esbuild.mjs` and
-`apps/vscode-nightly/esbuild.mjs` build it, and `packages/build`'s build-options spec checks that their worker lists
-match. Code on the extension host never imports a value from a module that imports Jimp (esbuild would bundle Jimp
-into `extension.js`): what both sides share lives in `imageFitRules.ts`.
+Decoding and scaling run in a second `workerpool` worker, `src/workers/fitImage.ts` (Jimp, and omggif with fast-png
+for a GIF's stills; at most two workers), because decoding on the extension host's thread freezes it for seconds.
+The extension host reads only an image's header. Every GIF goes to the worker whole (`fitGif` in `gifStills.ts`),
+because telling a still GIF from an animated one means parsing it; its stills are fitted in the same round trip.
+Both `src/esbuild.mjs` and `apps/vscode-nightly/esbuild.mjs` build the worker, and `packages/build`'s build-options
+spec checks that their worker lists match and that `extension.js` bundles none of the three decoders. Code on the
+extension host never imports a value from a module that imports them: what both sides share lives in
+`imageFitRules.ts`.
 
 The limits (`imageLimitsForModel`, `src/core/images/imageLimits.ts`) are the smallest of the model's documented
 `maxImageSide` / `maxImagePixels` (counted in patches of `imagePatchSize` where the vendor counts so), a limit learned

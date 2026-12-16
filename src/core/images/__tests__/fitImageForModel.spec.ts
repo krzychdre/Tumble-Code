@@ -4,15 +4,14 @@ import { Jimp } from "jimp"
 
 import { fitImageForModel } from "../fitImageForModel"
 import { runFitImageWorker } from "../fitImagePool"
-import { scaleImage } from "../scaleImage"
+import { buildGif, RED, threeFrameGif } from "../../tools/helpers/__tests__/gifFixture"
 
-// vitest's __dirname is this source folder, where no built worker exists: run the worker's function inline.
-vi.mock("../fitImagePool", () => ({ runFitImageWorker: vi.fn() }))
+// __mocks__/fitImagePool.ts runs the worker's functions inline.
+vi.mock("../fitImagePool")
 const worker = vi.mocked(runFitImageWorker)
 
 beforeEach(() => {
 	worker.mockReset()
-	worker.mockImplementation(scaleImage)
 })
 
 /** A PNG signature and IHDR stating `width` x `height`, with no pixels: enough for every path that does not decode. */
@@ -141,6 +140,19 @@ describe("fitImageForModel", () => {
 		])("is refused $name", async ({ limits, region, reason }) => {
 			expect(await fitImageForModel(data, limits, region)).toEqual({ refused: expect.stringContaining(reason) })
 			expect(worker).not.toHaveBeenCalled()
+		})
+	})
+
+	it.each([
+		{ name: "a still GIF", gif: buildGif([{ x: 0, y: 0, width: 2, height: 2, color: RED }]), stills: 1 },
+		{ name: "an animated GIF", gif: threeFrameGif(), stills: 2 },
+	])("crops $name to the region in the worker", async ({ gif, stills }) => {
+		const result = await fitImageForModel(gif.toString("base64"), {}, { x: 1, y: 0, width: 1, height: 1 })
+
+		expect(result).toMatchObject({
+			images: Array(stills).fill({ mime: "image/png", width: 1, height: 1 }),
+			source: { width: 2, height: 2 },
+			region: { x: 1, y: 0, width: 1, height: 1 },
 		})
 	})
 

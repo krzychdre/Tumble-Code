@@ -16,13 +16,12 @@ vi.mock("../../task-persistence", () => ({
 	taskMetadata: vi.fn(),
 }))
 
-// vitest's __dirname is the source folder, where no built worker exists: run the worker's function inline.
-vi.mock("../../images/fitImagePool", () => ({ runFitImageWorker: vi.fn() }))
+// __mocks__/fitImagePool.ts runs the worker's functions inline.
+vi.mock("../../images/fitImagePool")
 const worker = vi.mocked(runFitImageWorker)
 
 beforeEach(() => {
 	worker.mockReset()
-	worker.mockImplementation(scaleImage)
 })
 
 /** The incident: a JPEG stored as image/png (its header only, 64 x 48, within the limits). */

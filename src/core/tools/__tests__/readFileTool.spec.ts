@@ -12,8 +12,6 @@ import { readFileTool } from "../ReadFileTool"
 import { formatResponse } from "../../prompts/responses"
 import { extractTextFromFile } from "../../../integrations/misc/extract-text"
 import { hugeSecondFrameGif, threeFrameGif } from "../helpers/__tests__/gifFixture"
-import { runFitImageWorker } from "../../images/fitImagePool"
-import { scaleImage } from "../../images/scaleImage"
 import { Jimp } from "jimp"
 
 vi.mock("../../../integrations/misc/extract-text", async (importOriginal) => ({
@@ -21,9 +19,8 @@ vi.mock("../../../integrations/misc/extract-text", async (importOriginal) => ({
 	extractTextFromFile: vi.fn(),
 }))
 
-// vitest's __dirname is the source folder, where no built worker exists: run the worker's function inline.
-vi.mock("../../images/fitImagePool", () => ({ runFitImageWorker: vi.fn() }))
-vi.mocked(runFitImageWorker).mockImplementation(scaleImage)
+// __mocks__/fitImagePool.ts runs the worker's functions inline.
+vi.mock("../../images/fitImagePool")
 
 /** A PNG header stating 10 x 10 pixels, with no pixels: read_file sends it as it is. */
 const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844520000000a0000000a", "hex"), Buffer.alloc(48)])
