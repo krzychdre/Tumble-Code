@@ -102,13 +102,15 @@ export function setupRemoteControlBridge(opts: {
 		} catch {
 			contextWindow = undefined
 		}
-		// `task.abort` only flips after an explicit abort, so an idle task (turn
-		// finished, awaiting input) would falsely report running and keep the web
-		// cockpit's Stop button live. `taskStatus` is the authoritative signal:
-		// running while streaming or blocked on an interactive approval, idle/
-		// resumable once the turn is done.
+		// `taskStatus` says running while streaming or blocked on an interactive
+		// approval, idle/resumable once the turn is done. It reads only the
+		// pending ask, and an abort clears no ask: an aborted task still reads
+		// running (no ask, e.g. a background subagent that gave up retrying) or
+		// waiting (an unanswered ask). Nothing follows a background task's abort,
+		// so this snapshot is the server's last word: an aborted task is neither.
+		const aborted = task?.abort === true
 		const status = task?.taskStatus
-		const isRunning = status === TaskStatus.Running || status === TaskStatus.Interactive
+		const isRunning = !aborted && (status === TaskStatus.Running || status === TaskStatus.Interactive)
 		let mode = state.mode
 		try {
 			mode = task?.taskMode ?? mode
@@ -132,7 +134,7 @@ export function setupRemoteControlBridge(opts: {
 			tokenUsage,
 			contextTokens: tokenUsage?.contextTokens,
 			contextWindow,
-			currentAsk: task?.taskAsk,
+			currentAsk: aborted ? undefined : task?.taskAsk,
 		}
 	}
 
