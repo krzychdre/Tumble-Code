@@ -4,6 +4,7 @@ import { encode as encodePng } from "fast-png"
 import { GifReader } from "omggif"
 import { t } from "../../../i18n"
 import prettyBytes from "pretty-bytes"
+import { imageFileSize } from "@tumble-code/core"
 
 /**
  * Default maximum allowed image file size in bytes (5MB)
@@ -80,16 +81,6 @@ export interface ImageForModel {
 /** Extensions whose bytes must carry their format's signature: the formats vision providers accept. */
 const RASTER_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"])
 
-/** The image format the leading bytes name, whatever the file is called. */
-function sniffImageMimeType(bytes: Buffer): string | undefined {
-	const head = bytes.subarray(0, 12).toString("latin1")
-	if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png"
-	if (head.startsWith("\xff\xd8\xff")) return "image/jpeg"
-	if (head.startsWith("GIF87a") || head.startsWith("GIF89a")) return "image/gif"
-	if (head.startsWith("RIFF") && head.slice(8, 12) === "WEBP") return "image/webp"
-	return undefined
-}
-
 // Decoding runs on the extension host's thread at about 180 million pixels a
 // second, and a GIF's declared sizes do not depend on its file size.
 /** Largest GIF picture or first frame decoded: about 100 MB of RGBA. */
@@ -152,7 +143,7 @@ export async function readImageForModel(filePath: string): Promise<ImageForModel
 	const bytes = await fs.readFile(filePath)
 	const ext = path.extname(filePath).toLowerCase()
 	const name = path.basename(filePath)
-	const sniffed = sniffImageMimeType(bytes)
+	const sniffed = imageFileSize(bytes)?.mime
 	if (!sniffed && RASTER_EXTENSIONS.has(ext)) {
 		throw new Error(
 			`${name} is not a PNG, JPEG, GIF or WebP image (its bytes match none of them), so it was not sent to the model.`,

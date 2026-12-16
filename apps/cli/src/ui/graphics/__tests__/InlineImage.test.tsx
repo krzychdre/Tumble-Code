@@ -82,14 +82,20 @@ describe("images in markdown", () => {
 		expect(lastFrame()).toContain("[image: sales chart] chart.png")
 	})
 
-	it("falls back when the file is missing or is not an image", () => {
+	it("falls back when the file is missing, is not an image or is a BMP", () => {
 		fs.writeFileSync(path.join(dir, "notes.png"), "plain text")
-		const { lastFrame } = renderIn(<Markdown>{"![a](missing.png)\n![b](notes.png)"}</Markdown>, {
+		const bmp = Buffer.alloc(58)
+		bmp.write("BM", 0)
+		bmp.writeInt32LE(1, 18)
+		bmp.writeInt32LE(1, 22)
+		fs.writeFileSync(path.join(dir, "icon.bmp"), bmp)
+		const { lastFrame } = renderIn(<Markdown>{"![a](missing.png)\n![b](notes.png)\n![c](icon.bmp)"}</Markdown>, {
 			protocol: "sixel",
 			scrollback: true,
 		})
 		expect(lastFrame()).toContain("[image: a] missing.png")
 		expect(lastFrame()).toContain("[image: b] notes.png")
+		expect(lastFrame()).toContain("[image: c] icon.bmp")
 	})
 
 	it("does not decode an image with more pixels than the limit", () => {

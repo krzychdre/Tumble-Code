@@ -96,7 +96,7 @@ describe("readImageForModel", () => {
 		// The incident: a downloaded ".png" that is a JPEG, which the provider rejected as PNG.
 		{
 			name: "photo.png",
-			bytes: Buffer.concat([Buffer.from("ffd8ffe0", "hex"), Buffer.alloc(16)]),
+			bytes: Buffer.from("ffd8ffe000040000ffc000110801e00280030000", "hex"),
 			mime: "image/jpeg",
 		},
 		{
