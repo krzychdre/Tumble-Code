@@ -1027,6 +1027,7 @@ describe("ClineProvider", () => {
 			] as ClineMessage[]
 			task.apiConversationHistory = [{ ts: 1000 }, { ts: 2000 }, { ts: 3000 }] as any[]
 			task.submitUserMessage = vi.fn()
+			task.api = { getModel: () => ({ id: "m", info: { supportsImages: true } }) } as any
 			await provider.setCurrentTask(task)
 			return task
 		}

@@ -2155,6 +2155,30 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
               "max_lines"
             ],
             "additionalProperties": false
+          },
+          "image_region": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -2162,7 +2186,8 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
           "mode",
           "offset",
           "limit",
-          "indentation"
+          "indentation",
+          "image_region"
         ],
         "additionalProperties": false
       }
@@ -2882,6 +2907,30 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
             "max_lines"
           ],
           "additionalProperties": false
+        },
+        "image_region": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -2889,7 +2938,8 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
         "mode",
         "offset",
         "limit",
-        "indentation"
+        "indentation",
+        "image_region"
       ],
       "additionalProperties": false
     },
