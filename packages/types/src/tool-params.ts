@@ -41,6 +41,16 @@ export interface ReadFileParams {
 	limit?: number
 	/** Indentation-mode configuration (only used when mode === "indentation") */
 	indentation?: IndentationParams
+	/** For an image file: the rectangle to read, in the pixels of the original image */
+	image_region?: ImageRegionParams
+}
+
+/** A rectangle of an image, in its pixels; x and y are its top-left corner. */
+export interface ImageRegionParams {
+	x: number
+	y: number
+	width: number
+	height: number
 }
 
 // ─── Legacy Format Types (Backward Compatibility) ─────────────────────────────

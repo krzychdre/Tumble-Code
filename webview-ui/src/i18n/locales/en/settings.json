@@ -675,7 +675,7 @@
 		"maxImageFileSize": {
 			"label": "Max image file size",
 			"mb": "MB",
-			"description": "Maximum size (in MB) for image files that can be processed by the read file tool."
+			"description": "Largest image sent to the model, in MB. A larger image (read from a file, pasted or returned by a tool) is scaled down until it fits."
 		},
 		"maxTotalImageSize": {
 			"label": "Max total image size",

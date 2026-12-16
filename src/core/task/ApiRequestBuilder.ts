@@ -24,6 +24,7 @@ import {
 } from "@tumble-code/types"
 import { type ApiHandler, type ApiHandlerCreateMessageMetadata } from "../../api"
 import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
+import { modelSeesImages } from "../images/imageLimits"
 import { getRuntimeProviderCapabilities } from "../../api/runtime-provider-registry"
 import { McpHub } from "../../services/mcp/McpHub"
 import { McpServerManager } from "../../services/mcp/McpServerManager"
@@ -319,8 +320,11 @@ export class ApiRequestBuilder {
 		const effectiveHistory = getEffectiveApiHistory(this.access.apiConversationHistory)
 		const messagesSinceLastSummary = getMessagesSinceLastSummary(effectiveHistory)
 		const mergedForApi = mergeConsecutiveApiMessages(messagesSinceLastSummary, { roles: ["user"] })
-		const messagesWithoutImages = maybeRemoveImageBlocks(mergedForApi, this.access.api)
 		const model = this.access.api.getModel()
+		const messagesWithoutImages = maybeRemoveImageBlocks(
+			mergedForApi,
+			modelSeesImages(model.info, this.access.apiConfiguration),
+		)
 		const cleanMessages = this.buildCleanConversationHistory(
 			messagesWithoutImages as ApiMessage[],
 			model.info.preserveReasoning === true,

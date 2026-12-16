@@ -97,32 +97,30 @@ describe("createReadFileTool", () => {
 	})
 
 	describe("supportsImages option", () => {
-		it("should include image format documentation when supportsImages is true", () => {
+		it("names only the image formats it can send, and offers image_region, for a model that takes images", () => {
 			const tool = createReadFileTool({ supportsImages: true })
 			const description = getFunctionDef(tool).description
+			const schema = getFunctionDef(tool).parameters as any
 
 			expect(description).toContain(
-				"Automatically processes and returns image files (PNG, JPG, JPEG, GIF, BMP, SVG, WEBP, ICO, AVIF) for visual analysis",
+				"Returns image files (PNG, JPG, JPEG, GIF, BMP) as images for visual analysis",
 			)
+			expect(description).not.toMatch(/SVG|WEBP|ICO|AVIF/)
+			expect(schema.properties.image_region).toMatchObject({
+				type: "object",
+				required: ["x", "y", "width", "height"],
+				additionalProperties: false,
+			})
 		})
 
-		it("should not include image format documentation when supportsImages is false", () => {
-			const tool = createReadFileTool({ supportsImages: false })
+		it.each([{ supportsImages: false }, {}])("says nothing of images for %j", (options) => {
+			const tool = createReadFileTool(options)
 			const description = getFunctionDef(tool).description
 
-			expect(description).not.toContain(
-				"Automatically processes and returns image files (PNG, JPG, JPEG, GIF, BMP, SVG, WEBP, ICO, AVIF) for visual analysis",
-			)
+			expect(description).not.toContain("Returns image files")
+			expect(description).not.toContain("image_region")
+			expect((getFunctionDef(tool).parameters as any).properties).not.toHaveProperty("image_region")
 			expect(description).toContain("may not handle other binary files properly")
-		})
-
-		it("should default supportsImages to false", () => {
-			const tool = createReadFileTool({})
-			const description = getFunctionDef(tool).description
-
-			expect(description).not.toContain(
-				"Automatically processes and returns image files (PNG, JPG, JPEG, GIF, BMP, SVG, WEBP, ICO, AVIF) for visual analysis",
-			)
 		})
 
 		it("should always include PDF and DOCX support in description", () => {

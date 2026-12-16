@@ -559,7 +559,7 @@
 		"maxImageFileSize": {
 			"label": "Ukuran file gambar maksimum",
 			"mb": "MB",
-			"description": "Ukuran maksimum (dalam MB) untuk file gambar yang dapat diproses oleh alat baca file."
+			"description": "Ukuran gambar terbesar yang dikirim ke model, dalam MB. Gambar yang lebih besar (dibaca dari file, ditempel, atau dikembalikan oleh alat) diperkecil hingga muat."
 		},
 		"maxTotalImageSize": {
 			"label": "Ukuran total gambar maksimum",

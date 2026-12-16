@@ -72,12 +72,16 @@ import {
 } from "../diagnostics/ErrorReporter"
 import { beginExchange, completeExchange, failExchange, finishExchangeTurn } from "../dataset/ExchangeRecorder"
 import { runWithWireCapture } from "../../api/providers/utils/wire-capture"
+import { learnFromImageRefusal } from "../images/imageLimits"
 
 /** Thrown when the user stops at the auto-approval limit; a decision, not an API failure. */
 const AUTO_APPROVAL_LIMIT_MESSAGE = "Auto-approval limit reached and user did not approve continuation"
 
 /** Requests a task may make past its mode's budget (the first carries the reminder) before it is stopped. */
 const MODE_BUDGET_GRACE_REQUESTS = 2
+
+/** Refits after image refusals per request, before the refusal takes the normal error path. */
+const MAX_IMAGE_RETRIES = 3
 
 /**
  * Interface for Task access needed by TaskApiLoop.
@@ -1558,6 +1562,8 @@ export class TaskApiLoop {
 			contextAlreadyManaged?: boolean
 			// How many of the retryAttempt retries were for HTTP 429 (not capped).
 			rateLimitRetries?: number
+			/** Retries after an image refusal that taught a limit (learnFromImageRefusal); not in retryAttempt. */
+			imageRetries?: number
 			/** The cycle's stable-state snapshot; omit for a live read. */
 			cycleState?: ProviderState
 		} = {},
@@ -1760,6 +1766,21 @@ export class TaskApiLoop {
 			}
 			failExchange(this.task, error, this.access.abort)
 
+			const imageRetries = options.imageRetries ?? 0
+			if (
+				imageRetries < MAX_IMAGE_RETRIES &&
+				(await learnFromImageRefusal(error, cleanConversationHistory, this.access.apiConfiguration))
+			) {
+				logger.info(`[Task#${this.access.taskId}] The provider refused an image; learned its limit, retrying`)
+				// Refit the stored images to the learned limit; a model that takes none gets them removed from the request.
+				await this.access.history.overwriteApiConversationHistory(this.access.apiConversationHistory)
+				yield* this.attemptApiRequest(retryAttempt, {
+					rateLimitRetries: options.rateLimitRetries,
+					imageRetries: imageRetries + 1,
+				})
+				return
+			}
+
 			// Handle errors with retry logic (S3: the dispatch lives in
 			// RetryHandler; the callback re-enters this generator for the
 			// automatic retries)
@@ -1769,7 +1790,7 @@ export class TaskApiLoop {
 				autoApprovalEnabled,
 				iterator,
 				options.rateLimitRetries ?? 0,
-				(nextAttempt, nextOptions) => this.attemptApiRequest(nextAttempt, nextOptions),
+				(nextAttempt, nextOptions) => this.attemptApiRequest(nextAttempt, { ...nextOptions, imageRetries }),
 			)
 			return
 		}

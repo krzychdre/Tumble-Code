@@ -79,6 +79,13 @@ export const modelInfoSchema = z.object({
 	maxThinkingTokens: z.number().nullish(),
 	contextWindow: z.number(),
 	supportsImages: z.boolean().optional(),
+	// The largest image the vendor documents for the model, in pixels: its longest side and its area.
+	// Images are scaled to fit before they are sent; absent means no documented limit.
+	maxImageSide: z.number().optional(),
+	maxImagePixels: z.number().optional(),
+	// The vendor counts an image in square patches of this many pixels, each side rounded up, against
+	// maxImagePixels (OpenAI rejects an image over its patch budget).
+	imagePatchSize: z.number().optional(),
 	supportsPromptCache: z.boolean(),
 	// A Responses API request sends the system prompt as the first `developer` message of `input`
 	// instead of top-level `instructions`, which OpenAI's GPT-6.2 and later bill uncached.

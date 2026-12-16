@@ -3,12 +3,11 @@ import path from "path"
 import { useContext, useMemo, type ReactNode } from "react"
 import { Text, useWindowSize } from "ink"
 
-import { debugLog } from "@tumble-code/core/cli"
+import { debugLog, imageFileSize } from "@tumble-code/core/cli"
 
 import { GraphicsContext, useImageProtocol, type GraphicsSettings } from "./GraphicsContext.js"
 import {
 	encodeImage,
-	imageFileSize,
 	MAX_IMAGE_PIXELS,
 	placeImage,
 	rasterizeSvg,
@@ -69,7 +68,8 @@ export function prepareImage(source: ImageSource, graphics: GraphicsSettings, bo
 	try {
 		const bytes = source.kind === "file" ? readImageBytes(source.src, graphics.baseDir) : undefined
 		const header = bytes ? imageFileSize(bytes) : undefined
-		if (header && header.width * header.height > MAX_IMAGE_PIXELS) {
+		// resvg draws no BMP.
+		if (header && (header.mime === "image/bmp" || header.width * header.height > MAX_IMAGE_PIXELS)) {
 			return undefined
 		}
 		const natural = source.kind === "file" ? header : source.size

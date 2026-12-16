@@ -1,9 +1,10 @@
 import * as vscode from "vscode"
 
-import type { GlobalState } from "@tumble-code/types"
+import { SETTINGS_DEFAULTS, type GlobalState } from "@tumble-code/types"
 
 import { t } from "../../../i18n"
 import { resolveImageMentions } from "../../mentions/resolveImageMentions"
+import { imageLimitsForModel, modelSeesImages } from "../../images/imageLimits"
 import type { MarketplaceManager } from "../../../services/marketplace"
 import type { ClineProvider } from "../ClineProvider"
 import { logger } from "../../../utils/logging"
@@ -53,13 +54,26 @@ export async function resolveIncomingImages(ctx: HandlerContext, payload: { text
 	const images = payload.images
 	const currentTask = provider.getCurrentTask()
 	const state = await provider.getState()
+	const maxImageFileSize = state.maxImageFileSize ?? SETTINGS_DEFAULTS.maxImageFileSize
+	// Without a task the model is not known yet: the byte limit only. The task fits the images
+	// again to its model when they enter its history.
+	const target = currentTask
+		? {
+				supportsImages: modelSeesImages(currentTask.api.getModel().info, currentTask.apiConfiguration),
+				imageLimits: imageLimitsForModel(
+					currentTask.api.getModel().info,
+					currentTask.apiConfiguration,
+					maxImageFileSize,
+				),
+			}
+		: { supportsImages: true, imageLimits: { maxImageBytes: maxImageFileSize * 1024 * 1024 } }
 	const resolved = await resolveImageMentions({
 		text,
 		images,
 		cwd: ctx.getCurrentCwd(),
 		rooIgnoreController: currentTask?.rooIgnoreController,
-		maxImageFileSize: state.maxImageFileSize,
-		maxTotalImageSize: state.maxTotalImageSize,
+		...target,
+		maxTotalImageSize: state.maxTotalImageSize ?? SETTINGS_DEFAULTS.maxTotalImageSize,
 	})
 	return resolved
 }

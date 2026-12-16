@@ -21,7 +21,7 @@ export const DEFAULT_MAX_LEVELS = 0
  */
 function getReadFileSupportsNote(supportsImages: boolean): string {
 	if (supportsImages) {
-		return `Supports text extraction from PDF and DOCX files. Automatically processes and returns image files (PNG, JPG, JPEG, GIF, BMP, SVG, WEBP, ICO, AVIF) for visual analysis. May not handle other binary files properly.`
+		return `Supports text extraction from PDF and DOCX files. Returns image files (PNG, JPG, JPEG, GIF, BMP) as images for visual analysis, scaled down when they are larger than the model takes. May not handle other binary files properly.`
 	}
 	return `Supports text extraction from PDF and DOCX files, but may not handle other binary files properly.`
 }
@@ -146,6 +146,22 @@ export function createReadFileTool(options: ReadFileToolOptions = {}): OpenAI.Ch
 			required: [],
 			additionalProperties: false,
 		},
+	}
+
+	if (supportsImages) {
+		properties.image_region = {
+			type: "object",
+			description:
+				"Only for an image whose read_file note says it was scaled: the rectangle to read at full resolution, in the original image's pixels (the note gives an example). All four 0 reads the whole image.",
+			properties: {
+				x: { type: "integer", description: "Left edge" },
+				y: { type: "integer", description: "Top edge" },
+				width: { type: "integer" },
+				height: { type: "integer" },
+			},
+			required: ["x", "y", "width", "height"],
+			additionalProperties: false,
+		}
 	}
 
 	return {

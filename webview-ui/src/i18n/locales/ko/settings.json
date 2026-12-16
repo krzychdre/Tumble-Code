@@ -559,7 +559,7 @@
 		"maxImageFileSize": {
 			"label": "최대 이미지 파일 크기",
 			"mb": "MB",
-			"description": "read file 도구로 처리할 수 있는 이미지 파일의 최대 크기(MB 단위)입니다."
+			"description": "모델에 보내는 이미지의 최대 크기(MB 단위)입니다. 더 큰 이미지(파일에서 읽거나 붙여넣거나 도구가 반환한 이미지)는 이 크기에 맞을 때까지 축소됩니다."
 		},
 		"maxTotalImageSize": {
 			"label": "최대 총 이미지 크기",

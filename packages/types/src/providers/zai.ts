@@ -27,6 +27,10 @@ import type { ZaiApiLine } from "../provider-config/configs.js"
 //
 // Mainland prices are converted from the CNY list price at 7.0 CNY/USD, using the
 // base tier (input length below 32k tokens) for models with tiered pricing.
+//
+// Images may not exceed 6000*6000 px (`image_url.url` in https://docs.z.ai/api-reference/llm/chat-completion
+// and its docs.bigmodel.cn counterpart).
+const ZAI_IMAGES = { maxImageSide: 6000 } satisfies Partial<ModelInfo>
 
 export type InternationalZAiModelId = keyof typeof internationalZAiModels
 export const internationalZAiDefaultModelId: InternationalZAiModelId = "glm-5.4"
@@ -98,6 +102,7 @@ export const internationalZAiModels = {
 		maxTokens: 16_384,
 		contextWindow: 65_536,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.6,
 		outputPrice: 1.8,
@@ -110,6 +115,7 @@ export const internationalZAiModels = {
 		maxTokens: 32_768,
 		contextWindow: 131_072,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		inputPrice: 0.3,
@@ -215,6 +221,7 @@ export const internationalZAiModels = {
 		maxTokens: 131_072,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		// Always reasons like GLM-5.3: only low/high/max, no "disable".
@@ -232,6 +239,7 @@ export const internationalZAiModels = {
 		maxTokens: 131_072,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		// Always reasons like GLM-5.3: the API rejects `thinking: { type: "disabled" }`
@@ -250,6 +258,7 @@ export const internationalZAiModels = {
 		maxTokens: 131_072,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		supportsReasoningEffort: ["low", "high", "max"],
@@ -266,6 +275,7 @@ export const internationalZAiModels = {
 		maxTokens: 131_072,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		supportsReasoningEffort: ["low", "high", "max"],
@@ -308,6 +318,7 @@ export const internationalZAiModels = {
 		maxTokens: 32_768,
 		contextWindow: 131_072,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		inputPrice: 0,
@@ -321,6 +332,7 @@ export const internationalZAiModels = {
 		maxTokens: 32_768,
 		contextWindow: 131_072,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		inputPrice: 0.04,
@@ -370,6 +382,7 @@ const mainlandOnlyZAiModels = {
 		maxTokens: 131_072,
 		contextWindow: 200_000,
 		supportsImages: true,
+		...ZAI_IMAGES,
 		supportsPromptCache: true,
 		supportsMaxTokens: true,
 		supportsReasoningBinary: true,

@@ -31,6 +31,12 @@ export const mistralDefaultModelId: MistralModelId = "mistral-small-latest"
 // "always replay the full assistant message (including ThinkChunk)". Effort
 // levels per model are those of the reasoning page.
 // https://docs.mistral.ai/inference/conversations/reasoning
+//
+// Images (https://docs.mistral.ai/capabilities/vision, FAQ): over 10000x10000 px is an error; Ministral 3
+// downscales past 1540x1540 px. The FAQ gives no own limit for Large 4, Medium 3.5 and Small 4, nor any
+// for the third-party models.
+const MISTRAL_IMAGES = { maxImageSide: 10_000 } satisfies Partial<ModelInfo>
+const MINISTRAL_3_IMAGES = { maxImageSide: 1540, maxImagePixels: 1540 * 1540 } satisfies Partial<ModelInfo>
 
 // `mistral-large-latest` and `mistral-large-4` both resolve to Mistral Large 4
 // (v26.10). It always reasons; without reasoning_effort the API uses high.
@@ -38,6 +44,7 @@ const mistralLarge4Info = {
 	maxTokens: 1_000_000,
 	contextWindow: 1_000_000,
 	supportsImages: true,
+	...MISTRAL_IMAGES,
 	supportsPromptCache: true,
 	supportsReasoningEffort: ["low", "medium", "high"],
 	reasoningEffort: "high",
@@ -71,6 +78,7 @@ export const mistralModels = {
 		maxTokens: 256_000,
 		contextWindow: 256_000,
 		supportsImages: true,
+		...MISTRAL_IMAGES,
 		supportsPromptCache: true,
 		...noneOrHighReasoning,
 		inputPrice: 1.5,
@@ -85,6 +93,7 @@ export const mistralModels = {
 		maxTokens: 256_000,
 		contextWindow: 256_000,
 		supportsImages: true,
+		...MISTRAL_IMAGES,
 		supportsPromptCache: true,
 		...noneOrHighReasoning,
 		inputPrice: 0.15,
@@ -98,6 +107,7 @@ export const mistralModels = {
 		maxTokens: 256_000,
 		contextWindow: 256_000,
 		supportsImages: true,
+		...MINISTRAL_3_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.2,
 		outputPrice: 0.2,
@@ -108,6 +118,7 @@ export const mistralModels = {
 		maxTokens: 256_000,
 		contextWindow: 256_000,
 		supportsImages: true,
+		...MINISTRAL_3_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.15,
 		outputPrice: 0.15,
@@ -118,6 +129,7 @@ export const mistralModels = {
 		maxTokens: 256_000,
 		contextWindow: 256_000,
 		supportsImages: true,
+		...MINISTRAL_3_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.1,
 		outputPrice: 0.1,

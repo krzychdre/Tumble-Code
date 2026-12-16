@@ -182,6 +182,7 @@ describe("webviewMessageHandler - image mentions", () => {
 			cwd: "/mock/workspace",
 			rooIgnoreController: undefined,
 			handleWebviewAskResponse: mockHandleWebviewAskResponse,
+			api: { getModel: () => ({ id: "m", info: { supportsImages: true, maxImageSide: 1568 } }) },
 		} as any)
 
 		await webviewMessageHandler(mockClineProvider, {
@@ -191,7 +192,12 @@ describe("webviewMessageHandler - image mentions", () => {
 			images: [],
 		})
 
-		expect(vi.mocked(resolveImageMentions)).toHaveBeenCalled()
+		expect(vi.mocked(resolveImageMentions)).toHaveBeenCalledWith(
+			expect.objectContaining({
+				supportsImages: true,
+				imageLimits: { maxImageSide: 1568, maxImageBytes: 5 * 1024 * 1024 },
+			}),
+		)
 		expect(mockHandleWebviewAskResponse).toHaveBeenCalledWith("messageResponse", "See @/img.png", [
 			"data:image/png;base64,from-mention",
 		])

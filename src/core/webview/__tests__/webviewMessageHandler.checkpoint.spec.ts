@@ -40,6 +40,7 @@ describe("webviewMessageHandler - checkpoint operations", () => {
 			],
 			overwriteClineMessages: vi.fn(),
 			overwriteApiConversationHistory: vi.fn(),
+			api: { getModel: () => ({ id: "m", info: { supportsImages: true } }) },
 		}
 		mockCline.messageManager = new MessageManager(mockCline)
 

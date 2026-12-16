@@ -559,7 +559,7 @@
 		"maxImageFileSize": {
 			"label": "Kích thước tối đa của tệp hình ảnh",
 			"mb": "MB",
-			"description": "Kích thước tối đa (tính bằng MB) cho các tệp hình ảnh có thể được xử lý bởi công cụ đọc tệp."
+			"description": "Kích thước tối đa của một hình ảnh gửi đến mô hình, tính bằng MB. Hình ảnh lớn hơn (đọc từ tệp, dán vào hoặc do công cụ trả về) sẽ được thu nhỏ cho đến khi vừa."
 		},
 		"maxTotalImageSize": {
 			"label": "Kích thước tổng tối đa của hình ảnh",

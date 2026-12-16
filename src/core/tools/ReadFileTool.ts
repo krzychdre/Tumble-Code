@@ -11,9 +11,17 @@
 import path from "path"
 import * as fs from "fs/promises"
 import { isBinaryFile } from "isbinaryfile"
+import prettyBytes from "pretty-bytes"
 
-import type { ReadFileParams, ReadFileMode, ReadFileToolParams, FileEntry, LineRange } from "@tumble-code/types"
-import { isCompactProfile, isLegacyReadFileParams, type ClineSayTool } from "@tumble-code/types"
+import type {
+	ReadFileParams,
+	ReadFileMode,
+	ReadFileToolParams,
+	FileEntry,
+	ImageRegionParams,
+	LineRange,
+} from "@tumble-code/types"
+import { SETTINGS_DEFAULTS, isCompactProfile, isLegacyReadFileParams, type ClineSayTool } from "@tumble-code/types"
 
 import { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
@@ -27,15 +35,17 @@ import { DEFAULT_LINE_LIMIT } from "../prompts/tools/native-tools/read_file"
 import type { ToolUse, PushToolResult } from "../../shared/tools"
 
 import {
-	DEFAULT_MAX_IMAGE_FILE_SIZE_MB,
-	DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB,
+	imageNotice,
 	isSupportedImageFormat,
-	validateImageForProcessing,
-	processImageFile,
+	type ImageFileForModel,
+	readImageForModel,
+	unsupportedImageNotice,
 	ImageMemoryTracker,
 	type ImageCapableMode,
 } from "./helpers/imageHelpers"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
+import { imageLimitsForModel, modelSeesImages } from "../images/imageLimits"
+import type { ImageLimits } from "../images/imageFitRules"
 import { describeReadFile } from "./toolDescriptors"
 import { compactReadLimit, compactReadOffset, formatCompactRead } from "./helpers/compactRead"
 import { hasLineNumberPrefixes, stripLineNumberPrefixes } from "./helpers/compactEdit"
@@ -55,8 +65,17 @@ interface InternalFileEntry {
 	include_siblings?: boolean
 	include_header?: boolean
 	max_lines?: number
+	/** For an image: the rectangle to read, in the original image's pixels. */
+	image_region?: ImageRegionParams
 	/** Legacy `lineRanges`, converted to 1-based offset/limit pairs and read one after another in slice mode. */
 	slices?: Array<{ offset: number; limit: number }>
+}
+
+/** What reading images in one read_file call keeps to. */
+interface ImageSettings {
+	limits: ImageLimits
+	/** MB of all images one call sends. */
+	maxTotalImageSize: number
 }
 
 interface FileResult {
@@ -71,6 +90,27 @@ interface FileResult {
 	feedbackImages?: string[]
 	// Store the original entry for mode processing
 	entry?: InternalFileEntry
+}
+
+/**
+ * For a scaled image: how to read a detail at full resolution, as a call to
+ * copy. The example region is the top-left part as large as the image sent, so
+ * it arrives unscaled.
+ */
+function imageRegionHint(relPath: string, image: Exclude<ImageFileForModel, { refused: string }>): string {
+	const { source, sent, region } = image
+	const shown = region ?? source
+	if (sent.width >= shown.width && sent.height >= shown.height) {
+		return ""
+	}
+	const example = JSON.stringify({
+		path: relPath,
+		image_region: { x: 0, y: 0, width: sent.width, height: sent.height },
+	})
+	return (
+		` Small details may be unreadable at this size. To read part of the image at full resolution, call read_file again on this path with image_region, a rectangle in the pixels of the original ${source.width}x${source.height} image (x and y are its top-left corner).` +
+		` A rectangle of up to ${sent.width}x${sent.height} pixels arrives unscaled. Example for the top-left part: ${example}`
+	)
 }
 
 // ─── Tool Implementation ──────────────────────────────────────────────────────
@@ -128,6 +168,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			include_siblings: params.indentation?.include_siblings,
 			include_header: params.indentation?.include_header,
 			max_lines: params.indentation?.max_lines,
+			image_region: params.image_region,
 		}
 
 		await this.readEntries(task, [fileEntry], pushToolResult, toolCallId)
@@ -170,10 +211,10 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		pushToolResult: PushToolResult,
 		toolCallId?: string,
 	): Promise<void> {
-		const supportsImages = task.api.getModel().info.supportsImages ?? false
+		const supportsImages = modelSeesImages(task.api.getModel().info, task.apiConfiguration)
 		const fileResults: FileResult[] = []
 		const imageMemoryTracker = new ImageMemoryTracker()
-		let imageLimits: { maxImageFileSize: number; maxTotalImageSize: number } | undefined
+		let imageSettings: ImageSettings | undefined
 
 		try {
 			for (const entry of entries) {
@@ -202,20 +243,23 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 				await this.requestApproval(task, fileResult, toolCallId)
 				if (fileResult.status !== "approved") continue
 
-				if (!imageLimits) {
+				if (!imageSettings) {
 					const state = await task.providerRef.deref()?.getState()
-					const {
-						maxImageFileSize = DEFAULT_MAX_IMAGE_FILE_SIZE_MB,
-						maxTotalImageSize = DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB,
-					} = state ?? {}
-					imageLimits = { maxImageFileSize, maxTotalImageSize }
+					imageSettings = {
+						limits: imageLimitsForModel(
+							task.api.getModel().info,
+							task.apiConfiguration,
+							state?.maxImageFileSize ?? SETTINGS_DEFAULTS.maxImageFileSize,
+						),
+						maxTotalImageSize: state?.maxTotalImageSize ?? SETTINGS_DEFAULTS.maxTotalImageSize,
+					}
 				}
 
 				await this.readApprovedFile(
 					task,
 					fileResult,
 					supportsImages,
-					imageLimits,
+					imageSettings,
 					imageMemoryTracker,
 					updateFileResult,
 				)
@@ -259,7 +303,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		task: Task,
 		fileResult: FileResult,
 		supportsImages: boolean,
-		imageLimits: { maxImageFileSize: number; maxTotalImageSize: number },
+		imageSettings: ImageSettings,
 		imageMemoryTracker: ImageMemoryTracker,
 		updateFileResult: (path: string, updates: Partial<FileResult>) => void,
 	): Promise<void> {
@@ -290,8 +334,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 					relPath,
 					fullPath,
 					supportsImages,
-					imageLimits.maxImageFileSize,
-					imageLimits.maxTotalImageSize,
+					imageSettings,
 					imageMemoryTracker,
 					updateFileResult,
 					entry,
@@ -441,8 +484,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		relPath: string,
 		fullPath: string,
 		supportsImages: boolean,
-		maxImageFileSize: number,
-		maxTotalImageSize: number,
+		imageSettings: ImageSettings,
 		imageMemoryTracker: ImageMemoryTracker,
 		updateFileResult: (path: string, updates: Partial<FileResult>) => void,
 		entry: InternalFileEntry,
@@ -453,30 +495,35 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		// Handle image files
 		if (isSupportedImageFormat(fileExtension)) {
 			try {
-				const validationResult = await validateImageForProcessing(
-					fullPath,
-					supportsImages,
-					maxImageFileSize,
-					maxTotalImageSize,
-					imageMemoryTracker.getTotalMemoryUsed(),
-					supportsImages ? [] : await this.findOtherImageCapableModes(task),
-				)
-
-				if (!validationResult.isValid) {
-					await task.fileContextTracker.trackFileContext(relPath, "read_tool" as RecordSource)
-					updateFileResult(relPath, {
-						nativeContent: `File: ${relPath}\nNote: ${validationResult.notice}`,
-					})
+				await task.fileContextTracker.trackFileContext(relPath, "read_tool" as RecordSource)
+				const note = (text: string) =>
+					updateFileResult(relPath, { nativeContent: `File: ${relPath}\nNote: ${text}` })
+				if (!supportsImages) {
+					note(unsupportedImageNotice(await this.findOtherImageCapableModes(task)))
 					return
 				}
 
-				const imageResult = await processImageFile(fullPath)
-				imageMemoryTracker.addMemoryUsage(imageResult.sizeInMB)
-				await task.fileContextTracker.trackFileContext(relPath, "read_tool" as RecordSource)
+				const image = await readImageForModel(fullPath, imageSettings.limits, entry.image_region)
+				if ("refused" in image) {
+					note(`The image was not sent to the model: ${image.refused}.`)
+					return
+				}
 
+				const usedMb = imageMemoryTracker.getTotalMemoryUsed()
+				const sentMb = image.sentBytes / (1024 * 1024)
+				if (usedMb + sentMb > imageSettings.maxTotalImageSize) {
+					note(
+						`Image skipped to avoid size limit (${imageSettings.maxTotalImageSize}MB). Current: ${prettyBytes(usedMb * 1024 * 1024)} + this file: ${prettyBytes(image.sentBytes)}. Try fewer or smaller images.`,
+					)
+					return
+				}
+				imageMemoryTracker.addMemoryUsage(sentMb)
+
+				// The compact toolset has no image_region.
+				const hint = isCompactProfile(task.apiConfiguration) ? "" : imageRegionHint(relPath, image)
 				updateFileResult(relPath, {
-					nativeContent: `File: ${relPath}\nNote: ${imageResult.notice}`,
-					imageDataUrls: imageResult.dataUrls,
+					nativeContent: `File: ${relPath}\nNote: ${imageNotice(image)}${hint}`,
+					imageDataUrls: image.dataUrls,
 				})
 				return
 			} catch (error) {
@@ -647,7 +694,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		}
 
 		const allImages = [...feedbackImages, ...fileImageUrls]
-		const finalModelSupportsImages = task.api.getModel().info.supportsImages ?? false
+		const finalModelSupportsImages = modelSeesImages(task.api.getModel().info, task.apiConfiguration)
 		const imagesToInclude = finalModelSupportsImages ? allImages : []
 
 		if (statusMessage || imagesToInclude.length > 0) {

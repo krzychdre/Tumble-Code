@@ -34,6 +34,13 @@ const NOVA_CACHE_POINTS = {
 	cachableFields: ["system", "messages"],
 } satisfies Partial<ModelInfo>
 
+// Image limits. Claude's come with claudeModels. Nova supports up to 8,000x8,000 px
+// (https://docs.aws.amazon.com/nova/latest/userguide/modalities-image.html, and the Nova 2 user guide's
+// using-multimodal-models.html); Mistral Large 3 downscales past 1540x1540 px
+// (https://docs.mistral.ai/capabilities/vision, FAQ).
+const NOVA_IMAGES = { maxImageSide: 8000 } satisfies Partial<ModelInfo>
+const MISTRAL_LARGE_3_IMAGES = { maxImageSide: 1540, maxImagePixels: 1540 * 1540 } satisfies Partial<ModelInfo>
+
 // Checked on 2026-11-29 against the model cards (docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html),
 // the model lifecycle pages and the AWS Price List API (offers AmazonBedrock and AmazonBedrockFoundationModels,
 // us-east-1, Standard tier). Claude, GPT and Grok prices are the Global cross-Region rates; Bedrock bills
@@ -48,6 +55,7 @@ export const bedrockModels = {
 		maxTokens: 10_000,
 		contextWindow: 300_000,
 		supportsImages: true,
+		...NOVA_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.8,
 		outputPrice: 3.2,
@@ -59,6 +67,7 @@ export const bedrockModels = {
 		maxTokens: 10_000,
 		contextWindow: 300_000,
 		supportsImages: true,
+		...NOVA_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.06,
 		outputPrice: 0.24,
@@ -70,6 +79,7 @@ export const bedrockModels = {
 		maxTokens: 65_535,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...NOVA_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.33,
 		outputPrice: 2.75,
@@ -233,6 +243,7 @@ export const bedrockModels = {
 		maxTokens: 32_768,
 		contextWindow: 262_144,
 		supportsImages: true,
+		...MISTRAL_LARGE_3_IMAGES,
 		supportsPromptCache: false,
 		inputPrice: 0.5,
 		outputPrice: 1.5,

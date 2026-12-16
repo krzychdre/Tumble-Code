@@ -554,6 +554,7 @@
 		"i18next": "catalog:",
 		"ignore": "catalog:",
 		"isbinaryfile": "^5.0.7",
+		"jimp": "^1.7.0",
 		"lodash.debounce": "^4.0.8",
 		"mammoth": "^1.13.0",
 		"node-cache": "^5.1.2",

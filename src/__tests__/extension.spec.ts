@@ -156,6 +156,10 @@ vi.mock("../services/tree-sitter/languageParser", () => ({
 	disposeLanguageParsers: vi.fn(),
 }))
 
+vi.mock("../core/images/imageLimits", () => ({
+	loadLearnedImageLimits: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock("../utils/autoImportSettings", () => ({
 	autoImportSettings: vi.fn().mockResolvedValue(undefined),
 }))

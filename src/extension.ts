@@ -36,6 +36,7 @@ import { configureLogger, logger, setDebugLogging } from "./utils/logging"
 import { perfCounters } from "./utils/perfCounters"
 import { initialAllowedCommands } from "./core/auto-approval/sanitizeCommandList"
 import { migrateFromRooCline } from "./utils/migrateFromRooCline"
+import { loadLearnedImageLimits } from "./core/images/imageLimits"
 import { autoImportSettings } from "./utils/autoImportSettings"
 import { API } from "./extension/api"
 import { setupRemoteControlBridge } from "./extension/bridge"
@@ -226,6 +227,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	}
 
 	const contextProxy = await ContextProxy.getInstance(context)
+	await loadLearnedImageLimits(context.globalStorageUri.fsPath)
 
 	// The CLI runs the same engine: it gets the editor's settings through its settings file.
 	if (!cliRuntime.isCliRuntime) {

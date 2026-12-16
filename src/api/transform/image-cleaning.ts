@@ -1,12 +1,7 @@
 import { ApiMessage } from "../../core/task-persistence/apiMessages"
 
-import { ApiHandler } from "../index"
-
-/* Removes image blocks from messages if they are not supported by the Api Handler */
-export function maybeRemoveImageBlocks(messages: ApiMessage[], apiHandler: ApiHandler): ApiMessage[] {
-	// Check model capability ONCE instead of for every message
-	const supportsImages = apiHandler.getModel().info.supportsImages
-
+/** Replaces image blocks by a text note for a model that takes no images (see modelSeesImages). */
+export function maybeRemoveImageBlocks(messages: ApiMessage[], supportsImages: boolean): ApiMessage[] {
 	return messages.map((message) => {
 		// Handle array content (could contain image blocks).
 		let { content } = message

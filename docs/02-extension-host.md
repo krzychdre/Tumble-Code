@@ -38,7 +38,8 @@ Diagnostics go through `logger` (`src/utils/logging`), configured as the first s
 line per call (time, level, optional `[scope]`) to the Tumble Code output channel; `debug` lines only while the
 `tumble-code.debug` setting is on. A development host also copies every line to the console; the CLI gets a console
 copy of errors only, which it moves to its debug log file. `console.*` is an ESLint error in `src/` outside
-`src/shared` (bundled into the webview too), the token counting worker and `i18n/setup.ts` (runs before activation).
+`src/shared` (bundled into the webview too), the workers (`src/workers`: token counting, image fitting) and
+`i18n/setup.ts` (runs before activation).
 
 `deactivate()` flushes pending chat-message saves, removes cloud listeners, stops MCP servers, shuts telemetry
 down, cleans terminals and disposes the tree-sitter parsers.

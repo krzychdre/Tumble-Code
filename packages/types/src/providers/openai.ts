@@ -5,6 +5,34 @@ export type OpenAiNativeModelId = keyof typeof openAiNativeModels
 
 export const openAiNativeDefaultModelId: OpenAiNativeModelId = "gpt-6.2-sol"
 
+// Image limits under `detail: auto`, which our requests send or default to
+// (https://developers.openai.com/api/docs/guides/images-vision, Model sizing behavior and Calculating
+// costs). Patches are 32x32 px; an image over 30,000 patches is rejected, a budget below that downscales.
+// The tiled models fit 2048x2048, then a 768 px short side, so 2048 * 768 bounds their area. GPT-6.x other
+// than gpt-6-astra, the -pro models and gpt-5.3-codex are not in the guide and get no limits.
+export const OPENAI_ORIGINAL_DETAIL_IMAGES = {
+	maxImageSide: 65_535,
+	maxImagePixels: 30_000 * 32 * 32,
+	imagePatchSize: 32,
+} satisfies Partial<ModelInfo>
+const OPENAI_PATCH_LIMIT_IMAGES = { maxImagePixels: 30_000 * 32 * 32, imagePatchSize: 32 } satisfies Partial<ModelInfo>
+const GPT_5_5_IMAGES = {
+	maxImageSide: 6000,
+	maxImagePixels: 10_000 * 32 * 32,
+	imagePatchSize: 32,
+} satisfies Partial<ModelInfo>
+const GPT_5_4_IMAGES = {
+	maxImageSide: 2048,
+	maxImagePixels: 2_500 * 32 * 32,
+	imagePatchSize: 32,
+} satisfies Partial<ModelInfo>
+const GPT_5_2_IMAGES = {
+	maxImageSide: 2048,
+	maxImagePixels: 6_144 * 32 * 32,
+	imagePatchSize: 32,
+} satisfies Partial<ModelInfo>
+const OPENAI_TILED_IMAGES = { maxImageSide: 2048, maxImagePixels: 2048 * 768 } satisfies Partial<ModelInfo>
+
 export const openAiNativeModels = {
 	// GPT-6 prices: https://developers.openai.com/api/docs/pricing (checked 2026-12-05).
 	// Above 272K input tokens the whole request bills at 2x input/cache and 1.5x output, in each
@@ -99,6 +127,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		supportsPromptCache: true,
 		// Astra rejects `none` with HTTP 400, so reasoning cannot be switched off.
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
@@ -323,6 +352,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
@@ -367,6 +397,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
@@ -411,6 +442,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh", "max"],
 		reasoningEffort: "medium",
@@ -510,6 +542,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...GPT_5_5_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "medium",
@@ -537,6 +570,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...GPT_5_4_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "none",
@@ -564,6 +598,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...GPT_5_4_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "none",
@@ -585,6 +620,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...GPT_5_4_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "none",
@@ -604,6 +640,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...GPT_5_2_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high", "xhigh"],
 		reasoningEffort: "medium",
@@ -643,6 +680,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_TILED_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["none", "low", "medium", "high"],
 		reasoningEffort: "medium",
@@ -666,6 +704,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_TILED_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 		reasoningEffort: "medium",
@@ -689,6 +728,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_PATCH_LIMIT_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 		reasoningEffort: "medium",
@@ -712,6 +752,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_PATCH_LIMIT_IMAGES,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 		reasoningEffort: "medium",
@@ -732,6 +773,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...OPENAI_TILED_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 2,
 		outputPrice: 8,
@@ -750,6 +792,7 @@ export const openAiNativeModels = {
 		includedTools: ["apply_patch"],
 		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
+		...GPT_5_2_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.4,
 		outputPrice: 1.6,
@@ -766,6 +809,7 @@ export const openAiNativeModels = {
 		maxTokens: 100_000,
 		contextWindow: 200_000,
 		supportsImages: true,
+		...OPENAI_TILED_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 2.0,
 		outputPrice: 8.0,
@@ -785,6 +829,7 @@ export const openAiNativeModels = {
 		maxTokens: 16_384,
 		contextWindow: 128_000,
 		supportsImages: true,
+		...OPENAI_TILED_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.15,
 		outputPrice: 0.6,

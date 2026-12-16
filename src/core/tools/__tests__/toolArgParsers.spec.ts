@@ -43,10 +43,31 @@ describe("parseArgs on the tool descriptors", () => {
 					include_siblings: true,
 					include_header: false,
 				},
+				image_region: undefined,
 			},
 		}
 		expect(TOOL_DESCRIPTORS.read_file.parseArgs(raw, { partial: true })).toEqual(expected)
 		expect(TOOL_DESCRIPTORS.read_file.parseArgs(raw, { partial: false })).toEqual(expected)
+	})
+
+	it.each([
+		{ name: "an object", region: { x: 10, y: 20, width: 300, height: 200 } },
+		{ name: "numeric strings", region: { x: "10", y: "20", width: "300", height: "200" } },
+		{ name: "a JSON string", region: '{"x": 10, "y": 20, "width": 300, "height": 200}' },
+	])("read_file reads image_region given as $name", ({ region }) => {
+		const parsed = TOOL_DESCRIPTORS.read_file.parseArgs({ path: "a.png", image_region: region }, { partial: false })
+
+		expect(parsed?.nativeArgs).toMatchObject({ image_region: { x: 10, y: 20, width: 300, height: 200 } })
+	})
+
+	it.each([
+		{ name: "all four 0 (a strict schema fills every parameter)", region: { x: 0, y: 0, width: 0, height: 0 } },
+		{ name: "a field missing", region: { x: 0, y: 0, width: 10 } },
+		{ name: "text that is no JSON", region: "the top left corner" },
+	])("read_file reads no image_region from $name", ({ region }) => {
+		const parsed = TOOL_DESCRIPTORS.read_file.parseArgs({ path: "a.png", image_region: region }, { partial: false })
+
+		expect((parsed?.nativeArgs as { image_region?: unknown }).image_region).toBeUndefined()
 	})
 
 	it.each([

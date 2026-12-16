@@ -1,38 +1,20 @@
 // npx vitest run api/transform/__tests__/image-cleaning.spec.ts
 
-import type { ModelInfo } from "@tumble-code/types"
-
-import { ApiHandler } from "../../index"
 import { ApiMessage } from "../../../core/task-persistence/apiMessages"
 import { maybeRemoveImageBlocks } from "../image-cleaning"
 
 describe("maybeRemoveImageBlocks", () => {
-	// Mock ApiHandler factory function
-	const createMockApiHandler = (supportsImages: boolean): ApiHandler => {
-		return {
-			getModel: vitest.fn().mockReturnValue({
-				id: "test-model",
-				info: {
-					supportsImages,
-				} as ModelInfo,
-			}),
-			createMessage: vitest.fn(),
-			countTokens: vitest.fn(),
-		}
-	}
-
 	it("should handle empty messages array", () => {
-		const apiHandler = createMockApiHandler(true)
+		const seesImages = true
 		const messages: ApiMessage[] = []
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		expect(result).toEqual([])
-		// No need to check if getModel was called since there are no messages to process
 	})
 
 	it("should not modify messages with no image blocks", () => {
-		const apiHandler = createMockApiHandler(true)
+		const seesImages = true
 		const messages: ApiMessage[] = [
 			{
 				role: "user",
@@ -44,14 +26,13 @@ describe("maybeRemoveImageBlocks", () => {
 			},
 		]
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		expect(result).toEqual(messages)
-		// getModel is only called when content is an array, which is not the case here
 	})
 
 	it("should not modify messages with array content but no image blocks", () => {
-		const apiHandler = createMockApiHandler(true)
+		const seesImages = true
 		const messages: ApiMessage[] = [
 			{
 				role: "user",
@@ -68,14 +49,13 @@ describe("maybeRemoveImageBlocks", () => {
 			},
 		]
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		expect(result).toEqual(messages)
-		expect(apiHandler.getModel).toHaveBeenCalled()
 	})
 
 	it("should not modify image blocks when API handler supports images", () => {
-		const apiHandler = createMockApiHandler(true)
+		const seesImages = true
 		const messages: ApiMessage[] = [
 			{
 				role: "user",
@@ -96,15 +76,14 @@ describe("maybeRemoveImageBlocks", () => {
 			},
 		]
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		// Should not modify the messages since the API handler supports images
 		expect(result).toEqual(messages)
-		expect(apiHandler.getModel).toHaveBeenCalled()
 	})
 
 	it("should convert image blocks to text descriptions when API handler doesn't support images", () => {
-		const apiHandler = createMockApiHandler(false)
+		const seesImages = false
 		const messages: ApiMessage[] = [
 			{
 				role: "user",
@@ -125,7 +104,7 @@ describe("maybeRemoveImageBlocks", () => {
 			},
 		]
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		// Should convert image blocks to text descriptions
 		expect(result).toEqual([
@@ -143,11 +122,10 @@ describe("maybeRemoveImageBlocks", () => {
 				],
 			},
 		])
-		expect(apiHandler.getModel).toHaveBeenCalled()
 	})
 
 	it("should handle mixed content messages with multiple text and image blocks", () => {
-		const apiHandler = createMockApiHandler(false)
+		const seesImages = false
 		const messages: ApiMessage[] = [
 			{
 				role: "user",
@@ -180,7 +158,7 @@ describe("maybeRemoveImageBlocks", () => {
 			},
 		]
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		// Should convert all image blocks to text descriptions
 		expect(result).toEqual([
@@ -206,11 +184,10 @@ describe("maybeRemoveImageBlocks", () => {
 				],
 			},
 		])
-		expect(apiHandler.getModel).toHaveBeenCalled()
 	})
 
 	it("should handle multiple messages with image blocks", () => {
-		const apiHandler = createMockApiHandler(false)
+		const seesImages = false
 		const messages: ApiMessage[] = [
 			{
 				role: "user",
@@ -252,7 +229,7 @@ describe("maybeRemoveImageBlocks", () => {
 			},
 		]
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		// Should convert all image blocks to text descriptions
 		expect(result).toEqual([
@@ -287,11 +264,10 @@ describe("maybeRemoveImageBlocks", () => {
 				],
 			},
 		])
-		expect(apiHandler.getModel).toHaveBeenCalled()
 	})
 
 	it("should preserve additional message properties", () => {
-		const apiHandler = createMockApiHandler(false)
+		const seesImages = false
 		const messages: ApiMessage[] = [
 			{
 				role: "user",
@@ -314,7 +290,7 @@ describe("maybeRemoveImageBlocks", () => {
 			},
 		]
 
-		const result = maybeRemoveImageBlocks(messages, apiHandler)
+		const result = maybeRemoveImageBlocks(messages, seesImages)
 
 		// Should convert image blocks to text descriptions while preserving additional properties
 		expect(result).toEqual([
@@ -334,6 +310,5 @@ describe("maybeRemoveImageBlocks", () => {
 				isSummary: true,
 			},
 		])
-		expect(apiHandler.getModel).toHaveBeenCalled()
 	})
 })
