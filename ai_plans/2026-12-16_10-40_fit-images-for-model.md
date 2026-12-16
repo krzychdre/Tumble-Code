@@ -1,9 +1,9 @@
 # Images reach the model in a size and format it accepts
 
-Status: in progress (plan v3, owner decisions of 2026-12-16 and two independent reviews applied)
+Status: done, pending review (plan v3 with the owner decisions of 2026-12-16 and two independent reviews applied)
 
-Branch (to create): `fix/fit-images-for-model` from `origin/main`, in a `/tmp` worktree (another agent works in the
-live tree). One branch, one commit per part below.
+Branch: `fix/fit-images-for-model` from `origin/main`, in a `/tmp` worktree (another agent works in the live tree).
+One commit per part below; part 3 came from `fix/fit-images-provider-limits`.
 
 ## Symptom
 
@@ -30,81 +30,97 @@ block), and the owner will not describe each model by hand.
 
 ## Already fixed on main (#1462, 2026-12-16)
 
-`readImageForModel` (`src/core/tools/helpers/imageHelpers.ts`) takes the format of a file read by read_file or an
-`@path` mention from its leading bytes (`sniffImageMimeType`), refuses a raster-named file that holds no image, and
-sends an animated GIF as its first and last frames (`gifStills`, omggif decode and fast-png encode on the main
-thread, capped at 25 million pixels per picture and 200 million drawn). This branch builds on it and does not
-change the GIF handling. Open review nits of #1462 taken over here: `ImageMemoryTracker` and `sizeInMB` count the
-file on disk instead of the image sent; mentions get no first/last frame notice.
+`readImageForModel` (`src/core/tools/helpers/imageHelpers.ts`) took the format of a file read by read_file or an
+`@path` mention from its leading bytes, refused a raster-named file that holds no image, and sent an animated GIF as
+its first and last frames (`gifStills`, omggif decode and fast-png encode on the main thread, capped at 25 million
+pixels per picture and 200 million drawn). This branch keeps the GIF handling unchanged (it moved to
+`src/core/images/gifStills.ts`) and replaces the byte sniffing by the header reader of part 1. The open review nits of
+#1462 are closed here: the total image size counts the images sent, not the files on disk, and an animated GIF in the
+history (a pasted one, or one from a mention) gets a text note naming its frames.
 
-## What is happening in our code
+## What was happening in our code
 
-1. Images that do not come from a file read (pasted into the chat, MCP results, feedback) keep the MIME type they
-   arrived with, and nothing checks the images already stored in a task's history.
-2. The only limit is the file size in bytes (`validateImageForProcessing`, 5 MB by default), shared by read_file and
-   `resolveImageMentions.ts:117-131`. Pixels are never checked; a 5.29 MB file is refused instead of scaled. The
-   notice appends `MB` to a value `prettyBytes` already formatted.
-3. BMP, TIFF, ICO, AVIF and SVG still go out under their extension's MIME type, which providers reject.
-4. Images from other sources (pasted into the chat, MCP results, approval and follow-up feedback) become blocks in
-   `formatImagesIntoBlocks` (`src/core/prompts/responses.ts:399`) with no check.
-5. A provider's refusal of an image is an ordinary API error: auto-retry resends the same request unchanged.
+1. Images that do not come from a file read (pasted into the chat, MCP results, feedback) kept the MIME type they
+   arrived with, and nothing checked the images already stored in a task's history.
+2. The only limit was the file size in bytes (`validateImageForProcessing`, 5 MB by default), shared by read_file and
+   `resolveImageMentions.ts`. Pixels were never checked; a 5.29 MB file was refused instead of scaled. The notice
+   appended `MB` to a value `prettyBytes` already formatted.
+3. BMP, TIFF, ICO, AVIF and SVG went out under their extension's MIME type, which providers reject.
+4. Images from other sources became blocks in `formatImagesIntoBlocks` (`src/core/prompts/responses.ts`) with no check.
+5. A provider's refusal of an image was an ordinary API error: auto-retry resent the same request unchanged.
 
 ## Design
 
-Three sources of a limit, combined by taking the smallest value of each kind:
+Three sources of a limit:
 
-1. **The model's documented limit**, new optional `ModelInfo` fields `maxImageSide` (px, longest side) and
-   `maxImagePixels` (px, area), filled in the static model tables of every provider whose documentation states one.
-2. **A limit learned from a refusal**, per server and model (see part 4). This is the source for local models.
-3. **The byte cap**, the `maxImageFileSize` setting (default 5 MB), which now means "the largest image sent to the
-   model": a larger image is scaled down until it fits. Its description changes in the 18 webview locales.
+1. **The model's documented limit**: the optional `ModelInfo` fields `maxImageSide` (px, longest side),
+   `maxImagePixels` (px, area) and `imagePatchSize` (px), filled in the static model tables of every provider whose
+   documentation states one.
+2. **A limit learned from a refusal**, per server and model (part 4). This is the source for local models.
+3. **The byte limit**, the `maxImageFileSize` setting (default 5 MB), which means "the largest image sent to the
+   model": a larger image is scaled down until it fits. Its description says so in the 18 webview locales.
 
-With no known limit an image keeps its size; only its MIME type and format are corrected. The first refusal teaches
-the limit.
+`imageLimitsForModel(info, apiConfiguration, maxImageFileSizeMb)` (`src/core/images/imageLimits.ts`) turns them into
+one `ImageLimits`: `maxImageSide`, `maxImagePixels` (plain area: the smaller of a documented area without a patch
+size and the learned area), `maxImagePatches` (`{ size, count }`, from a documented area with a patch size) and
+`maxImageBytes`. Absent means no limit of that kind. With no known limit an image keeps its size; only its MIME type
+and format are corrected. The first refusal teaches the limit. A model that takes no images gets no limits at all.
+
+### The size rule (`fitSize`, `src/core/images/imageFitRules.ts`)
+
+The largest aspect-preserving size within every limit, never larger than the image, by Anthropic's reference
+algorithm (platform.claude.com, vision coordinates): a binary search for the longest side that fits, the short side
+rounded half to even. A side fits when it is within `maxImageSide`, the area within `maxImagePixels`, and, with a patch
+size P, `ceil(w / P) * ceil(h / P) <= count`. Patch counting matters: OpenAI rejects (does not scale) an image over
+its patch budget, and scaling by plain area overshoots it (8000 x 5000 into 30,000 patches of 32 px: plain area gives
+7010 x 4381 = 30,140 patches; the rule gives 6976 x 4360 = 29,866). Claude's A4 reference (1075 x 1520 with 1568 px
+and 1568 patches of 28 px) gives 924 x 1307, as documented.
 
 ### Part 1: one header reader (`packages/core`)
 
-`imageFileSize` moves from `apps/cli/src/ui/graphics/imageEncoding.ts` to `packages/core/src/utils/imageHeader.ts`,
-re-exported from `index.ts` and `cli.ts`; the CLI imports it from `@tumble-code/core/cli`. It gains BMP (width and
-height at offsets 18 and 22). Its doc comment loses the resvg-specific parts. The spec moves with it.
-`sniffImageMimeType` from #1462 is replaced by it (one header reader; both have a production importer, as the
-test-only-exports CI gate requires).
+`imageFileSize` moved from `apps/cli/src/ui/graphics/imageEncoding.ts` to `packages/core/src/utils/imageHeader.ts`,
+exported through `utils/index.ts` from `index.ts`, `cli.ts` and `browser.ts`; the CLI imports it from
+`@tumble-code/core/cli`. It reads BMP too (width and height at offsets 18 and 22, a negative height meaning rows
+top-down). The CLI draws images through resvg, which cannot draw BMP, so `InlineImage.tsx` shows its text fallback
+for one. The byte sniffing of #1462 is gone: one header reader serves both.
 
-### Part 2: `fitImage` (worker) and `fitImageForModel` (main thread)
+### Part 2: `scaleImage` (worker) and `fitImageForModel` (main thread)
 
-`fitImageForModel(base64, limits, region?)` returns `{ mime, data, width, height, scaledFrom? }` or
-`{ refused: reason }`. Base64 in and out: the form an image block holds, and a string survives the worker's
-structured clone unchanged.
+`fitImageForModel(base64, limits, region?)` (`src/core/images/fitImageForModel.ts`) returns
+`{ images, source, region?, animatedFrames? }` or `{ refused: reason }`. Base64 in and out: the form an image block
+holds, and a string survives the worker's structured clone unchanged.
 
 1. The header gives the real format and size; the MIME type always comes from it (fixes `invalid PNG signature`).
-2. Fast path on the main thread: PNG, JPEG or WebP within the limits and the byte cap, no region, is returned
-   unchanged with the sniffed MIME type.
-3. No readable header (TIFF, AVIF, ICO, SVG, corrupt data), or WebP that would need decoding, is refused with the
-   format named. A header announcing more than 50 megapixels is refused without decoding.
-4. A GIF first goes through `gifStills` from #1462 unchanged (an animated one becomes one or two PNG stills, a still
-   one stays a GIF); each resulting image then continues here. Everything else over a limit (PNG, JPEG, BMP, a still
-   GIF, any region) goes to the worker: Jimp 1.7 decodes it, crops the
-   region, scales it to the largest aspect-preserving size within the limits, and encodes it: a JPEG source stays
-   JPEG (quality 85), anything else becomes PNG, and a PNG over the byte cap is encoded as JPEG; if that is still
-   over the cap the size shrinks until it fits.
-5. A worker failure is a refusal; there is no inline fallback, because decoding on the main thread freezes the
+2. No readable header (TIFF, AVIF, ICO, SVG, damaged data) is refused, naming the formats that can be sent. A header
+   announcing more than 50 megapixels is refused without decoding. A region with no pixels inside the image is refused,
+   naming the image size; one reaching past the image is clamped.
+3. An animated GIF goes through `gifStills` unchanged (one or two PNG stills); each still then continues here. A
+   still GIF stays a GIF.
+4. Fast path on the main thread: PNG, JPEG, GIF or WebP within the limits and the byte limit, no region, is returned
+   unchanged with its header's MIME type. WebP that would need scaling or cropping is refused.
+5. Everything else (BMP always, anything over a limit, any region) goes to the worker: Jimp 1.7 decodes it, crops the
+   region, scales it with `fitSize` and encodes it. A JPEG source stays JPEG (quality 85), anything else becomes PNG;
+   a PNG over the byte limit is encoded as JPEG, and a JPEG still over it is made smaller until it fits. A limit not
+   even a 1 x 1 image fits in fails.
+6. A worker failure is a refusal; there is no inline fallback, because decoding on the main thread freezes the
    extension host (measured: 2.5 s for the 2880 x 2160 JPEG, 1.5 s for a 2891 x 2062 PNG).
 
-The worker is `src/workers/fitImage.ts`, a second `workerpool` entry like `workers/countTokens.ts`, at most 2
-workers. `fitImageForModel.ts` never imports a value from `fitImage.ts` (esbuild would pull Jimp into
-`extension.js`); shared constants live in a Jimp-free module. The entry goes into `src/esbuild.mjs` and
-`apps/vscode-nightly/esbuild.mjs` (the nightly build keeps its own list), and
-`packages/build/src/__tests__/extension-build-options.spec.mjs` asserts both lists match. The CLI needs nothing:
-`apps/cli/scripts/build.sh:167` copies the whole `src/dist`. Jimp because the VSIX is one universal package built with
-`--no-dependencies`, so native `sharp` would need per-platform packages; Jimp bundles to about 1 MB.
+The worker is `src/workers/fitImage.ts` (`scaleImage` from `src/core/images/scaleImage.ts`), a second `workerpool`
+entry like `workers/countTokens.ts`, at most 2 workers (`src/core/images/fitImagePool.ts`). No extension-host module
+imports a value from `scaleImage.ts` (esbuild would pull Jimp into `extension.js`); what both sides share lives in
+`imageFitRules.ts`. The entry is in `src/esbuild.mjs` and `apps/vscode-nightly/esbuild.mjs`, and
+`packages/build/src/__tests__/extension-build-options.spec.mjs` asserts that both lists match. The CLI needs nothing:
+`apps/cli/scripts/build.sh` copies the whole `src/dist`. Jimp because the VSIX is one universal package built with
+`--no-dependencies`, so native `sharp` would need per-platform packages.
 
 ### Part 3: documented limits in the model tables (`packages/types/src/providers/*`)
 
-Every provider whose documentation states an image limit gets `maxImageSide` / `maxImagePixels` on its models:
-Anthropic and Claude on Bedrock and Vertex (4.7 and later: 2576 px, 4784 x 784 px; older: 1568 px, 1568 x 784 px,
-platform.claude.com "vision"), OpenAI, Gemini and the others, each value with the documentation page in one comment
-per provider file. A provider that does not state a limit is left without one. Dynamic model lists (OpenRouter and
-other fetchers) map a limit only where the fetched data carries one.
+Claude (Anthropic, Bedrock, Vertex: 4.7 and later 2576 px and 4784 patches of 28 px, older 1568 px and 1568 patches),
+OpenAI (patch budgets of 32 px, and the tiled models' 2048 px), Nova, Mistral, Z.ai, Qwen and DeepSeek carry
+`maxImageSide` / `maxImagePixels`, and `imagePatchSize` where the vendor counts the area in patches (28 on Claude,
+32 on OpenAI's patch-budget models and Qwen), each with its documentation page in a comment per provider file. A
+provider that does not state a limit has none. Dynamic model lists map a limit only where the fetched data carries
+one.
 
 ### Part 4: learning from a refusal
 
@@ -112,76 +128,86 @@ Only refusals whose text states the cause are learned; a generic "anything menti
 review, because it also matches refusals that shrinking cannot fix (`At most 2 image(s)`, `animated GIF`, "does not
 support image input") and would store a wrong, shrinking limit.
 
-| Refusal (substring of `error.message`, with or without the `<Provider> completion error:` prefix) | Learned                                                           | Then                                                            |
-| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |
-| `N embedding tokens, which exceeds the pre-allocated encoder cache size M` (vLLM)                 | `maxImagePixels` = pixels of the largest image sent x M / N x 0.9 | refit the history with the new limit, retry at once             |
-| `At most 0 image(s)`                                                                              | the model takes no images                                         | retry at once; the request no longer carries images (see below) |
+| Refusal (HTTP 400, substring of `error.message`, with or without the `<Provider> completion error:` prefix) | Learned                                                           | Then                                                     |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
+| `N embedding tokens, which exceeds the pre-allocated encoder cache size M` (vLLM)                           | `maxImagePixels` = pixels of the largest image sent x M / N x 0.9 | the history is refitted, the request sent again at once  |
+| `At most 0 image(s)`                                                                                        | the model takes no images                                         | sent again at once; the request no longer carries images |
 
-Where: the first-chunk catch in `TaskApiLoop` (around `TaskApiLoop.ts:1754-1775`), where the request just sent
-(`cleanConversationHistory`, `TaskApiLoop.ts:1666`) is known. That, not the raw history, answers "did the request
-carry images" and "which was the largest" (the raw history also holds condensed-away images and images stripped for a
-text-only model). The branch runs before the context-window, fail-fast and capped-retry checks of
-`RetryHandler.handleApiRequestError`, with its own counter `imageRetries` (like `rateLimitRetries`), at most 3 per
-request; after that the error takes the normal path. The retry re-enters `attemptApiRequest`, which rebuilds the
-request from the rewritten history (`buildRequestMessages`). These 400s always arrive in the first chunk: `create()`
-runs inside the first `next()` (`openChatStream`, `openai.ts:440-452`).
+`learnFromImageRefusal(error, sent, apiConfiguration)` runs in the first-chunk catch of
+`TaskApiLoop.attemptApiRequest`, where the request just sent (`cleanConversationHistory`) is known: it, not the raw
+history, answers "did the request carry images" and "which was the largest". It learns nothing from a request without
+images or a status other than 400. On a learned limit the loop calls `overwriteApiConversationHistory` (which refits,
+part 5) and re-enters `attemptApiRequest` with the same `retryAttempt` and `imageRetries + 1`; it runs before the
+context-window, fail-fast and capped-retry checks of `RetryHandler.handleApiRequestError`. At most 3 such retries per
+request (`MAX_IMAGE_RETRIES`); the count travels into the normal path's retries, so a fourth refusal takes the normal
+path for good. These 400s always arrive in the first chunk: `create()` runs inside the first `next()`.
 
 vLLM's N belongs to the item that failed, which need not be the largest image; the estimate may then be too generous
-and cost one more refusal before it converges within the cap. `invalid PNG signature` and `animated GIF` are not
-learned: the MIME type and the format are fixed on every write to the history (part 5), so they cannot recur.
+and cost one more refusal, and a second learned value only ever lowers the first. `invalid PNG signature` and
+`animated GIF` are not learned: the MIME type and the format are fixed on every write to the history (part 5).
 
-**"No images" is not a history rewrite.** One helper, `modelSeesImages(api, apiConfiguration)`, answers "does the
-current model take images": the model info's `supportsImages` and no learned "no images". `maybeRemoveImageBlocks`
-(`image-cleaning.ts:8`), read_file (`ReadFileTool.ts:173` and `:650`) and the read_file schema use it, so images
-stay in the history and come back after a switch to a vision mode, and read_file gives its "cannot see images"
-notice instead of reading an image that would be dropped. `resolveIncomingImages` (`context.ts:56-63`), which today
-never passes `supportsImages`, uses it too.
+**"No images" is not a history rewrite.** `modelSeesImages(info, apiConfiguration)` answers "does the model take
+images": the model info's `supportsImages` and no learned "no images". `maybeRemoveImageBlocks` takes its answer as
+a boolean (`ApiRequestBuilder.buildRequestMessages`), and read_file (its image reading and its final image check),
+the read_file schema (`build-tools.ts`) and mentions (`resolveIncomingImages` in `context.ts`) ask it, so images stay
+in the history and come back after a switch to a vision mode, and read_file gives its "cannot see images" notice
+instead of reading an image that would be dropped. The condense request (`summarize.ts`) keeps the model info's
+`supportsImages`: its handler may run another profile, whose learned limits are not known there.
 
-**The store.** `image-limits.json` in the cache folder (`getCacheDirectoryPath(ContextProxy.instance.globalStorageUri.fsPath)`,
-the pattern of `modelCache.ts:84,115` and `modelEndpointCache.ts:20-26`, which already works in the CLI through the
-shim). Key: `apiProvider`, the profile's base URL (`providerBaseUrlFields`, `provider-validation.ts:141-156`) and
-`getModelId(apiConfiguration)`; both `TaskMessageLogAccess` and the API loop carry `apiConfiguration`. Loaded once
-into memory and written atomically, so parallel subagents in one extension host share one map. Entries expire after
-7 days, because nothing ever corrects a learned limit upwards and a server's limit changes with its configuration
-(Inkling's lane raised it on 2026-11-24).
+**The store.** `image-limits.json` in the cache folder (`getCacheDirectoryPath(globalStoragePath)`, like
+`modelCache.ts` and `modelEndpointCache.ts`; it works in the CLI through the shim). `loadLearnedImageLimits` reads it
+once on activation into one in-memory map per extension host, so parallel subagents share it and every reader is
+synchronous; each learned limit is written at once with `writeFileAtomic`. Key: `apiProvider`, the profile's base
+URL (`providerBaseUrlFields`) and `getModelId(apiConfiguration)`. Entries expire after 7 days, because nothing ever
+raises a learned limit and a server's limit changes with its configuration (Inkling's lane raised it on 2026-11-24).
 
 ### Part 5: where images are fitted
 
-1. **Reading a file as an image** (read_file and `@image` mentions share one helper in `imageHelpers.ts`): model
-   support check through `modelSeesImages`, 50 MB source guard, read, fit with the current model's limits, then
-   `maxTotalImageSize` sums the fitted sizes. The read_file notice says what the model got, e.g.
-   `Image file (4.3 MB, 2880x2160, scaled to 1270x952)`; a refusal says why. Mentions keep skipping a refused image.
+1. **Reading a file as an image** (read_file and `@image` mentions share `readImageForModel(filePath, limits,
+region?)` in `imageHelpers.ts`): the model check through `modelSeesImages` (read_file's notice names the modes
+   that can see images, as before), a 50 MB guard on the file, read, fit with the current model's limits, then
+   `maxTotalImageSize` sums the sizes of the images sent. `imageNotice` says what the model got, e.g.
+   `Image file (4.51 MB, 2880x2160). Scaled from 2880x2160 to 2236x1677 to fit the model's image limits.`; a refusal
+   is a note naming the reason (`The image was not sent to the model: ...`), not a tool error. Mentions skip a refused
+   image. Without a current task the model is unknown, so a mention gets the byte limit only; the task fits it again
+   when it enters the history.
 2. **Every write to the history**, all three in `TaskMessageLog`: `addToApiConversationHistory` (role `user`),
-   `flushPendingToolResultsToHistory` (delegation and manual condense) and `overwriteApiConversationHistory`
-   (`TaskMessageLog.ts:268`: resume, the parent's return from delegation through `DelegationService.ts:697`, condense
-   and truncation in `TaskContextManager.ts:355/512/684`, message edits, and the refit after a refusal). Each passes
-   the content through `fitImageBlocks`, which replaces each top-level image block by its fitted version or by a text
-   block with the reason; fitted images take the fast path, so an overwrite costs one header pass per image. Images
-   never sit inside `tool_result` content (`toolCallbacks.ts:163-197` lifts them; every other `tool_result` is a
-   string). This covers pasted images, MCP results, feedback, the empty-response path (`TaskApiLoop.ts:1391`),
-   retries, and repairs the 33 tasks of 2026-12-15 on resume. Fitting runs even when the current model cannot see
-   images (only MIME and format are fixed then, no limits), because the history outlives a mode switch.
+   `flushPendingToolResultsToHistory` (delegation and manual condense) and `overwriteApiConversationHistory` (resume,
+   the parent's return from delegation, condense and truncation in `TaskContextManager`, message edits, and the refit
+   after a refusal). Each passes the content through `fitImageBlocks` (`src/core/images/fitImageBlocks.ts`), which
+   replaces each top-level image block by its fitted version, by two stills after a note for an animated GIF, or by a
+   text block with the reason. A message without images costs nothing; a fitted image takes the fast path, one header
+   read. Images never sit inside `tool_result` content (`toolCallbacks.ts` lifts them; every other `tool_result` is a
+   string). This covers pasted images, MCP results, feedback, the empty-response path, retries, and repairs the 33
+   tasks of 2026-12-15 on resume. Fitting runs even when the current model cannot see images (only MIME and format are
+   fixed then, no limits), because the history outlives a mode switch.
 3. **After a mode switch** the history may hold images fitted for a model with larger limits; the next model's
    refusal (part 4) shrinks them. Nothing else is needed.
 
+The read_file notices in `src/i18n/locales/*/tools.json` take a formatted size: `imageTooLarge` no longer appends
+`MB` to it, and `imageWithSize` carries the file size and the pixel size.
+
 ### Part 6: `image_region` in read_file
 
-When an image was scaled, the model may need a detail at full resolution. read_file gains an optional parameter
+When an image was scaled, the model may need a detail at full resolution. read_file has an optional parameter
 `image_region` `{ x, y, width, height }` in the pixels of the original image, ignored for other files. The region is
-cropped from the original and fitted like any image, so a small region arrives at full resolution. The notice of a
-scaled image tells the model how, with the numbers filled in:
-`Scaled from 2880x2160 to 1270x952. To read small details, call read_file again on this path with image_region
-{"x": ..., "y": ..., "width": ..., "height": ...} in the original 2880x2160 pixels.`
-A region outside the image is clamped; an empty one is an error naming the image size.
+cropped from the original and fitted like any image, so a small region arrives at full resolution. The note of a
+scaled image tells the model how, with a call it can copy (read_file's own path and a region as large as the image
+sent, which arrives unscaled):
+`Small details may be unreadable at this size. To read part of the image at full resolution, call read_file again on
+this path with image_region, a rectangle in the pixels of the original 2880x2160 image (x and y are its top-left
+corner). A rectangle of up to 2236x1677 pixels arrives unscaled. Example for the top-left part:
+{"path":"shot.png","image_region":{"x":0,"y":0,"width":2236,"height":1677}}`
+The compact profile does not get this hint: its toolset has no `image_region`.
 
-Footprint: the schema in `native-tools/read_file.ts` (an object modelled on `indentation`, with its own
-`additionalProperties: false` so the `strictTools` conversion in `base-provider.ts:38-60` works), offered only when
-`modelSeesImages`; `parseReadFileArgs` (`toolArgParsers.ts:175-198`, which drops unknown keys) reads it, coerces the
-numbers and accepts a JSON-string form, because weak models stringify nested objects (the legacy `files` handling at
-`:150-171` is the pattern); `ReadFileParams` (`tool-params.ts:33-43`) and `toolParamNames` (`tool.ts:120-150`).
-`getReadFileSupportsNote` (`read_file.ts:22-27`) stops promising SVG, ICO, AVIF and WebP. Not changed: the compact
-descriptors (they drop optional parameters for small models on purpose), the chat and CLI tool rows, the legacy
-`files` shape.
+Footprint: the schema in `native-tools/read_file.ts` (an object with integer `x`, `y`, `width`, `height`, all
+required inside it, `additionalProperties: false` so the `strictTools` conversion works), offered only when
+`modelSeesImages`, with an example in the description; `parseReadFileArgs` (`toolArgParsers.ts`) reads it, coerces
+numeric strings and accepts a JSON-string form, because weak models stringify nested objects; all four 0 means no
+region, because a strict schema makes the model fill every parameter. `ReadFileParams` and `ImageRegionParams`
+(`tool-params.ts`), `toolParamNames` (`tool.ts`). `getReadFileSupportsNote` names PNG, JPG, JPEG, GIF and BMP only.
+Not changed: the compact descriptors (they drop optional parameters for small models on purpose), the chat and CLI
+tool rows, the legacy `files` shape.
 
 ## Failure surface (before / after)
 
@@ -189,46 +215,112 @@ descriptors (they drop optional parameters for small models on purpose), the cha
 | -------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------- |
 | 2880 x 2160 JPEG, Inkling-2-Mini on a server capped at 2048 px | 400, task stuck                                 | one refusal, limit learned, refit, answer; later images fitted at once |
 | Same image, Inkling on today's 4096 px lane                    | (sent)                                          | sent at full size                                                      |
-| Same image, Claude Opus 5.5                                    | sent, scaled by Anthropic                       | 2576-px rule applied here, fewer bytes on the wire                     |
+| Same image, Claude Opus 5.5                                    | sent, scaled by Anthropic                       | 2576-px and patch rule applied here, fewer bytes on the wire           |
+| Large image, OpenAI patch-budget model                         | rejected over the patch budget                  | scaled to the largest size within the budget                           |
 | JPEG named `.png`                                              | `invalid PNG signature`, every later turn fails | `image/jpeg`, unchanged bytes                                          |
-| 5.29 MB PNG via read_file                                      | refused                                         | scaled to fit the 5 MB cap, sent                                       |
-| Animated GIF                                                   | 400                                             | frame 0 as PNG                                                         |
+| 5.29 MB PNG via read_file                                      | refused                                         | scaled to fit the 5 MB limit, sent                                     |
+| Animated GIF                                                   | 400                                             | first and last frames as PNG, with a note                              |
 | Model served without image input                               | 400 on every turn                               | one refusal, images left out of its requests (kept in the history)     |
 | One of the 33 stored tasks, resumed                            | fails again                                     | MIME fixed on resume, continues                                        |
 | Small text in a scaled screenshot                              | unreadable                                      | `image_region` at full resolution                                      |
-| TIFF, AVIF, ICO, SVG, WebP that needs decoding                 | rejected by the provider                        | text note, the task continues                                          |
+| TIFF, AVIF, ICO, WebP that needs decoding                      | rejected by the provider                        | text note, the task continues                                          |
 | 60-megapixel header                                            | read fully, sent                                | refused before decoding                                                |
+
+## Touched
+
+- `packages/core/src/utils/imageHeader.ts` (new, from the CLI), `utils/index.ts`; spec `utils/__tests__/imageHeader.spec.ts`.
+- `apps/cli/src/ui/graphics/imageEncoding.ts`, `InlineImage.tsx` and their tests.
+- `src/core/images/` (new): `imageFitRules.ts`, `scaleImage.ts`, `fitImagePool.ts`, `fitImageForModel.ts`,
+  `gifStills.ts` (moved), `fitImageBlocks.ts`, `imageLimits.ts`, with specs.
+- `src/workers/fitImage.ts` (new), `src/esbuild.mjs`, `apps/vscode-nightly/esbuild.mjs`,
+  `packages/build/src/__tests__/extension-build-options.spec.mjs`, `src/package.json` (`jimp` ^1.7), `pnpm-lock.yaml`.
+- `src/extension.ts` (load the learned limits), `src/core/task/TaskApiLoop.ts`, `TaskMessageLog.ts`,
+  `ApiRequestBuilder.ts`, `build-tools.ts`, `src/core/condense/summarize.ts`, `src/api/transform/image-cleaning.ts`.
+- `src/core/tools/helpers/imageHelpers.ts`, `ReadFileTool.ts`, `toolArgParsers.ts`,
+  `src/core/prompts/tools/native-tools/read_file.ts`, `src/core/mentions/resolveImageMentions.ts`,
+  `src/core/webview/messageHandlers/context.ts`.
+- `packages/types/src/model.ts`, `tool-params.ts`, `tool.ts`, `providers/*` (part 3).
+- `src/i18n/locales/*/tools.json`, `webview-ui/src/i18n/locales/*/settings.json` (18 each).
+- `docs/architecture.md` (section "Images on their way to a model"), `docs/02-extension-host.md`,
+  `.changeset/fit-images-for-model.md`.
 
 ## Tests
 
-- `packages/core`: the moved `imageFileSize` spec, plus BMP.
-- `src/core/images`: the size rule against fixed cases (edge-limited, area-limited, within limits); `fitImage` directly
-  on images generated with Jimp in the test (scaled PNG, GIF to PNG, BMP to PNG, noisy PNG over the cap to JPEG,
-  region crop at full resolution); `fitImageForModel` with the pool mocked to run `fitImage` inline (vitest's
-  `__dirname` is the source folder, as `countTokens.workerpool-real.spec.ts` shows): mislabelled JPEG byte-identical
-  with `image/jpeg`, no limits means no scaling, a 20000 x 20000 header and random bytes refused before the worker,
-  a worker failure refused.
-- Build: the build-options spec (both builds list `fitImage`), and `pnpm vsix`.
-- Refusal: both learned kinds with the real error texts from the evidence (wrapped `OpenAI completion error: 400 ...`
-  and unwrapped), each learns the right limit and retries with a request rebuilt from the rewritten history; the
-  fourth attempt takes the normal path; `imageRetries` is independent of `retryAttempt`; expiry after 7 days; a 400
-  with other text, or a request without images, is untouched; "no images" makes `maybeRemoveImageBlocks` drop images
-  while the history keeps them.
-- Call sites: read_file and mentions (large file scaled, notice with both sizes, mislabelled file as `image/jpeg`);
-  `TaskMessageLog` (all three writers store fitted images; an overwrite with a stored mislabelled image fixes it).
-- `image_region`: crop at full resolution, clamping, empty region error, a JSON-string region parsed, the scaled
-  notice carries a usable example.
-- Limits: the rule that combines model, learned and byte limits (smallest wins, absent means no limit). The table
-  values themselves are data and get no test.
-- Mutation check per part. Gates before push: touched specs, the full `src`, `packages/core` and `packages/types`
-  suites (sequential), `tsc`, eslint, `pnpm knip` (nothing outside `private_docs/`), `pnpm vsix`.
+- `packages/core`: `imageHeader.spec.ts` (PNG, GIF, BMP top-down, JPEG after other segments, WebP, other bytes).
+- `src/core/images`: `fitSize` against fixed cases (side, area, both, one pixel, Claude's A4 reference, OpenAI's
+  patch budget where plain area overshoots); `scaleImage` on images made with Jimp in the test (PNG scaled, JPEG stays
+  JPEG, GIF and BMP to PNG, noisy PNG over the byte limit to a smaller JPEG, a byte limit no pixel fits, region crop at
+  full resolution); `fitImageForModel` with the pool mocked to run `scaleImage` inline (vitest's `__dirname` is the
+  source folder): JPEG byte-identical with `image/jpeg`, no limits means no scaling, scaling over a side and over the
+  byte limit, BMP to PNG, region clamping, random bytes and a 20000 x 20000 header refused before the worker, an empty
+  region refused naming the size, WebP that needs decoding refused, a worker failure refused.
+- `imageLimits.spec.ts`: both refusal texts, wrapped and unwrapped, learn the right value and persist it; a second
+  value only lowers it; documented, learned and byte limits combine (a patch budget stays a patch budget beside a
+  learned plain area); "no images" for one server leaves another server with the same model id alone; a 400 with
+  other text, another status, or a request without images teaches nothing; a restart reads the file back; expiry
+  after 7 days.
+- `TaskApiLoop.image-refusal.spec.ts`: the encoder-cache refusal refits and retries at once without backoff, the retry
+  built from the rewritten history; "no images" leaves the images out of the retry and in the history; a fourth
+  refusal takes the normal path with `retryAttempt` 0.
+- `image-cleaning.spec.ts` (boolean input), `TaskMessageLog.image-fit.spec.ts` (all three writers store fitted images,
+  a resumed history's mislabelled image is fixed and an unsendable one becomes a note, an animated GIF becomes a note
+  and two stills, a model without images gets the format fixed but no scaling).
+- Call sites: `imageHelpers.spec.ts` (bytes unchanged for JPEG named `.png`, WebP, still and unparsable GIF; a large
+  image scaled with both sizes in the notice; refusals for HTML, SVG, a 65535 x 65535 GIF, an animated GIF too large
+  to compose, a 51 MB file with its size written once; GIF frames and their notice), `readFileTool.spec.ts` (scaled
+  image and notice, mislabelled file as `image/jpeg`, a refusal note, the scaled notice's example call read back as
+  given returns the region at full resolution, a region outside the image names its size, total limit),
+  `resolveImageMentions.spec.ts`, `InlineImage.test.tsx` (BMP falls back to text).
+- `image_region`: `toolArgParsers.spec.ts` (object, numeric strings, JSON string; all-zero, incomplete and non-JSON
+  give none), `read_file.spec.ts` (offered with an example only to a model that takes images; the supports note lists
+  no SVG, WebP, ICO or AVIF).
+- Build: the build-options spec (both builds list both workers).
+
+Mutation checks (each line broken on purpose, a test went red, the line restored):
+
+| Part | Broken line                                               | Red test                                           |
+| ---- | --------------------------------------------------------- | -------------------------------------------------- |
+| 1    | BMP height read at offset 26 instead of 22                | `imageHeader.spec.ts` BMP                          |
+| 1    | CLI draws BMP (exclusion removed)                         | `InlineImage.test.tsx` fallback                    |
+| 2    | BMP takes the fast path                                   | `fitImageForModel.spec.ts` BMP to PNG              |
+| 2    | no PNG to JPEG switch over the byte limit                 | `scaleImage.spec.ts` byte limit                    |
+| 2    | nightly build without the fitImage worker                 | build-options spec (2 tests)                       |
+| 3    | patches counted without rounding up                       | `imageFitRules.spec.ts` (2 tests)                  |
+| 3    | a documented patch-counted area also used as a plain area | `imageLimits.spec.ts` combine                      |
+| 4    | no cap on image retries                                   | `TaskApiLoop.image-refusal.spec.ts` fourth refusal |
+| 4    | learning from a request without images                    | `imageLimits.spec.ts` request without images       |
+| 5    | `overwriteApiConversationHistory` without fitting         | `TaskMessageLog.image-fit.spec.ts` overwrite       |
+| 5    | a refused image kept instead of a note                    | `TaskMessageLog.image-fit.spec.ts` overwrite       |
+| 5    | `imageTooLarge` with `{{size}} MB` again                  | `imageHelpers.spec.ts` 51 MB file                  |
+| 6    | all-zero region not treated as none                       | `toolArgParsers.spec.ts`                           |
+| 6    | `image_region` not passed from the parameters             | `readFileTool.spec.ts` (2 tests)                   |
+| 6    | example region as wide as the original                    | `readFileTool.spec.ts` example call                |
+
+Real images (the incident's 2880 x 2160 JPEG, 4.31 MB, and a 2891 x 2062 PNG, 4.37 MB, through the built
+`dist/workers/fitImage.js`):
+
+| Limits                                     | JPEG 2880 x 2160                                | PNG 2891 x 2062                                |
+| ------------------------------------------ | ----------------------------------------------- | ---------------------------------------------- |
+| `maxImageSide` 4096 (with or without 5 MB) | unchanged, header read only (< 1 ms)            | unchanged, header read only (< 1 ms)           |
+| `maxImagePixels` 2704 x 1600 x 0.9         | JPEG 2278 x 1708, 1.26 MB, 4.7 s                | PNG 2336 x 1666, 3.51 MB, 2.3 s                |
+| Claude 2576 px, 4784 patches of 28 px      | JPEG 2212 x 1659 (4740 patches), 1.21 MB, 3.8 s | PNG 2277 x 1624 (4756 patches), 3.35 MB, 2.0 s |
+
+Times include the worker's start on the first call; the extension host stays free meanwhile.
+
+Gates: src 672 files, 10290 tests passed (36 skipped); `packages/core` 578, `packages/build` 25, `apps/cli` 1619,
+`packages/types` 801 passed; `pnpm check-types` and `pnpm lint` clean; `pnpm knip` no findings; no test-only exports;
+no unused i18n keys; `check-changesets` passes. The production bundle has `dist/workers/fitImage.js` (1.06 MB) and no
+Jimp in `dist/extension.js`. The tool snapshots (`compact-off-golden`, `strict-schema-characterization`,
+`NativeToolCallParser.args-snapshot`, `compact-tools/sizes`) carry the new parameter: a full toolset grows by 974
+characters, the compact toolsets are unchanged.
 
 ## Not in this branch
 
 1. WebP and AVIF that need decoding become a note; decoding them needs Jimp's wasm codecs and `.wasm` files in `dist`.
-2. SVG in read_file could be read as text (it is XML) instead of a refused image.
+2. SVG in read_file is read as text (it is XML); an SVG image pasted or returned by a tool becomes a note.
 3. A deterministic 400 that is not about images is still retried up to 9 times.
 4. `At most N image(s)` with N above 0 (too many images in one request) is not learned, nor is any refusal whose text
    does not state the cause.
 5. Animated WebP and APNG pass the fast path unchanged; whether providers reject them is untested.
-6. No live run against a vision model in the gates: the live-test model Qwen3.8-27B is served without image input.
+6. A PNG with transparency encoded as JPEG (over the byte limit) loses its transparency.
+7. No live run against a vision model in the gates: the live-test model Qwen3.8-27B is served without image input.
