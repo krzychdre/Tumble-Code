@@ -3,7 +3,7 @@ import * as path from "path"
 import { mentionRegexGlobal, unescapeSpaces } from "@tumble-code/core/browser"
 import {
 	isSupportedImageFormat,
-	readImageAsDataUrlWithBuffer,
+	readImageForModel,
 	validateImageForProcessing,
 	ImageMemoryTracker,
 	DEFAULT_MAX_IMAGE_FILE_SIZE_MB,
@@ -127,8 +127,8 @@ export async function resolveImageMentions({
 				continue
 			}
 
-			const { dataUrl } = await readImageAsDataUrlWithBuffer(absPath)
-			newImages.push(dataUrl)
+			const { dataUrls } = await readImageForModel(absPath)
+			newImages.push(...dataUrls)
 
 			// Track memory usage
 			if (validationResult.sizeInMB) {

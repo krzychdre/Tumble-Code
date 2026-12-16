@@ -11,6 +11,7 @@ import * as vscode from "vscode"
 import { readFileTool } from "../ReadFileTool"
 import { formatResponse } from "../../prompts/responses"
 import { extractTextFromFile } from "../../../integrations/misc/extract-text"
+import { hugeSecondFrameGif, threeFrameGif } from "../helpers/__tests__/gifFixture"
 
 vi.mock("../../../integrations/misc/extract-text", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../../integrations/misc/extract-text")>()),
@@ -258,6 +259,26 @@ describe("read_file binary files", () => {
 			{ type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } },
 		])
 		expect(task.fileContextTracker.trackFileContext).toHaveBeenCalledWith("pic.png", "read_tool")
+	})
+
+	it.each([
+		{
+			gif: threeFrameGif(),
+			stills: 2,
+			notice: "An animated GIF with 3 frames: the first image attached is its first frame, the second its last frame.",
+		},
+		{
+			gif: hugeSecondFrameGif(),
+			stills: 1,
+			notice: "An animated GIF with 3 frames: only its first frame is attached, the animation is too large to show its last.",
+		},
+	])("sends an animated GIF as $stills still image(s) and says which frames", async ({ gif, stills, notice }) => {
+		await fs.writeFile(path.join(cwd, "anim.gif"), gif)
+		const { result } = await read({ path: "anim.gif" }, makeTask({ supportsImages: true }))
+
+		const still = { type: "image", source: expect.objectContaining({ media_type: "image/png" }) }
+		expect(result).toEqual([{ type: "text", text: expect.any(String) }, ...Array(stills).fill(still)])
+		expect(result[0].text).toContain(notice)
 	})
 
 	it.each([
