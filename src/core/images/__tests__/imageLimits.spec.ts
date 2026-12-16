@@ -136,4 +136,15 @@ describe("learnFromImageRefusal", () => {
 		vi.setSystemTime(Date.now() + 2000)
 		expect(restarted.modelSeesImages(VISION, profile)).toBe(true)
 	})
+
+	it("starts empty from an unreadable store and learns into it again", async () => {
+		await fs.writeFile(path.join(dir, "image-limits.json"), "{ not json")
+		vi.resetModules()
+		const restarted = await import("../imageLimits")
+		await restarted.loadLearnedImageLimits(dir)
+
+		expect(restarted.modelSeesImages(VISION, profile)).toBe(true)
+		await restarted.learnFromImageRefusal(refusal(NO_IMAGES_TEXT), [imageMessage(10, 10)], profile)
+		expect(Object.keys(JSON.parse(await fs.readFile(path.join(dir, "image-limits.json"), "utf8")))).toHaveLength(1)
+	})
 })

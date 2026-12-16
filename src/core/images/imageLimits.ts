@@ -12,6 +12,7 @@ import {
 } from "@tumble-code/types"
 
 import { getApiErrorStatus } from "../../api/apiErrors"
+import { logger } from "../../utils/logging"
 import { getCacheDirectoryPath } from "../../utils/storage"
 import type { ImageLimits } from "./imageFitRules"
 
@@ -46,8 +47,9 @@ export async function loadLearnedImageLimits(globalStoragePath: string): Promise
 			learned.set(key, limit)
 		}
 	} catch (error) {
+		// A cache: an unreadable file is relearned, it must not stop activation.
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-			throw error
+			logger.warn(`[imageLimits] Ignoring unreadable ${storeFile}:`, error)
 		}
 	}
 }

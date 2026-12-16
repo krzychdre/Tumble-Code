@@ -90,10 +90,7 @@ export function createReadFileTool(options: ReadFileToolOptions = {}): OpenAI.Ch
 		getReadFileSupportsNote(supportsImages) +
 		` Example: { path: 'src/app.ts' }` +
 		` Example (three files, all in ONE message - three separate read_file calls, no limit on any of them): { path: 'src/app.ts' }, { path: 'src/router.ts' }, { path: 'src/config.ts' }` +
-		` Example (indentation mode, only for a file above ${DEFAULT_LINE_LIMIT} lines): { path: 'src/huge.ts', mode: 'indentation', indentation: { anchor_line: 42 } }` +
-		(supportsImages
-			? ` Example (part of an image that was scaled, at full resolution, in the pixels of the original image): { path: 'screenshot.png', image_region: { x: 1200, y: 800, width: 640, height: 480 } }`
-			: "")
+		` Example (indentation mode, only for a file above ${DEFAULT_LINE_LIMIT} lines): { path: 'src/huge.ts', mode: 'indentation', indentation: { anchor_line: 42 } }`
 
 	const indentationProperties: Record<string, unknown> = {
 		anchor_line: {
@@ -155,12 +152,12 @@ export function createReadFileTool(options: ReadFileToolOptions = {}): OpenAI.Ch
 		properties.image_region = {
 			type: "object",
 			description:
-				"Only for an image file whose read_file note says it was scaled: the rectangle of the image to read at full resolution, in the pixels of the original image (the note gives its size). x and y are the top-left corner. Omit it to read the whole image; all four set to 0 also reads the whole image.",
+				"Only for an image whose read_file note says it was scaled: the rectangle to read at full resolution, in the original image's pixels (the note gives an example). All four 0 reads the whole image.",
 			properties: {
-				x: { type: "integer", description: "Left edge, in pixels from the left of the original image" },
-				y: { type: "integer", description: "Top edge, in pixels from the top of the original image" },
-				width: { type: "integer", description: "Width of the rectangle, in pixels" },
-				height: { type: "integer", description: "Height of the rectangle, in pixels" },
+				x: { type: "integer", description: "Left edge" },
+				y: { type: "integer", description: "Top edge" },
+				width: { type: "integer" },
+				height: { type: "integer" },
 			},
 			required: ["x", "y", "width", "height"],
 			additionalProperties: false,

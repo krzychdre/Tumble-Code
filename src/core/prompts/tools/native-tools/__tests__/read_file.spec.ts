@@ -106,7 +106,6 @@ describe("createReadFileTool", () => {
 				"Returns image files (PNG, JPG, JPEG, GIF, BMP) as images for visual analysis",
 			)
 			expect(description).not.toMatch(/SVG|WEBP|ICO|AVIF/)
-			expect(description).toContain("image_region: { x: 1200, y: 800, width: 640, height: 480 }")
 			expect(schema.properties.image_region).toMatchObject({
 				type: "object",
 				required: ["x", "y", "width", "height"],
