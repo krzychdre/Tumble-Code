@@ -12,19 +12,28 @@ import { readFileTool } from "../ReadFileTool"
 import { formatResponse } from "../../prompts/responses"
 import { extractTextFromFile } from "../../../integrations/misc/extract-text"
 import { hugeSecondFrameGif, threeFrameGif } from "../helpers/__tests__/gifFixture"
+import { runFitImageWorker } from "../../images/fitImagePool"
+import { scaleImage } from "../../images/scaleImage"
+import { Jimp } from "jimp"
 
 vi.mock("../../../integrations/misc/extract-text", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../../integrations/misc/extract-text")>()),
 	extractTextFromFile: vi.fn(),
 }))
 
-const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(64)])
+// vitest's __dirname is the source folder, where no built worker exists: run the worker's function inline.
+vi.mock("../../images/fitImagePool", () => ({ runFitImageWorker: vi.fn() }))
+vi.mocked(runFitImageWorker).mockImplementation(scaleImage)
+
+/** A PNG header stating 10 x 10 pixels, with no pixels: read_file sends it as it is. */
+const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d494844520000000a0000000a", "hex"), Buffer.alloc(48)])
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n")
 
 let cwd: string
 
 interface TaskOptions {
 	supportsImages?: boolean
+	maxImageSide?: number
 	allowed?: (p: string) => boolean
 	state?: Record<string, unknown>
 	answer?: { response: string; text?: string; images?: string[] }
@@ -36,7 +45,11 @@ function makeTask(options: TaskOptions = {}) {
 		cwd,
 		taskMode: "ask",
 		apiConfiguration: {},
-		api: { getModel: () => ({ info: { supportsImages: options.supportsImages ?? false } }) },
+		api: {
+			getModel: () => ({
+				info: { supportsImages: options.supportsImages ?? false, maxImageSide: options.maxImageSide },
+			}),
+		},
 		consecutiveMistakeCount: 0,
 		didToolFailInCurrentTurn: false,
 		didRejectTool: false,
@@ -319,14 +332,37 @@ describe("read_file binary files", () => {
 		])
 	})
 
-	it("skips an image over the per-file limit", async () => {
-		const { result } = await read(
-			{ path: "pic.png" },
-			makeTask({ supportsImages: true, state: { maxImageFileSize: 0.00001 } }),
+	it("scales a large image to the model's limits and names both sizes", async () => {
+		const big = await new Jimp({ width: 3000, height: 2000, color: 0xff0000ff }).getBuffer("image/png")
+		await fs.writeFile(path.join(cwd, "big.png"), big)
+
+		const { result } = await read({ path: "big.png" }, makeTask({ supportsImages: true, maxImageSide: 1500 }))
+
+		expect(result[0].text).toContain("Scaled from 3000x2000 to 1500x1000 to fit the model's image limits.")
+		const sent = await Jimp.read(Buffer.from(result[1].source.data, "base64"))
+		expect([sent.width, sent.height]).toEqual([1500, 1000])
+	})
+
+	it("sends a JPEG named .png as image/jpeg", async () => {
+		const jpeg = Buffer.from("ffd8ffe000040000ffc0001108003000400300", "hex")
+		await fs.writeFile(path.join(cwd, "photo.png"), jpeg)
+
+		const { result } = await read({ path: "photo.png" }, makeTask({ supportsImages: true }))
+
+		expect(result[1].source).toEqual({ type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") })
+	})
+
+	it("says why an image was not sent", async () => {
+		await fs.writeFile(
+			path.join(cwd, "scan.tif"),
+			Buffer.concat([Buffer.from("49492a00", "hex"), Buffer.alloc(64)]),
 		)
 
-		expect(result).toMatch(/^File: pic\.png\nNote: /)
-		expect(typeof result).toBe("string")
+		const { result } = await read({ path: "scan.tif" }, makeTask({ supportsImages: true }))
+
+		expect(result).toMatch(
+			/^File: scan\.tif\nNote: The image was not sent to the model: its bytes are not a PNG, JPEG, GIF, WebP or BMP image/,
+		)
 	})
 
 	it("counts every image of a legacy call against the total limit", async () => {

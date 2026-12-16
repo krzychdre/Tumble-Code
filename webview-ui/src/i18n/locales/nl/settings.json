@@ -535,7 +535,7 @@
 		"maxImageFileSize": {
 			"label": "Maximum afbeeldingsbestandsgrootte",
 			"mb": "MB",
-			"description": "Maximale grootte (in MB) voor afbeeldingsbestanden die kunnen worden verwerkt door de read file tool."
+			"description": "Grootste afbeelding die naar het model wordt gestuurd, in MB. Een grotere afbeelding (uit een bestand gelezen, geplakt of door een tool teruggegeven) wordt verkleind tot ze past."
 		},
 		"maxTotalImageSize": {
 			"label": "Maximale totale afbeeldingsgrootte",

@@ -1,7 +1,7 @@
 {
 	"readFile": {
-		"imageTooLarge": "Görüntü dosyası çok büyük ({{size}} MB). İzin verilen maksimum boyut {{max}} MB.",
-		"imageWithSize": "Görüntü dosyası ({{size}} KB)"
+		"imageTooLarge": "Görüntü dosyası çok büyük ({{size}}). İzin verilen maksimum boyut {{max}} MB.",
+		"imageWithSize": "Görüntü dosyası ({{size}}, {{width}}x{{height}})"
 	},
 	"toolRepetitionLimitReached": "Tumble bir döngüye takılmış gibi görünüyor, aynı eylemi ({{toolName}}) tekrar tekrar deniyor. Bu, mevcut stratejisinde bir sorun olduğunu gösterebilir. Görevi yeniden ifade etmeyi, daha spesifik talimatlar vermeyi veya onu farklı bir yaklaşıma yönlendirmeyi düşünün.",
 	"unknownToolError": "Tumble bilinmeyen bir araç kullanmaya çalıştı: \"{{toolName}}\". Yeniden deneniyor...",

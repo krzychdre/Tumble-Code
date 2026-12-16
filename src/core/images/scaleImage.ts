@@ -34,6 +34,9 @@ export async function scaleImage({ data, sourceMime, limits, region }: FitImageR
 			continue
 		}
 		// JPEG size grows about with the area; 0.9 leaves room for that estimate's error.
+		if (width === 1 && height === 1) {
+			throw new Error(`not even a 1x1 image fits in ${limits.maxImageBytes} bytes`)
+		}
 		const shrink = Math.sqrt(limits.maxImageBytes / bytes.length) * 0.9
 		width = Math.max(1, Math.floor(width * shrink))
 		height = Math.max(1, Math.floor(height * shrink))

@@ -1,195 +1,116 @@
 import * as path from "path"
 
-import { resolveImageMentions } from "../resolveImageMentions"
+import { resolveImageMentions, type ResolveImageMentionsOptions } from "../resolveImageMentions"
 
-vi.mock("../../tools/helpers/imageHelpers", () => ({
-	isSupportedImageFormat: vi.fn((ext: string) =>
-		[".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tiff", ".tif", ".avif"].includes(
-			ext.toLowerCase(),
-		),
-	),
+vi.mock("../../tools/helpers/imageHelpers", async (importActual) => ({
+	...(await importActual<typeof import("../../tools/helpers/imageHelpers")>()),
 	readImageForModel: vi.fn(),
-	validateImageForProcessing: vi.fn(),
-	ImageMemoryTracker: vi.fn().mockImplementation(function () {
-		return {
-			getTotalMemoryUsed: vi.fn().mockReturnValue(0),
-			addMemoryUsage: vi.fn(),
-		}
-	}),
-	DEFAULT_MAX_IMAGE_FILE_SIZE_MB: 5,
-	DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB: 20,
 }))
 
-import { validateImageForProcessing, readImageForModel } from "../../tools/helpers/imageHelpers"
+import { readImageForModel } from "../../tools/helpers/imageHelpers"
 
 const mockReadImageForModel = vi.mocked(readImageForModel)
-const mockValidateImage = vi.mocked(validateImageForProcessing)
+
+/** An image as readImageForModel answers it, `sentBytes` large. */
+function image(dataUrls: string[], sentBytes = 1000) {
+	return {
+		dataUrls,
+		sentBytes,
+		fileBytes: sentBytes,
+		source: { width: 10, height: 10 },
+		sent: { width: 10, height: 10 },
+	}
+}
+
+const png = (name: string) => `data:image/png;base64,${Buffer.from(name).toString("base64")}`
+
+const LIMITS = { maxImageSide: 1568, maxImageBytes: 5 * 1024 * 1024 }
+
+function resolve(text: string, options: Partial<ResolveImageMentionsOptions> = {}) {
+	return resolveImageMentions({
+		text,
+		images: [],
+		cwd: "/workspace",
+		supportsImages: true,
+		imageLimits: LIMITS,
+		maxTotalImageSize: 20,
+		...options,
+	})
+}
 
 describe("resolveImageMentions", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		// Default: validation passes
-		mockValidateImage.mockResolvedValue({ isValid: true, sizeInMB: 0.1 })
 	})
 
-	it("should append a data URL when a local png mention is present", async () => {
-		const dataUrl = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`
-		mockReadImageForModel.mockResolvedValue({ dataUrls: [dataUrl] })
+	it("appends the fitted image of a local png mention", async () => {
+		mockReadImageForModel.mockResolvedValue(image([png("cat")]))
 
-		const result = await resolveImageMentions({
-			text: "Please look at @/assets/cat.png",
-			images: [],
-			cwd: "/workspace",
-		})
+		const result = await resolve("Please look at @/assets/cat.png")
 
-		expect(mockValidateImage).toHaveBeenCalled()
-		expect(mockReadImageForModel).toHaveBeenCalledWith(path.resolve("/workspace", "assets/cat.png"))
+		expect(mockReadImageForModel).toHaveBeenCalledWith(path.resolve("/workspace", "assets/cat.png"), LIMITS)
 		expect(result.text).toBe("Please look at @/assets/cat.png")
-		expect(result.images).toEqual([dataUrl])
+		expect(result.images).toEqual([png("cat")])
 	})
 
 	it("attaches both stills of an animated gif (matching read_file)", async () => {
-		const frames = ["first", "last"].map((f) => `data:image/png;base64,${Buffer.from(f).toString("base64")}`)
-		mockReadImageForModel.mockResolvedValue({ dataUrls: frames, animatedFrames: 12 })
+		mockReadImageForModel.mockResolvedValue({ ...image([png("first"), png("last")]), animatedFrames: 12 })
 
-		const result = await resolveImageMentions({
-			text: "See @/animation.gif",
-			images: [],
-			cwd: "/workspace",
-		})
+		const result = await resolve("See @/animation.gif")
 
-		expect(result.images).toEqual(frames)
+		expect(result.images).toEqual([png("first"), png("last")])
 	})
 
-	it("should support svg images (matching read_file)", async () => {
-		const dataUrl = `data:image/svg+xml;base64,${Buffer.from("svg-bytes").toString("base64")}`
-		mockReadImageForModel.mockResolvedValue({ dataUrls: [dataUrl] })
-
-		const result = await resolveImageMentions({
-			text: "See @/icon.svg",
-			images: [],
-			cwd: "/workspace",
-		})
-
-		expect(result.images).toEqual([dataUrl])
-	})
-
-	it("should ignore non-image mentions", async () => {
-		const result = await resolveImageMentions({
-			text: "See @/src/index.ts",
-			images: [],
-			cwd: "/workspace",
-		})
+	it("ignores non-image mentions", async () => {
+		const result = await resolve("See @/src/index.ts")
 
 		expect(mockReadImageForModel).not.toHaveBeenCalled()
 		expect(result.images).toEqual([])
 	})
 
-	it("should skip unreadable files (fail-soft)", async () => {
-		mockReadImageForModel.mockRejectedValue(new Error("ENOENT"))
+	it.each([
+		{ name: "an unreadable file", answer: () => mockReadImageForModel.mockRejectedValue(new Error("ENOENT")) },
+		{
+			name: "an image that cannot be sent",
+			answer: () => mockReadImageForModel.mockResolvedValue({ refused: "its bytes are not a PNG" }),
+		},
+	])("skips $name", async ({ answer }) => {
+		answer()
 
-		const result = await resolveImageMentions({
-			text: "See @/missing.webp",
-			images: [],
-			cwd: "/workspace",
-		})
-
-		expect(result.images).toEqual([])
+		expect((await resolve("See @/icon.svg")).images).toEqual([])
 	})
 
-	it("should respect rooIgnoreController", async () => {
-		const dataUrl = `data:image/jpeg;base64,${Buffer.from("jpg-bytes").toString("base64")}`
-		mockReadImageForModel.mockResolvedValue({ dataUrls: [dataUrl] })
-		const rooIgnoreController = {
-			validateAccess: vi.fn().mockReturnValue(false),
-		}
+	it("respects rooIgnoreController", async () => {
+		mockReadImageForModel.mockResolvedValue(image([png("secret")]))
+		const rooIgnoreController = { validateAccess: vi.fn().mockReturnValue(false) }
 
-		const result = await resolveImageMentions({
-			text: "See @/secret.jpg",
-			images: [],
-			cwd: "/workspace",
-			rooIgnoreController,
-		})
+		const result = await resolve("See @/secret.jpg", { rooIgnoreController })
 
 		expect(rooIgnoreController.validateAccess).toHaveBeenCalledWith("secret.jpg")
 		expect(mockReadImageForModel).not.toHaveBeenCalled()
 		expect(result.images).toEqual([])
 	})
 
-	it("should dedupe when mention repeats", async () => {
-		const dataUrl = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`
-		mockReadImageForModel.mockResolvedValue({ dataUrls: [dataUrl] })
+	it("dedupes a repeated mention", async () => {
+		mockReadImageForModel.mockResolvedValue(image([png("a")]))
 
-		const result = await resolveImageMentions({
-			text: "@/a.png and again @/a.png",
-			images: [],
-			cwd: "/workspace",
-		})
-
-		expect(result.images).toHaveLength(1)
+		expect(await resolve("@/a.png and again @/a.png")).toMatchObject({ images: [png("a")] })
 	})
 
-	it("should skip images when supportsImages is false", async () => {
-		const dataUrl = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`
-		mockReadImageForModel.mockResolvedValue({ dataUrls: [dataUrl] })
-
-		const result = await resolveImageMentions({
-			text: "See @/cat.png",
-			images: [],
-			cwd: "/workspace",
-			supportsImages: false,
-		})
+	it("skips images when the model takes none", async () => {
+		const result = await resolve("See @/cat.png", { supportsImages: false })
 
 		expect(mockReadImageForModel).not.toHaveBeenCalled()
 		expect(result.images).toEqual([])
 	})
 
-	it("should skip images that exceed size limits", async () => {
-		mockValidateImage.mockResolvedValue({
-			isValid: false,
-			reason: "size_limit",
-			notice: "Image too large",
-		})
+	it("skips an image that would take the images sent past the total limit", async () => {
+		mockReadImageForModel
+			.mockResolvedValueOnce(image([png("a")], 600 * 1024))
+			.mockResolvedValueOnce(image([png("b")], 600 * 1024))
 
-		const result = await resolveImageMentions({
-			text: "See @/huge.png",
-			images: [],
-			cwd: "/workspace",
-		})
+		const result = await resolve("@/a.png @/b.png", { maxTotalImageSize: 1 })
 
-		expect(mockValidateImage).toHaveBeenCalled()
-		expect(mockReadImageForModel).not.toHaveBeenCalled()
-		expect(result.images).toEqual([])
-	})
-
-	it("should skip images that would exceed memory limit", async () => {
-		mockValidateImage.mockResolvedValue({
-			isValid: false,
-			reason: "memory_limit",
-			notice: "Would exceed memory limit",
-		})
-
-		const result = await resolveImageMentions({
-			text: "See @/large.png",
-			images: [],
-			cwd: "/workspace",
-		})
-
-		expect(result.images).toEqual([])
-	})
-
-	it("should pass custom size limits to validation", async () => {
-		const dataUrl = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`
-		mockReadImageForModel.mockResolvedValue({ dataUrls: [dataUrl] })
-
-		await resolveImageMentions({
-			text: "See @/cat.png",
-			images: [],
-			cwd: "/workspace",
-			maxImageFileSize: 10,
-			maxTotalImageSize: 50,
-		})
-
-		expect(mockValidateImage).toHaveBeenCalledWith(expect.any(String), true, 10, 50, 0)
+		expect(result.images).toEqual([png("a")])
 	})
 })

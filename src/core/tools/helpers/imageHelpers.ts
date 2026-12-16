@@ -1,28 +1,18 @@
-import path from "path"
 import * as fs from "fs/promises"
-import { t } from "../../../i18n"
 import prettyBytes from "pretty-bytes"
-import { gifStills, parseGif } from "../../images/gifStills"
-import { imageFileSize } from "@tumble-code/core"
+
+import { t } from "../../../i18n"
+import { fitImageForModel } from "../../images/fitImageForModel"
+import type { ImageLimits, ImageRegion } from "../../images/imageFitRules"
+
+/** A larger image file is not read: about 50 megapixels of compressed photo. */
+const MAX_IMAGE_SOURCE_MB = 50
 
 /**
- * Default maximum allowed image file size in bytes (5MB)
+ * Extensions read as images. Formats providers do not take (SVG, ICO, TIFF,
+ * AVIF) are read too, so the model is told why the image did not come.
  */
-export const DEFAULT_MAX_IMAGE_FILE_SIZE_MB = 5
-
-/**
- * Default maximum total memory usage for all images in a single read operation (20MB)
- * This is a cumulative limit - as each image is processed, its size is added to the total.
- * If including another image would exceed this limit, it will be skipped with a notice.
- * Example: With a 20MB limit, reading 3 images of 8MB, 7MB, and 10MB would process
- * the first two (15MB total) but skip the third to stay under the limit.
- */
-export const DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB = 20
-
-/**
- * Supported image formats that can be displayed
- */
-export const SUPPORTED_IMAGE_FORMATS = [
+const SUPPORTED_IMAGE_FORMATS = [
 	".png",
 	".jpg",
 	".jpeg",
@@ -36,84 +26,86 @@ export const SUPPORTED_IMAGE_FORMATS = [
 	".avif",
 ] as const
 
-export const IMAGE_MIME_TYPES: Record<string, string> = {
-	".png": "image/png",
-	".jpg": "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif": "image/gif",
-	".webp": "image/webp",
-	".svg": "image/svg+xml",
-	".bmp": "image/bmp",
-	".ico": "image/x-icon",
-	".tiff": "image/tiff",
-	".tif": "image/tiff",
-	".avif": "image/avif",
-}
+/** An image file as the model gets it (fitImageForModel), or why it does not. */
+export type ImageFileForModel =
+	| {
+			/** One image, or the first and last frames of an animated GIF. */
+			dataUrls: string[]
+			/** Bytes of the images sent. */
+			sentBytes: number
+			fileBytes: number
+			/** The pixel size of the file's image, and of the image sent. */
+			source: { width: number; height: number }
+			sent: { width: number; height: number }
+			region?: ImageRegion
+			animatedFrames?: number
+	  }
+	| { refused: string }
 
 /**
- * Result of image validation
+ * Reads an image file and fits it to `limits` (fitImageForModel): its format
+ * comes from its bytes, not its name, an animated GIF becomes still frames, a
+ * large image is scaled down.
  */
-export interface ImageValidationResult {
-	isValid: boolean
-	reason?: "size_limit" | "memory_limit" | "unsupported_model"
-	notice?: string
-	sizeInMB?: number
+export async function readImageForModel(
+	filePath: string,
+	limits: ImageLimits,
+	region?: ImageRegion,
+): Promise<ImageFileForModel> {
+	const { size: fileBytes } = await fs.stat(filePath)
+	if (fileBytes > MAX_IMAGE_SOURCE_MB * 1024 * 1024) {
+		return {
+			refused: t("tools:readFile.imageTooLarge", { size: prettyBytes(fileBytes), max: MAX_IMAGE_SOURCE_MB }),
+		}
+	}
+	const outcome = await fitImageForModel((await fs.readFile(filePath)).toString("base64"), limits, region)
+	if ("refused" in outcome) {
+		return outcome
+	}
+	const { images, source, animatedFrames } = outcome
+	return {
+		dataUrls: images.map(({ mime, data }) => `data:${mime};base64,${data}`),
+		sentBytes: images.reduce((sum, { data }) => sum + Buffer.byteLength(data, "base64"), 0),
+		fileBytes,
+		source,
+		sent: { width: images[0]!.width, height: images[0]!.height },
+		region: outcome.region,
+		animatedFrames,
+	}
 }
 
-/**
- * Result of image processing
- */
-export interface ImageProcessingResult {
-	dataUrls: string[]
-	sizeInKB: number
-	sizeInMB: number
-	notice: string
-}
-
-/** The image as the model gets it: one data URL, or two stills of an animated GIF. */
-export interface ImageForModel {
-	dataUrls: string[]
-	/** The frame count of an animated GIF, whose first and last frames are `dataUrls`. */
-	animatedFrames?: number
-}
-
-/** Extensions whose bytes must carry their format's signature: the formats vision providers accept. */
-const RASTER_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"])
-
-/**
- * Reads an image file as the model gets it. The format comes from the bytes,
- * not the name (a downloaded `.png` is often a JPEG, and providers reject a
- * mislabelled one); a raster-named file that is no image at all is refused.
- * Providers reject animated GIFs, so one goes out as still frames (gifStills).
- */
-export async function readImageForModel(filePath: string): Promise<ImageForModel> {
-	const bytes = await fs.readFile(filePath)
-	const ext = path.extname(filePath).toLowerCase()
-	const name = path.basename(filePath)
-	const sniffed = imageFileSize(bytes)?.mime
-	if (!sniffed && RASTER_EXTENSIONS.has(ext)) {
-		throw new Error(
-			`${name} is not a PNG, JPEG, GIF or WebP image (its bytes match none of them), so it was not sent to the model.`,
+/** What the model is told about an image it got: the file's size and pixels, what was cropped and scaled, the frames of an animated GIF. */
+export function imageNotice(image: Exclude<ImageFileForModel, { refused: string }>): string {
+	const { region, sent, animatedFrames } = image
+	const sentences = [
+		t("tools:readFile.imageWithSize", {
+			size: prettyBytes(image.fileBytes),
+			width: image.source.width,
+			height: image.source.height,
+		}),
+	]
+	if (region) {
+		sentences.push(
+			`Only its region x=${region.x}, y=${region.y}, width=${region.width}, height=${region.height} was sent`,
 		)
 	}
-	const reader = sniffed === "image/gif" ? parseGif(bytes) : undefined
-	if (reader && reader.numFrames() > 1) {
-		const stills = gifStills(reader)
-		if (!stills) {
-			throw new Error(
-				`${name} is an animated GIF too large to turn into still images, so it was not sent to the model.`,
-			)
-		}
-		const dataUrls = stills.map((png) => `data:image/png;base64,${Buffer.from(png).toString("base64")}`)
-		return { dataUrls, animatedFrames: reader.numFrames() }
+	const shown = region ?? image.source
+	if (sent.width !== shown.width || sent.height !== shown.height) {
+		sentences.push(
+			`Scaled from ${shown.width}x${shown.height} to ${sent.width}x${sent.height} to fit the model's image limits`,
+		)
 	}
-	const mimeType = sniffed ?? IMAGE_MIME_TYPES[ext]
-	return { dataUrls: [`data:${mimeType};base64,${bytes.toString("base64")}`] }
+	if (animatedFrames) {
+		sentences.push(
+			image.dataUrls.length === 2
+				? `An animated GIF with ${animatedFrames} frames: the first image attached is its first frame, the second its last frame`
+				: `An animated GIF with ${animatedFrames} frames: only its first frame is attached, the animation is too large to show its last`,
+		)
+	}
+	return `${sentences.join(". ")}.`
 }
 
-/**
- * Checks if a file extension is a supported image format
- */
+/** Checks if a file extension is read as an image */
 export function isSupportedImageFormat(extension: string): boolean {
 	return SUPPORTED_IMAGE_FORMATS.includes(extension.toLowerCase() as (typeof SUPPORTED_IMAGE_FORMATS)[number])
 }
@@ -133,7 +125,7 @@ export interface ImageCapableMode {
  * told only "delegate if a vision-capable mode exists" guesses a mode and
  * delegates to another text-only one, which does the same, without end.
  */
-function buildUnsupportedImageNotice(imageCapableModes: ImageCapableMode[]): string {
+export function unsupportedImageNotice(imageCapableModes: ImageCapableMode[]): string {
 	const intro = "Image file detected but the current model does not support images, so the image was not loaded."
 
 	if (imageCapableModes.length === 0) {
@@ -155,86 +147,6 @@ function buildUnsupportedImageNotice(imageCapableModes: ImageCapableMode[]): str
 		"Include the image path and your question, then continue with the textual description it returns. " +
 		"Do not delegate the image to any other mode: those cannot see images either."
 	)
-}
-
-/**
- * Validates if an image can be processed based on size limits and model support.
- * `imageCapableModes` only shapes the notice when the model does not support images.
- */
-export async function validateImageForProcessing(
-	fullPath: string,
-	supportsImages: boolean,
-	maxImageFileSize: number,
-	maxTotalImageSize: number,
-	currentTotalMemoryUsed: number,
-	imageCapableModes: ImageCapableMode[] = [],
-): Promise<ImageValidationResult> {
-	// Check if model supports images
-	if (!supportsImages) {
-		return {
-			isValid: false,
-			reason: "unsupported_model",
-			notice: buildUnsupportedImageNotice(imageCapableModes),
-		}
-	}
-
-	const imageStats = await fs.stat(fullPath)
-	const imageSizeInMB = imageStats.size / (1024 * 1024)
-
-	// Check individual file size limit
-	if (imageStats.size > maxImageFileSize * 1024 * 1024) {
-		const imageSizeFormatted = prettyBytes(imageStats.size)
-		return {
-			isValid: false,
-			reason: "size_limit",
-			notice: t("tools:readFile.imageTooLarge", {
-				size: imageSizeFormatted,
-				max: maxImageFileSize,
-			}),
-			sizeInMB: imageSizeInMB,
-		}
-	}
-
-	// Check total memory limit
-	if (currentTotalMemoryUsed + imageSizeInMB > maxTotalImageSize) {
-		const currentMemoryFormatted = prettyBytes(currentTotalMemoryUsed * 1024 * 1024)
-		const fileMemoryFormatted = prettyBytes(imageStats.size)
-		return {
-			isValid: false,
-			reason: "memory_limit",
-			notice: `Image skipped to avoid size limit (${maxTotalImageSize}MB). Current: ${currentMemoryFormatted} + this file: ${fileMemoryFormatted}. Try fewer or smaller images.`,
-			sizeInMB: imageSizeInMB,
-		}
-	}
-
-	return {
-		isValid: true,
-		sizeInMB: imageSizeInMB,
-	}
-}
-
-/**
- * Processes an image file and returns the result
- */
-export async function processImageFile(fullPath: string): Promise<ImageProcessingResult> {
-	const imageStats = await fs.stat(fullPath)
-	const { dataUrls, animatedFrames } = await readImageForModel(fullPath)
-	const imageSizeInKB = Math.round(imageStats.size / 1024)
-	const imageSizeInMB = imageStats.size / (1024 * 1024)
-	let noticeText = t("tools:readFile.imageWithSize", { size: imageSizeInKB })
-	if (animatedFrames) {
-		noticeText +=
-			dataUrls.length === 2
-				? `. An animated GIF with ${animatedFrames} frames: the first image attached is its first frame, the second its last frame.`
-				: `. An animated GIF with ${animatedFrames} frames: only its first frame is attached, the animation is too large to show its last.`
-	}
-
-	return {
-		dataUrls,
-		sizeInKB: imageSizeInKB,
-		sizeInMB: imageSizeInMB,
-		notice: noticeText,
-	}
 }
 
 /**

@@ -559,7 +559,7 @@
 		"maxImageFileSize": {
 			"label": "最大图像文件大小",
 			"mb": "MB",
-			"description": "read file工具可以处理的图像文件的最大大小（以MB为单位）。"
+			"description": "发送给模型的图像的最大大小（以MB为单位）。更大的图像（从文件读取、粘贴或由工具返回）会被缩小，直到符合该大小。"
 		},
 		"maxTotalImageSize": {
 			"label": "图片总大小上限",

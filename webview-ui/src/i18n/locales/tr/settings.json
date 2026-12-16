@@ -559,7 +559,7 @@
 		"maxImageFileSize": {
 			"label": "Maksimum görüntü dosyası boyutu",
 			"mb": "MB",
-			"description": "Dosya okuma aracı tarafından işlenebilecek görüntü dosyaları için maksimum boyut (MB cinsinden)."
+			"description": "Modele gönderilen en büyük görüntü, MB cinsinden. Daha büyük bir görüntü (dosyadan okunan, yapıştırılan veya bir aracın döndürdüğü) sığana kadar küçültülür."
 		},
 		"maxTotalImageSize": {
 			"label": "Maksimum toplam görüntü boyutu",

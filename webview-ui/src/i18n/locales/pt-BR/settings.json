@@ -559,7 +559,7 @@
 		"maxImageFileSize": {
 			"label": "Tamanho máximo do arquivo de imagem",
 			"mb": "MB",
-			"description": "Tamanho máximo (em MB) para arquivos de imagem que podem ser processados pela ferramenta de leitura de arquivos."
+			"description": "Tamanho máximo de uma imagem enviada ao modelo, em MB. Uma imagem maior (lida de um arquivo, colada ou retornada por uma ferramenta) é reduzida até caber."
 		},
 		"maxTotalImageSize": {
 			"label": "Tamanho total máximo da imagem",

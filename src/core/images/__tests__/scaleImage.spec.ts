@@ -77,6 +77,14 @@ describe("scaleImage", () => {
 		expect(result.width).toBe(result.height)
 	})
 
+	it("fails when not even one pixel fits the byte limit", async () => {
+		const data = await encoded("image/png", 30, 20)
+
+		await expect(scaleImage({ data, sourceMime: "image/png", limits: { maxImageBytes: 10 } })).rejects.toThrow(
+			"not even a 1x1 image fits in 10 bytes",
+		)
+	})
+
 	it("crops the region at full resolution when it fits the limits", async () => {
 		const image = new Jimp({ width: 400, height: 300, color: RED })
 		image.scan(100, 50, 50, 40, (_x, _y, index) => {

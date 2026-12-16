@@ -17,6 +17,7 @@ import {
 	TumbleCodeEventName,
 	TelemetryEventName,
 	type ProviderSettings,
+	SETTINGS_DEFAULTS,
 	type TokenUsage,
 	type ToolUsage,
 } from "@tumble-code/types"
@@ -60,6 +61,8 @@ import {
 import { logger } from "../../utils/logging"
 import { type ResponseThinking, placeThinkingBlocks } from "./thinkingHistory"
 import { PARTIAL_ARGS_PARSE_INTERVAL_MS } from "../assistant-message/NativeToolCallParser"
+import { fitImageBlocks, hasImageBlock } from "../images/fitImageBlocks"
+import { imageLimitsForModel } from "../images/imageLimits"
 
 export interface TaskMessageLogAccess
 	extends
@@ -163,7 +166,7 @@ export class TaskMessageLog {
 		const messageWithTs: ApiMessage =
 			message.role === "assistant"
 				? this.processAssistantMessage(message, reasoning, thinking)
-				: this.processUserMessage(message)
+				: this.processUserMessage((await this.fitImages([message]))[0]!)
 
 		this.access.apiConversationHistory.push(messageWithTs)
 		await this.saveApiConversationHistory()
@@ -266,8 +269,36 @@ export class TaskMessageLog {
 	}
 
 	async overwriteApiConversationHistory(newHistory: ApiMessage[]) {
-		this.access.apiConversationHistory = newHistory
+		this.access.apiConversationHistory = await this.fitImages(newHistory)
 		await this.saveApiConversationHistory()
+	}
+
+	/**
+	 * `messages` with their images fitted to the current model (fitImageBlocks),
+	 * on every write to the history: pasted images, MCP results and feedback
+	 * arrive unchecked, a resumed task may hold images stored before, and a
+	 * refusal may have taught a smaller limit. A model that takes no images
+	 * still gets the format fixed: the history outlives a mode switch.
+	 */
+	private async fitImages<M extends { content: string | { type: string }[] }>(messages: M[]): Promise<M[]> {
+		if (!messages.some((message) => hasImageBlock(message.content))) {
+			return messages
+		}
+		const state = await this.access.providerRef.deref()?.getState()
+		const limits = imageLimitsForModel(
+			this.access.api.getModel().info,
+			this.access.apiConfiguration,
+			state?.maxImageFileSize ?? SETTINGS_DEFAULTS.maxImageFileSize,
+		)
+		const fitted: M[] = []
+		for (const message of messages) {
+			fitted.push(
+				Array.isArray(message.content) && hasImageBlock(message.content)
+					? { ...message, content: await fitImageBlocks(message.content, limits) }
+					: message,
+			)
+		}
+		return fitted
 	}
 
 	/**
@@ -302,10 +333,11 @@ export class TaskMessageLog {
 		// artifacts are written asynchronously.
 		await this.access.settlePendingToolResultSpills()
 
-		const userMessage = this.buildUserMessageWithToolResults()
-		if (!userMessage) {
+		const builtMessage = this.buildUserMessageWithToolResults()
+		if (!builtMessage) {
 			return true
 		}
+		const [userMessage] = await this.fitImages([builtMessage])
 
 		this.access.apiConversationHistory.push(userMessage as ApiMessage)
 

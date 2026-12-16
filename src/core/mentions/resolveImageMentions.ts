@@ -1,14 +1,8 @@
 import * as path from "path"
 
 import { mentionRegexGlobal, unescapeSpaces } from "@tumble-code/core/browser"
-import {
-	isSupportedImageFormat,
-	readImageForModel,
-	validateImageForProcessing,
-	ImageMemoryTracker,
-	DEFAULT_MAX_IMAGE_FILE_SIZE_MB,
-	DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB,
-} from "../tools/helpers/imageHelpers"
+import { isSupportedImageFormat, readImageForModel, ImageMemoryTracker } from "../tools/helpers/imageHelpers"
+import type { ImageLimits } from "../images/imageFitRules"
 
 const MAX_IMAGES_PER_MESSAGE = 20
 
@@ -17,12 +11,12 @@ export interface ResolveImageMentionsOptions {
 	images?: string[]
 	cwd: string
 	rooIgnoreController?: { validateAccess: (filePath: string) => boolean }
-	/** Whether the current model supports images. Defaults to true. */
-	supportsImages?: boolean
-	/** Maximum size per image file in MB. Defaults to 5MB. */
-	maxImageFileSize?: number
-	/** Maximum total size of all images in MB. Defaults to 20MB. */
-	maxTotalImageSize?: number
+	/** Whether the model the message goes to takes images (modelSeesImages). */
+	supportsImages: boolean
+	/** The limits each image is fitted to. */
+	imageLimits: ImageLimits
+	/** Maximum total size of the images sent, in MB. */
+	maxTotalImageSize: number
 }
 
 export interface ResolveImageMentionsResult {
@@ -51,10 +45,9 @@ function dedupePreserveOrder(values: string[]): string[] {
  * and appends them to the outgoing `images` array.
  *
  * Behavior matches the read_file tool:
- * - Supports the same image formats: png, jpg, jpeg, gif, webp, svg, bmp, ico, tiff, avif
- * - Respects per-file size limits (default 5MB)
- * - Respects total memory limits (default 20MB)
- * - Skips images if model doesn't support them
+ * - The same file extensions, the format taken from the bytes, the image fitted to `imageLimits`
+ * - Respects the total size of the images sent
+ * - Skips images if model doesn't support them, and images that cannot be sent
  * - Respects `.rooignore` via `rooIgnoreController.validateAccess` when provided
  */
 export async function resolveImageMentions({
@@ -62,9 +55,9 @@ export async function resolveImageMentions({
 	images,
 	cwd,
 	rooIgnoreController,
-	supportsImages = true,
-	maxImageFileSize = DEFAULT_MAX_IMAGE_FILE_SIZE_MB,
-	maxTotalImageSize = DEFAULT_MAX_TOTAL_IMAGE_SIZE_MB,
+	supportsImages,
+	imageLimits,
+	maxTotalImageSize,
 }: ResolveImageMentionsOptions): Promise<ResolveImageMentionsResult> {
 	const existingImages = Array.isArray(images) ? images : []
 	if (existingImages.length >= MAX_IMAGES_PER_MESSAGE) {
@@ -112,28 +105,17 @@ export async function resolveImageMentions({
 			continue
 		}
 
-		// Validate image size limits (matches read_file behavior)
 		try {
-			const validationResult = await validateImageForProcessing(
-				absPath,
-				supportsImages,
-				maxImageFileSize,
-				maxTotalImageSize,
-				imageMemoryTracker.getTotalMemoryUsed(),
-			)
-
-			if (!validationResult.isValid) {
-				// Skip this image due to size/memory limits, but continue processing others
+			const image = await readImageForModel(absPath, imageLimits)
+			if ("refused" in image) {
 				continue
 			}
-
-			const { dataUrls } = await readImageForModel(absPath)
-			newImages.push(...dataUrls)
-
-			// Track memory usage
-			if (validationResult.sizeInMB) {
-				imageMemoryTracker.addMemoryUsage(validationResult.sizeInMB)
+			const sentMb = image.sentBytes / (1024 * 1024)
+			if (imageMemoryTracker.getTotalMemoryUsed() + sentMb > maxTotalImageSize) {
+				continue
 			}
+			imageMemoryTracker.addMemoryUsage(sentMb)
+			newImages.push(...image.dataUrls)
 		} catch {
 			// Fail-soft: skip unreadable/missing files.
 			continue

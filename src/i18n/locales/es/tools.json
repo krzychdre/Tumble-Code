@@ -1,7 +1,7 @@
 {
 	"readFile": {
-		"imageTooLarge": "El archivo de imagen es demasiado grande ({{size}} MB). El tamaño máximo permitido es {{max}} MB.",
-		"imageWithSize": "Archivo de imagen ({{size}} KB)"
+		"imageTooLarge": "El archivo de imagen es demasiado grande ({{size}}). El tamaño máximo permitido es {{max}} MB.",
+		"imageWithSize": "Archivo de imagen ({{size}}, {{width}}x{{height}})"
 	},
 	"toolRepetitionLimitReached": "Tumble parece estar atrapado en un bucle, intentando la misma acción ({{toolName}}) repetidamente. Esto podría indicar un problema con su estrategia actual. Considera reformular la tarea, proporcionar instrucciones más específicas o guiarlo hacia un enfoque diferente.",
 	"unknownToolError": "Tumble intentó usar una herramienta desconocida: \"{{toolName}}\". Reintentando...",
