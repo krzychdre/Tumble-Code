@@ -1769,10 +1769,15 @@ export class TaskApiLoop {
 			const imageRetries = options.imageRetries ?? 0
 			if (
 				imageRetries < MAX_IMAGE_RETRIES &&
-				(await learnFromImageRefusal(error, cleanConversationHistory, this.access.apiConfiguration))
+				(await learnFromImageRefusal(
+					error,
+					cleanConversationHistory,
+					this.access.api.getModel().info,
+					this.access.apiConfiguration,
+				))
 			) {
 				logger.info(`[Task#${this.access.taskId}] The provider refused an image; learned its limit, retrying`)
-				// Refit the stored images to the learned limit; a model that takes none gets them removed from the request.
+				// Refit the stored images to the learned limit; the request leaves out the images over the learned count.
 				await this.access.history.overwriteApiConversationHistory(this.access.apiConversationHistory)
 				yield* this.attemptApiRequest(retryAttempt, {
 					rateLimitRetries: options.rateLimitRetries,

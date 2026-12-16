@@ -398,6 +398,20 @@
 				"label": "Hỗ trợ hình ảnh",
 				"description": "Mô hình này có khả năng xử lý và hiểu hình ảnh không?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Số token tối đa mỗi hình ảnh",
+					"description": "Số token nhiều nhất mà mô hình dùng cho một hình ảnh, ví dụ max_image_tokens trong cấu hình của nó. Hình ảnh lớn hơn được thu nhỏ trước khi gửi; để trống nghĩa là không giới hạn."
+				},
+				"imagePatchSize": {
+					"label": "Kích thước token hình ảnh (px)",
+					"description": "Cạnh tính bằng pixel của hình vuông mà một token hình ảnh bao phủ: patch_size nhân spatial merge size hoặc downsample ratio trong config.json của mô hình (để trống nghĩa là 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "Số hình ảnh tối đa mỗi yêu cầu",
+					"description": "Số hình ảnh nhiều nhất mà máy chủ nhận trong một yêu cầu, ví dụ --limit-mm-per-prompt của vLLM. Các hình ảnh cũ hơn bị bỏ khỏi yêu cầu; để trống nghĩa là không giới hạn."
+				}
+			},
 			"promptCache": {
 				"label": "Bộ nhớ đệm lời nhắc",
 				"description": "Mô hình này có khả năng lưu trữ lời nhắc trong bộ nhớ đệm không?"

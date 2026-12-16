@@ -68,7 +68,6 @@ import { BackgroundModelHandler } from "../../api/BackgroundModelHandler"
 import { MemoryCoordinator } from "../memory/memoryTaskIntegration"
 import { isAutoMemoryEnabled } from "../memory/paths"
 import { ApiStream, GroundingSource } from "../../api/transform/stream"
-import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
 
 // shared
 import {

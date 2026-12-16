@@ -207,17 +207,20 @@ spec checks that their worker lists match and that `extension.js` bundles none o
 extension host never imports a value from a module that imports them: what both sides share lives in
 `imageFitRules.ts`.
 
-The limits (`imageLimitsForModel`, `src/core/images/imageLimits.ts`) are the smallest of the model's documented
-`maxImageSide` / `maxImagePixels` (counted in patches of `imagePatchSize` where the vendor counts so), a limit learned
-from a refusal, and the `maxImageFileSize` byte limit, counted as base64 like providers count it. A WebP cannot
+The limits (`imageLimitsForModel`, `src/core/images/imageLimits.ts`) are the model info's `maxImageSide`,
+`maxImagePixels` and `maxImageTokens` (counted in square cells of `imagePatchSize` px, 28 when unset), a learned area
+only when the model info sets none of the three, and the `maxImageFileSize` byte limit, counted as base64 like
+providers count it. OpenAI-compatible profiles set them, and `maxImagesPerRequest`, in the model settings. A WebP cannot
 be decoded: it goes out unchanged over a size limit (the provider scales it down) and becomes a note only over the
 byte limit. A limit is learned in `TaskApiLoop`'s first-chunk catch from
-two refusal texts (vLLM's encoder cache and "At most 0 image(s)"): `learnFromImageRefusal` stores it, the history is
-refitted and the request sent again at once, at most three times per request. The learned limits live in
+two refusal texts (vLLM's encoder cache and "At most N image(s)"): `learnFromImageRefusal` stores it, the history is
+refitted and the request sent again at once, at most three times per request. A refusal of a limit the model info
+sets teaches nothing and reaches the user. The learned limits live in
 `image-limits.json` in the cache folder, loaded on activation into one map per extension host (so parallel subagents
 share it), keyed by provider, profile base URL and model id, each for 7 days. `modelSeesImages` (the model info's
-`supportsImages` and no learned "no images") decides whether a request carries images (`maybeRemoveImageBlocks`)
-and whether read_file reads images and offers `image_region`.
+`supportsImages` and no learned "no images") decides whether read_file reads images and offers `image_region`;
+`maxImagesForModel` (0 without images, else the model info's `maxImagesPerRequest` or the learned count) decides how
+many of the newest image blocks a request carries (`maybeRemoveImageBlocks`); the stored history keeps them all.
 
 ## Do not touch without a dedicated item
 

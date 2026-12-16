@@ -125,16 +125,23 @@ describe("TaskApiLoop: a refused image teaches its limit", () => {
 		expect(imagesIn(sent[1])[0].source.data).toBe(pngHeader(1200, 900))
 	})
 
-	it("leaves the images out of the request once the server takes none, and keeps them in the history", async () => {
-		const { loop, access, sent } = makeLoop(NO_IMAGES_REFUSAL, 1)
-		access.history.overwriteApiConversationHistory.mockResolvedValue(undefined)
+	it.each([
+		{ refusal: NO_IMAGES_REFUSAL, kept: [] },
+		{ refusal: "400 At most 1 image(s) may be provided in one prompt.", kept: [pngHeader(20, 20)] },
+	])(
+		"leaves the images over the server's count out of the request ($kept.length kept), and keeps them in the history",
+		async ({ refusal, kept }) => {
+			const { loop, access, sent } = makeLoop(refusal, 1)
+			access.apiConversationHistory = [userImage(pngHeader(10, 10)), userImage(pngHeader(20, 20))]
+			access.history.overwriteApiConversationHistory.mockResolvedValue(undefined)
 
-		await drain(loop.attemptApiRequest())
+			await drain(loop.attemptApiRequest())
 
-		expect(imagesIn(sent[0])).toHaveLength(1)
-		expect(imagesIn(sent[1])).toEqual([])
-		expect(imagesIn(access.apiConversationHistory)).toHaveLength(1)
-	})
+			expect(imagesIn(sent[0])).toHaveLength(2)
+			expect(imagesIn(sent[1]).map((block) => block.source.data)).toEqual(kept)
+			expect(imagesIn(access.apiConversationHistory)).toHaveLength(2)
+		},
+	)
 
 	it("sends a fourth refusal down the normal path, its retry counted from 0", async () => {
 		const { loop, createMessage, backoff, failure } = makeLoop(ENCODER_CACHE_REFUSAL, 4)

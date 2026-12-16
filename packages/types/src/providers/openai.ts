@@ -12,23 +12,23 @@ export const openAiNativeDefaultModelId: OpenAiNativeModelId = "gpt-6.2-sol"
 // than gpt-6-astra, the -pro models and gpt-5.3-codex are not in the guide and get no limits.
 export const OPENAI_ORIGINAL_DETAIL_IMAGES = {
 	maxImageSide: 65_535,
-	maxImagePixels: 30_000 * 32 * 32,
+	maxImageTokens: 30_000,
 	imagePatchSize: 32,
 } satisfies Partial<ModelInfo>
-const OPENAI_PATCH_LIMIT_IMAGES = { maxImagePixels: 30_000 * 32 * 32, imagePatchSize: 32 } satisfies Partial<ModelInfo>
+const OPENAI_PATCH_LIMIT_IMAGES = { maxImageTokens: 30_000, imagePatchSize: 32 } satisfies Partial<ModelInfo>
 const GPT_5_5_IMAGES = {
 	maxImageSide: 6000,
-	maxImagePixels: 10_000 * 32 * 32,
+	maxImageTokens: 10_000,
 	imagePatchSize: 32,
 } satisfies Partial<ModelInfo>
 const GPT_5_4_IMAGES = {
 	maxImageSide: 2048,
-	maxImagePixels: 2_500 * 32 * 32,
+	maxImageTokens: 2_500,
 	imagePatchSize: 32,
 } satisfies Partial<ModelInfo>
 const GPT_5_2_IMAGES = {
 	maxImageSide: 2048,
-	maxImagePixels: 6_144 * 32 * 32,
+	maxImageTokens: 6_144,
 	imagePatchSize: 32,
 } satisfies Partial<ModelInfo>
 const OPENAI_TILED_IMAGES = { maxImageSide: 2048, maxImagePixels: 2048 * 768 } satisfies Partial<ModelInfo>

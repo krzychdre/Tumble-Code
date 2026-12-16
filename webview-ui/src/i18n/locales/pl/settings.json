@@ -398,6 +398,20 @@
 				"label": "Obsługa obrazów",
 				"description": "Czy model jest w stanie przetwarzać i rozumieć obrazy?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Maks. tokenów na obraz",
+					"description": "Najwięcej tokenów, ile model zużywa na jeden obraz, na przykład max_image_tokens w jego konfiguracji. Większe obrazy są zmniejszane przed wysłaniem; puste pole oznacza brak limitu."
+				},
+				"imagePatchSize": {
+					"label": "Rozmiar tokenu obrazu (px)",
+					"description": "Bok w pikselach kwadratu, który obejmuje jeden token obrazu: patch_size razy spatial merge size lub downsample ratio z config.json modelu (puste pole oznacza 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "Maks. obrazów na żądanie",
+					"description": "Najwięcej obrazów, ile serwer przyjmuje w jednym żądaniu, na przykład --limit-mm-per-prompt w vLLM. Starsze obrazy są pomijane w żądaniu; puste pole oznacza brak limitu."
+				}
+			},
 			"promptCache": {
 				"label": "Buforowanie podpowiedzi",
 				"description": "Czy model jest w stanie buforować podpowiedzi?"

@@ -24,7 +24,7 @@ import {
 } from "@tumble-code/types"
 import { type ApiHandler, type ApiHandlerCreateMessageMetadata } from "../../api"
 import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
-import { modelSeesImages } from "../images/imageLimits"
+import { maxImagesForModel } from "../images/imageLimits"
 import { getRuntimeProviderCapabilities } from "../../api/runtime-provider-registry"
 import { McpHub } from "../../services/mcp/McpHub"
 import { McpServerManager } from "../../services/mcp/McpServerManager"
@@ -308,7 +308,7 @@ export class ApiRequestBuilder {
 
 	/**
 	 * The conversation this request sends: the effective history since the last summary,
-	 * consecutive user messages merged, images removed for a model that takes none, cleaned
+	 * consecutive user messages merged, images over the model's count replaced by a note, cleaned
 	 * by {@link buildCleanConversationHistory}, then with the stored thinking blocks this
 	 * model gets (thinkingHistory.ts). `thinkingPrefix` is what the response's thinking
 	 * blocks are stored with; undefined when the model's are not kept.
@@ -323,7 +323,7 @@ export class ApiRequestBuilder {
 		const model = this.access.api.getModel()
 		const messagesWithoutImages = maybeRemoveImageBlocks(
 			mergedForApi,
-			modelSeesImages(model.info, this.access.apiConfiguration),
+			maxImagesForModel(model.info, this.access.apiConfiguration),
 		)
 		const cleanMessages = this.buildCleanConversationHistory(
 			messagesWithoutImages as ApiMessage[],

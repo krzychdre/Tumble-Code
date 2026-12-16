@@ -460,6 +460,20 @@
 				"label": "Image Support",
 				"description": "Is this model capable of processing and understanding images?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Max Tokens per Image",
+					"description": "The most tokens the model spends on one image, for example max_image_tokens in its config. Larger images are scaled down before they are sent; empty means no limit."
+				},
+				"imagePatchSize": {
+					"label": "Image Token Size (px)",
+					"description": "The side in pixels of the square one image token covers: patch_size times the spatial merge size or downsample ratio from the model's config.json (empty means 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "Max Images per Request",
+					"description": "The most images the server takes in one request, for example vLLM's --limit-mm-per-prompt. Older images are left out of the request; empty means no limit."
+				}
+			},
 			"promptCache": {
 				"label": "Prompt Caching",
 				"description": "Is this model capable of caching prompts?"

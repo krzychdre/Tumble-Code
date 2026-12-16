@@ -398,6 +398,20 @@
 				"label": "이미지 지원",
 				"description": "이 모델이 이미지를 처리하고 이해할 수 있습니까?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "이미지당 최대 토큰",
+					"description": "모델이 이미지 한 장에 쓰는 최대 토큰 수입니다(예: 설정의 max_image_tokens). 더 큰 이미지는 보내기 전에 축소됩니다. 비워 두면 제한이 없습니다."
+				},
+				"imagePatchSize": {
+					"label": "이미지 토큰 크기 (px)",
+					"description": "이미지 토큰 하나가 덮는 정사각형의 한 변 픽셀 수로, 모델 config.json의 patch_size에 spatial merge size 또는 downsample ratio를 곱한 값입니다(비워 두면 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "요청당 최대 이미지 수",
+					"description": "서버가 한 요청에서 받는 최대 이미지 수입니다(예: vLLM의 --limit-mm-per-prompt). 오래된 이미지는 요청에서 빠집니다. 비워 두면 제한이 없습니다."
+				}
+			},
 			"promptCache": {
 				"label": "프롬프트 캐시",
 				"description": "이 모델이 프롬프트를 캐시할 수 있습니까?"

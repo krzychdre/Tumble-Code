@@ -398,6 +398,20 @@
 				"label": "Suport d'imatges",
 				"description": "Aquest model és capaç de processar i entendre imatges?"
 			},
+			"imageLimits": {
+				"maxImageTokens": {
+					"label": "Màx. tokens per imatge",
+					"description": "El màxim de tokens que el model dedica a una imatge, per exemple max_image_tokens a la seva configuració. Les imatges més grans es redueixen abans d'enviar-les; buit vol dir sense límit."
+				},
+				"imagePatchSize": {
+					"label": "Mida del token d'imatge (px)",
+					"description": "El costat en píxels del quadrat que cobreix un token d'imatge: patch_size per la mida de spatial merge o el downsample ratio del config.json del model (buit vol dir 28)."
+				},
+				"maxImagesPerRequest": {
+					"label": "Màx. imatges per sol·licitud",
+					"description": "El màxim d'imatges que el servidor accepta en una sol·licitud, per exemple --limit-mm-per-prompt de vLLM. Les imatges més antigues queden fora de la sol·licitud; buit vol dir sense límit."
+				}
+			},
 			"promptCache": {
 				"label": "Emmagatzematge en caché de prompts",
 				"description": "Aquest model és capaç d'emmagatzemar prompts en caché?"
