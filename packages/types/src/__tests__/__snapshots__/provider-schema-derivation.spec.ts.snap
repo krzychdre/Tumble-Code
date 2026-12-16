@@ -584,6 +584,12 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                 "maxImageSide": {
                   "type": "number",
                 },
+                "maxImageTokens": {
+                  "type": "number",
+                },
+                "maxImagesPerRequest": {
+                  "type": "number",
+                },
                 "maxThinkingTokens": {
                   "type": [
                     "number",
@@ -2725,6 +2731,12 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
             "maxImageSide": {
               "type": "number",
             },
+            "maxImageTokens": {
+              "type": "number",
+            },
+            "maxImagesPerRequest": {
+              "type": "number",
+            },
             "maxThinkingTokens": {
               "type": [
                 "number",
@@ -3519,6 +3531,12 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                       "type": "number",
                     },
                     "maxImageSide": {
+                      "type": "number",
+                    },
+                    "maxImageTokens": {
+                      "type": "number",
+                    },
+                    "maxImagesPerRequest": {
                       "type": "number",
                     },
                     "maxThinkingTokens": {
