@@ -137,6 +137,8 @@ export const toolParamNames = [
 	"include_siblings",
 	"include_header",
 	"max_lines",
+	// read_file parameter for a rectangle of an image file
+	"image_region",
 	// read_file legacy format parameter (backward compatibility)
 	"files",
 	"line_ranges",

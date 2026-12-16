@@ -343,6 +343,35 @@ describe("read_file binary files", () => {
 		expect([sent.width, sent.height]).toEqual([1500, 1000])
 	})
 
+	it("tells the model how to read a detail of a scaled image, with a call that works as given", async () => {
+		const big = new Jimp({ width: 3000, height: 2000, color: 0xff0000ff })
+		big.scan(0, 0, 10, 10, (_x, _y, index) => big.bitmap.data.writeUInt32BE(0x0000ffff, index))
+		await fs.writeFile(path.join(cwd, "big.png"), await big.getBuffer("image/png"))
+		const task = makeTask({ supportsImages: true, maxImageSide: 1500 })
+
+		const { result } = await read({ path: "big.png" }, task)
+		const example = JSON.parse(result[0].text.match(/Example for the top-left part: (\{.*\})$/)[1])
+		const { result: detail } = await read(example, task)
+
+		expect(example).toEqual({ path: "big.png", image_region: { x: 0, y: 0, width: 1500, height: 1000 } })
+		expect(detail[0].text).toContain("Only its region x=0, y=0, width=1500, height=1000 was sent.")
+		expect(detail[0].text).not.toContain("Scaled")
+		const sent = await Jimp.read(Buffer.from(detail[1].source.data, "base64"))
+		// Full resolution: the 10 x 10 blue corner is still 10 pixels wide.
+		expect([sent.width, sent.height, sent.getPixelColor(9, 9), sent.getPixelColor(10, 10)]).toEqual([
+			1500, 1000, 0x0000ffff, 0xff0000ff,
+		])
+	})
+
+	it("names the image size for a region outside the image", async () => {
+		const { result } = await read(
+			{ path: "pic.png", image_region: { x: 50, y: 50, width: 10, height: 10 } },
+			makeTask({ supportsImages: true }),
+		)
+
+		expect(result).toContain("has no pixels inside the 10x10 image")
+	})
+
 	it("sends a JPEG named .png as image/jpeg", async () => {
 		const jpeg = Buffer.from("ffd8ffe000040000ffc0001108003000400300", "hex")
 		await fs.writeFile(path.join(cwd, "photo.png"), jpeg)

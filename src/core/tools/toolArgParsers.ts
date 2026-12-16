@@ -1,4 +1,4 @@
-import type { FileEntry } from "@tumble-code/types"
+import type { FileEntry, ImageRegionParams } from "@tumble-code/types"
 
 /**
  * Per-tool argument parsing for native tool calls (CORE-R4 part c).
@@ -145,6 +145,31 @@ function convertFileEntries(files: unknown[]): FileEntry[] {
 	})
 }
 
+/**
+ * read_file's `image_region`: an object, or its JSON string (weak models
+ * stringify nested objects), with numbers or numeric strings. All four 0 means
+ * no region: a strict schema makes the model fill every parameter.
+ */
+function parseImageRegion(value: unknown): ImageRegionParams | undefined {
+	let region = value
+	if (typeof value === "string") {
+		try {
+			region = JSON.parse(value)
+		} catch {
+			return undefined
+		}
+	}
+	if (!region || typeof region !== "object") {
+		return undefined
+	}
+	const fields = region as Record<string, unknown>
+	const [x, y, width, height] = ["x", "y", "width", "height"].map((key) => coerceOptionalNumber(fields[key]))
+	if (x === undefined || y === undefined || width === undefined || height === undefined) {
+		return undefined
+	}
+	return x === 0 && y === 0 && width === 0 && height === 0 ? undefined : { x, y, width, height }
+}
+
 /** read_file: the same coercion while streaming and when complete. */
 export const parseReadFileArgs: ToolArgParser = (raw) => {
 	// Legacy format first: { files: [...] }, also double-stringified by some models.
@@ -193,6 +218,7 @@ export const parseReadFileArgs: ToolArgParser = (raw) => {
 							include_header: coerceOptionalBoolean(raw.indentation.include_header),
 						}
 					: undefined,
+			image_region: parseImageRegion(raw.image_region),
 		},
 	}
 }

@@ -13,7 +13,14 @@ import * as fs from "fs/promises"
 import { isBinaryFile } from "isbinaryfile"
 import prettyBytes from "pretty-bytes"
 
-import type { ReadFileParams, ReadFileMode, ReadFileToolParams, FileEntry, LineRange } from "@tumble-code/types"
+import type {
+	ReadFileParams,
+	ReadFileMode,
+	ReadFileToolParams,
+	FileEntry,
+	ImageRegionParams,
+	LineRange,
+} from "@tumble-code/types"
 import { SETTINGS_DEFAULTS, isCompactProfile, isLegacyReadFileParams, type ClineSayTool } from "@tumble-code/types"
 
 import { Task } from "../task/Task"
@@ -30,6 +37,7 @@ import type { ToolUse, PushToolResult } from "../../shared/tools"
 import {
 	imageNotice,
 	isSupportedImageFormat,
+	type ImageFileForModel,
 	readImageForModel,
 	unsupportedImageNotice,
 	ImageMemoryTracker,
@@ -57,6 +65,8 @@ interface InternalFileEntry {
 	include_siblings?: boolean
 	include_header?: boolean
 	max_lines?: number
+	/** For an image: the rectangle to read, in the original image's pixels. */
+	image_region?: ImageRegionParams
 	/** Legacy `lineRanges`, converted to 1-based offset/limit pairs and read one after another in slice mode. */
 	slices?: Array<{ offset: number; limit: number }>
 }
@@ -80,6 +90,27 @@ interface FileResult {
 	feedbackImages?: string[]
 	// Store the original entry for mode processing
 	entry?: InternalFileEntry
+}
+
+/**
+ * For a scaled image: how to read a detail at full resolution, as a call to
+ * copy. The example region is the top-left part as large as the image sent, so
+ * it arrives unscaled.
+ */
+function imageRegionHint(relPath: string, image: Exclude<ImageFileForModel, { refused: string }>): string {
+	const { source, sent, region } = image
+	const shown = region ?? source
+	if (sent.width >= shown.width && sent.height >= shown.height) {
+		return ""
+	}
+	const example = JSON.stringify({
+		path: relPath,
+		image_region: { x: 0, y: 0, width: sent.width, height: sent.height },
+	})
+	return (
+		` Small details may be unreadable at this size. To read part of the image at full resolution, call read_file again on this path with image_region, a rectangle in the pixels of the original ${source.width}x${source.height} image (x and y are its top-left corner).` +
+		` A rectangle of up to ${sent.width}x${sent.height} pixels arrives unscaled. Example for the top-left part: ${example}`
+	)
 }
 
 // ─── Tool Implementation ──────────────────────────────────────────────────────
@@ -137,6 +168,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			include_siblings: params.indentation?.include_siblings,
 			include_header: params.indentation?.include_header,
 			max_lines: params.indentation?.max_lines,
+			image_region: params.image_region,
 		}
 
 		await this.readEntries(task, [fileEntry], pushToolResult, toolCallId)
@@ -471,7 +503,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 					return
 				}
 
-				const image = await readImageForModel(fullPath, imageSettings.limits)
+				const image = await readImageForModel(fullPath, imageSettings.limits, entry.image_region)
 				if ("refused" in image) {
 					note(`The image was not sent to the model: ${image.refused}.`)
 					return
@@ -487,8 +519,10 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 				}
 				imageMemoryTracker.addMemoryUsage(sentMb)
 
+				// The compact toolset has no image_region.
+				const hint = isCompactProfile(task.apiConfiguration) ? "" : imageRegionHint(relPath, image)
 				updateFileResult(relPath, {
-					nativeContent: `File: ${relPath}\nNote: ${imageNotice(image)}`,
+					nativeContent: `File: ${relPath}\nNote: ${imageNotice(image)}${hint}`,
 					imageDataUrls: image.dataUrls,
 				})
 				return
