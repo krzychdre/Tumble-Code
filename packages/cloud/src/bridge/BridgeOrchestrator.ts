@@ -5,6 +5,7 @@ import {
 	TaskBridgeEventName,
 	TaskSocketEvents,
 	ExtensionSocketEvents,
+	TaskBridgeCommandName,
 	HEARTBEAT_INTERVAL_MS,
 	taskBridgeCommandSchema,
 	type TaskBridgeCommand,
@@ -484,6 +485,11 @@ export class BridgeOrchestrator {
 			await dispatchBridgeCommand(command, this.options.provider)
 		} catch (error) {
 			this.log("command dispatch failed", command.type, error)
+		}
+		// A Stop for a task this window no longer runs changes nothing here, so
+		// no task event would correct the server's stale "running": say it now.
+		if (command.type === TaskBridgeCommandName.StopTask) {
+			await this.pushInstanceState(command.taskId)
 		}
 	}
 }

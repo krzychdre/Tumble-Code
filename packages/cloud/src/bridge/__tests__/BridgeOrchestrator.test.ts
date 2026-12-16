@@ -363,6 +363,19 @@ describe("BridgeOrchestrator", () => {
 		expect(provider[method]).toHaveBeenCalledWith(...args)
 	})
 
+	it("sends the task's state after a Stop, so a task this window no longer runs stops showing as running", async () => {
+		const orch = build({ snapshot: vi.fn(async () => ({ mode: "code", isRunning: false })) })
+		await orch.start()
+		socket.fire(TaskSocketEvents.RELAYED_COMMAND, {
+			type: TaskBridgeCommandName.StopTask,
+			taskId: "task-9",
+			timestamp: 1,
+		})
+		await vi.runAllTimersAsync()
+		const states = socket.emitted.filter((e) => e.data?.type === TaskBridgeEventName.InstanceState)
+		expect(states.map((e) => e.data)).toEqual([expect.objectContaining({ taskId: "task-9", isRunning: false })])
+	})
+
 	it("ignores malformed relayed commands without throwing", async () => {
 		const orch = build()
 		await orch.start()

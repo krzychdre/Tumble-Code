@@ -26,6 +26,7 @@ const cloud = vi.hoisted(() => {
 		repositoryUrl?: string
 		secretValues?: () => readonly string[]
 		liveTasks?: () => Array<{ taskId: string; messages: readonly unknown[] }>
+		snapshot?: (taskId: string) => Promise<{ isRunning?: boolean; currentAsk?: unknown } | null>
 		clientKind?: string
 		provider?: { startTask: (taskId: string, text: string) => Promise<void> }
 	}
@@ -249,6 +250,28 @@ describe("setupRemoteControlBridge status", () => {
 		} finally {
 			panelRegistry.remove(open as never)
 			panelRegistry.remove(closing as never)
+		}
+	})
+
+	const followup = { ts: 5, type: "ask", ask: "followup", text: "Which file?" }
+	it.each([
+		{ name: "a task waiting on the user", abort: false, taskStatus: "interactive", taskAsk: followup },
+		// A background subagent that gave up retrying: aborted, no pending ask.
+		{ name: "an aborted task with no pending ask", abort: true, taskStatus: "running", taskAsk: undefined },
+		{ name: "an aborted task with an unanswered ask", abort: true, taskStatus: "interactive", taskAsk: followup },
+	])("snapshots $name", async ({ abort, taskStatus, taskAsk }) => {
+		const task = { taskId: "t-1", taskStatus, taskAsk, abort }
+		const panel = { isDisposed: false, findLiveTask: () => task, getState: async () => ({ mode: "code" }) }
+		panelRegistry.add(panel as never)
+		try {
+			setup()
+			await vi.advanceTimersByTimeAsync(0)
+
+			const snapshot = await cloud.created[0]!.snapshot!("t-1")
+			expect(snapshot!.isRunning).toBe(!abort)
+			expect(snapshot!.currentAsk).toBe(abort ? undefined : followup)
+		} finally {
+			panelRegistry.remove(panel as never)
 		}
 	})
 
