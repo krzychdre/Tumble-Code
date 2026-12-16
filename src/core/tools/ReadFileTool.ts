@@ -66,7 +66,7 @@ interface FileResult {
 	error?: string
 	notice?: string
 	nativeContent?: string
-	imageDataUrl?: string
+	imageDataUrls?: string[]
 	feedbackText?: string
 	feedbackImages?: string[]
 	// Store the original entry for mode processing
@@ -476,7 +476,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 
 				updateFileResult(relPath, {
 					nativeContent: `File: ${relPath}\nNote: ${imageResult.notice}`,
-					imageDataUrl: imageResult.dataUrl,
+					imageDataUrls: imageResult.dataUrls,
 				})
 				return
 			} catch (error) {
@@ -626,7 +626,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			.map((r) => r.nativeContent)
 			.join("\n\n---\n\n")
 
-		const fileImageUrls = fileResults.filter((r) => r.imageDataUrl).map((r) => r.imageDataUrl as string)
+		const fileImageUrls = fileResults.flatMap((r) => r.imageDataUrls ?? [])
 
 		let statusMessage = ""
 		let feedbackImages: string[] = []
