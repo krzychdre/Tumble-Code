@@ -6,6 +6,12 @@ import type { ModelInfo } from "../model.js"
 // Claude Code's documented default output limit (CLAUDE_CODE_MAX_OUTPUT_TOKENS, code.claude.com/docs/en/env-vars).
 const CLAUDE_DEFAULT_MAX_TOKENS = 32_000
 
+// Image tiers (https://platform.claude.com/docs/en/build-with-claude/vision, Resolution and token cost):
+// Claude 4.7 and later downscale past a 2576 px long edge or 4784 visual tokens of 28x28 px, older
+// models past 1568 px or 1568 tokens.
+const CLAUDE_HIGH_RES_IMAGES = { maxImageSide: 2576, maxImagePixels: 4784 * 28 * 28 } satisfies Partial<ModelInfo>
+const CLAUDE_STANDARD_IMAGES = { maxImageSide: 1568, maxImagePixels: 1568 * 28 * 28 } satisfies Partial<ModelInfo>
+
 /**
  * One record per Claude model as the direct Anthropic API serves it: limits, capabilities and
  * Anthropic's prices. The Anthropic, Vertex and Bedrock tables spread these records and add or
@@ -22,6 +28,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native, both the default and the maximum.
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 4.0, // $4 per million input tokens
 		outputPrice: 20.0, // $20 per million output tokens
@@ -42,6 +49,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native, both the default and the maximum.
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 5.0, // $5 per million input tokens
 		outputPrice: 25.0, // $25 per million output tokens
@@ -61,6 +69,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header.
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 2.0, // $2 per million input tokens
 		outputPrice: 10.0, // $10 per million output tokens
@@ -82,6 +91,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 2.0, // $2 per million input tokens
 		outputPrice: 10.0, // $10 per million output tokens
@@ -101,6 +111,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header.
 		supportsImages: true,
+		...CLAUDE_STANDARD_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 3.0, // $3 per million input tokens
 		outputPrice: 15.0, // $15 per million output tokens
@@ -116,6 +127,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header.
 		supportsImages: true,
+		...CLAUDE_STANDARD_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 5.0, // $5 per million input tokens
 		outputPrice: 25.0, // $25 per million output tokens
@@ -131,6 +143,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 5.0, // $5 per million input tokens
 		outputPrice: 25.0, // $25 per million output tokens
@@ -147,6 +160,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native at standard prices, no beta header (same as 4.7)
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 5.0, // $5 per million input tokens (regular tier)
 		outputPrice: 25.0, // $25 per million output tokens (regular tier)
@@ -163,6 +177,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 8.0, // $8 per million input tokens
 		outputPrice: 40.0, // $40 per million output tokens
@@ -184,6 +199,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 10.0, // $10 per million input tokens
 		outputPrice: 50.0, // $50 per million output tokens
@@ -204,6 +220,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 8.0, // $8 per million input tokens
 		outputPrice: 40.0, // $40 per million output tokens
@@ -223,6 +240,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 10.0, // $10 per million input tokens
 		outputPrice: 50.0, // $50 per million output tokens
@@ -242,6 +260,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 10.0, // $10 per million input tokens
 		outputPrice: 50.0, // $50 per million output tokens
@@ -261,6 +280,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000,
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 10.0, // $10 per million input tokens
 		outputPrice: 50.0, // $50 per million output tokens
@@ -280,6 +300,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 200_000,
 		supportsImages: true,
+		...CLAUDE_STANDARD_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 5.0, // $5 per million input tokens
 		outputPrice: 25.0, // $25 per million output tokens
@@ -295,6 +316,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 1_000_000, // 1M native, no beta header.
 		supportsImages: true,
+		...CLAUDE_HIGH_RES_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 0.1, // $0.10 per million input tokens (prompts up to 100K tokens)
 		outputPrice: 0.5, // $0.50 per million output tokens (prompts up to 100K tokens)
@@ -326,6 +348,7 @@ export const claudeModels = {
 		defaultMaxTokens: CLAUDE_DEFAULT_MAX_TOKENS,
 		contextWindow: 200_000,
 		supportsImages: true,
+		...CLAUDE_STANDARD_IMAGES,
 		supportsPromptCache: true,
 		inputPrice: 1.0,
 		outputPrice: 5.0,

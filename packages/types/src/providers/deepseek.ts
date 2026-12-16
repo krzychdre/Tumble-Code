@@ -24,6 +24,10 @@ const deepSeekFlashInfo = {
 	maxTokens: 393_216,
 	contextWindow: 1_048_576,
 	supportsImages: true,
+	// https://api-docs.deepseek.com/guides/vision: at most 8192 px per side (4096 with 15 or more images in a
+	// request); larger images are scaled down to roughly 1300x1300 px of area.
+	maxImageSide: 8192,
+	maxImagePixels: 1300 * 1300,
 	supportsPromptCache: true,
 	supportsReasoningEffort: ["disable", "low", "high", "max"],
 	preserveReasoning: true,

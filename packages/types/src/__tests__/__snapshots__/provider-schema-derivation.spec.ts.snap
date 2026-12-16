@@ -575,6 +575,12 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                 "maxCachePoints": {
                   "type": "number",
                 },
+                "maxImagePixels": {
+                  "type": "number",
+                },
+                "maxImageSide": {
+                  "type": "number",
+                },
                 "maxThinkingTokens": {
                   "type": [
                     "number",
@@ -2707,6 +2713,12 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
             "maxCachePoints": {
               "type": "number",
             },
+            "maxImagePixels": {
+              "type": "number",
+            },
+            "maxImageSide": {
+              "type": "number",
+            },
             "maxThinkingTokens": {
               "type": [
                 "number",
@@ -3492,6 +3504,12 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                       "type": "object",
                     },
                     "maxCachePoints": {
+                      "type": "number",
+                    },
+                    "maxImagePixels": {
+                      "type": "number",
+                    },
+                    "maxImageSide": {
                       "type": "number",
                     },
                     "maxThinkingTokens": {

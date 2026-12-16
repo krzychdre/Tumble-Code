@@ -1,5 +1,8 @@
 import type { ModelInfo } from "../model.js"
 
+// Image limits as on the API (OPENAI_ORIGINAL_DETAIL_IMAGES); the other models are not in the vision guide.
+import { OPENAI_ORIGINAL_DETAIL_IMAGES } from "./openai.js"
+
 /**
  * OpenAI Codex Provider
  *
@@ -78,6 +81,7 @@ export const openAiCodexModels = {
 	},
 	"gpt-6-astra": {
 		...commonSubscriptionModelInfo,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		...SUBSCRIPTION_272K_WINDOW,
 		reasoningEffort: "low",
 		description:
@@ -97,6 +101,7 @@ export const openAiCodexModels = {
 	},
 	"gpt-5.6-sol": {
 		...commonSubscriptionModelInfo,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		...SUBSCRIPTION_272K_WINDOW,
 		reasoningEffort: "low",
 		description:
@@ -105,6 +110,7 @@ export const openAiCodexModels = {
 	},
 	"gpt-5.6-terra": {
 		...commonSubscriptionModelInfo,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		...SUBSCRIPTION_272K_WINDOW,
 		reasoningEffort: "medium",
 		description:
@@ -113,6 +119,7 @@ export const openAiCodexModels = {
 	},
 	"gpt-5.6-luna": {
 		...commonSubscriptionModelInfo,
+		...OPENAI_ORIGINAL_DETAIL_IMAGES,
 		...SUBSCRIPTION_272K_WINDOW,
 		reasoningEffort: "medium",
 		description: "GPT-5.6 Luna: Legacy fast model for simpler tasks via ChatGPT subscription",

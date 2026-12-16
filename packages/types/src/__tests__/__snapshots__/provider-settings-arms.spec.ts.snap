@@ -369,6 +369,12 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
             "maxCachePoints": {
               "type": "number",
             },
+            "maxImagePixels": {
+              "type": "number",
+            },
+            "maxImageSide": {
+              "type": "number",
+            },
             "maxThinkingTokens": {
               "type": [
                 "number",

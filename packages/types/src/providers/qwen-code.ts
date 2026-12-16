@@ -51,6 +51,12 @@ const tokenPlanModelInfo = {
 	cacheReadsPrice: 0,
 } satisfies Partial<ModelInfo>
 
+// Qwen scales an image down to a pixel limit counted in 32x32 px tokens: 16384 tokens for qwen4-max
+// (default `detail: high`), 2560 for Qwen3.x (default `max_pixels`), with no side limit
+// (https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions, `detail` and
+// `max_pixels`). The third-party models are not in those docs.
+const QWEN4_IMAGES = { maxImagePixels: 16_384 * 32 * 32 } satisfies Partial<ModelInfo>
+const QWEN3_IMAGES = { maxImagePixels: 2_560 * 32 * 32 } satisfies Partial<ModelInfo>
 const millionContext = { ...tokenPlanModelInfo, contextWindow: 1_000_000 }
 const glmInfo = { ...tokenPlanModelInfo, maxTokens: 16_384, contextWindow: 202_752, supportsImages: false }
 const kimiInfo = { ...tokenPlanModelInfo, maxTokens: 98_304, contextWindow: 262_144, supportsImages: true }
@@ -60,6 +66,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 262_144,
 		supportsImages: true,
+		...QWEN4_IMAGES,
 		supportsReasoningEffort: ["disable", "low", "high", "xhigh"],
 		reasoningEffort: "high",
 		description: "Qwen4 Max, image input",
@@ -68,6 +75,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 131_072,
 		supportsImages: true,
+		...QWEN3_IMAGES,
 		supportsReasoningEffort: ["disable", "low", "medium", "xhigh"],
 		reasoningEffort: "xhigh",
 		description: "Qwen3.8 Max, image input",
@@ -76,6 +84,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 131_072,
 		supportsImages: true,
+		...QWEN3_IMAGES,
 		supportsReasoningEffort: ["disable", "low", "medium", "xhigh"],
 		reasoningEffort: "xhigh",
 		description: "Qwen3.8 Flash, image input",
@@ -91,6 +100,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 65_536,
 		supportsImages: true,
+		...QWEN3_IMAGES,
 		supportsReasoningBinary: true,
 		description: "Qwen3.7 Plus, hybrid thinking, image input",
 	},
@@ -98,6 +108,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 65_536,
 		supportsImages: true,
+		...QWEN3_IMAGES,
 		supportsReasoningBinary: true,
 		description: `Qwen3.6 Plus, hybrid thinking, image input. ${TEAM_ONLY}`,
 	},
@@ -105,6 +116,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 65_536,
 		supportsImages: true,
+		...QWEN3_IMAGES,
 		supportsReasoningEffort: ["disable", "low", "medium", "xhigh"],
 		reasoningEffort: "xhigh",
 		description: "Qwen3.6 Flash, image input",
