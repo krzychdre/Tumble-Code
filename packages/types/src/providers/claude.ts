@@ -9,8 +9,16 @@ const CLAUDE_DEFAULT_MAX_TOKENS = 32_000
 // Image tiers (https://platform.claude.com/docs/en/build-with-claude/vision, Resolution and token cost):
 // Claude 4.7 and later downscale past a 2576 px long edge or 4784 visual tokens of 28x28 px, older
 // models past 1568 px or 1568 tokens.
-const CLAUDE_HIGH_RES_IMAGES = { maxImageSide: 2576, maxImagePixels: 4784 * 28 * 28 } satisfies Partial<ModelInfo>
-const CLAUDE_STANDARD_IMAGES = { maxImageSide: 1568, maxImagePixels: 1568 * 28 * 28 } satisfies Partial<ModelInfo>
+const CLAUDE_HIGH_RES_IMAGES = {
+	maxImageSide: 2576,
+	maxImagePixels: 4784 * 28 * 28,
+	imagePatchSize: 28,
+} satisfies Partial<ModelInfo>
+const CLAUDE_STANDARD_IMAGES = {
+	maxImageSide: 1568,
+	maxImagePixels: 1568 * 28 * 28,
+	imagePatchSize: 28,
+} satisfies Partial<ModelInfo>
 
 /**
  * One record per Claude model as the direct Anthropic API serves it: limits, capabilities and

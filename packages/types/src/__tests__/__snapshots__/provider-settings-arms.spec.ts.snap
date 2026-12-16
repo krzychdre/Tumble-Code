@@ -316,6 +316,9 @@ exports[`flat provider settings schema (must not change) > keeps the same fields
               },
               "type": "array",
             },
+            "imagePatchSize": {
+              "type": "number",
+            },
             "includedTools": {
               "items": {
                 "type": "string",

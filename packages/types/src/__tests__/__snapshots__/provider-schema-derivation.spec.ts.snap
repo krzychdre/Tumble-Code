@@ -522,6 +522,9 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
                   },
                   "type": "array",
                 },
+                "imagePatchSize": {
+                  "type": "number",
+                },
                 "includedTools": {
                   "items": {
                     "type": "string",
@@ -2660,6 +2663,9 @@ exports[`generated provider settings schemas > keeps the flat schema, property o
               },
               "type": "array",
             },
+            "imagePatchSize": {
+              "type": "number",
+            },
             "includedTools": {
               "items": {
                 "type": "string",
@@ -3452,6 +3458,9 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
                         "type": "string",
                       },
                       "type": "array",
+                    },
+                    "imagePatchSize": {
+                      "type": "number",
                     },
                     "includedTools": {
                       "items": {

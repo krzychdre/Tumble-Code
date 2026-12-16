@@ -55,8 +55,8 @@ const tokenPlanModelInfo = {
 // (default `detail: high`), 2560 for Qwen3.x (default `max_pixels`), with no side limit
 // (https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions, `detail` and
 // `max_pixels`). The third-party models are not in those docs.
-const QWEN4_IMAGES = { maxImagePixels: 16_384 * 32 * 32 } satisfies Partial<ModelInfo>
-const QWEN3_IMAGES = { maxImagePixels: 2_560 * 32 * 32 } satisfies Partial<ModelInfo>
+const QWEN4_IMAGES = { maxImagePixels: 16_384 * 32 * 32, imagePatchSize: 32 } satisfies Partial<ModelInfo>
+const QWEN3_IMAGES = { maxImagePixels: 2_560 * 32 * 32, imagePatchSize: 32 } satisfies Partial<ModelInfo>
 const millionContext = { ...tokenPlanModelInfo, contextWindow: 1_000_000 }
 const glmInfo = { ...tokenPlanModelInfo, maxTokens: 16_384, contextWindow: 202_752, supportsImages: false }
 const kimiInfo = { ...tokenPlanModelInfo, maxTokens: 98_304, contextWindow: 262_144, supportsImages: true }
