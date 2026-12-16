@@ -36,6 +36,7 @@ import {
 	type ImageCapableMode,
 } from "./helpers/imageHelpers"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
+import { modelSeesImages } from "../images/imageLimits"
 import { describeReadFile } from "./toolDescriptors"
 import { compactReadLimit, compactReadOffset, formatCompactRead } from "./helpers/compactRead"
 import { hasLineNumberPrefixes, stripLineNumberPrefixes } from "./helpers/compactEdit"
@@ -170,7 +171,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		pushToolResult: PushToolResult,
 		toolCallId?: string,
 	): Promise<void> {
-		const supportsImages = task.api.getModel().info.supportsImages ?? false
+		const supportsImages = modelSeesImages(task.api.getModel().info, task.apiConfiguration)
 		const fileResults: FileResult[] = []
 		const imageMemoryTracker = new ImageMemoryTracker()
 		let imageLimits: { maxImageFileSize: number; maxTotalImageSize: number } | undefined
@@ -647,7 +648,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		}
 
 		const allImages = [...feedbackImages, ...fileImageUrls]
-		const finalModelSupportsImages = task.api.getModel().info.supportsImages ?? false
+		const finalModelSupportsImages = modelSeesImages(task.api.getModel().info, task.apiConfiguration)
 		const imagesToInclude = finalModelSupportsImages ? allImages : []
 
 		if (statusMessage || imagesToInclude.length > 0) {

@@ -354,7 +354,11 @@ export async function summarizeConversation(options: SummarizeConversationOption
 	// when tool blocks are present. By converting them to text, we can send the conversation for
 	// summarization without needing to pass the tools parameter.
 	const messagesWithTextToolBlocks = transformMessagesForCondensing(
-		maybeRemoveImageBlocks([...messagesWithToolResults, finalRequestMessage], apiHandler),
+		// The condense handler may run another profile, whose learned limits are not known here.
+		maybeRemoveImageBlocks(
+			[...messagesWithToolResults, finalRequestMessage],
+			apiHandler.getModel().info.supportsImages === true,
+		),
 	)
 
 	const requestMessages = messagesWithTextToolBlocks.map(({ role, content }) => ({ role, content }))

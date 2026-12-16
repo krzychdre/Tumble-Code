@@ -25,6 +25,7 @@ import {
 	resolveToolAlias,
 } from "../prompts/tools/filter-tools-for-mode"
 import { applyDeferralStrategy, type DeferredCatalog } from "./deferred-tools"
+import { modelSeesImages } from "../images/imageLimits"
 
 interface BuildToolsOptions {
 	provider: ClineProvider
@@ -157,8 +158,8 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		recallScope: await getRecallScope(cwd),
 	}
 
-	// Check if the model supports images for read_file tool description.
-	const supportsImages = modelInfo?.supportsImages ?? false
+	// read_file offers images (and image_region) only to a model that takes them.
+	const supportsImages = modelInfo ? modelSeesImages(modelInfo, apiConfiguration) : false
 
 	// A compact profile advertises its own short definitions (same names and
 	// parsers, minimal schemas); the mode filter below picks from them.
