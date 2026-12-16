@@ -192,7 +192,11 @@ points lead there:
 2. Every write to the API history, the funnel all other images go through (pasted images, MCP results, feedback, a
    resumed task's stored history): `TaskMessageLog.addToApiConversationHistory` (user messages),
    `flushPendingToolResultsToHistory` and `overwriteApiConversationHistory` pass their content through
-   `fitImageBlocks`. An image that already fits passes unchanged after a header read.
+   `fitImageBlocks`, which fits the blocks in parallel. An image that already fits passes unchanged after a header
+   read. `TaskMessageLog` keeps the limits the history was last fitted to; when a write finds other limits (a mode
+   switch, a learned limit), it refits the whole history. Images are replaced inside the messages, so the history
+   array stays the one other code holds. A worker failure leaves the image as it was in the history (read_file
+   reports it); only a cause in the image itself turns it into a note.
 
 Decoding and scaling run in a second `workerpool` worker, `src/workers/fitImage.ts` (Jimp, at most two workers),
 because decoding on the extension host's thread freezes it for seconds. Both `src/esbuild.mjs` and
@@ -202,7 +206,9 @@ into `extension.js`): what both sides share lives in `imageFitRules.ts`.
 
 The limits (`imageLimitsForModel`, `src/core/images/imageLimits.ts`) are the smallest of the model's documented
 `maxImageSide` / `maxImagePixels` (counted in patches of `imagePatchSize` where the vendor counts so), a limit learned
-from a refusal, and the `maxImageFileSize` byte limit. A limit is learned in `TaskApiLoop`'s first-chunk catch from
+from a refusal, and the `maxImageFileSize` byte limit, counted as base64 like providers count it. A WebP cannot
+be decoded: it goes out unchanged over a size limit (the provider scales it down) and becomes a note only over the
+byte limit. A limit is learned in `TaskApiLoop`'s first-chunk catch from
 two refusal texts (vLLM's encoder cache and "At most 0 image(s)"): `learnFromImageRefusal` stores it, the history is
 refitted and the request sent again at once, at most three times per request. The learned limits live in
 `image-limits.json` in the cache folder, loaded on activation into one map per extension host (so parallel subagents

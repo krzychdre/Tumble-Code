@@ -58,7 +58,9 @@ Three sources of a limit:
    documentation states one.
 2. **A limit learned from a refusal**, per server and model (part 4). This is the source for local models.
 3. **The byte limit**, the `maxImageFileSize` setting (default 5 MB), which means "the largest image sent to the
-   model": a larger image is scaled down until it fits. Its description says so in the 18 webview locales.
+   model": a larger image is scaled down until it fits. Its description says so in the 18 webview locales. It is
+   counted as base64, as providers count it (Bedrock's 5 MB is the base64 string): `fitsByteLimit` in
+   `imageFitRules.ts` compares `Math.ceil(n / 3) * 4`, in the fast path and in the worker alike.
 
 `imageLimitsForModel(info, apiConfiguration, maxImageFileSizeMb)` (`src/core/images/imageLimits.ts`) turns them into
 one `ImageLimits`: `maxImageSide`, `maxImagePixels` (plain area: the smaller of a documented area without a patch
@@ -94,16 +96,22 @@ holds, and a string survives the worker's structured clone unchanged.
 2. No readable header (TIFF, AVIF, ICO, SVG, damaged data) is refused, naming the formats that can be sent. A header
    announcing more than 50 megapixels is refused without decoding. A region with no pixels inside the image is refused,
    naming the image size; one reaching past the image is clamped.
-3. An animated GIF goes through `gifStills` unchanged (one or two PNG stills); each still then continues here. A
-   still GIF stays a GIF.
+3. An animated GIF goes through `gifStills` unchanged (one or two PNG stills); both stills then continue here in
+   parallel. A still GIF stays a GIF.
 4. Fast path on the main thread: PNG, JPEG, GIF or WebP within the limits and the byte limit, no region, is returned
-   unchanged with its header's MIME type. WebP that would need scaling or cropping is refused.
+   unchanged with its header's MIME type. A WebP is never decoded: over a size limit it goes out unchanged (a
+   documented size limit is where the provider scales down itself, and on main a 1920 x 1080 WebP reached Claude
+   Sonnet 4.5 this way); over the byte limit or with a region it is refused.
 5. Everything else (BMP always, anything over a limit, any region) goes to the worker: Jimp 1.7 decodes it, crops the
    region, scales it with `fitSize` and encodes it. A JPEG source stays JPEG (quality 85), anything else becomes PNG;
-   a PNG over the byte limit is encoded as JPEG, and a JPEG still over it is made smaller until it fits. A limit not
-   even a 1 x 1 image fits in fails.
-6. A worker failure is a refusal; there is no inline fallback, because decoding on the main thread freezes the
-   extension host (measured: 2.5 s for the 2880 x 2160 JPEG, 1.5 s for a 2891 x 2062 PNG).
+   a PNG over the byte limit is encoded as JPEG on white (JPEG has no alpha, and its encoder would keep the mostly
+   black colour under transparent pixels), and a JPEG still over it is made smaller until it fits. A limit not even a
+   1 x 1 image fits in fails.
+6. A failure of the worker (a crash, its termination, no memory) is thrown, because it says nothing about the image:
+   read_file turns it into a note naming the cause, and the history keeps the image as it was (part 5). Only causes
+   in the image itself are refusals: no readable header, over 50 megapixels, an empty region, a WebP over the byte
+   limit or with a region, an animated GIF too large to compose. There is no inline fallback, because decoding on the
+   main thread freezes the extension host (measured: 2.5 s for the 2880 x 2160 JPEG, 1.5 s for a 2891 x 2062 PNG).
 
 The worker is `src/workers/fitImage.ts` (`scaleImage` from `src/core/images/scaleImage.ts`), a second `workerpool`
 entry like `workers/countTokens.ts`, at most 2 workers (`src/core/images/fitImagePool.ts`). No extension-host module
@@ -157,7 +165,8 @@ instead of reading an image that would be dropped. The condense request (`summar
 **The store.** `image-limits.json` in the cache folder (`getCacheDirectoryPath(globalStoragePath)`, like
 `modelCache.ts` and `modelEndpointCache.ts`; it works in the CLI through the shim). `loadLearnedImageLimits` reads it
 once on activation into one in-memory map per extension host, so parallel subagents share it and every reader is
-synchronous; each learned limit is written at once with `writeFileAtomic`. Key: `apiProvider`, the profile's base
+synchronous; an unreadable file is logged and ignored. Each learned limit is written at once with
+`writeFileAtomic`; a failed write is only logged, so the limit holds in memory and the retry still runs. Key: `apiProvider`, the profile's base
 URL (`providerBaseUrlFields`) and `getModelId(apiConfiguration)`. Entries expire after 7 days, because nothing ever
 raises a learned limit and a server's limit changes with its configuration (Inkling's lane raised it on 2026-11-24).
 
@@ -175,14 +184,21 @@ region?)` in `imageHelpers.ts`): the model check through `modelSeesImages` (read
    `flushPendingToolResultsToHistory` (delegation and manual condense) and `overwriteApiConversationHistory` (resume,
    the parent's return from delegation, condense and truncation in `TaskContextManager`, message edits, and the refit
    after a refusal). Each passes the content through `fitImageBlocks` (`src/core/images/fitImageBlocks.ts`), which
-   replaces each top-level image block by its fitted version, by two stills after a note for an animated GIF, or by a
-   text block with the reason. A message without images costs nothing; a fitted image takes the fast path, one header
+   fits the blocks in parallel (the pool queues them to its two workers) and replaces each top-level image block by
+   its fitted version, by two stills after a note for an animated GIF, or by a text block with the reason; after a
+   worker failure the block stays as it was, for a later fit. A message without images costs nothing; a fitted image takes the fast path, one header
    read. Images never sit inside `tool_result` content (`toolCallbacks.ts` lifts them; every other `tool_result` is a
    string). This covers pasted images, MCP results, feedback, the empty-response path, retries, and repairs the 33
    tasks of 2026-12-15 on resume. Fitting runs even when the current model cannot see images (only MIME and format are
    fixed then, no limits), because the history outlives a mode switch.
-3. **After a mode switch** the history may hold images fitted for a model with larger limits; the next model's
-   refusal (part 4) shrinks them. Nothing else is needed.
+3. **When the limits change.** `TaskMessageLog` keeps the limits (as JSON) the history was last fitted to. When
+   `addToApiConversationHistory` or `flushPendingToolResultsToHistory` computes other limits (a mode switch, a learned
+   limit), it fits the whole history, not only the new message. Example: a 1440 x 12000 MCP screenshot stored under a
+   model with no limits, then a Claude mode; Anthropic rejects a side over 8000 px with a 400 that is not learned, so
+   the refit must come before the request.
+4. **In place.** `overwriteApiConversationHistory` installs the given array at once, because others hold it
+   (concurrent pushes, `PendingEditOperations`), then replaces the content of each message with images inside that
+   array, then saves. The refit of point 3 works the same way on the current array.
 
 The read_file notices in `src/i18n/locales/*/tools.json` take a formatted size: `imageTooLarge` no longer appends
 `MB` to it, and `imageWithSize` carries the file size and the pixel size.
@@ -202,7 +218,7 @@ The compact profile does not get this hint: its toolset has no `image_region`.
 
 Footprint: the schema in `native-tools/read_file.ts` (an object with integer `x`, `y`, `width`, `height`, all
 required inside it, `additionalProperties: false` so the `strictTools` conversion works), offered only when
-`modelSeesImages`, with an example in the description; `parseReadFileArgs` (`toolArgParsers.ts`) reads it, coerces
+`modelSeesImages` (the example call is only in the scaled-image note); `parseReadFileArgs` (`toolArgParsers.ts`) reads it, coerces
 numeric strings and accepts a JSON-string form, because weak models stringify nested objects; all four 0 means no
 region, because a strict schema makes the model fill every parameter. `ReadFileParams` and `ImageRegionParams`
 (`tool-params.ts`), `toolParamNames` (`tool.ts`). `getReadFileSupportsNote` names PNG, JPG, JPEG, GIF and BMP only.
@@ -223,7 +239,10 @@ tool rows, the legacy `files` shape.
 | Model served without image input                               | 400 on every turn                               | one refusal, images left out of its requests (kept in the history)     |
 | One of the 33 stored tasks, resumed                            | fails again                                     | MIME fixed on resume, continues                                        |
 | Small text in a scaled screenshot                              | unreadable                                      | `image_region` at full resolution                                      |
-| TIFF, AVIF, ICO, WebP that needs decoding                      | rejected by the provider                        | text note, the task continues                                          |
+| TIFF, AVIF, ICO, WebP over the byte limit                      | rejected by the provider                        | text note, the task continues                                          |
+| WebP over a size limit                                         | sent, scaled by the provider                    | sent unchanged, scaled by the provider                                 |
+| MCP screenshot of 1440 x 12000, then a switch to a Claude mode | (sent; 400 over 8000 px)                        | history refitted at the first write under the new limits               |
+| The fitImage worker crashes                                    | (no worker)                                     | the image stays in the history; read_file notes the error              |
 | 60-megapixel header                                            | read fully, sent                                | refused before decoding                                                |
 
 ## Touched
@@ -253,21 +272,25 @@ tool rows, the legacy `files` shape.
   full resolution); `fitImageForModel` with the pool mocked to run `scaleImage` inline (vitest's `__dirname` is the
   source folder): JPEG byte-identical with `image/jpeg`, no limits means no scaling, scaling over a side and over the
   byte limit, BMP to PNG, region clamping, random bytes and a 20000 x 20000 header refused before the worker, an empty
-  region refused naming the size, WebP that needs decoding refused, a worker failure refused.
+  region refused naming the size, the byte limit counted as base64, a WebP sent unchanged over a size limit and
+  refused over the byte limit or with a region, a worker failure thrown. `scaleImage` also puts a transparent PNG on
+  white when it becomes a JPEG.
 - `imageLimits.spec.ts`: both refusal texts, wrapped and unwrapped, learn the right value and persist it; a second
   value only lowers it; documented, learned and byte limits combine (a patch budget stays a patch budget beside a
   learned plain area); "no images" for one server leaves another server with the same model id alone; a 400 with
   other text, another status, or a request without images teaches nothing; a restart reads the file back; expiry
-  after 7 days.
+  after 7 days; a failed write of the store still learns and asks for the retry.
 - `TaskApiLoop.image-refusal.spec.ts`: the encoder-cache refusal refits and retries at once without backoff, the retry
   built from the rewritten history; "no images" leaves the images out of the retry and in the history; a fourth
   refusal takes the normal path with `retryAttempt` 0.
 - `image-cleaning.spec.ts` (boolean input), `TaskMessageLog.image-fit.spec.ts` (all three writers store fitted images,
   a resumed history's mislabelled image is fixed and an unsendable one becomes a note, an animated GIF becomes a note
-  and two stills, a model without images gets the format fixed but no scaling).
+  and two stills, a model without images gets the format fixed but no scaling, a switch to smaller limits refits the
+  stored images, an overwrite installs the given array at once and fits it in place, an image the worker failed on
+  stays, the images of a message are fitted in parallel).
 - Call sites: `imageHelpers.spec.ts` (bytes unchanged for JPEG named `.png`, WebP, still and unparsable GIF; a large
   image scaled with both sizes in the notice; refusals for HTML, SVG, a 65535 x 65535 GIF, an animated GIF too large
-  to compose, a 51 MB file with its size written once; GIF frames and their notice), `readFileTool.spec.ts` (scaled
+  to compose, a 51 MB file with its size written once, a worker failure as a note; GIF frames and their notice), `readFileTool.spec.ts` (scaled
   image and notice, mislabelled file as `image/jpeg`, a refusal note, the scaled notice's example call read back as
   given returns the region at full resolution, a region outside the image names its size, total limit),
   `resolveImageMentions.spec.ts`, `InlineImage.test.tsx` (BMP falls back to text).
@@ -295,32 +318,44 @@ Mutation checks (each line broken on purpose, a test went red, the line restored
 | 6    | all-zero region not treated as none                       | `toolArgParsers.spec.ts`                           |
 | 6    | `image_region` not passed from the parameters             | `readFileTool.spec.ts` (2 tests)                   |
 | 6    | example region as wide as the original                    | `readFileTool.spec.ts` example call                |
+| 5    | only the new message fitted after a change of limits      | `TaskMessageLog.image-fit.spec.ts` switch          |
+| 5    | overwrite installs a copy of the array                    | `TaskMessageLog.image-fit.spec.ts` overwrite       |
+| 5    | a worker failure becomes a note in the history            | `TaskMessageLog.image-fit.spec.ts` worker failure  |
+| 5    | blocks fitted one after another                           | `TaskMessageLog.image-fit.spec.ts` parallel        |
+| 2    | WebP over a size limit refused                            | `fitImageForModel.spec.ts` WebP                    |
+| 2    | byte limit compared with the raw size                     | `fitImageForModel.spec.ts` (2 tests)               |
+| 2    | JPEG of a transparent PNG without the white background    | `scaleImage.spec.ts` transparency                  |
+| 4    | a failed store write thrown                               | `imageLimits.spec.ts` store write                  |
 
 Real images (the incident's 2880 x 2160 JPEG, 4.31 MB, and a 2891 x 2062 PNG, 4.37 MB, through the built
 `dist/workers/fitImage.js`):
 
-| Limits                                     | JPEG 2880 x 2160                                | PNG 2891 x 2062                                |
-| ------------------------------------------ | ----------------------------------------------- | ---------------------------------------------- |
-| `maxImageSide` 4096 (with or without 5 MB) | unchanged, header read only (< 1 ms)            | unchanged, header read only (< 1 ms)           |
-| `maxImagePixels` 2704 x 1600 x 0.9         | JPEG 2278 x 1708, 1.26 MB, 4.7 s                | PNG 2336 x 1666, 3.51 MB, 2.3 s                |
-| Claude 2576 px, 4784 patches of 28 px      | JPEG 2212 x 1659 (4740 patches), 1.21 MB, 3.8 s | PNG 2277 x 1624 (4756 patches), 3.35 MB, 2.0 s |
+| Limits                                   | JPEG 2880 x 2160                                     | PNG 2891 x 2062                                |
+| ---------------------------------------- | ---------------------------------------------------- | ---------------------------------------------- |
+| `maxImageSide` 4096                      | unchanged, header read only (< 1 ms)                 | unchanged, header read only (< 1 ms)           |
+| `maxImageSide` 4096 and 5 MB (as base64) | JPEG 2880 x 2160 (5.75 MB as base64), 1.55 MB, 4.1 s | to JPEG 2891 x 2062, 1.42 MB, 5.7 s            |
+| `maxImagePixels` 2704 x 1600 x 0.9       | JPEG 2278 x 1708, 1.26 MB, 4.3 s                     | PNG 2336 x 1666, 3.51 MB, 2.2 s                |
+| Claude 2576 px, 4784 patches of 28 px    | JPEG 2212 x 1659 (4740 patches), 1.21 MB, 3.4 s      | PNG 2277 x 1624 (4756 patches), 3.35 MB, 1.8 s |
 
 Times include the worker's start on the first call; the extension host stays free meanwhile.
 
-Gates: src 672 files, 10290 tests passed (36 skipped); `packages/core` 578, `packages/build` 25, `apps/cli` 1619,
+Gates: src 672 files, 10300 tests passed (36 skipped); `packages/core` 578, `packages/build` 25, `apps/cli` 1619,
 `packages/types` 801 passed; `pnpm check-types` and `pnpm lint` clean; `pnpm knip` no findings; no test-only exports;
 no unused i18n keys; `check-changesets` passes. The production bundle has `dist/workers/fitImage.js` (1.06 MB) and no
 Jimp in `dist/extension.js`. The tool snapshots (`compact-off-golden`, `strict-schema-characterization`,
-`NativeToolCallParser.args-snapshot`, `compact-tools/sizes`) carry the new parameter: a full toolset grows by 974
+`NativeToolCallParser.args-snapshot`, `compact-tools/sizes`) carry the new parameter: a full toolset grows by 493
 characters, the compact toolsets are unchanged.
 
 ## Not in this branch
 
-1. WebP and AVIF that need decoding become a note; decoding them needs Jimp's wasm codecs and `.wasm` files in `dist`.
+1. WebP and AVIF are never decoded (a WebP over the byte limit or with a region, and any AVIF, become a note);
+   decoding them needs Jimp's wasm codecs and `.wasm` files in `dist`.
 2. SVG in read_file is read as text (it is XML); an SVG image pasted or returned by a tool becomes a note.
 3. A deterministic 400 that is not about images is still retried up to 9 times.
 4. `At most N image(s)` with N above 0 (too many images in one request) is not learned, nor is any refusal whose text
    does not state the cause.
 5. Animated WebP and APNG pass the fast path unchanged; whether providers reject them is untested.
-6. A PNG with transparency encoded as JPEG (over the byte limit) loses its transparency.
+6. `gifStills` stays on the main thread, bounded by the caps of #1462 (25 million pixels per picture, 200 million
+   drawn).
 7. No live run against a vision model in the gates: the live-test model Qwen3.8-27B is served without image input.
+8. An image the worker failed on stays unfitted in the history until the next change of limits refits it.
