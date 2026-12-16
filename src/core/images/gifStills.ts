@@ -1,15 +1,54 @@
+// Runs in the fitImage worker only: the extension host must not bundle omggif,
+// fast-png or Jimp (scaleImage).
 import { encode as encodePng } from "fast-png"
 import { GifReader } from "omggif"
 
-// Decoding runs on the extension host's thread at about 180 million pixels a
-// second, and a GIF's declared sizes do not depend on its file size.
+import { type FitGifRequest, type FitGifResponse, type FittedImage, fitSingleImage } from "./imageFitRules"
+import { scaleImage } from "./scaleImage"
+
+// Decoding runs at about 180 million pixels a second, and a GIF's declared
+// sizes, which the allocations follow, do not depend on its file size.
 /** Largest GIF picture or first frame decoded: about 100 MB of RGBA. */
 const MAX_GIF_PICTURE_PIXELS = 25_000_000
-/** Most frame pixels drawn to compose the last frame: about a second of decoding. */
+/** Most frame pixels drawn to compose the last frame: bounds a worker's time per GIF to about a second. */
 const MAX_GIF_DRAWN_PIXELS = 200_000_000
 
+/**
+ * The GIF as the model may get it: a still one (or one omggif cannot parse)
+ * fitted like any image, an animated one as its stills, each fitted.
+ */
+export async function fitGif({ data, header, limits, region }: FitGifRequest): Promise<FitGifResponse> {
+	const bytes = Buffer.from(data, "base64")
+	const reader = parseGif(bytes)
+	if (!reader || reader.numFrames() === 1) {
+		const fitted = await fitSingleImage(data, bytes.length, header, limits, region, scaleImage)
+		return "refused" in fitted ? fitted : { images: [fitted] }
+	}
+	const stills = gifStills(reader)
+	if (!stills) {
+		return { refused: "it is an animated GIF too large to turn into still images" }
+	}
+	const fitted = await Promise.all(
+		stills.map((png) =>
+			fitSingleImage(
+				Buffer.from(png).toString("base64"),
+				png.length,
+				{ ...header, mime: "image/png" },
+				limits,
+				region,
+				scaleImage,
+			),
+		),
+	)
+	const refusal = fitted.find((still): still is { refused: string } => "refused" in still)
+	if (refusal) {
+		return refusal
+	}
+	return { images: fitted as FittedImage[], animatedFrames: reader.numFrames() }
+}
+
 /** The GIF's reader, or undefined for a GIF omggif cannot parse (it rejects some valid ones, e.g. with a plain text extension). */
-export function parseGif(bytes: Buffer): GifReader | undefined {
+function parseGif(bytes: Buffer): GifReader | undefined {
 	try {
 		return new GifReader(bytes)
 	} catch {
@@ -23,7 +62,7 @@ export function parseGif(bytes: Buffer): GifReader | undefined {
  * over the ones before, then disposed as it asks. Only the first frame when
  * composing the last would draw too much; undefined when even the first would.
  */
-export function gifStills(reader: GifReader): Uint8Array[] | undefined {
+function gifStills(reader: GifReader): Uint8Array[] | undefined {
 	const { width, height } = reader
 	const frameCount = reader.numFrames()
 	const areas = Array.from({ length: frameCount }, (_, i) => reader.frameInfo(i).width * reader.frameInfo(i).height)

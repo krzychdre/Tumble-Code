@@ -4,6 +4,7 @@
 // global-agent (which breaks when bundled) and let `require("punycode")` load
 // Node's deprecated built-in instead of Punycode.js.
 
+import * as esbuild from "esbuild"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 
@@ -59,4 +60,14 @@ describe.each([false, true])("extension build options (production: %s)", (produc
 			expect(nightly[key], key).toEqual(release[key])
 		}
 	})
+})
+
+// Decoding images on the extension host's thread freezes every extension in the window.
+it("the extension leaves the image decoders to the fitImage worker", async () => {
+	const { extension } = createReleaseBuildOptions({ production: false })
+	const result = await esbuild.build({ ...extension, write: false, metafile: true, sourcemap: false })
+	const modules = Object.keys(result.metafile.inputs).map((input) => input.split("node_modules/").at(-1))
+
+	const decoders = ["omggif/", "fast-png/", "jimp/", "@jimp/"]
+	expect(modules.filter((module) => decoders.some((decoder) => module.startsWith(decoder)))).toEqual([])
 })

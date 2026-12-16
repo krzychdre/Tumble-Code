@@ -1,5 +1,7 @@
-// Shared by the main thread and the fitImage worker. It must not import Jimp:
-// esbuild would bundle Jimp into extension.js.
+// Shared by the main thread and the fitImage worker. It must not import Jimp,
+// omggif or fast-png: esbuild would bundle them into extension.js.
+
+import type { ImageHeader } from "@tumble-code/core"
 
 /** The largest image a model takes. An absent field means no limit of that kind. */
 export interface ImageLimits {
@@ -34,12 +36,64 @@ export interface FitImageRequest {
 	region?: ImageRegion
 }
 
-/** The worker's answer: the image file as base64. */
-export interface FitImageResponse {
+/** An image as the model gets it: an image file as base64, with its MIME type and pixel size. */
+export interface FittedImage {
 	mime: string
 	data: string
 	width: number
 	height: number
+}
+
+/** What the fitImage worker's fitGif gets: a GIF and its header, fitted like any image, an animated one as stills. */
+export interface FitGifRequest {
+	data: string
+	header: ImageHeader
+	limits: ImageLimits
+	region?: ImageRegion
+}
+
+export type FitGifResponse =
+	| {
+			/** The GIF, or the first and last frames of an animated one. */
+			images: FittedImage[]
+			animatedFrames?: number
+	  }
+	| { refused: string }
+
+/**
+ * One image file as the model may get it: unchanged when it fits and needs no
+ * other format, otherwise cropped, scaled and encoded by `scale` (scaleImage,
+ * in the worker or through the pool).
+ */
+export async function fitSingleImage(
+	base64: string,
+	byteLength: number,
+	header: ImageHeader,
+	limits: ImageLimits,
+	region: ImageRegion | undefined,
+	scale: (request: FitImageRequest) => Promise<FittedImage>,
+): Promise<FittedImage | { refused: string }> {
+	const width = region?.width ?? header.width
+	const height = region?.height ?? header.height
+	const fitted = fitSize(width, height, limits)
+	const withinBytes = fitsByteLimit(byteLength, limits)
+	const unchanged = { mime: header.mime, data: base64, width, height }
+	// Providers take PNG, JPEG, GIF and WebP.
+	if (fitted.width === width && fitted.height === height && withinBytes && !region && header.mime !== "image/bmp") {
+		return unchanged
+	}
+	// WebP cannot be decoded here. A size limit is where the provider scales down itself; its byte limit is a refusal.
+	if (header.mime === "image/webp") {
+		if (region) {
+			return { refused: "it is a WebP image, which cannot be cropped to image_region" }
+		}
+		return withinBytes
+			? unchanged
+			: {
+					refused: `it is a WebP image over the limit of ${limits.maxImageBytes} bytes, and WebP cannot be made smaller`,
+				}
+	}
+	return scale({ data: base64, sourceMime: header.mime, limits, region })
 }
 
 /** The length of `byteLength` bytes as base64. */

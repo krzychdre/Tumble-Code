@@ -2,7 +2,7 @@ import { Jimp } from "jimp"
 
 import {
 	type FitImageRequest,
-	type FitImageResponse,
+	type FittedImage,
 	JPEG_QUALITY,
 	base64Length,
 	fitSize,
@@ -18,7 +18,7 @@ type Encoded = "image/png" | "image/jpeg"
  * white), then made smaller until it fits. Runs in the fitImage worker only:
  * decoding takes seconds.
  */
-export async function scaleImage({ data, sourceMime, limits, region }: FitImageRequest): Promise<FitImageResponse> {
+export async function scaleImage({ data, sourceMime, limits, region }: FitImageRequest): Promise<FittedImage> {
 	const image = await Jimp.read(Buffer.from(data, "base64"))
 	if (region) {
 		image.crop({ x: region.x, y: region.y, w: region.width, h: region.height })

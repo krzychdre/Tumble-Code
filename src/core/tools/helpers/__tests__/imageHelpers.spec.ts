@@ -7,7 +7,6 @@ import { decode as decodePng } from "fast-png"
 import { Jimp } from "jimp"
 
 import { runFitImageWorker } from "../../../images/fitImagePool"
-import { scaleImage } from "../../../images/scaleImage"
 import { type ImageCapableMode, imageNotice, readImageForModel, unsupportedImageNotice } from "../imageHelpers"
 import { buildGif, hugePictureGif, hugeSecondFrameGif, RED, threeFrameGif } from "./gifFixture"
 
@@ -25,9 +24,8 @@ vi.mock("../../../../i18n", async () => {
 	}
 })
 
-// vitest's __dirname is the source folder, where no built worker exists: run the worker's function inline.
-vi.mock("../../../images/fitImagePool", () => ({ runFitImageWorker: vi.fn() }))
-vi.mocked(runFitImageWorker).mockImplementation(scaleImage)
+// __mocks__/fitImagePool.ts runs the worker's functions inline.
+vi.mock("../../../images/fitImagePool")
 
 describe("unsupportedImageNotice", () => {
 	it("names the image-capable mode and its model, so the model need not guess", () => {
