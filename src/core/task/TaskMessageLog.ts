@@ -63,6 +63,7 @@ import { type ResponseThinking, placeThinkingBlocks } from "./thinkingHistory"
 import { PARTIAL_ARGS_PARSE_INTERVAL_MS } from "../assistant-message/NativeToolCallParser"
 import { fitImageBlocks, hasImageBlock } from "../images/fitImageBlocks"
 import { imageLimitsForModel } from "../images/imageLimits"
+import type { ImageLimits } from "../images/imageFitRules"
 
 export interface TaskMessageLogAccess
 	extends
@@ -149,6 +150,8 @@ export class TaskMessageLog {
 	/** Writes run one after another, each with the list as it is when it starts. */
 	private saveChain: Promise<unknown> = Promise.resolve()
 	private hasWrittenClineMessages = false
+	/** The image limits the history was last fitted to, as JSON. */
+	private historyImageLimits?: string
 	/** The partial message whose update was posted last, and when. */
 	private lastPartialPost?: { message: ClineMessage; at: number }
 	/** A partial update the interval held back; its timer posts it, or the next post does first. */
@@ -166,7 +169,7 @@ export class TaskMessageLog {
 		const messageWithTs: ApiMessage =
 			message.role === "assistant"
 				? this.processAssistantMessage(message, reasoning, thinking)
-				: this.processUserMessage((await this.fitImages([message]))[0]!)
+				: this.processUserMessage(await this.fitImagesOfNewMessage({ ...message }))
 
 		this.access.apiConversationHistory.push(messageWithTs)
 		await this.saveApiConversationHistory()
@@ -269,36 +272,52 @@ export class TaskMessageLog {
 	}
 
 	async overwriteApiConversationHistory(newHistory: ApiMessage[]) {
-		this.access.apiConversationHistory = await this.fitImages(newHistory)
+		this.access.apiConversationHistory = newHistory
+		if (newHistory.some((message) => hasImageBlock(message.content))) {
+			await this.fitImagesInPlace(newHistory, await this.currentImageLimits())
+		}
 		await this.saveApiConversationHistory()
 	}
 
 	/**
-	 * `messages` with their images fitted to the current model (fitImageBlocks),
-	 * on every write to the history: pasted images, MCP results and feedback
-	 * arrive unchecked, a resumed task may hold images stored before, and a
-	 * refusal may have taught a smaller limit. A model that takes no images
-	 * still gets the format fixed: the history outlives a mode switch.
+	 * Images are fitted to the current model on every write to the history:
+	 * pasted images, MCP results and feedback arrive unchecked, a resumed task
+	 * may hold images stored before, and a mode switch or a refusal may bring
+	 * smaller limits. A model that takes no images still gets the format fixed:
+	 * the history outlives a mode switch.
 	 */
-	private async fitImages<M extends { content: string | { type: string }[] }>(messages: M[]): Promise<M[]> {
-		if (!messages.some((message) => hasImageBlock(message.content))) {
-			return messages
-		}
+	private async currentImageLimits(): Promise<ImageLimits> {
 		const state = await this.access.providerRef.deref()?.getState()
 		const limits = imageLimitsForModel(
 			this.access.api.getModel().info,
 			this.access.apiConfiguration,
 			state?.maxImageFileSize ?? SETTINGS_DEFAULTS.maxImageFileSize,
 		)
-		const fitted: M[] = []
-		for (const message of messages) {
-			fitted.push(
-				Array.isArray(message.content) && hasImageBlock(message.content)
-					? { ...message, content: await fitImageBlocks(message.content, limits) }
-					: message,
-			)
+		this.historyImageLimits = JSON.stringify(limits)
+		return limits
+	}
+
+	/** Fits the images of `messages` to `limits`, replacing each message's content in place. */
+	private async fitImagesInPlace(messages: { content: string | { type: string }[] }[], limits: ImageLimits) {
+		await Promise.all(
+			messages.map(async (message) => {
+				if (Array.isArray(message.content) && hasImageBlock(message.content)) {
+					message.content = await fitImageBlocks(message.content, limits)
+				}
+			}),
+		)
+	}
+
+	/** `message` with its images fitted; the whole history too when the limits changed since it was fitted. */
+	private async fitImagesOfNewMessage<M extends { content: string | { type: string }[] }>(message: M): Promise<M> {
+		const history = this.access.apiConversationHistory
+		if (!hasImageBlock(message.content) && !history.some((stored) => hasImageBlock(stored.content))) {
+			return message
 		}
-		return fitted
+		const fittedTo = this.historyImageLimits
+		const limits = await this.currentImageLimits()
+		await this.fitImagesInPlace(this.historyImageLimits === fittedTo ? [message] : [...history, message], limits)
+		return message
 	}
 
 	/**
@@ -337,7 +356,7 @@ export class TaskMessageLog {
 		if (!builtMessage) {
 			return true
 		}
-		const [userMessage] = await this.fitImages([builtMessage])
+		const userMessage = await this.fitImagesOfNewMessage(builtMessage)
 
 		this.access.apiConversationHistory.push(userMessage as ApiMessage)
 

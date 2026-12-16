@@ -9,7 +9,7 @@ export interface ImageLimits {
 	maxImagePixels?: number
 	/** Area counted in square patches of `size` pixels, each side rounded up: at most `count` patches. */
 	maxImagePatches?: { size: number; count: number }
-	/** Size of the image file sent, in bytes. */
+	/** Size of the image file sent, counted as base64 like providers count it, in bytes. */
 	maxImageBytes?: number
 }
 
@@ -40,6 +40,16 @@ export interface FitImageResponse {
 	data: string
 	width: number
 	height: number
+}
+
+/** The length of `byteLength` bytes as base64. */
+export function base64Length(byteLength: number): number {
+	return Math.ceil(byteLength / 3) * 4
+}
+
+/** Whether an image file of `byteLength` bytes fits `limits.maxImageBytes`. */
+export function fitsByteLimit(byteLength: number, limits: ImageLimits): boolean {
+	return !limits.maxImageBytes || base64Length(byteLength) <= limits.maxImageBytes
 }
 
 /** `value` rounded to the nearest integer, a half to the even one. */

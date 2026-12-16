@@ -2,7 +2,7 @@ import * as fs from "fs/promises"
 import prettyBytes from "pretty-bytes"
 
 import { t } from "../../../i18n"
-import { fitImageForModel } from "../../images/fitImageForModel"
+import { type FitOutcome, fitImageForModel } from "../../images/fitImageForModel"
 import type { ImageLimits, ImageRegion } from "../../images/imageFitRules"
 
 /** A larger image file is not read: about 50 megapixels of compressed photo. */
@@ -58,7 +58,13 @@ export async function readImageForModel(
 			refused: t("tools:readFile.imageTooLarge", { size: prettyBytes(fileBytes), max: MAX_IMAGE_SOURCE_MB }),
 		}
 	}
-	const outcome = await fitImageForModel((await fs.readFile(filePath)).toString("base64"), limits, region)
+	const data = (await fs.readFile(filePath)).toString("base64")
+	let outcome: FitOutcome
+	try {
+		outcome = await fitImageForModel(data, limits, region)
+	} catch (error) {
+		return { refused: `scaling it failed: ${error instanceof Error ? error.message : String(error)}` }
+	}
 	if ("refused" in outcome) {
 		return outcome
 	}

@@ -137,6 +137,13 @@ describe("learnFromImageRefusal", () => {
 		expect(restarted.modelSeesImages(VISION, profile)).toBe(true)
 	})
 
+	it("learns a limit and asks for the retry even when the store cannot be written", async () => {
+		await fs.rm(dir, { recursive: true, force: true })
+
+		expect(await learnFromImageRefusal(refusal(NO_IMAGES_TEXT), [imageMessage(10, 10)], profile)).toBe(true)
+		expect(modelSeesImages(VISION, profile)).toBe(false)
+	})
+
 	it("starts empty from an unreadable store and learns into it again", async () => {
 		await fs.writeFile(path.join(dir, "image-limits.json"), "{ not json")
 		vi.resetModules()

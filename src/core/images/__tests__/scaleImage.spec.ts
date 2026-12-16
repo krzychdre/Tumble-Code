@@ -1,6 +1,6 @@
 // npx vitest run core/images/__tests__/scaleImage.spec.ts
 
-import { Jimp } from "jimp"
+import { Jimp, intToRGBA } from "jimp"
 
 import { imageFileSize } from "@tumble-code/core"
 
@@ -14,12 +14,15 @@ async function encoded(mime: "image/png" | "image/jpeg" | "image/gif" | "image/b
 	return (await image.getBuffer(mime)).toString("base64")
 }
 
-/** Random pixels: PNG and JPEG cannot compress them much. */
-async function noisePng(width: number, height: number): Promise<string> {
+/** Random pixels: PNG and JPEG cannot compress them much. The left `clearColumns` are transparent black. */
+async function noisePng(width: number, height: number, clearColumns = 0): Promise<string> {
 	const image = new Jimp({ width, height })
-	for (let i = 0; i < image.bitmap.data.length; i++) {
-		image.bitmap.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random() * 256)
-	}
+	image.scan(clearColumns, 0, width - clearColumns, height, (_x, _y, index) => {
+		for (let i = 0; i < 3; i++) {
+			image.bitmap.data[index + i] = Math.floor(Math.random() * 256)
+		}
+		image.bitmap.data[index + 3] = 255
+	})
 	return (await image.getBuffer("image/png")).toString("base64")
 }
 
@@ -72,9 +75,19 @@ describe("scaleImage", () => {
 		const result = await scaleImage({ data, sourceMime: "image/png", limits: { maxImageBytes } })
 
 		expect(result.mime).toBe("image/jpeg")
-		expect(Buffer.from(result.data, "base64").length).toBeLessThanOrEqual(maxImageBytes)
+		expect(result.data.length).toBeLessThanOrEqual(maxImageBytes)
 		expect(result.width).toBeLessThan(400)
 		expect(result.width).toBe(result.height)
+	})
+
+	it("puts the transparent parts of a PNG on white when it becomes a JPEG", async () => {
+		const data = await noisePng(400, 400, 100)
+
+		const result = await scaleImage({ data, sourceMime: "image/png", limits: { maxImageBytes: 300_000 } })
+
+		expect(result.mime).toBe("image/jpeg")
+		const { r, g, b } = intToRGBA((await Jimp.read(Buffer.from(result.data, "base64"))).getPixelColor(10, 10))
+		expect(Math.min(r, g, b)).toBeGreaterThan(240)
 	})
 
 	it("fails when not even one pixel fits the byte limit", async () => {

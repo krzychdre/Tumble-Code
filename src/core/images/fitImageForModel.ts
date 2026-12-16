@@ -2,7 +2,7 @@ import { imageFileSize, type ImageHeader } from "@tumble-code/core"
 
 import { runFitImageWorker } from "./fitImagePool"
 import { gifStills, parseGif } from "./gifStills"
-import { type ImageLimits, type ImageRegion, MAX_SOURCE_PIXELS, fitSize } from "./imageFitRules"
+import { type ImageLimits, type ImageRegion, MAX_SOURCE_PIXELS, fitSize, fitsByteLimit } from "./imageFitRules"
 
 /** An image as the model gets it: an image file as base64, with its MIME type and pixel size. */
 export interface FittedImage {
@@ -28,7 +28,8 @@ export type FitOutcome =
  * The image in `base64` as the model may get it: its MIME type from its bytes,
  * an animated GIF as still frames, cropped to `region` and scaled into `limits`.
  * An image that fits and needs no other format goes out unchanged; the rest is
- * decoded in the fitImage worker. `refused` says why the image cannot be sent.
+ * decoded in the fitImage worker. `refused` says why the image cannot be sent;
+ * a failure of the worker is thrown, because it says nothing about the image.
  */
 export async function fitImageForModel(base64: string, limits: ImageLimits, region?: ImageRegion): Promise<FitOutcome> {
 	const bytes = Buffer.from(base64, "base64")
@@ -61,21 +62,22 @@ export async function fitImageForModel(base64: string, limits: ImageLimits, regi
 		if (!stills) {
 			return { refused: "it is an animated GIF too large to turn into still images" }
 		}
-		const images: FittedImage[] = []
-		for (const png of stills) {
-			const fitted = await fitOne(
-				Buffer.from(png).toString("base64"),
-				png.length,
-				{ ...header, mime: "image/png" },
-				limits,
-				clamped,
-			)
-			if ("refused" in fitted) {
-				return fitted
-			}
-			images.push(fitted)
+		const fitted = await Promise.all(
+			stills.map((png) =>
+				fitOne(
+					Buffer.from(png).toString("base64"),
+					png.length,
+					{ ...header, mime: "image/png" },
+					limits,
+					clamped,
+				),
+			),
+		)
+		const refusal = fitted.find((still): still is { refused: string } => "refused" in still)
+		if (refusal) {
+			return refusal
 		}
-		return { images, source, region: clamped, animatedFrames: reader.numFrames() }
+		return { images: fitted as FittedImage[], source, region: clamped, animatedFrames: reader.numFrames() }
 	}
 
 	const fitted = await fitOne(base64, bytes.length, header, limits, clamped)
@@ -92,24 +94,24 @@ async function fitOne(
 	const width = region?.width ?? header.width
 	const height = region?.height ?? header.height
 	const fitted = fitSize(width, height, limits)
-	const fits =
-		fitted.width === width &&
-		fitted.height === height &&
-		(!limits.maxImageBytes || byteLength <= limits.maxImageBytes)
+	const withinBytes = fitsByteLimit(byteLength, limits)
+	const unchanged = { mime: header.mime, data: base64, width, height }
 	// Providers take PNG, JPEG, GIF and WebP.
-	if (fits && !region && header.mime !== "image/bmp") {
-		return { mime: header.mime, data: base64, width, height }
+	if (fitted.width === width && fitted.height === height && withinBytes && !region && header.mime !== "image/bmp") {
+		return unchanged
 	}
+	// WebP cannot be decoded here. A size limit is where the provider scales down itself; its byte limit is a refusal.
 	if (header.mime === "image/webp") {
-		return {
-			refused: `it is a ${header.width}x${header.height} WebP image that would have to be scaled or cropped, which is not possible for WebP`,
+		if (region) {
+			return { refused: "it is a WebP image, which cannot be cropped to image_region" }
 		}
+		return withinBytes
+			? unchanged
+			: {
+					refused: `it is a WebP image over the limit of ${limits.maxImageBytes} bytes, and WebP cannot be made smaller`,
+				}
 	}
-	try {
-		return await runFitImageWorker({ data: base64, sourceMime: header.mime, limits, region })
-	} catch (error) {
-		return { refused: `scaling it failed: ${error instanceof Error ? error.message : String(error)}` }
-	}
+	return runFitImageWorker({ data: base64, sourceMime: header.mime, limits, region })
 }
 
 /** `region` cut to the image's bounds, with whole pixels; undefined when nothing of it is inside. */

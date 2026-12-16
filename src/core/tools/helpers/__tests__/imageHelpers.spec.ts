@@ -156,6 +156,15 @@ describe("readImageForModel", () => {
 		})
 	})
 
+	it("refuses the image, naming the cause, when scaling it fails", async () => {
+		vi.mocked(runFitImageWorker).mockRejectedValueOnce(new Error("Workerpool Worker terminated Unexpectedly"))
+		const png = await new Jimp({ width: 300, height: 200, color: 0xff0000ff }).getBuffer("image/png")
+
+		expect(await readImageForModel(await write("big.png", png), { maxImageSide: 100 })).toEqual({
+			refused: "scaling it failed: Workerpool Worker terminated Unexpectedly",
+		})
+	})
+
 	it("refuses a file over 50 MB without reading it, its size written once", async () => {
 		const filePath = path.join(dir, "huge.png")
 		await fs.writeFile(filePath, "")

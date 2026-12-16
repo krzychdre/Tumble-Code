@@ -149,6 +149,10 @@ export async function learnFromImageRefusal(
 		limit.maxImagePixels = Math.min(previous?.maxImagePixels ?? fitting, fitting)
 	}
 	learned.set(limitKey(apiConfiguration), limit)
-	await writeFileAtomic(storeFile, JSON.stringify(Object.fromEntries(learned), null, "\t"))
+	try {
+		await writeFileAtomic(storeFile, JSON.stringify(Object.fromEntries(learned), null, "\t"))
+	} catch (error) {
+		logger.warn(`[imageLimits] Could not save ${storeFile}:`, error)
+	}
 	return true
 }

@@ -57,9 +57,11 @@ describe("fitImageForModel", () => {
 		})
 	})
 
-	it("scales an image over the byte limit", async () => {
+	it("scales an image over the byte limit, counted as base64", async () => {
 		const data = await redImage("image/png", 300, 200)
-		const maxImageBytes = Buffer.from(data, "base64").length - 1
+		// The file's own bytes fit; as base64 they do not.
+		const maxImageBytes = Buffer.from(data, "base64").length
+		worker.mockResolvedValue({ mime: "image/jpeg", data: "", width: 1, height: 1 })
 
 		await fitImageForModel(data, { maxImageBytes })
 
@@ -114,23 +116,39 @@ describe("fitImageForModel", () => {
 		expect(result).toEqual({ refused: expect.stringContaining("inside the 300x200 image") })
 	})
 
-	it("refuses a WebP that would need decoding", async () => {
+	describe("a WebP, which cannot be decoded here", () => {
+		/** A lossless WebP header of 2000 x 1000 pixels. */
 		const webp = Buffer.alloc(30)
 		webp.write("RIFF", 0)
 		webp.write("WEBPVP8L", 8)
 		webp.writeUInt32LE(1999 | (999 << 14), 21)
+		const data = webp.toString("base64")
 
-		const result = await fitImageForModel(webp.toString("base64"), { maxImageSide: 1000 })
+		it("goes out unchanged over a size limit: the provider scales it down itself", async () => {
+			expect(await fitImageForModel(data, { maxImageSide: 1000, maxImageBytes: 1000 })).toMatchObject({
+				images: [{ mime: "image/webp", data, width: 2000 }],
+			})
+		})
 
-		expect(result).toEqual({ refused: expect.stringContaining("2000x1000 WebP image") })
-		expect(worker).not.toHaveBeenCalled()
+		it.each([
+			{ name: "over the byte limit", limits: { maxImageBytes: 39 }, region: undefined, reason: "over the limit" },
+			{
+				name: "with a region",
+				limits: {},
+				region: { x: 0, y: 0, width: 10, height: 10 },
+				reason: "cannot be cropped to image_region",
+			},
+		])("is refused $name", async ({ limits, region, reason }) => {
+			expect(await fitImageForModel(data, limits, region)).toEqual({ refused: expect.stringContaining(reason) })
+			expect(worker).not.toHaveBeenCalled()
+		})
 	})
 
-	it("refuses the image when the worker fails", async () => {
+	it("throws a failure of the worker: it says nothing about the image", async () => {
 		worker.mockRejectedValue(new Error("Workerpool Worker terminated Unexpectedly"))
 
-		const result = await fitImageForModel(pngHeader(3000, 2000), { maxImageSide: 1000 })
-
-		expect(result).toEqual({ refused: "scaling it failed: Workerpool Worker terminated Unexpectedly" })
+		await expect(fitImageForModel(pngHeader(3000, 2000), { maxImageSide: 1000 })).rejects.toThrow(
+			"Workerpool Worker terminated Unexpectedly",
+		)
 	})
 })

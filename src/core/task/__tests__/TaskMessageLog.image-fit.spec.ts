@@ -18,7 +18,12 @@ vi.mock("../../task-persistence", () => ({
 
 // vitest's __dirname is the source folder, where no built worker exists: run the worker's function inline.
 vi.mock("../../images/fitImagePool", () => ({ runFitImageWorker: vi.fn() }))
-vi.mocked(runFitImageWorker).mockImplementation(scaleImage)
+const worker = vi.mocked(runFitImageWorker)
+
+beforeEach(() => {
+	worker.mockReset()
+	worker.mockImplementation(scaleImage)
+})
 
 /** The incident: a JPEG stored as image/png (its header only, 64 x 48, within the limits). */
 const JPEG_AS_PNG = Buffer.from("ffd8ffe000040000ffc0001108003000400300", "hex").toString("base64")
@@ -35,19 +40,21 @@ function imageBlock(data: string, media_type = "image/png"): Anthropic.ImageBloc
 }
 
 function makeLog(supportsImages = true) {
+	/** The current model's info; a test may switch it, as a mode switch does. */
+	const model = { info: { supportsImages, maxImageSide: 100 } as Record<string, unknown> }
 	const access = {
 		taskId: "task-1",
 		globalStoragePath: "/unused",
 		apiConversationHistory: [] as any[],
 		apiConfiguration: { apiProvider: "anthropic" },
-		api: { getModel: () => ({ id: "m", info: { supportsImages, maxImageSide: 100 } }) },
+		api: { getModel: () => ({ id: "m", info: model.info }) },
 		providerRef: { deref: () => ({ getState: async () => ({ maxImageFileSize: 5 }) }) },
 		userMessageContent: [] as any[],
 		settlePendingToolResultSpills: async () => {},
 		assistantMessageSavedToHistory: true,
 		abort: false,
 	}
-	return { access, log: new TaskMessageLog(access as unknown as TaskMessageLogAccess) }
+	return { access, model, log: new TaskMessageLog(access as unknown as TaskMessageLogAccess) }
 }
 
 /** The image blocks of the stored history, as [media type, width x height]. */
@@ -128,5 +135,54 @@ describe("TaskMessageLog fits images on every write to the history", () => {
 			["image/jpeg", "unchanged"],
 			["image/png", "400x200"],
 		])
+	})
+
+	it("a switch to a model with smaller limits refits the images already in the history", async () => {
+		const { access, model, log } = makeLog()
+		model.info = { supportsImages: true }
+		await log.addToApiConversationHistory({ role: "user", content: [imageBlock(bigPng)] })
+		expect(await storedImages(access.apiConversationHistory)).toEqual([["image/png", "400x200"]])
+
+		model.info = { supportsImages: true, maxImageSide: 100 }
+		await log.addToApiConversationHistory({ role: "user", content: [{ type: "text", text: "next" }] })
+
+		expect(await storedImages(access.apiConversationHistory)).toEqual([["image/png", "100x50"]])
+	})
+
+	it("an overwrite installs the given array at once and fits its images in it", async () => {
+		const { access, log } = makeLog()
+		const history = [{ role: "user", content: [imageBlock(bigPng)] }] as any[]
+
+		const writing = log.overwriteApiConversationHistory(history)
+		expect(access.apiConversationHistory).toBe(history)
+		await writing
+
+		expect(access.apiConversationHistory).toBe(history)
+		expect(await storedImages(history)).toEqual([["image/png", "100x50"]])
+	})
+
+	it("an image the worker failed on stays as it was, for a later fit", async () => {
+		worker.mockRejectedValueOnce(new Error("Workerpool Worker terminated Unexpectedly"))
+		const { access, log } = makeLog()
+
+		await log.addToApiConversationHistory({ role: "user", content: [imageBlock(bigPng)] })
+
+		expect(access.apiConversationHistory[0].content).toEqual([imageBlock(bigPng)])
+	})
+
+	it("fits the images of a message in parallel", async () => {
+		const waiting: (() => void)[] = []
+		worker.mockImplementation(
+			(request) => new Promise((resolve) => waiting.push(() => resolve(scaleImage(request)))),
+		)
+		const { log } = makeLog()
+
+		const writing = log.addToApiConversationHistory({
+			role: "user",
+			content: [imageBlock(bigPng), imageBlock(bigPng)],
+		})
+		await vi.waitFor(() => expect(waiting).toHaveLength(2))
+		waiting.forEach((resume) => resume())
+		await writing
 	})
 })
