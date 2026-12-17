@@ -367,31 +367,6 @@
   {
     "type": "function",
     "function": {
-      "name": "tools_load",
-      "description": "Load the full schemas for one or more deferred tools so you can call them in subsequent turns.\n\nThe system prompt's \"Deferred tools\" section lists tools whose names you know but whose full schemas have been withheld to keep the context small. Before calling any of those tools, you MUST call `tools_load` with the exact names you want to fetch.\n\nCall shape (worked example \u2014 copy this structure verbatim):\n\n    tools_load({\"names\": [\"mcp--github--get_issue\", \"mcp--github--create_issue\"]})\n\nRules:\n  • `names` MUST be a non-empty array of strings.\n  • Each entry MUST match a deferred tool name EXACTLY (case-sensitive).\n  • Batch related tools in one call instead of issuing one call per tool.\n\nThe tool returns a JSON object with one entry per resolved tool, each containing the full `{name, description, parameters}` triple. On the next assistant turn, those tools become directly callable like any built-in tool. Names that don't match a deferred tool are reported in the `unknown` array; names of always-loaded tools are reported in the `already_active` array (no need to load them again).",
-      "strict": true,
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "names": {
-            "type": "array",
-            "description": "Array of exact tool names to materialize. Names must match the entries listed in the \"Deferred tools\" section of the system prompt.",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1
-          }
-        },
-        "required": [
-          "names"
-        ],
-        "additionalProperties": false
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
       "name": "update_todo_list",
       "description": "Replace the entire TODO list with an updated checklist reflecting the current state. Always provide the full list; the system will overwrite the previous one. This tool is designed for step-by-step task tracking, allowing you to confirm completion of each step before updating, update multiple task statuses at once (e.g., mark one as completed and start the next), and dynamically add new todos discovered during long or complex tasks.\n\nChecklist Format:\n- Use a single-level markdown checklist (no nesting or subtasks)\n- List todos in the intended execution order\n- Status options: [ ] (pending), [x] (completed), [-] (in progress)\n\nCore Principles:\n- Before updating, always confirm which todos have been completed\n- You may update multiple statuses in a single update\n- Add new actionable items as they're discovered\n- Only mark a task as completed when fully accomplished\n- Keep all unfinished tasks unless explicitly instructed to remove\n\nExample: Initial task list\n{ \"todos\": \"[x] Analyze requirements\\n[x] Design architecture\\n[-] Implement core logic\\n[ ] Write tests\\n[ ] Update documentation\" }\n\nExample: After completing implementation\n{ \"todos\": \"[x] Analyze requirements\\n[x] Design architecture\\n[x] Implement core logic\\n[-] Write tests\\n[ ] Update documentation\\n[ ] Add performance benchmarks\" }\n\nWhen to Use:\n- Task involves multiple steps or requires ongoing tracking\n- Need to update status of several todos at once\n- New actionable items are discovered during execution\n- Task is complex and benefits from stepwise progress tracking\n\nWhen NOT to Use:\n- Only a single, trivial task\n- Task can be completed in one or two simple steps\n- Request is purely conversational or informational",
       "strict": true,

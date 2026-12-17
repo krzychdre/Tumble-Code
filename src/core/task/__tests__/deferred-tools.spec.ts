@@ -27,14 +27,27 @@ const mcpTool = (
 })
 
 describe("applyDeferralStrategy", () => {
-	it("returns identical input + empty catalog when no MCP tools present", () => {
+	it("leaves tools_load out and has an empty catalog when no MCP tools are present", () => {
 		const tools = [nativeTool("read_file"), nativeTool("execute_command")]
 		const result = applyDeferralStrategy({
-			nativeTools: tools,
+			nativeTools: [...tools, nativeTool("tools_load")],
 			mcpTools: [],
 			materializedDeferredTools: new Set(),
 		})
 		expect(result.activeTools).toEqual(tools)
+		expect(result.catalog.entries).toHaveLength(0)
+	})
+
+	it("keeps tools_load while there are MCP tools, also once all of them are materialized", () => {
+		const result = applyDeferralStrategy({
+			nativeTools: [nativeTool("tools_load")],
+			mcpTools: [mcpTool("jira", "search_issues")],
+			materializedDeferredTools: new Set(["mcp--jira--search_issues"]),
+		})
+		expect(result.activeTools.map((t) => (t as OpenAI.Chat.ChatCompletionFunctionTool).function.name)).toEqual([
+			"tools_load",
+			"mcp--jira--search_issues",
+		])
 		expect(result.catalog.entries).toHaveLength(0)
 	})
 
@@ -78,7 +91,7 @@ describe("applyDeferralStrategy", () => {
 		const native = ALWAYS_AVAILABLE_TOOLS.map(nativeTool)
 		const result = applyDeferralStrategy({
 			nativeTools: native,
-			mcpTools: [],
+			mcpTools: [mcpTool("jira", "search_issues")],
 			materializedDeferredTools: new Set(),
 		})
 		expect(result.activeTools.map((t) => (t as OpenAI.Chat.ChatCompletionFunctionTool).function.name)).toEqual(
