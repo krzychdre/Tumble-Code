@@ -22,9 +22,9 @@ export interface DeferredCatalog {
 }
 
 export interface ApplyDeferralOptions {
-	/** Built-in native tools — never deferred (we treat them as alwaysLoad). */
+	/** Built-in native tools, never deferred (we treat them as alwaysLoad). */
 	nativeTools: OpenAI.Chat.ChatCompletionTool[]
-	/** MCP tools — deferred by default. */
+	/** MCP tools, deferred by default. */
 	mcpTools: OpenAI.Chat.ChatCompletionTool[]
 	/**
 	 * Tool names the model has already materialized via `tools_load` on this
@@ -55,7 +55,7 @@ function buildBrief(description: string | undefined | null): string {
 		return ""
 	}
 	// Pick everything up to the first sentence-terminator that isn't part of an
-	// abbreviation. A naive split on /[.!?]\s/ is good enough — descriptions
+	// abbreviation. A naive split on /[.!?]\s/ is good enough: descriptions
 	// are short.
 	const sentenceMatch = trimmed.match(/^[\s\S]*?[.!?](?=\s|$)/)
 	const firstSentence = sentenceMatch ? sentenceMatch[0] : trimmed
@@ -74,7 +74,7 @@ function groupForMcp(toolName: string): string {
 	if (parsed) {
 		return `mcp:${parsed.serverName}`
 	}
-	// Fallback — should never happen for tools coming out of getMcpServerTools
+	// Fallback, should never happen for tools coming out of getMcpServerTools
 	return "mcp:unknown"
 }
 
@@ -181,10 +181,10 @@ export function formatDeferredCatalog(catalog: DeferredCatalog): string {
 			"procedure:",
 	)
 	lines.push("")
-	lines.push("  STEP 1 — Call the `tools_load` tool with the names you need. Example:")
+	lines.push("  STEP 1: Call the `tools_load` tool with the names you need. Example:")
 	lines.push(`      ${example}`)
 	lines.push("")
-	lines.push("  STEP 2 — On the next turn the requested tools become callable like any")
+	lines.push("  STEP 2: On the next turn the requested tools become callable like any")
 	lines.push("  other tool. Use their normal schemas.")
 	lines.push("")
 	lines.push("Rules:")
@@ -212,7 +212,7 @@ export function formatDeferredCatalog(catalog: DeferredCatalog): string {
 			const brief = buildBrief(item.brief)
 			// Quote the name. Weak models latch onto quoted strings as call-site
 			// arguments more reliably than bare identifiers.
-			lines.push(brief ? `- "${item.name}"  — ${brief}` : `- "${item.name}"`)
+			lines.push(brief ? `- "${item.name}": ${brief}` : `- "${item.name}"`)
 		}
 		lines.push("")
 	}

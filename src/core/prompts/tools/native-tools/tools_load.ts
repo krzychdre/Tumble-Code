@@ -10,7 +10,7 @@ The system prompt's "Deferred tools" section lists tools whose names you know bu
 schemas have been withheld to keep the context small. Before calling any of those tools, you \
 MUST call \`tools_load\` with the exact names you want to fetch.
 
-Call shape (worked example — copy this structure verbatim):
+Call shape (worked example, copy this structure verbatim):
 
     tools_load({"names": ["mcp--github--get_issue", "mcp--github--create_issue"]})
 

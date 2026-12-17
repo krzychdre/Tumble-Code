@@ -72,7 +72,7 @@ export class ToolsLoadTool extends BaseTool<"tools_load"> {
 			const names = Array.isArray(params?.names) ? params.names : []
 
 			if (names.length === 0) {
-				// Guidance — NOT an error. Do NOT increment the mistake counter:
+				// Guidance, NOT an error. Do NOT increment the mistake counter:
 				// the model can recover on the next turn with a correct call.
 				pushToolResult(buildMissingNamesGuidance(task))
 				return
@@ -186,7 +186,7 @@ function buildMissingNamesGuidance(task: Task): string {
 	const lines: string[] = []
 	lines.push(
 		"You called `tools_load` but did not pass `names`. " +
-			"`names` MUST be a non-empty array of strings — one entry per deferred " +
+			"`names` MUST be a non-empty array of strings, one entry per deferred " +
 			"tool you want to materialize.",
 	)
 	lines.push("")
@@ -224,7 +224,7 @@ function formatToolsLoadResult(result: ToolsLoadResult): string {
 	}
 	if (result.already_active.length > 0) {
 		lines.push(
-			`${result.already_active.length} tool${result.already_active.length === 1 ? " was" : "s were"} already active — no need to re-load.`,
+			`${result.already_active.length} tool${result.already_active.length === 1 ? " was" : "s were"} already active, no need to re-load.`,
 		)
 	}
 	if (result.unknown.length > 0) {

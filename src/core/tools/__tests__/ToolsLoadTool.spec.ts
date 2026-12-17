@@ -145,7 +145,7 @@ describe("ToolsLoadTool", () => {
 		expect(payload).toContain("ghost_tool")
 	})
 
-	describe("hardening — tolerance for weak models", () => {
+	describe("hardening: tolerance for weak models", () => {
 		it("treats missing nativeArgs as a guidance request, not an error", async () => {
 			const { task, state } = makeTask([mcpTool("weather", "get_current"), mcpTool("github", "get_issue")])
 			const { callbacks, results } = makeCallbacks()
@@ -154,7 +154,7 @@ describe("ToolsLoadTool", () => {
 				type: "tool_use",
 				name: "tools_load",
 				params: {},
-				// No nativeArgs at all — the GLM-4.7-FP8 failure shape.
+				// No nativeArgs at all, the GLM-4.7-FP8 failure shape.
 				partial: false,
 				id: "block-missing",
 			}
@@ -219,7 +219,7 @@ describe("ToolsLoadTool", () => {
 				type: "tool_use",
 				name: "tools_load",
 				params: {},
-				// Singular `name` — another common weak-model shape.
+				// Singular `name`, another common weak-model shape.
 				nativeArgs: { name: "mcp--github--get_issue" } as unknown as { names: string[] },
 				partial: false,
 				id: "block-singular",
@@ -243,7 +243,7 @@ describe("ToolsLoadTool", () => {
 				id: "block-counter",
 			}
 			await handler.handle(task, block, callbacks)
-			// Guidance is not a mistake — model can recover next turn.
+			// Guidance is not a mistake: the model can recover next turn.
 			expect((task as unknown as { consecutiveMistakeCount: number }).consecutiveMistakeCount).toBe(7)
 		})
 	})

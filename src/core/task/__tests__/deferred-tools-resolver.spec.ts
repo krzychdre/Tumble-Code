@@ -74,7 +74,7 @@ describe("tryAutoMaterializeDirectCall", () => {
 		const result = tryAutoMaterializeDirectCall({
 			task,
 			blockName: "mcp--weather--get_current",
-			nativeArgs: {}, // empty object — required `city` missing
+			nativeArgs: {}, // empty object, required `city` missing
 		})
 		expect(result).not.toBeNull()
 		expect(result!.kind).toBe("guidance")
