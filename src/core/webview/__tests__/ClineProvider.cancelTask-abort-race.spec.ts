@@ -272,7 +272,6 @@ describe("ClineProvider cancelTask abort-race (TE-7)", () => {
 				apiConfiguration: { apiProvider: "anthropic" },
 				currentApiConfigName: "default",
 				organizationAllowList: { allowAll: true, providers: {} },
-				experiments: {},
 				mode: "code",
 			})
 			provider.getHistoryItem = vi.fn().mockResolvedValue({ id: "task-1", status: "active", task: "test" })

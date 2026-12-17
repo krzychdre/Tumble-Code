@@ -28,7 +28,6 @@ import {
 	WEB_TOOLS_DEFAULTS,
 	PRUNE_CONDENSE_DEFAULTS,
 	SETTINGS_DEFAULTS,
-	experimentDefault,
 } from "@tumble-code/types"
 
 import { findLastIndex } from "@tumble-code/core/browser"
@@ -120,7 +119,6 @@ const createInitialExtensionState = (): StoredExtensionState => ({
 	mode: defaultModeSlug,
 	customModePrompts: defaultPrompts,
 	customSupportPrompts: {},
-	experiments: experimentDefault,
 	enhancementApiConfigId: "",
 	hasOpenedModeSelector: false, // Default to false (not opened yet)
 	autoApprovalEnabled: false,
@@ -209,18 +207,11 @@ export const mergeExtensionState = (
 	prevState: StoredExtensionState,
 	newState: Partial<ExtensionState>,
 ): StoredExtensionState => {
-	const { customModePrompts: prevCustomModePrompts, experiments: prevExperiments, ...prevRest } = prevState
+	const { customModePrompts: prevCustomModePrompts, ...prevRest } = prevState
 
-	const {
-		apiConfiguration,
-		customModePrompts: newCustomModePrompts,
-		customSupportPrompts,
-		experiments: newExperiments,
-		...newRest
-	} = newState
+	const { apiConfiguration, customModePrompts: newCustomModePrompts, customSupportPrompts, ...newRest } = newState
 
 	const customModePrompts = { ...prevCustomModePrompts, ...(newCustomModePrompts ?? {}) }
-	const experiments = { ...prevExperiments, ...(newExperiments ?? {}) }
 	const rest = { ...prevRest, ...newRest }
 
 	// Protect clineMessages from stale state pushes using sequence numbering.
@@ -247,7 +238,6 @@ export const mergeExtensionState = (
 		apiConfiguration: apiConfiguration ?? prevState.apiConfiguration,
 		customModePrompts,
 		customSupportPrompts: customSupportPrompts ?? prevState.customSupportPrompts,
-		experiments,
 	} as StoredExtensionState
 }
 

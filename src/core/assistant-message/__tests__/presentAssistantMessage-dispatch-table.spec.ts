@@ -114,9 +114,8 @@ interface DispatchCase {
 
 const architectName = getModeBySlug("architect")!.name
 
-// Today's dispatch, one row per dispatchable tool name. `custom_tool` is not a name a model
-// calls (custom tools are called by their own registered names), so it is not dispatched.
-const DISPATCH: Record<Exclude<ToolName, "custom_tool">, DispatchCase> = {
+// Today's dispatch, one row per tool name.
+const DISPATCH: Record<ToolName, DispatchCase> = {
 	execute_command: {
 		handler: "executeCommandTool",
 		checkpoint: false,
@@ -368,8 +367,6 @@ function calledHandlers(): HandlerKey[] {
 	return (Object.keys(handles) as HandlerKey[]).filter((key) => handles[key].handle.mock.calls.length > 0)
 }
 
-const dispatchable = toolNames.filter((name): name is Exclude<ToolName, "custom_tool"> => name !== "custom_tool")
-
 describe("presentAssistantMessage dispatch table (CORE-R4)", () => {
 	beforeEach(() => {
 		for (const key of Object.keys(handles) as HandlerKey[]) {
@@ -377,11 +374,11 @@ describe("presentAssistantMessage dispatch table (CORE-R4)", () => {
 		}
 	})
 
-	it("covers every dispatchable tool name", () => {
-		expect(Object.keys(DISPATCH).sort()).toEqual([...dispatchable].sort())
+	it("covers every tool name", () => {
+		expect(Object.keys(DISPATCH).sort()).toEqual([...toolNames].sort())
 	})
 
-	it.each(dispatchable)("%s runs its handler once with the block and the task callbacks", async (name) => {
+	it.each(toolNames)("%s runs its handler once with the block and the task callbacks", async (name) => {
 		const row = DISPATCH[name]
 		const block = makeBlock(name, row)
 		const task = makeTask(block)
@@ -403,7 +400,7 @@ describe("presentAssistantMessage dispatch table (CORE-R4)", () => {
 		}
 	})
 
-	it.each(dispatchable)("%s saves a checkpoint before it runs only when it is a checkpointed tool", async (name) => {
+	it.each(toolNames)("%s saves a checkpoint before it runs only when it is a checkpointed tool", async (name) => {
 		const row = DISPATCH[name]
 		const task = makeTask(makeBlock(name, row))
 		const order: string[] = []
@@ -419,7 +416,7 @@ describe("presentAssistantMessage dispatch table (CORE-R4)", () => {
 		expect(order).toEqual(row.checkpoint ? ["checkpoint", "tool"] : ["tool"])
 	})
 
-	it.each(dispatchable)("%s is described the same way as before", async (name) => {
+	it.each(toolNames)("%s is described the same way as before", async (name) => {
 		const row = DISPATCH[name]
 		expect(await describeBlock(makeBlock(name, row))).toBe(row.description)
 	})

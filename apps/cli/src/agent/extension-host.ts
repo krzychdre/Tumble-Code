@@ -338,10 +338,6 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 				parallelTasksMaxConcurrency: this.options.maxParallelSubagents,
 			}),
 			enableCheckpoints: false,
-			experiments: {
-				...this.options.vscodeSettings?.experiments,
-				customTools: true,
-			},
 		}
 
 		this.initialSettings = {

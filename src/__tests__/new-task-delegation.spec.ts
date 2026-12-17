@@ -8,9 +8,7 @@ import { TaskSubtasks } from "../core/task/TaskSubtasks"
 describe("TaskSubtasks.startSubtask() metadata-driven delegation", () => {
 	it("Routes to provider.delegateParentAndOpenChild without pausing parent", async () => {
 		const provider = {
-			getState: vi.fn().mockResolvedValue({
-				experiments: {},
-			}),
+			getState: vi.fn().mockResolvedValue({}),
 			delegateParentAndOpenChild: vi.fn().mockResolvedValue({ taskId: "child-1" }),
 			createTask: vi.fn(),
 			handleModeSwitch: vi.fn(),

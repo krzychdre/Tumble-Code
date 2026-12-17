@@ -1,11 +1,10 @@
-import type { ToolName, Experiments } from "@tumble-code/types"
+import type { ToolName } from "@tumble-code/types"
 import { TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { customToolRegistry } from "@tumble-code/core"
 
 import { t } from "../../../i18n"
 
-import type { HandleError, PushToolResult, ToolUse } from "../../../shared/tools"
+import type { ToolUse } from "../../../shared/tools"
 
 import type { Task } from "../../task/Task"
 import { formatResponse } from "../../prompts/responses"
@@ -16,18 +15,15 @@ import { logger } from "../../../utils/logging"
 /*
  * The steps that run a tool_use block once it passed the guards in
  * toolUseGuards.ts: usage accounting, the checkpoint, and the answers for a
- * name no built-in handler owns (custom tool, deferred tool, unknown tool).
+ * name no built-in handler owns (deferred tool, unknown tool).
  */
 
 /** Record a complete tool call for usage stats and telemetry. */
-export function recordToolUse(task: Task, block: ToolUse, stateExperiments: Experiments | undefined): void {
-	// Check if this is a custom tool - if so, record as "custom_tool" (like MCP tools)
-	const isCustomTool = stateExperiments?.customTools && customToolRegistry.has(block.name)
-	const recordName = isCustomTool ? "custom_tool" : block.name
-	task.recordToolUsage(recordName)
+export function recordToolUse(task: Task, block: ToolUse): void {
+	task.recordToolUsage(block.name)
 	TelemetryService.instance.capture(TelemetryEventName.TOOL_USED, {
 		taskId: task.taskId,
-		tool: recordName,
+		tool: block.name,
 	})
 
 	// Track legacy format usage for read_file tool (for migration monitoring)
@@ -58,56 +54,6 @@ export async function checkpointSaveAndMark(task: Task) {
 		logger.error(`[Task#presentAssistantMessage] Error saving checkpoint: ${error.message}`, error)
 	} finally {
 		task.pendingCheckpointSave = undefined
-	}
-}
-
-type CustomTool = NonNullable<ReturnType<typeof customToolRegistry.get>>
-
-/** Parse the arguments of a custom tool, run it and push its result. */
-export async function runCustomTool(
-	task: Task,
-	block: ToolUse,
-	customTool: CustomTool,
-	taskMode: string,
-	pushToolResult: PushToolResult,
-	handleError: HandleError,
-): Promise<void> {
-	try {
-		let customToolArgs
-
-		if (customTool.parameters) {
-			try {
-				customToolArgs = customTool.parameters.parse(block.nativeArgs || block.params || {})
-			} catch (parseParamsError) {
-				const message = `Custom tool "${block.name}" argument validation failed: ${parseParamsError.message}`
-				logger.error(message)
-				task.consecutiveMistakeCount++
-				await task.askSay.say("error", message)
-				pushToolResult(formatResponse.toolError(message))
-				return
-			}
-		}
-
-		const result = await customTool.execute(customToolArgs, {
-			mode: taskMode,
-			task,
-		})
-
-		logger.debug(`${customTool.name}.execute(): ${JSON.stringify(customToolArgs)} -> ${JSON.stringify(result)}`)
-
-		pushToolResult(result)
-		task.consecutiveMistakeCount = 0
-	} catch (executionError: any) {
-		task.consecutiveMistakeCount++
-		// Record custom tool error with static name
-		task.recordToolError("custom_tool", executionError.message)
-		// Deliberately 2-argument: the two lines above already did the mistake
-		// accounting under the static `custom_tool` bucket, and passing a name
-		// here would make `handleError` count the same failure a second time.
-		// No example is lost either: a custom tool is called by its own
-		// registered name and carries its own schema, so
-		// `getToolMinimalExample` has nothing to attach for it by design.
-		await handleError(`executing custom tool "${block.name}"`, executionError)
 	}
 }
 

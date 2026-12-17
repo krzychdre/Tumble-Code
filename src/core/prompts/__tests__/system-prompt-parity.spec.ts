@@ -129,7 +129,6 @@ function makeState(overrides: Record<string, unknown> = {}): Record<string, unkn
 		customModes: [],
 		customModePrompts: {},
 		customInstructions: "Prefer small commits.",
-		experiments: {},
 		language: "en",
 		enableSubfolderRules: false,
 		apiConfiguration: { apiProvider: "openai", todoListEnabled: true },

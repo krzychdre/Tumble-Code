@@ -66,7 +66,6 @@ describe("buildNativeToolsArrayWithRestrictions — deferral", () => {
 			cwd: "/tmp",
 			mode: "code",
 			customModes: undefined,
-			experiments: undefined,
 			apiConfiguration: undefined,
 		})
 		const names = result.tools.map((t) => (t as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
@@ -86,7 +85,6 @@ describe("buildNativeToolsArrayWithRestrictions — deferral", () => {
 			cwd: "/tmp",
 			mode: "code",
 			customModes: undefined,
-			experiments: undefined,
 			apiConfiguration: undefined,
 			materializedDeferredTools: new Set(["mcp--weather--get_current"]),
 		})
@@ -105,7 +103,6 @@ describe("buildNativeToolsArrayWithRestrictions — deferral", () => {
 			cwd: "/tmp",
 			mode: "code",
 			customModes: undefined,
-			experiments: undefined,
 			apiConfiguration: undefined,
 			includeAllToolsWithRestrictions: true,
 		})

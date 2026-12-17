@@ -136,7 +136,6 @@ describe("Reopening a task from history obeys the organization allow list (DEF-C
 			organizationAllowList: ALLOW_ONLY_ANTHROPIC,
 			enableCheckpoints: false,
 			checkpointTimeout: 15,
-			experiments: {},
 		}) as any
 	}
 

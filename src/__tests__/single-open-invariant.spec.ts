@@ -102,7 +102,6 @@ describe("Single-open-task invariant", () => {
 				organizationAllowList: { allowAll: true, providers: {} },
 				enableCheckpoints: true,
 				checkpointTimeout: 60,
-				experiments: {},
 				cloudUserInfo: null,
 				taskSyncEnabled: false,
 			}),

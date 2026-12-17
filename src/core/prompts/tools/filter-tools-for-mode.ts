@@ -110,8 +110,7 @@ export function isSlimToolsetEnabled(settings?: SlimToolsetSettings): boolean {
  * `slimHidesMcp` only means anything while `slimToolset` is on, and there an
  * undefined value counts as true: MCP schemas are the largest single chunk of
  * the tool prompt, so the slim default hides them. Setting it explicitly to
- * false keeps MCP reachable (through the deferred-tools catalog when that
- * experiment is on).
+ * false keeps MCP reachable (through the deferred-tools catalog).
  */
 export function slimToolsetHidesMcp(settings?: SlimToolsetSettings): boolean {
 	return isSlimToolsetEnabled(settings) && settings?.slimHidesMcp !== false
@@ -406,7 +405,6 @@ export function applyModelToolCustomization(
  * @param nativeTools - Array of all available native tools
  * @param mode - Current mode slug
  * @param customModes - Custom mode configurations
- * @param experiments - Experiment flags
  * @param codeIndexManager - Code index manager for codebase_search feature check
  * @param settings - Additional settings for tool filtering (includes modelInfo for model-specific customization,
  *   and `recallScope`, the folder's recall scope or undefined when recall is unavailable)
@@ -417,7 +415,6 @@ export function filterNativeToolsForMode(
 	nativeTools: OpenAI.Chat.ChatCompletionTool[],
 	mode: string | undefined,
 	customModes: ModeConfig[] | undefined,
-	experiments: Record<string, boolean> | undefined,
 	codeIndexManager?: CodeIndexManager,
 	settings?: Record<string, any>,
 	mcpHub?: McpHub,
@@ -439,16 +436,7 @@ export function filterNativeToolsForMode(
 
 	// Filter to only tools that pass permission checks
 	let allowedToolNames = new Set(
-		allToolsForMode.filter((tool) =>
-			isToolAllowedForMode(
-				tool as ToolName,
-				modeSlug,
-				customModes ?? [],
-				undefined,
-				undefined,
-				experiments ?? {},
-			),
-		),
+		allToolsForMode.filter((tool) => isToolAllowedForMode(tool as ToolName, modeSlug, customModes ?? [])),
 	)
 
 	// Apply model-specific tool customization
@@ -566,7 +554,6 @@ function hasAnyMcpResources(mcpHub: McpHub, allowedServers?: string[]): boolean 
  * @param mcpTools - Array of MCP tools
  * @param mode - Current mode slug
  * @param customModes - Custom mode configurations
- * @param experiments - Experiment flags
  * @param settings - Additional settings for tool filtering (slim toolset and compact profile flags)
  * @returns Filtered array of MCP tools if use_mcp_tool is allowed, empty array otherwise
  */
@@ -574,7 +561,6 @@ export function filterMcpToolsForMode(
 	mcpTools: OpenAI.Chat.ChatCompletionTool[],
 	mode: string | undefined,
 	customModes: ModeConfig[] | undefined,
-	experiments: Record<string, boolean> | undefined,
 	settings?: Record<string, any>,
 ): OpenAI.Chat.ChatCompletionTool[] {
 	const modeSlug = mode ?? defaultModeSlug
@@ -587,14 +573,7 @@ export function filterMcpToolsForMode(
 	}
 
 	// MCP tools are always in the mcp group, check if use_mcp_tool is allowed
-	const isMcpAllowed = isToolAllowedForMode(
-		"use_mcp_tool",
-		modeSlug,
-		customModes ?? [],
-		undefined,
-		undefined,
-		experiments ?? {},
-	)
+	const isMcpAllowed = isToolAllowedForMode("use_mcp_tool", modeSlug, customModes ?? [])
 
 	return isMcpAllowed ? mcpTools : []
 }

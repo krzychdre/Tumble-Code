@@ -7,18 +7,18 @@ import { toolNames, PROTOCOL_TOOL_NAMES } from "@tumble-code/types"
 import { TOOL_DESCRIPTORS, describeToolUse, getToolDescriptor, toolNamesWhere } from "../toolDescriptors"
 
 describe("tool descriptor table (CORE-R4)", () => {
-	it("has a row for every tool name except the custom_tool usage bucket", () => {
-		expect(Object.keys(TOOL_DESCRIPTORS).sort()).toEqual(toolNames.filter((n) => n !== "custom_tool").sort())
+	it("has a row for every tool name", () => {
+		expect(Object.keys(TOOL_DESCRIPTORS).sort()).toEqual([...toolNames].sort())
 	})
 
 	it("finds no row for names every JavaScript object has", () => {
-		for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty", "custom_tool"]) {
+		for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
 			expect(getToolDescriptor(name), name).toBeUndefined()
 		}
 	})
 
 	it("describes a name without a row as the bare name", () => {
-		expect(describeToolUse({ name: "my_custom_tool", params: {} })).toBe("[my_custom_tool]")
+		expect(describeToolUse({ name: "not_a_tool", params: {} })).toBe("[not_a_tool]")
 		expect(describeToolUse({ name: "constructor", params: {} })).toBe("[constructor]")
 	})
 

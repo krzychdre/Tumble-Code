@@ -32,11 +32,6 @@ export const allowlist = [
 
 	// --- load-bearing public API / protocol contracts ---
 
-	// Helper for user-authored custom tool files, compiled and imported at
-	// runtime outside this repo (packages/core/src/custom-tools/esbuild-runner.ts);
-	// documented in the CustomToolDefinition JSDoc.
-	"packages/types/src/custom-tool.ts: defineCustomTool",
-
 	// The extension <-> webview channel surface is pinned by
 	// packages/types/src/__tests__/vscode-extension-host-surface.spec.ts;
 	// these payload types are the message contracts the host emits

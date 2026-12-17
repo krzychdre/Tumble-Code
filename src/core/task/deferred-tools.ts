@@ -9,10 +9,7 @@ import { parseMcpToolName } from "../../utils/mcp-name"
  * materialize the full schema on demand.
  */
 export interface DeferredCatalogEntry {
-	/**
-	 * Group label. `mcp:<server>` for MCP tools (one section per server),
-	 * `custom` for filesystem-discovered custom tools.
-	 */
+	/** Group label: `mcp:<server>`, one section per MCP server. */
 	group: string
 	/** The canonical tool name the model calls. */
 	name: string
@@ -29,8 +26,6 @@ export interface ApplyDeferralOptions {
 	nativeTools: OpenAI.Chat.ChatCompletionTool[]
 	/** MCP tools — deferred by default. */
 	mcpTools: OpenAI.Chat.ChatCompletionTool[]
-	/** Filesystem-loaded custom tools — deferred by default. */
-	customTools: OpenAI.Chat.ChatCompletionTool[]
 	/**
 	 * Tool names the model has already materialized via `tools_load` on this
 	 * Task. These get promoted back into the active set so the model can
@@ -90,13 +85,13 @@ function groupForMcp(toolName: string): string {
  *
  * Rules:
  *  - Native tools are never deferred.
- *  - MCP tools and custom tools are deferred by default.
+ *  - MCP tools are deferred by default.
  *  - Tools whose name is in `ALWAYS_AVAILABLE_TOOLS` are never deferred.
  *  - Tools the model has already materialized via `tools_load` are promoted
  *    back into the active set.
  */
 export function applyDeferralStrategy(options: ApplyDeferralOptions): ApplyDeferralResult {
-	const { nativeTools, mcpTools, customTools, materializedDeferredTools } = options
+	const { nativeTools, mcpTools, materializedDeferredTools } = options
 
 	const activeTools: OpenAI.Chat.ChatCompletionTool[] = []
 	const entries: DeferredCatalogEntry[] = []
@@ -129,20 +124,6 @@ export function applyDeferralStrategy(options: ApplyDeferralOptions): ApplyDefer
 		return a.group < b.group ? -1 : 1
 	})
 	entries.push(...mcpEntries)
-
-	// Custom tools: defer unless materialized or always-load.
-	for (const tool of customTools) {
-		const name = getToolName(tool)
-		if (ALWAYS_LOAD_SET.has(name) || materializedDeferredTools.has(name)) {
-			activeTools.push(tool)
-			continue
-		}
-		entries.push({
-			group: "custom",
-			name,
-			brief: buildBrief((tool as OpenAI.Chat.ChatCompletionFunctionTool).function.description ?? null),
-		})
-	}
 
 	return {
 		activeTools,

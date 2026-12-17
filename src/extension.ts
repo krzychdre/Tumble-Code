@@ -9,7 +9,6 @@ loadOptionalEnvFile(path.join(__dirname, "..", ".env"))
 import { type CloudUserInfo, type AuthState, readCliRuntimeEnv, formatLanguage } from "@tumble-code/types"
 import { CloudService } from "@tumble-code/cloud"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { customToolRegistry } from "@tumble-code/core"
 
 import "./utils/path" // Necessary to have access to String.prototype.toPosix.
 import { initializeNetworkProxy } from "./utils/networkProxy"
@@ -186,9 +185,6 @@ export async function activate(context: vscode.ExtensionContext) {
 		const cloudAuth = await activateCloudAuthOnly(context, (...args: unknown[]) => logger.info(...args))
 		return { getCloudAuth: () => cloudAuth }
 	}
-
-	// Set extension path for custom tool registry to find bundled esbuild
-	customToolRegistry.setExtensionPath(context.extensionPath)
 
 	// One-shot import of settings from a previous Roo Code installation, if present.
 	// Idempotent: flagged in globalState after running so it won't re-prompt.

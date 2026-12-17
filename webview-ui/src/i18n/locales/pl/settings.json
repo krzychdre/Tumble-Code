@@ -38,7 +38,6 @@
 		"terminal": "Terminal",
 		"prompts": "Podpowiedzi",
 		"ui": "UI",
-		"experimental": "Eksperymentalne",
 		"language": "Język",
 		"about": "O Tumble Code",
 		"skills": "Skills",
@@ -707,46 +706,6 @@
 		"strictTools": {
 			"label": "Tryb ścisły narzędzi",
 			"tooltip": "Wysyła narzędzia w trybie ścisłym: dostawca wymusza, by każde wywołanie narzędzia trzymało się schematu i podawało wszystkie parametry. Niektóre słabsze lub lokalne modele sobie z tym nie radzą, więc zostaw to wyłączone, chyba że model tego wymaga."
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "Użyj eksperymentalnej ujednoliconej strategii diff",
-			"description": "Włącz eksperymentalną ujednoliconą strategię diff. Ta strategia może zmniejszyć liczbę ponownych prób spowodowanych błędami modelu, ale może powodować nieoczekiwane zachowanie lub nieprawidłowe edycje. Włącz tylko jeśli rozumiesz ryzyko i jesteś gotów dokładnie przeglądać wszystkie zmiany."
-		},
-		"INSERT_BLOCK": {
-			"name": "Użyj eksperymentalnego narzędzia do wstawiania treści",
-			"description": "Włącz eksperymentalne narzędzie do wstawiania treści, umożliwiając Tumble wstawianie treści w określonych numerach linii bez konieczności tworzenia diff."
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "Użyj eksperymentalnego narzędzia diff wieloblokowego",
-			"description": "Po włączeniu, Tumble użyje narzędzia diff wieloblokowego. Spróbuje to zaktualizować wiele bloków kodu w pliku w jednym żądaniu."
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "Włącz jednoczesne odczytywanie plików",
-			"description": "Po włączeniu Tumble może odczytać wiele plików w jednym żądaniu. Po wyłączeniu Tumble musi odczytywać pliki pojedynczo. Wyłączenie może pomóc podczas pracy z mniej wydajnymi modelami lub gdy chcesz mieć większą kontrolę nad dostępem do plików."
-		},
-		"MARKETPLACE": {
-			"name": "Włącz Marketplace",
-			"description": "Gdy włączone, możesz instalować MCP i niestandardowe tryby z Marketplace."
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "Użyj nowego parsera wiadomości",
-			"description": "Włącz eksperymentalny parser wiadomości w strumieniu, który przyspiesza długie odpowiedzi dzięki bardziej wydajnemu przetwarzaniu wiadomości."
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "Wymagaj listy 'todos' dla nowych zadań",
-			"description": "Gdy włączone, narzędzie new_task będzie wymagało podania parametru todos. Zapewnia to, że wszystkie nowe zadania rozpoczynają się od jasnej listy celów. Gdy wyłączone (domyślnie), parametr todos pozostaje opcjonalny dla zachowania kompatybilności wstecznej."
-		},
-		"CUSTOM_TOOLS": {
-			"name": "Włącz niestandardowe narzędzia",
-			"description": "Gdy włączone, Tumble może ładować i używać niestandardowych narzędzi TypeScript/JavaScript z katalogu .roo/tools Twojego projektu lub ~/.roo/tools dla narzędzi globalnych. Uwaga: te narzędzia będą automatycznie zatwierdzane.",
-			"toolsHeader": "Dostępne niestandardowe narzędzia",
-			"noTools": "Nie załadowano niestandardowych narzędzi. Dodaj pliki .ts lub .js do katalogu .roo/tools swojego projektu lub ~/.roo/tools dla narzędzi globalnych.",
-			"refreshButton": "Odśwież",
-			"refreshing": "Odświeżanie...",
-			"refreshError": "Nie udało się odświeżyć narzędzi",
-			"toolParameters": "Parametry"
 		}
 	},
 	"temperature": {

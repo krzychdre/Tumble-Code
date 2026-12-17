@@ -5,7 +5,6 @@ import { type ProviderSettings, PROVIDER_SETTINGS_KEYS, providerSettingsEntrySch
 import { type ProviderCredentialField, providerCredentialKeys } from "./provider-config/index.js"
 import { artifactSpillSettingsSchema } from "./artifact-spill.js"
 import { codebaseIndexModelsSchema, codebaseIndexConfigSchema } from "./codebase-index.js"
-import { experimentsSchema } from "./experiment.js"
 import { modeConfigSchema } from "./mode.js"
 import { customModePromptsSchema, customSupportPromptsSchema } from "./mode.js"
 import { pruneCondenseSettingsSchema } from "./prune-condense.js"
@@ -352,7 +351,6 @@ export const globalSettingsSchema = z.object({
 	diagnosticsEnabled: z.boolean().optional(),
 
 	rateLimitSeconds: z.number().optional(),
-	experiments: experimentsSchema.optional(),
 
 	codebaseIndexModels: codebaseIndexModelsSchema.optional(),
 	codebaseIndexConfig: codebaseIndexConfigSchema.optional(),

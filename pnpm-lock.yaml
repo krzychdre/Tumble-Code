@@ -246,7 +246,6 @@ catalogs:
 overrides:
   tar-fs: '>=3.1.1'
   esbuild: ^0.28.2
-  esbuild-wasm: ^0.28.2
   undici: ^7.29.0
   jsdom>undici: ^8.10.2
   rehype-katex>katex: ^0.19.0
@@ -571,9 +570,6 @@ importers:
       '@tumble-code/types':
         specifier: workspace:^
         version: link:../types
-      execa:
-        specifier: 'catalog:'
-        version: 10.2.1
       ignore:
         specifier: 'catalog:'
         version: 7.0.13
@@ -602,9 +598,6 @@ importers:
       '@types/proper-lockfile':
         specifier: ^4.1.4
         version: 4.1.4
-      openai:
-        specifier: 'catalog:'
-        version: 7.52.0(@aws-sdk/credential-provider-node@3.972.93)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@7.30.1)(ws@8.21.3)(zod@4.6.7)
       vitest:
         specifier: 'catalog:'
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/ui@5.1.0)(jsdom@30.1.3(@noble/hashes@1.8.0))(vite@8.3.6(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -909,9 +902,6 @@ importers:
       '@vscode/vsce':
         specifier: 'catalog:'
         version: 4.0.0(supports-color@8.1.1)
-      esbuild-wasm:
-        specifier: ^0.28.2
-        version: 0.28.2
       execa:
         specifier: 'catalog:'
         version: 10.2.1
@@ -5042,11 +5032,6 @@ packages:
 
   es-toolkit@1.52.0:
     resolution: {integrity: sha512-XTNEJQh1tY1ZJVcf6ayP/2n4ZPyaHlW2FWs7xvw5ddPuhUVjLD3olQVQS7kf58JbAB48iL0uL/jerTrjtV3lDA==}
-
-  esbuild-wasm@0.28.2:
-    resolution: {integrity: sha512-GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA==}
-    engines: {node: '>=18'}
-    hasBin: true
 
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
@@ -12213,8 +12198,6 @@ snapshots:
       is-symbol: 1.1.1
 
   es-toolkit@1.52.0: {}
-
-  esbuild-wasm@0.28.2: {}
 
   esbuild@0.28.2:
     optionalDependencies:

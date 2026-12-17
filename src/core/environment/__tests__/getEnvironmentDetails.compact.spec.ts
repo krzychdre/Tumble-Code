@@ -107,7 +107,6 @@ describe("getEnvironmentDetails under the compact profile", () => {
 			maxWorkspaceFiles: 200,
 			maxOpenTabsContext: 20,
 			customModes: [],
-			experiments: {},
 			language: "en",
 			showRooIgnoredFiles: false,
 		}

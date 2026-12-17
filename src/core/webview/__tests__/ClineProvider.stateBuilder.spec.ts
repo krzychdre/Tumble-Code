@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from "util"
 import type { TumbleCodeSettings } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
-import { experimentDefault, TaskStatus, TumbleCodeEventName } from "@tumble-code/types"
+import { TaskStatus, TumbleCodeEventName } from "@tumble-code/types"
 import { EMBEDDING_MODEL_PROFILES } from "../../../shared/embeddingModels"
 import { ContextProxy } from "../../config/ContextProxy"
 import { TaskHistoryStore } from "../../task-persistence"
@@ -319,7 +319,6 @@ const FULL_SETTINGS = {
 	customModePrompts: { code: { roleDefinition: "Custom role" } },
 	customSupportPrompts: { ENHANCE: "Enhance this" },
 	enhancementApiConfigId: "cfg-enhance",
-	experiments: { ...experimentDefault },
 	autoApprovalEnabled: true,
 	autoApprovalMode: "bypass",
 	maxOpenTabsContext: 5,
@@ -375,7 +374,6 @@ const normalize = (state: Record<string, unknown>): Record<string, unknown> => {
 	out.apiConfiguration = Object.fromEntries(
 		Object.entries(out.apiConfiguration as Record<string, unknown>).filter(([, value]) => value !== undefined),
 	)
-	if (isDeepStrictEqual(out.experiments, experimentDefault)) out.experiments = "<experimentDefault>"
 	if (isDeepStrictEqual(out.codebaseIndexModels, EMBEDDING_MODEL_PROFILES)) {
 		out.codebaseIndexModels = "<EMBEDDING_MODEL_PROFILES>"
 	}

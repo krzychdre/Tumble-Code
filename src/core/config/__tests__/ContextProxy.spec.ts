@@ -127,19 +127,17 @@ describe("ContextProxy", () => {
 		})
 
 		it.each([
-			["on", true, true],
-			["off", false, undefined],
+			["on", { preventFocusDisruption: true, customTools: true }, true],
+			["off", { preventFocusDisruption: false }, undefined],
+			["absent", { customTools: true }, undefined],
 		])(
-			"moves background editing stored %s under experiments to its own setting",
-			async (_label, stored, expected) => {
-				const { proxy, stateMap } = await startProxy({
-					experiments: { preventFocusDisruption: stored, customTools: true },
-				})
+			"moves background editing stored %s under experiments to its own setting and drops experiments",
+			async (_label, experiments, expected) => {
+				const { proxy, stateMap } = await startProxy({ experiments })
 
 				expect(proxy.getValue("preventFocusDisruption")).toBe(expected)
 				expect(stateMap.get("preventFocusDisruption")).toBe(expected)
-				expect(stateMap.get("experiments")).toEqual({ customTools: true })
-				expect(proxy.getGlobalSettings().experiments).toEqual({ customTools: true })
+				expect(stateMap.has("experiments")).toBe(false)
 			},
 		)
 

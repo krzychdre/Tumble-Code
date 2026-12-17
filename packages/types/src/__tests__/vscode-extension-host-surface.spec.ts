@@ -94,7 +94,6 @@ type ExpectedExtensionMessageField =
 	| "queuedMessages"
 	| "list"
 	| "organizationId"
-	| "tools"
 	| "skills"
 	| "modes"
 	| "aggregatedCosts"

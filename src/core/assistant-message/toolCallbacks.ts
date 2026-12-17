@@ -30,11 +30,8 @@ import { logger } from "../../utils/logging"
  * the one callback every tool routes its failures through, means one rule for all call sites
  * and no per-tool bookkeeping to forget in the next tool.
  *
- * Four guards:
+ * Three guards:
  *
- * - No `toolName`: the caller opted out on purpose. The custom-tool catch does its own
- *   accounting under the static `custom_tool` bucket, and counting it here as well would
- *   charge the model twice for one failure.
  * - `AskIgnoredError`: internal control flow (a newer ask superseded an older one), not a
  *   model mistake. The closures already return early on it; this guard keeps the helper
  *   correct on its own.
@@ -49,13 +46,8 @@ import { logger } from "../../utils/logging"
  *   `lastToolErrorName` pointing at it, while `pushToolResult` drops the error envelope as
  *   a duplicate anyway, so the model never even learns why it was charged.
  */
-function recordToolFailureAsMistake(
-	task: Task,
-	error: Error,
-	toolName: string | undefined,
-	resultAlreadyDelivered: boolean,
-): void {
-	if (!toolName || resultAlreadyDelivered || error instanceof AskIgnoredError || task.abort || task.abandoned) {
+function recordToolFailureAsMistake(task: Task, error: Error, toolName: string, resultAlreadyDelivered: boolean): void {
+	if (resultAlreadyDelivered || error instanceof AskIgnoredError || task.abort || task.abandoned) {
 		return
 	}
 
@@ -246,7 +238,7 @@ export function createToolCallbacks(task: Task, { block, toolCallId, toolName }:
 		return await askApproval("tool", toolMessage)
 	}
 
-	const handleError = async (action: string, error: Error, failedToolName?: string) => {
+	const handleError = async (action: string, error: Error, failedToolName: string) => {
 		// Silently ignore AskIgnoredError - this is an internal control flow
 		// signal, not an actual error. It occurs when a newer ask supersedes an older one.
 		if (error instanceof AskIgnoredError) {

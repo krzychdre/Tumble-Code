@@ -4,11 +4,5 @@
 		"imageWithSize": "Arquivo de imagem ({{size}}, {{width}}x{{height}})"
 	},
 	"toolRepetitionLimitReached": "Tumble parece estar preso em um loop, tentando a mesma ação ({{toolName}}) repetidamente. Isso pode indicar um problema com sua estratégia atual. Considere reformular a tarefa, fornecer instruções mais específicas ou guiá-lo para uma abordagem diferente.",
-	"unknownToolError": "Tumble tentou usar uma ferramenta desconhecida: \"{{toolName}}\". Tentando novamente...",
-	"customTools": {
-		"trust": {
-			"question": "A pasta do projeto {{path}} tem ferramentas personalizadas: código que é executado dentro da extensão com as suas permissões assim que é carregado. Execute-as apenas se você confiar neste repositório.",
-			"run": "Executar ferramentas do projeto"
-		}
-	}
+	"unknownToolError": "Tumble tentou usar uma ferramenta desconhecida: \"{{toolName}}\". Tentando novamente..."
 }

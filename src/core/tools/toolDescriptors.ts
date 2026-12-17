@@ -40,7 +40,7 @@ import {
  * Before this table, adding a tool meant finding and editing about seven hand-written
  * lists (checkpoints, eager checkpoints, microcompact, spill policy, slim toolset, ledger,
  * the description switch) and they drifted (DEF-C7). Each of those lists is now derived
- * from this table, and the table is keyed by `DispatchableToolName`, so a tool added to
+ * from this table, and the table is keyed by `ToolName`, so a tool added to
  * `toolNames` in `@tumble-code/types` does not compile until it has a row here.
  *
  * What is deliberately NOT here:
@@ -51,9 +51,6 @@ import {
  *
  * Nothing here is sent to a model: tool names, schemas and descriptions are unchanged.
  */
-
-/** Every tool name a model call can dispatch. `custom_tool` is only a usage-statistics bucket. */
-export type DispatchableToolName = Exclude<ToolName, "custom_tool">
 
 /** The parts of a tool_use block a description reads. */
 export interface DescribableToolBlock {
@@ -167,7 +164,7 @@ export function describeReadFile(name: string, source: unknown): string {
 	return `[${name} with missing path]`
 }
 
-export const TOOL_DESCRIPTORS: Readonly<Record<DispatchableToolName, ToolDescriptor>> = {
+export const TOOL_DESCRIPTORS: Readonly<Record<ToolName, ToolDescriptor>> = {
 	// read
 	read_file: {
 		parseArgs: parseReadFileArgs,
@@ -476,18 +473,18 @@ export const TOOL_DESCRIPTORS: Readonly<Record<DispatchableToolName, ToolDescrip
 
 /** The row for a model-supplied name, or undefined. Safe for names like `constructor`. */
 export function getToolDescriptor(name: string): ToolDescriptor | undefined {
-	return Object.hasOwn(TOOL_DESCRIPTORS, name) ? TOOL_DESCRIPTORS[name as DispatchableToolName] : undefined
+	return Object.hasOwn(TOOL_DESCRIPTORS, name) ? TOOL_DESCRIPTORS[name as ToolName] : undefined
 }
 
 /**
- * The one-line description of a tool_use block. A name without a row (a custom tool or a
- * hallucinated name) gets the bare `[name]`.
+ * The one-line description of a tool_use block. A name without a row (a hallucinated
+ * name) gets the bare `[name]`.
  */
 export function describeToolUse(block: DescribableToolBlock, context: ToolDescriptionContext = {}): string {
 	return getToolDescriptor(block.name)?.describe(block, context) ?? bare(block)
 }
 
 /** The names whose row matches `predicate`, in table order. */
-export function toolNamesWhere(predicate: (descriptor: ToolDescriptor) => boolean | undefined): DispatchableToolName[] {
-	return (Object.keys(TOOL_DESCRIPTORS) as DispatchableToolName[]).filter((name) => predicate(TOOL_DESCRIPTORS[name]))
+export function toolNamesWhere(predicate: (descriptor: ToolDescriptor) => boolean | undefined): ToolName[] {
+	return (Object.keys(TOOL_DESCRIPTORS) as ToolName[]).filter((name) => predicate(TOOL_DESCRIPTORS[name]))
 }

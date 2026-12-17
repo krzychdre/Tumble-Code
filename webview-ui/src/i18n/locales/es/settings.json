@@ -38,7 +38,6 @@
 		"terminal": "Terminal",
 		"prompts": "Indicaciones",
 		"ui": "UI",
-		"experimental": "Experimental",
 		"language": "Idioma",
 		"about": "Acerca de Tumble Code",
 		"skills": "Skills",
@@ -707,46 +706,6 @@
 		"strictTools": {
 			"label": "Herramientas estrictas",
 			"tooltip": "Envía las herramientas en modo estricto: el proveedor obliga a que cada llamada a una herramienta siga el esquema y rellene todos los parámetros. Algunos modelos más débiles o locales fallan con él, así que déjalo desactivado salvo que el modelo lo necesite."
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "Usar estrategia de diff unificada experimental",
-			"description": "Habilitar la estrategia de diff unificada experimental. Esta estrategia podría reducir el número de reintentos causados por errores del modelo, pero puede causar comportamientos inesperados o ediciones incorrectas. Habilítela solo si comprende los riesgos y está dispuesto a revisar cuidadosamente todos los cambios."
-		},
-		"INSERT_BLOCK": {
-			"name": "Usar herramienta experimental de inserción de contenido",
-			"description": "Habilitar la herramienta experimental de inserción de contenido, permitiendo a Tumble insertar contenido en números de línea específicos sin necesidad de crear un diff."
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "Usar herramienta experimental de diff de bloques múltiples",
-			"description": "Cuando está habilitado, Tumble usará la herramienta de diff de bloques múltiples. Esto intentará actualizar múltiples bloques de código en el archivo en una sola solicitud."
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "Habilitar lectura concurrente de archivos",
-			"description": "Cuando está habilitado, Tumble puede leer múltiples archivos en una sola solicitud. Cuando está deshabilitado, Tumble debe leer archivos uno a la vez. Deshabilitarlo puede ayudar cuando se trabaja con modelos menos capaces o cuando deseas más control sobre el acceso a archivos."
-		},
-		"MARKETPLACE": {
-			"name": "Habilitar Marketplace",
-			"description": "Cuando está habilitado, puedes instalar MCP y modos personalizados del Marketplace."
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "Usar el nuevo analizador de mensajes",
-			"description": "Activa el analizador de mensajes en streaming experimental que mejora el rendimiento en respuestas largas procesando los mensajes de forma más eficiente."
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "Requerir lista de 'todos' para nuevas tareas",
-			"description": "Cuando está habilitado, la herramienta new_task requerirá que se proporcione un parámetro todos. Esto asegura que todas las nuevas tareas comiencen con una lista clara de objetivos. Cuando está deshabilitado (predeterminado), el parámetro todos permanece opcional por compatibilidad con versiones anteriores."
-		},
-		"CUSTOM_TOOLS": {
-			"name": "Habilitar herramientas personalizadas",
-			"description": "Cuando está habilitado, Tumble puede cargar y usar herramientas TypeScript/JavaScript personalizadas desde el directorio .roo/tools de tu proyecto o ~/.roo/tools para herramientas globales. Nota: estas herramientas se aprobarán automáticamente.",
-			"toolsHeader": "Herramientas personalizadas disponibles",
-			"noTools": "No hay herramientas personalizadas cargadas. Añade archivos .ts o .js al directorio .roo/tools de tu proyecto o ~/.roo/tools para herramientas globales.",
-			"refreshButton": "Actualizar",
-			"refreshing": "Actualizando...",
-			"refreshError": "Error al actualizar las herramientas",
-			"toolParameters": "Parámetros"
 		}
 	},
 	"temperature": {

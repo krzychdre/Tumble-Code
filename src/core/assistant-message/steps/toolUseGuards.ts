@@ -1,7 +1,6 @@
-import type { ToolName, ClineAsk, Experiments, ModeConfig } from "@tumble-code/types"
+import type { ToolName, ClineAsk, ModeConfig } from "@tumble-code/types"
 import { ConsecutiveMistakeError, TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { customToolRegistry } from "@tumble-code/core"
 
 import type { PushToolResult, ToolUse } from "../../../shared/tools"
 
@@ -81,14 +80,8 @@ export function skipToolAfterRejection(
  * This avoids executing an invalid tool_use block and prevents
  * duplicate/fragmented error reporting.
  */
-export function rejectMalformedToolCall(
-	task: Task,
-	block: ToolUse,
-	toolCallId: string,
-	stateExperiments: Experiments | undefined,
-): boolean {
-	const customTool = stateExperiments?.customTools ? customToolRegistry.get(block.name) : undefined
-	const isKnownTool = isValidToolName(String(block.name), stateExperiments)
+export function rejectMalformedToolCall(task: Task, block: ToolUse, toolCallId: string): boolean {
+	const isKnownTool = isValidToolName(String(block.name))
 	// Allow-list: tools that own their own missing-args handling and
 	// MUST be allowed to reach their handler with empty/undefined
 	// nativeArgs. Weak tool-calling models routinely emit `tools_load`
@@ -100,7 +93,7 @@ export function rejectMalformedToolCall(
 	// Auto-materialize: a direct call to a deferred tool name without
 	// args. Resolver returns `guidance` with the schema inlined so the
 	// model can retry next turn with valid args. See §8.3.
-	if (!block.nativeArgs && !customTool) {
+	if (!block.nativeArgs) {
 		const outcome = tryAutoMaterializeDirectCall({
 			task,
 			blockName: block.name,
@@ -116,7 +109,7 @@ export function rejectMalformedToolCall(
 		}
 	}
 
-	if (isKnownTool && !block.nativeArgs && !customTool && !allowsEmptyNativeArgs) {
+	if (isKnownTool && !block.nativeArgs && !allowsEmptyNativeArgs) {
 		const errorMessage =
 			`Invalid tool call for '${block.name}': missing nativeArgs. ` +
 			`This usually means the model streamed invalid or incomplete arguments and the call could not be finalized.`
@@ -151,7 +144,6 @@ export interface ToolUseValidationContext {
 	taskMode: string
 	customModes: ModeConfig[] | undefined
 	disabledTools: string[] | undefined
-	stateExperiments: Experiments | undefined
 }
 
 /**
@@ -163,7 +155,7 @@ export async function rejectInvalidToolUse(
 	task: Task,
 	block: ToolUse,
 	toolCallId: string,
-	{ taskMode, customModes, disabledTools, stateExperiments }: ToolUseValidationContext,
+	{ taskMode, customModes, disabledTools }: ToolUseValidationContext,
 ): Promise<boolean> {
 	const modelInfo = task.api.getModel()
 	// Resolve aliases in includedTools before validation
@@ -196,7 +188,6 @@ export async function rejectInvalidToolUse(
 			customModes ?? [],
 			toolRequirements,
 			block.params,
-			stateExperiments,
 			includedTools,
 			task.cwd,
 		)
@@ -212,7 +203,7 @@ export async function rejectInvalidToolUse(
 		// event, where every consumer expects a real `ToolName`. So record only names
 		// that pass the same validity check the dispatcher uses; for an invalid name
 		// the counter bump and the error envelope below are the whole response.
-		if (isValidToolName(String(block.name), stateExperiments)) {
+		if (isValidToolName(String(block.name))) {
 			task.recordToolError(block.name as ToolName, error.message)
 		}
 		// For validation errors (unknown tool, tool not allowed for mode), we need to:

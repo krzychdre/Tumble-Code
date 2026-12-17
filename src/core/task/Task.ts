@@ -161,7 +161,6 @@ export interface TaskOptions extends CreateTaskOptions {
 	task?: string
 	images?: string[]
 	historyItem?: HistoryItem
-	experiments?: Record<string, boolean>
 	startTask?: boolean
 	/** Id of the top task of a delegation chain; the history item's value wins on rehydration. */
 	rootTaskId?: string
@@ -970,7 +969,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		task,
 		images,
 		historyItem,
-		experiments: experimentsConfig,
 		startTask = true,
 		rootTaskId,
 		parentTask,

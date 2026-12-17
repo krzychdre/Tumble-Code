@@ -43,13 +43,12 @@ function names(tools: OpenAI.Chat.ChatCompletionTool[]): string[] {
  * every group (read, edit, command, mcp, web), so the intersection is exercised
  * against production data rather than a hand-picked stub list.
  */
-function advertisedForCodeMode(settings: Record<string, any>, experiments: Record<string, boolean> = {}): string[] {
+function advertisedForCodeMode(settings: Record<string, any>): string[] {
 	return names(
 		filterNativeToolsForMode(
 			getNativeTools(),
 			"code",
 			undefined,
-			experiments,
 			liveCodeIndexManager,
 			settings,
 			mcpHubWithResources,
@@ -104,7 +103,7 @@ describe("applySlimToolset", () => {
 
 describe("filterNativeToolsForMode - slim toolset intersection", () => {
 	it("advertises exactly the slim set for a mode carrying every group", () => {
-		const advertised = advertisedForCodeMode(slimSettings, {})
+		const advertised = advertisedForCodeMode(slimSettings)
 
 		expect(advertised.sort()).toEqual(
 			[
@@ -138,10 +137,9 @@ describe("filterNativeToolsForMode - slim toolset intersection", () => {
 		// Ask for every opt-in edit verb through modelInfo.includedTools so the
 		// full profile really does advertise them; the slim profile must not.
 		const includedTools = ["edit", "search_replace", "edit_file", "apply_patch"]
-		const experiments = {}
 
-		const full = advertisedForCodeMode({ ...fullSettings, modelInfo: { includedTools } }, experiments)
-		const slim = advertisedForCodeMode({ ...slimSettings, modelInfo: { includedTools } }, experiments)
+		const full = advertisedForCodeMode({ ...fullSettings, modelInfo: { includedTools } })
+		const slim = advertisedForCodeMode({ ...slimSettings, modelInfo: { includedTools } })
 
 		for (const hiddenTool of [
 			"edit",
@@ -183,11 +181,10 @@ describe("filterNativeToolsForMode - slim toolset intersection", () => {
 	})
 
 	it("changes nothing when the profile leaves the slim toolset off", () => {
-		const experiments = {}
 		const base = { ...fullSettings, modelInfo: { includedTools: ["edit_file"] } }
 
-		const withFlagAbsent = advertisedForCodeMode(base, experiments)
-		const withFlagFalse = advertisedForCodeMode({ ...base, slimToolset: false }, experiments)
+		const withFlagAbsent = advertisedForCodeMode(base)
+		const withFlagFalse = advertisedForCodeMode({ ...base, slimToolset: false })
 
 		expect(withFlagFalse).toEqual(withFlagAbsent)
 		expect(withFlagAbsent).toContain("edit_file")
@@ -212,7 +209,6 @@ describe("filterNativeToolsForMode - slim toolset intersection", () => {
 				getNativeTools(),
 				"reader",
 				readOnlyMode,
-				{},
 				liveCodeIndexManager,
 				slimSettings,
 				mcpHubWithResources,
@@ -274,22 +270,22 @@ describe("filterMcpToolsForMode - slim toolset", () => {
 	const mcpTools = [makeTool("mcp--docs--search"), makeTool("mcp--docs--fetch")]
 
 	it("drops every per-server schema when the slim profile hides MCP", () => {
-		expect(filterMcpToolsForMode(mcpTools, "code", undefined, {}, { slimToolset: true })).toEqual([])
-		expect(
-			filterMcpToolsForMode(mcpTools, "code", undefined, {}, { slimToolset: true, slimHidesMcp: true }),
-		).toEqual([])
+		expect(filterMcpToolsForMode(mcpTools, "code", undefined, { slimToolset: true })).toEqual([])
+		expect(filterMcpToolsForMode(mcpTools, "code", undefined, { slimToolset: true, slimHidesMcp: true })).toEqual(
+			[],
+		)
 	})
 
 	it("keeps the schemas when slimHidesMcp is false or the slim toolset is off", () => {
 		expect(
-			names(filterMcpToolsForMode(mcpTools, "code", undefined, {}, { slimToolset: true, slimHidesMcp: false })),
+			names(filterMcpToolsForMode(mcpTools, "code", undefined, { slimToolset: true, slimHidesMcp: false })),
 		).toEqual(["mcp--docs--search", "mcp--docs--fetch"])
-		expect(names(filterMcpToolsForMode(mcpTools, "code", undefined, {}))).toEqual([
+		expect(names(filterMcpToolsForMode(mcpTools, "code", undefined))).toEqual([
 			"mcp--docs--search",
 			"mcp--docs--fetch",
 		])
 		// slimHidesMcp without slimToolset must not hide anything.
-		expect(names(filterMcpToolsForMode(mcpTools, "code", undefined, {}, { slimHidesMcp: true }))).toEqual([
+		expect(names(filterMcpToolsForMode(mcpTools, "code", undefined, { slimHidesMcp: true }))).toEqual([
 			"mcp--docs--search",
 			"mcp--docs--fetch",
 		])
@@ -315,8 +311,8 @@ describe("slim toolset - dispatch tolerance", () => {
 		// is identical with the slim profile active.
 		const { isToolAllowedForMode } = await import("../../../tools/validateToolUse")
 
-		expect(isToolAllowedForMode("edit_file", "code", [], undefined, undefined, {}, ["edit_file"])).toBe(true)
-		expect(isToolAllowedForMode("search_and_replace", "code", [], undefined, undefined, {}, ["edit"])).toBe(true)
-		expect(isToolAllowedForMode("read_command_output", "code", [], undefined, undefined, {})).toBe(true)
+		expect(isToolAllowedForMode("edit_file", "code", [], undefined, undefined, ["edit_file"])).toBe(true)
+		expect(isToolAllowedForMode("search_and_replace", "code", [], undefined, undefined, ["edit"])).toBe(true)
+		expect(isToolAllowedForMode("read_command_output", "code", [])).toBe(true)
 	})
 })

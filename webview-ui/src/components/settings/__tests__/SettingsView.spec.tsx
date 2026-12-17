@@ -160,7 +160,6 @@ const baseState = () => ({
 	reasoningBlockCollapsed: true,
 	enterBehavior: "send",
 	uiDensity: "comfortable",
-	experiments: {},
 	language: "en",
 })
 
@@ -273,12 +272,6 @@ const EDITS: { tab: string; edit: () => void; immediate: unknown[]; changed: Rec
 		edit: () => fireEvent.click(byTestId("enter-behavior-checkbox")),
 		immediate: [],
 		changed: { enterBehavior: "newline" },
-	},
-	{
-		tab: "experimental",
-		edit: () => fireEvent.click(checkbox("settings:experimental.CUSTOM_TOOLS.name")),
-		immediate: [{ type: "refreshCustomTools" }],
-		changed: { experiments: { customTools: true } },
 	},
 	{
 		tab: "language",

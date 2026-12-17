@@ -41,7 +41,6 @@
 		"terminal": "Terminal",
 		"prompts": "Prompts",
 		"ui": "UI",
-		"experimental": "Experimental",
 		"language": "Language",
 		"about": "About Tumble Code",
 		"subagents": "Subagents"
@@ -838,46 +837,6 @@
 		"strictTools": {
 			"label": "Strict tools",
 			"tooltip": "Sends tools in strict mode: the provider makes every tool call follow the schema and fill in every parameter. Some weaker or local models fail with it, so leave it off unless the model needs it."
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "Use experimental unified diff strategy",
-			"description": "Enable the experimental unified diff strategy. This strategy might reduce the number of retries caused by model errors but may cause unexpected behavior or incorrect edits. Only enable if you understand the risks and are willing to carefully review all changes."
-		},
-		"INSERT_BLOCK": {
-			"name": "Use experimental insert content tool",
-			"description": "Enable the experimental insert content tool, allowing Tumble to insert content at specific line numbers without needing to create a diff."
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "Enable concurrent file reads",
-			"description": "When enabled, Tumble can read multiple files in a single request. When disabled, Tumble must read files one at a time. Disabling this can help when working with less capable models or when you want more control over file access."
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "Use experimental multi block diff tool",
-			"description": "When enabled, Tumble will use multi block diff tool. This will try to update multiple code blocks in the file in one request."
-		},
-		"MARKETPLACE": {
-			"name": "Enable Marketplace",
-			"description": "When enabled, you can install MCPs and custom modes from the Marketplace."
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "Use new message parser",
-			"description": "Enable the experimental streaming message parser that provides significant performance improvements for long assistant responses by processing messages more efficiently."
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "Require 'todos' list for new tasks",
-			"description": "When enabled, the new_task tool will require a todos parameter to be provided. This ensures all new tasks start with a clear list of objectives. When disabled (default), the todos parameter remains optional for backward compatibility."
-		},
-		"CUSTOM_TOOLS": {
-			"name": "Enable custom tools",
-			"description": "When enabled, Tumble can load and use custom TypeScript/JavaScript tools from your project's .roo/tools directory or ~/.roo/tools for global tools. Note: these tools will automatically be auto-approved.",
-			"toolsHeader": "Available Custom Tools",
-			"noTools": "No custom tools loaded. Add .ts or .js files to your project's .roo/tools directory or ~/.roo/tools for global tools.",
-			"refreshButton": "Refresh",
-			"refreshing": "Refreshing...",
-			"refreshError": "Failed to refresh tools",
-			"toolParameters": "Parameters"
 		}
 	},
 	"temperature": {

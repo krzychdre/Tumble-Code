@@ -1,5 +1,6 @@
+import type { ToolName } from "@tumble-code/types"
+
 import type { BaseTool } from "../tools/BaseTool"
-import type { DispatchableToolName } from "../tools/toolDescriptors"
 
 import { listFilesTool } from "../tools/ListFilesTool"
 import { readFileTool } from "../tools/ReadFileTool"
@@ -36,10 +37,10 @@ import { webFetchTool } from "../tools/WebFetchTool"
  * importing every tool pulls in VS Code and the Task class, which the modules reading the
  * policy columns must not load.
  *
- * Keyed by the same `DispatchableToolName` type as the descriptor table, so a new tool name
+ * Keyed by the same `ToolName` type as the descriptor table, so a new tool name
  * does not compile until it has a handler here too.
  */
-const TOOL_HANDLERS: Readonly<Record<DispatchableToolName, BaseTool<any>>> = {
+const TOOL_HANDLERS: Readonly<Record<ToolName, BaseTool<any>>> = {
 	read_file: readFileTool,
 	list_files: listFilesTool,
 	search_files: searchFilesTool,
@@ -75,9 +76,9 @@ const TOOL_HANDLERS: Readonly<Record<DispatchableToolName, BaseTool<any>>> = {
 }
 
 /**
- * The handler for a model-supplied name, or undefined for a custom tool or an unknown
- * name. Uses an own-property check, so `constructor` or `__proto__` never match.
+ * The handler for a model-supplied name, or undefined for an unknown name. Uses an
+ * own-property check, so `constructor` or `__proto__` never match.
  */
 export function getToolHandler(name: string): BaseTool<any> | undefined {
-	return Object.hasOwn(TOOL_HANDLERS, name) ? TOOL_HANDLERS[name as DispatchableToolName] : undefined
+	return Object.hasOwn(TOOL_HANDLERS, name) ? TOOL_HANDLERS[name as ToolName] : undefined
 }

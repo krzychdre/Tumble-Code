@@ -167,7 +167,6 @@ export const SETTINGS_SCHEMA = {
 	subtaskContextReminderPercent: { apply: "onSave", default: SETTINGS_DEFAULTS.subtaskContextReminderPercent },
 	subtaskContextStopPercent: { apply: "onSave", default: SETTINGS_DEFAULTS.subtaskContextStopPercent },
 	profileThresholds: { apply: "immediate" },
-	experiments: onSave,
 	customSupportPrompts: { apply: "onSave", equals: sameJson },
 } as const satisfies SettingsSchema
 

@@ -7,7 +7,6 @@ import type { GlobalSettings } from "../global-settings.js"
 import type { ProviderSettings } from "../provider-settings.js"
 import type { HistoryItem } from "../history.js"
 import type { ModeConfig } from "../mode.js"
-import type { Experiments } from "../experiment.js"
 import type { ClineMessage, QueuedMessage } from "../message.js"
 import type { MarketplaceItem } from "../marketplace.js"
 import type { TodoItem } from "../todo.js"
@@ -153,8 +152,6 @@ export type ExtensionState = Pick<
 	maxReadFileLine?: number // Maximum line limit for read_file tool (-1 for default)
 	maxImageFileSize: number // Maximum size of image files to process in MB
 	maxTotalImageSize: number // Maximum total size for all images in a single read operation in MB
-
-	experiments: Experiments // Map of experiment IDs to their enabled state
 
 	mcpEnabled: boolean
 

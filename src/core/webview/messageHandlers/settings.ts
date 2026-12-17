@@ -1,9 +1,9 @@
 // Settings writes, VS Code settings, terminal profiles, sounds, telemetry and small UI actions.
 
 import * as vscode from "vscode"
-import { TelemetryEventName, experimentDefault } from "@tumble-code/types"
+import { TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import type { Language, AudioType, TumbleCodeSettings, ExperimentId } from "@tumble-code/types"
+import type { Language, AudioType, TumbleCodeSettings } from "@tumble-code/types"
 import { changeLanguage, t } from "../../../i18n"
 import {
 	deleteCustomSound,
@@ -23,7 +23,7 @@ const ALLOWED_VSCODE_SETTINGS = new Set(["terminal.integrated.inheritEnv"])
 
 export const settingsHandlers: DomainHandlerMap<"settings"> = {
 	updateSettings: async (ctx, message) => {
-		const { provider, getGlobalState } = ctx
+		const { provider } = ctx
 		if (message.updatedSettings) {
 			for (const [key, value] of Object.entries(message.updatedSettings)) {
 				let newValue = value
@@ -60,15 +60,6 @@ export const settingsHandlers: DomainHandlerMap<"settings"> = {
 
 					if (mcpHub) {
 						await mcpHub.handleMcpEnabledChange(newValue as boolean)
-					}
-				} else if (key === "experiments") {
-					if (!value) {
-						continue
-					}
-
-					newValue = {
-						...(getGlobalState("experiments") ?? experimentDefault),
-						...(value as Record<ExperimentId, boolean>),
 					}
 				} else if (key === "customSupportPrompts") {
 					if (!value) {

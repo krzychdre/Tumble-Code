@@ -96,10 +96,7 @@ export interface BackgroundTaskHost extends PostMessageHostMember {
 	/** Attaches the provider's task-event forwarding to a new Task. */
 	readonly taskCreationCallback: (task: Task) => void
 	getState(): Promise<
-		Pick<
-			ProviderState,
-			"apiConfiguration" | "currentApiConfigName" | "experiments" | "organizationAllowList" | "mode"
-		>
+		Pick<ProviderState, "apiConfiguration" | "currentApiConfigName" | "organizationAllowList" | "mode">
 	>
 	getApiConfigurationForMode(mode: string): Promise<{ apiConfiguration: ProviderSettings; name: string } | undefined>
 	/** The `memoryWriterApiConfigId` setting. */
@@ -175,7 +172,7 @@ export class BackgroundTaskRunner {
 			apiConfigName = resolved.name
 		}
 		apiConfiguration ??= state.apiConfiguration
-		const { experiments, organizationAllowList } = state
+		const { organizationAllowList } = state
 
 		const task = new Task({
 			provider: this.host.provider,
@@ -185,7 +182,6 @@ export class BackgroundTaskRunner {
 			// Background tasks don't participate in checkpoints (no shadow git per
 			// memory write); keeps them cheap and side-effect-free.
 			enableCheckpoints: false,
-			experiments,
 			task: text,
 			taskMode: options.taskMode,
 			workspacePath: options.workspacePath,

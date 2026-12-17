@@ -458,7 +458,7 @@ Precedence: flag > settings file > the `vscode` section > built-in default.
 The VS Code extension keeps the `vscode` section up to date: on every change in
 its Settings it writes the settings there (`vscode.settings`), so the CLI runs
 the engine the way the editor does: context management, subagents and their
-handoff limits, memory, custom instructions, prompts, experiments and the rest.
+handoff limits, memory, custom instructions, prompts and the rest.
 It also writes the code index settings with the two keys they need, the
 active embedder's and Qdrant's (`vscode.codeIndexSecrets`, the only keys in the
 section). Leave the section to the extension; the next change replaces it. It

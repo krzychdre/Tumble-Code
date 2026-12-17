@@ -597,7 +597,6 @@
 		"@types/turndown": "^5.0.6",
 		"@types/vscode": "^1.102.0",
 		"@vscode/vsce": "catalog:",
-		"esbuild-wasm": "^0.28.2",
 		"execa": "catalog:",
 		"mkdirp": "catalog:",
 		"nock": "^15.0.5",

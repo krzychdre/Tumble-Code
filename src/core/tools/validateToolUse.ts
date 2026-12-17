@@ -1,12 +1,5 @@
-import type { ToolName, ModeConfig, ExperimentId, GroupOptions, GroupEntry } from "@tumble-code/types"
-import {
-	toolNames as validToolNames,
-	EXPERIMENT_IDS,
-	TOOL_GROUPS,
-	ALWAYS_AVAILABLE_TOOLS,
-	TOOL_ALIASES,
-} from "@tumble-code/types"
-import { customToolRegistry } from "@tumble-code/core"
+import type { ToolName, ModeConfig, GroupOptions, GroupEntry } from "@tumble-code/types"
+import { toolNames as validToolNames, TOOL_GROUPS, ALWAYS_AVAILABLE_TOOLS, TOOL_ALIASES } from "@tumble-code/types"
 
 import { type Mode, FileRestrictionError, getModeBySlug, getGroupName } from "../../shared/modes"
 import { isAutoMemPath } from "../memory/paths"
@@ -17,13 +10,9 @@ import { logger } from "../../utils/logging"
  * Note: This does NOT check if the tool is allowed for a specific mode,
  * only that the tool actually exists.
  */
-export function isValidToolName(toolName: string, experiments?: Record<string, boolean>): toolName is ToolName {
+export function isValidToolName(toolName: string): toolName is ToolName {
 	// Check if it's a valid static tool
 	if ((validToolNames as readonly string[]).includes(toolName)) {
-		return true
-	}
-
-	if (experiments?.customTools && customToolRegistry.has(toolName)) {
 		return true
 	}
 
@@ -41,31 +30,19 @@ export function validateToolUse(
 	customModes?: ModeConfig[],
 	toolRequirements?: Record<string, boolean>,
 	toolParams?: Record<string, unknown>,
-	experiments?: Record<string, boolean>,
 	includedTools?: string[],
 	cwd?: string,
 ): void {
 	// First, check if the tool name is actually a valid/known tool
 	// This catches completely invalid tool names like "edit_file" that don't exist
-	if (!isValidToolName(toolName, experiments)) {
+	if (!isValidToolName(toolName)) {
 		throw new Error(
 			`Unknown tool "${toolName}". This tool does not exist. Please use one of the available tools: ${validToolNames.join(", ")}.`,
 		)
 	}
 
 	// Then check if the tool is allowed for the current mode
-	if (
-		!isToolAllowedForMode(
-			toolName,
-			mode,
-			customModes ?? [],
-			toolRequirements,
-			toolParams,
-			experiments,
-			includedTools,
-			cwd,
-		)
-	) {
+	if (!isToolAllowedForMode(toolName, mode, customModes ?? [], toolRequirements, toolParams, includedTools, cwd)) {
 		throw new Error(`Tool "${toolName}" is not allowed in ${mode} mode.`)
 	}
 }
@@ -132,7 +109,6 @@ export function isToolAllowedForMode(
 	customModes: ModeConfig[],
 	toolRequirements?: Record<string, boolean>,
 	toolParams?: Record<string, any>, // All tool parameters
-	experiments?: Record<string, boolean>,
 	includedTools?: string[], // Opt-in tools explicitly included (e.g., from modelInfo)
 	cwd?: string, // The task cwd, used for the auto-memory write carve-out
 ): boolean {
@@ -160,21 +136,9 @@ export function isToolAllowedForMode(
 		return true
 	}
 
-	// For now, allow all custom tools in any mode.
-	// As a follow-up we should expand the custom tool definition to include mode restrictions.
-	if (experiments?.customTools && customToolRegistry.has(tool)) {
-		return true
-	}
-
 	// Check if this is a dynamic MCP tool (mcp_serverName_toolName)
 	// These should be allowed if the mcp group is allowed for the mode
 	const isDynamicMcpTool = tool.startsWith("mcp_")
-
-	if (experiments && Object.values(EXPERIMENT_IDS).includes(tool as ExperimentId)) {
-		if (!experiments[tool]) {
-			return false
-		}
-	}
 
 	const mode = getModeBySlug(modeSlug, customModes)
 

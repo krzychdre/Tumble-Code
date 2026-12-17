@@ -1,7 +1,6 @@
 import type { ArtifactSpillSettings } from "@tumble-code/types"
 import { TelemetryEventName, resolveMaxInlineToolResultBytes } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { customToolRegistry } from "@tumble-code/core"
 
 import type { ToolUse, McpToolUse } from "../../shared/tools"
 
@@ -25,13 +24,7 @@ import {
 	rejectInvalidToolUse,
 	stopRepeatedToolCall,
 } from "./steps/toolUseGuards"
-import {
-	recordToolUse,
-	checkpointSaveAndMark,
-	runCustomTool,
-	answerDeferredDirectCall,
-	rejectUnknownTool,
-} from "./steps/toolUseRun"
+import { recordToolUse, checkpointSaveAndMark, answerDeferredDirectCall, rejectUnknownTool } from "./steps/toolUseRun"
 import { logger } from "../../utils/logging"
 import { beginToolCallProbe, finishToolCallProbe, noteToolCallKind } from "../diagnostics/ErrorReporter"
 
@@ -345,7 +338,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 	// Fetch state early so it's available for toolDescription and validation
 	// (read once per block while it streams, fresh for the complete block).
 	const state = await getStateForToolBlock(task, toolCallId, block.partial === true)
-	const { customModes, experiments: stateExperiments, disabledTools } = state ?? {}
+	const { customModes, disabledTools } = state ?? {}
 	// The task's own mode, not the one in provider state: that is the focused task's
 	// mode, and a background subagent or a delegated child may run in another one.
 	const taskMode = await task.getTaskMode()
@@ -365,7 +358,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	if (!block.partial && rejectMalformedToolCall(task, block, toolCallId, stateExperiments)) {
+	if (!block.partial && rejectMalformedToolCall(task, block, toolCallId)) {
 		noteToolCallKind(task, "invalid_tool_call")
 		return
 	}
@@ -377,7 +370,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 	})
 
 	if (!block.partial) {
-		recordToolUse(task, block, stateExperiments)
+		recordToolUse(task, block)
 	}
 
 	if (
@@ -386,7 +379,6 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 			taskMode,
 			customModes,
 			disabledTools,
-			stateExperiments,
 		}))
 	) {
 		noteToolCallKind(task, "invalid_tool_call")
@@ -425,7 +417,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	// Handle unknown/invalid tool names OR custom tools
+	// Handle unknown/invalid tool names
 	// This is critical for native tool calling where every tool_use MUST have a tool_result
 
 	// CRITICAL: Don't process partial blocks for unknown tools - just let them stream in.
@@ -435,18 +427,10 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	const customTool = stateExperiments?.customTools ? customToolRegistry.get(block.name) : undefined
-
-	if (customTool) {
-		await runCustomTool(task, block, customTool, taskMode, pushToolResult, handleError)
-		return
-	}
-
 	if (answerDeferredDirectCall(task, block, toolCallId)) {
 		return
 	}
 
-	// Not a custom tool - handle as unknown tool error
 	noteToolCallKind(task, "invalid_tool_call")
 	await rejectUnknownTool(task, block, toolCallId)
 }

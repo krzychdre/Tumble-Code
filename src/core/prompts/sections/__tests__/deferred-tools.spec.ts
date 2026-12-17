@@ -22,10 +22,9 @@ const server = (name: string, tools: Array<{ name: string; description: string }
 })
 
 describe("getDeferredToolsSection", () => {
-	it("returns empty string when there are no MCP and no custom tools", () => {
+	it("returns empty string when there are no MCP tools", () => {
 		const text = getDeferredToolsSection({
 			mcpHub: undefined,
-			customTools: [],
 		})
 		expect(text).toBe("")
 	})
@@ -39,7 +38,6 @@ describe("getDeferredToolsSection", () => {
 				]),
 				server("jira", [{ name: "search", description: "Search Jira via JQL." }]),
 			]),
-			customTools: [],
 		})
 		expect(text).toContain("Deferred tools")
 		expect(text).toContain("## mcp:weather")
@@ -60,7 +58,6 @@ describe("getDeferredToolsSection", () => {
 					{ name: "get_forecast", description: "Get forecast." },
 				]),
 			]),
-			customTools: [],
 			materializedDeferredTools: new Set(["mcp--weather--get_current"]),
 		})
 		expect(text).toContain(`"mcp--weather--get_forecast"`)

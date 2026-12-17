@@ -293,7 +293,7 @@ describe("isToolAllowedForMode with an edit fileRegex", () => {
 		["search_replace", "markdown-editor", replace("a.md"), ["search_replace"]],
 		["edit_file", "architect", replace("a.md"), ["edit_file"]],
 	])("allows %s in %s for %j", (tool, mode, params, included) => {
-		expect(isToolAllowedForMode(tool, mode, customModes, undefined, params, undefined, included)).toBe(true)
+		expect(isToolAllowedForMode(tool, mode, customModes, undefined, params, included)).toBe(true)
 	})
 
 	it.each([
@@ -313,7 +313,7 @@ describe("isToolAllowedForMode with an edit fileRegex", () => {
 		// An invalid pattern matches nothing rather than crashing the validation.
 		["write_to_file", "broken-regex", { path: "a.md", content: "x" }, undefined, "Got: a.md"],
 	])("refuses %s in %s for %j", (tool, mode, params, included, message) => {
-		expect(() => isToolAllowedForMode(tool, mode, customModes, undefined, params, undefined, included)).toThrow(
+		expect(() => isToolAllowedForMode(tool, mode, customModes, undefined, params, included)).toThrow(
 			expect.objectContaining({ name: "FileRestrictionError", message: expect.stringContaining(message) }),
 		)
 	})
@@ -330,6 +330,6 @@ describe("isToolAllowedForMode with an edit fileRegex", () => {
 			false,
 		],
 	])("for %s answers %s", (_, tool, mode, included, allowed) => {
-		expect(isToolAllowedForMode(tool, mode, customModes, undefined, undefined, undefined, included)).toBe(allowed)
+		expect(isToolAllowedForMode(tool, mode, customModes, undefined, undefined, included)).toBe(allowed)
 	})
 })

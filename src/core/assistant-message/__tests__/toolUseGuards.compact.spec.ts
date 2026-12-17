@@ -37,7 +37,7 @@ function editCall(filePath: string): ToolUse {
 }
 
 function context(taskMode: string, disabledTools?: string[]): ToolUseValidationContext {
-	return { taskMode, customModes: [], disabledTools, stateExperiments: {} }
+	return { taskMode, customModes: [], disabledTools }
 }
 
 /** Runs the guard; returns the error text it pushed, or undefined when the call may run. */

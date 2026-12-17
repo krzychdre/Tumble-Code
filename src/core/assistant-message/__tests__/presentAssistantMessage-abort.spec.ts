@@ -33,7 +33,7 @@ describe("presentAssistantMessage - abort crash regression (handleError -> say r
 		mockTask = makePresentTask({
 			providerRef: {
 				deref: () => ({
-					getState: vi.fn().mockResolvedValue({ mode: "code", customModes: [], experiments: {} }),
+					getState: vi.fn().mockResolvedValue({ mode: "code", customModes: [] }),
 					getMcpHub: () => undefined,
 				}),
 			},

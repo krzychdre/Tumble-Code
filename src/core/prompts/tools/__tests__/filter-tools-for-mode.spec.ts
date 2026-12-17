@@ -30,7 +30,7 @@ describe("filterNativeToolsForMode - disabledTools", () => {
 			disabledTools: ["execute_command"],
 		}
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, settings)
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, settings)
 
 		const resultNames = result.map((t) => (t as any).function.name)
 		expect(resultNames).not.toContain("execute_command")
@@ -44,7 +44,7 @@ describe("filterNativeToolsForMode - disabledTools", () => {
 			disabledTools: [],
 		}
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, settings)
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, settings)
 
 		const resultNames = result.map((t) => (t as any).function.name)
 		expect(resultNames).toContain("execute_command")
@@ -56,7 +56,7 @@ describe("filterNativeToolsForMode - disabledTools", () => {
 	it("does not remove any tools when disabledTools is undefined", () => {
 		const settings = {}
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, settings)
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, settings)
 
 		const resultNames = result.map((t) => (t as any).function.name)
 		expect(resultNames).toContain("execute_command")
@@ -68,7 +68,7 @@ describe("filterNativeToolsForMode - disabledTools", () => {
 			disabledTools: ["execute_command"],
 		}
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, settings)
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, settings)
 
 		const resultNames = result.map((t) => (t as any).function.name)
 		expect(resultNames).not.toContain("execute_command")
@@ -83,7 +83,7 @@ describe("filterNativeToolsForMode - disabledTools", () => {
 			},
 		}
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, settings)
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, settings)
 
 		const resultNames = result.map((t) => (t as any).function.name)
 		expect(resultNames).not.toContain("search_and_replace")
@@ -105,7 +105,7 @@ describe("filterNativeToolsForMode - access_mcp_resource allowlist", () => {
 	it("keeps access_mcp_resource when an allowed server has resources", () => {
 		const mcpHub = makeMcpHub([{ name: "allowed-server", resources: [{ uri: "res://x" }] }])
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {}, mcpHub, [
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {}, mcpHub, [
 			"allowed-server",
 		])
 
@@ -121,7 +121,7 @@ describe("filterNativeToolsForMode - access_mcp_resource allowlist", () => {
 			{ name: "blocked-server", resources: [{ uri: "res://secret" }] },
 		])
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {}, mcpHub, [
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {}, mcpHub, [
 			"allowed-server",
 		])
 
@@ -133,7 +133,7 @@ describe("filterNativeToolsForMode - access_mcp_resource allowlist", () => {
 	it("considers all servers when no allowlist is provided (unrestricted mode)", () => {
 		const mcpHub = makeMcpHub([{ name: "any-server", resources: [{ uri: "res://y" }] }])
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {}, mcpHub)
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {}, mcpHub)
 
 		const resultNames = result.map((t) => (t as any).function.name)
 		expect(resultNames).toContain("access_mcp_resource")
@@ -142,7 +142,7 @@ describe("filterNativeToolsForMode - access_mcp_resource allowlist", () => {
 	it("removes access_mcp_resource when the allowlist is empty", () => {
 		const mcpHub = makeMcpHub([{ name: "some-server", resources: [{ uri: "res://z" }] }])
 
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {}, mcpHub, [])
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {}, mcpHub, [])
 
 		const resultNames = result.map((t) => (t as any).function.name)
 		expect(resultNames).not.toContain("access_mcp_resource")
@@ -166,17 +166,9 @@ describe("filterNativeToolsForMode - access_mcp_resource allowlist", () => {
 				{ name: "blocked-server", resources: [{ uri: "res://secret" }] },
 			])
 
-			// Note: the 8th argument (allowedMcpServers) is intentionally omitted to
+			// Note: the 7th argument (allowedMcpServers) is intentionally omitted to
 			// simulate a caller that does not thread the allowlist through.
-			const result = filterNativeToolsForMode(
-				nativeTools,
-				"restricted",
-				[restrictedMode],
-				undefined,
-				undefined,
-				{},
-				mcpHub,
-			)
+			const result = filterNativeToolsForMode(nativeTools, "restricted", [restrictedMode], undefined, {}, mcpHub)
 
 			const resultNames = result.map((t) => (t as any).function.name)
 			expect(resultNames).not.toContain("access_mcp_resource")
@@ -189,15 +181,7 @@ describe("filterNativeToolsForMode - access_mcp_resource allowlist", () => {
 				{ name: "blocked-server", resources: [{ uri: "res://secret" }] },
 			])
 
-			const result = filterNativeToolsForMode(
-				nativeTools,
-				"restricted",
-				[restrictedMode],
-				undefined,
-				undefined,
-				{},
-				mcpHub,
-			)
+			const result = filterNativeToolsForMode(nativeTools, "restricted", [restrictedMode], undefined, {}, mcpHub)
 
 			const resultNames = result.map((t) => (t as any).function.name)
 			expect(resultNames).toContain("access_mcp_resource")
@@ -216,7 +200,6 @@ describe("filterNativeToolsForMode - access_mcp_resource allowlist", () => {
 				nativeTools,
 				"restricted",
 				[restrictedMode],
-				undefined,
 				undefined,
 				{},
 				mcpHub,
@@ -239,7 +222,7 @@ describe("filterNativeToolsForMode - web group", () => {
 	const names = (tools: OpenAI.Chat.ChatCompletionTool[]) => tools.map((t) => (t as any).function.name)
 
 	it("advertises no web tools when webToolsEnabled is false", () => {
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {
 			webToolsEnabled: false,
 		})
 
@@ -247,13 +230,13 @@ describe("filterNativeToolsForMode - web group", () => {
 	})
 
 	it("advertises no web tools when webToolsEnabled is absent", () => {
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {})
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {})
 
 		expect(names(result)).toEqual(["read_file"])
 	})
 
 	it("advertises both web tools in a mode that carries the group when enabled", () => {
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {
 			webToolsEnabled: true,
 		})
 
@@ -263,7 +246,7 @@ describe("filterNativeToolsForMode - web group", () => {
 
 	it("still hides the web tools in a mode without the group even when enabled", () => {
 		// The orchestrator mode carries no tool groups at all.
-		const result = filterNativeToolsForMode(nativeTools, "orchestrator", undefined, undefined, undefined, {
+		const result = filterNativeToolsForMode(nativeTools, "orchestrator", undefined, undefined, {
 			webToolsEnabled: true,
 		})
 
@@ -272,7 +255,7 @@ describe("filterNativeToolsForMode - web group", () => {
 	})
 
 	it("honors disabledTools for a single web tool while the group stays on", () => {
-		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, undefined, {
+		const result = filterNativeToolsForMode(nativeTools, "code", undefined, undefined, {
 			webToolsEnabled: true,
 			disabledTools: ["web_fetch"],
 		})
@@ -287,7 +270,7 @@ describe("filterNativeToolsForMode - recall tools", () => {
 
 	/** The recall tools offered, by name: their parameters, and whether the description offers a scope. */
 	function recallTools(mode: string, recallScope: string | undefined) {
-		const offered = filterNativeToolsForMode(nativeTools, mode, undefined, undefined, undefined, { recallScope })
+		const offered = filterNativeToolsForMode(nativeTools, mode, undefined, undefined, { recallScope })
 		return Object.fromEntries(
 			offered
 				.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function)

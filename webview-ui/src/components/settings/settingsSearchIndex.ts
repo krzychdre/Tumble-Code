@@ -30,9 +30,6 @@ export interface StaticSearchEntry {
  *   that are no longer force-mounted for indexing (they use headings from
  *   their real sources — ModesView uses `prompts:modes.*` / McpView uses
  *   `mcp:*` keys).
- * - The EXPERIMENTAL-* entries (ExperimentalSettings derives them from
- *   `experimentConfigsMap` at runtime; their keys are stable, so declaring
- *   them here keeps the Experimental tab searchable without mounting it).
  *
  * Eager tabs keep runtime `SearchableSetting` registration — a static entry
  * here would only duplicate them.
@@ -62,7 +59,6 @@ export const STATIC_SEARCH_INDEX: StaticSearchEntry[] = [
 	{ settingId: "tab-worktrees", section: "worktrees", labelKey: "settings:sections.worktrees" },
 	{ settingId: "tab-subagents", section: "subagents", labelKey: "settings:sections.subagents" },
 	{ settingId: "tab-ui", section: "ui", labelKey: "settings:sections.ui" },
-	{ settingId: "tab-experimental", section: "experimental", labelKey: "settings:sections.experimental" },
 	{ settingId: "tab-language", section: "language", labelKey: "settings:sections.language" },
 	{ settingId: "tab-about", section: "about", labelKey: "settings:sections.about" },
 
@@ -104,14 +100,6 @@ export const STATIC_SEARCH_INDEX: StaticSearchEntry[] = [
 		settingId: "mcp-learn-more-editing-settings",
 		section: "mcp",
 		labelKey: "mcp:learnMoreEditingSettings",
-	},
-
-	// Experimental tab: ExperimentalSettings maps these dynamically at runtime;
-	// the ids are stable (ExperimentKey), so declare them statically.
-	{
-		settingId: "experimental-custom_tools",
-		section: "experimental",
-		labelKey: "settings:experimental.CUSTOM_TOOLS.name",
 	},
 ]
 

@@ -1,7 +1,6 @@
 import { parseJSON } from "partial-json"
 
 import { type ToolName, toolNames, type ToolParamName, toolParamNames } from "@tumble-code/types"
-import { customToolRegistry } from "@tumble-code/core"
 
 import { type ToolUse, type McpToolUse, type NativeToolArgs } from "../../shared/tools"
 import { resolveToolAlias } from "../prompts/tools/filter-tools-for-mode"
@@ -437,7 +436,7 @@ export class NativeToolCallParser {
 		const resolvedName = resolveToolAlias(toolCall.name as string) as TName
 
 		// Validate tool name (after alias resolution).
-		if (!toolNames.includes(resolvedName as ToolName) && !customToolRegistry.has(resolvedName)) {
+		if (!toolNames.includes(resolvedName as ToolName)) {
 			logger.error(`Invalid tool name: ${toolCall.name} (resolved: ${resolvedName})`)
 			logger.error(`Valid tool names:`, toolNames)
 			return null
@@ -461,7 +460,7 @@ export class NativeToolCallParser {
 
 			for (const [key, value] of Object.entries(args)) {
 				// Validate parameter name
-				if (!toolParamNames.includes(key as ToolParamName) && !customToolRegistry.has(resolvedName)) {
+				if (!toolParamNames.includes(key as ToolParamName)) {
 					logger.warn(`Unknown parameter '${key}' for tool '${resolvedName}'`)
 					logger.warn(`Valid param names:`, toolParamNames)
 					continue
@@ -474,21 +473,13 @@ export class NativeToolCallParser {
 
 			// Build typed nativeArgs for tool execution with the row's parseArgs. It returns
 			// none when a required parameter is missing, and the call is rejected below.
-			// A custom tool (no row) receives its arguments as they are.
-			let nativeArgs: NativeArgsFor<TName> | undefined = undefined
-			let usedLegacyFormat = false
-			const descriptor = getToolDescriptor(resolvedName)
-			if (descriptor) {
-				const parsed = descriptor.parseArgs(args, { partial: false })
-				nativeArgs = parsed?.nativeArgs as NativeArgsFor<TName> | undefined
-				usedLegacyFormat = parsed?.usedLegacyFormat === true
-			} else if (customToolRegistry.has(resolvedName)) {
-				nativeArgs = args as NativeArgsFor<TName>
-			}
+			const parsed = getToolDescriptor(resolvedName)?.parseArgs(args, { partial: false })
+			const nativeArgs = parsed?.nativeArgs as NativeArgsFor<TName> | undefined
+			const usedLegacyFormat = parsed?.usedLegacyFormat === true
 
 			// Native-only: core tools must always have typed nativeArgs.
 			// If we couldn't construct it, the model produced an invalid tool call payload.
-			if (!nativeArgs && !customToolRegistry.has(resolvedName)) {
+			if (!nativeArgs) {
 				throw new Error(
 					`[NativeToolCallParser] Invalid arguments for tool '${resolvedName}'. ` +
 						`Native tool calls require a valid JSON payload matching the tool schema. ` +

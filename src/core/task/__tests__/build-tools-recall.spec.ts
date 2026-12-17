@@ -58,7 +58,6 @@ async function recallToolsFor(mode: string) {
 		cwd,
 		mode,
 		customModes: undefined,
-		experiments: undefined,
 		apiConfiguration: undefined,
 	})
 	return tools

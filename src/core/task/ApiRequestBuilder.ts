@@ -255,7 +255,6 @@ export class ApiRequestBuilder {
 			mode,
 			customModes: state?.customModes,
 			customModePrompts: state?.customModePrompts,
-			experiments: state?.experiments,
 			apiConfiguration,
 			disabledTools,
 			modelInfo,
@@ -270,7 +269,7 @@ export class ApiRequestBuilder {
 		// Persist the deferred-tools directory onto the Task so `tools_load`
 		// can resolve names without re-querying the MCP hub. We snapshot the
 		// catalog at request time because it can change between turns (a new
-		// MCP server might connect, custom tool files might change on disk).
+		// MCP server might connect).
 		const directory = this.access.deferredToolDirectory
 		directory.clear()
 		const provider2 = this.access.providerRef.deref()
@@ -280,15 +279,6 @@ export class ApiRequestBuilder {
 		const candidates = new Map<string, OpenAI.Chat.ChatCompletionTool>()
 		for (const tool of mcpTools) {
 			candidates.set((tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name, tool)
-		}
-		// Also include filesystem-discovered custom tools when the experiment is on.
-		if (state?.experiments?.customTools) {
-			const { customToolRegistry, formatNative } = await import("@tumble-code/core")
-			const customSerialized = customToolRegistry.getAllSerialized()
-			for (const tool of customSerialized) {
-				const formatted = formatNative(tool)
-				candidates.set(formatted.function.name, formatted)
-			}
 		}
 		for (const entry of toolsResult.deferredCatalog.entries) {
 			const tool = candidates.get(entry.name)

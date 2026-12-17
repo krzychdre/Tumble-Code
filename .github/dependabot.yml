@@ -40,7 +40,6 @@ updates:
                   - "tsx"
                   - "tsup"
                   - "esbuild"
-                  - "esbuild-wasm"
                   - "lint-staged"
                   - "husky"
                   - "@changesets/*"

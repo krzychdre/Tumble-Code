@@ -1,7 +1,6 @@
-import { customToolRegistry } from "@tumble-code/core"
+import type { ToolName } from "@tumble-code/types"
 
 import { NativeToolCallParser } from "../NativeToolCallParser"
-import type { DispatchableToolName } from "../../tools/toolDescriptors"
 import { logger } from "../../../utils/logging"
 
 /**
@@ -22,7 +21,7 @@ import { logger } from "../../../utils/logging"
 
 type Case = { label: string; args: Record<string, unknown> | string }
 
-const CASES: Record<DispatchableToolName | "write_file", Case[]> = {
+const CASES: Record<ToolName | "write_file", Case[]> = {
 	read_file: [
 		{ label: "new format, slice", args: { path: "src/app.ts", mode: "slice", offset: 10, limit: 50 } },
 		{
@@ -258,7 +257,6 @@ const GENERIC_CASES: Array<{ label: string; name: string; args: string }> = [
 	{ label: "JSON array instead of object", name: "web_fetch", args: '["https://example.com"]' },
 	{ label: "unknown parameter is dropped from params", name: "read_file", args: '{"path":"a.ts","bogus":1}' },
 	{ label: "unknown tool name", name: "does_not_exist", args: '{"path":"a.ts"}' },
-	{ label: "custom_tool bucket name", name: "custom_tool", args: '{"x":1}' },
 ]
 
 /** Cut the JSON text into growing prefixes (at most `pieces` of them, the last is the whole text). */
@@ -287,7 +285,7 @@ function stream(name: string, text: string) {
 function complete(name: string, text: string) {
 	return NativeToolCallParser.parseToolCall({
 		id: `call_${name}`,
-		name: name as DispatchableToolName,
+		name: name as ToolName,
 		arguments: text,
 	})
 }
@@ -343,14 +341,6 @@ describe("NativeToolCallParser argument parsing (characterization)", () => {
 			const streamed = stream(name, args)
 			return { label, complete: completeResult, completeLog, streamed }
 		})
-		expect(snapshot).toMatchSnapshot()
-	})
-
-	it("a registered custom tool gets its raw arguments as nativeArgs", () => {
-		const has = customToolRegistry.has.bind(customToolRegistry)
-		vi.spyOn(customToolRegistry, "has").mockImplementation((id: string) => id === "my_custom" || has(id))
-		const text = JSON.stringify({ anything: "goes", count: "3", nested: { a: [1] } })
-		const snapshot = { complete: complete("my_custom", text), streamed: stream("my_custom", text), warnings }
 		expect(snapshot).toMatchSnapshot()
 	})
 })

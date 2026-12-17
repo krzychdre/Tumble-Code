@@ -26,11 +26,8 @@ describe("teaching errors carry a minimal valid example", () => {
 			expect(raw.split("minimal_valid_example")).toHaveLength(2)
 		})
 
-		it("omits the field for unknown, dynamic and absent tool names", () => {
+		it("omits the field for dynamic and absent tool names", () => {
 			expect(JSON.parse(formatResponse.toolError("boom"))).not.toHaveProperty("minimal_valid_example")
-			expect(JSON.parse(formatResponse.toolError("boom", "custom_tool"))).not.toHaveProperty(
-				"minimal_valid_example",
-			)
 			expect(JSON.parse(formatResponse.toolError("boom", "use_mcp_tool"))).not.toHaveProperty(
 				"minimal_valid_example",
 			)

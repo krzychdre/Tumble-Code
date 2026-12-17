@@ -177,7 +177,6 @@ describe("App", () => {
 			didHydrateState: true,
 			showWelcome: false,
 			shouldShowAnnouncement: false,
-			experiments: {},
 			language: "en",
 		})
 	})
@@ -201,7 +200,6 @@ describe("App", () => {
 		didHydrateState: true,
 		showWelcome: true,
 		shouldShowAnnouncement: false,
-		experiments: {},
 		language: "en",
 	})
 
@@ -218,7 +216,6 @@ describe("App", () => {
 			didHydrateState: true,
 			showWelcome: false,
 			shouldShowAnnouncement: true,
-			experiments: {},
 			language: "en",
 		}
 		mockUseExtensionState.mockImplementation(() => state)
@@ -249,7 +246,6 @@ describe("App", () => {
 			didHydrateState: true,
 			showWelcome: true,
 			shouldShowAnnouncement: false,
-			experiments: {},
 			language: "en",
 		})
 
@@ -267,7 +263,6 @@ describe("App", () => {
 			didHydrateState: true,
 			showWelcome: true,
 			shouldShowAnnouncement: false,
-			experiments: {},
 			language: "en",
 		})
 
@@ -286,7 +281,6 @@ describe("App", () => {
 			didHydrateState: true,
 			showWelcome: true,
 			shouldShowAnnouncement: false,
-			experiments: {},
 			language: "en",
 		})
 

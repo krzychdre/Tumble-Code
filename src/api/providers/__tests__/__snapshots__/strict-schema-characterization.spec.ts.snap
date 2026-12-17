@@ -1,11 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`strict tool schema characterization (API-3) > custom tools > BaseProvider (Chat Completions providers) output is unchanged 1`] = `
+exports[`strict tool schema characterization (API-3) > edgeShape tools > BaseProvider (Chat Completions providers) output is unchanged 1`] = `
 "[
   {
     "type": "function",
     "function": {
-      "name": "custom_tool",
+      "name": "edge_shape_tool",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -102,11 +102,11 @@ exports[`strict tool schema characterization (API-3) > custom tools > BaseProvid
 ]"
 `;
 
-exports[`strict tool schema characterization (API-3) > custom tools > OpenAiNativeHandler request tools are unchanged 1`] = `
+exports[`strict tool schema characterization (API-3) > edgeShape tools > OpenAiNativeHandler request tools are unchanged 1`] = `
 "[
   {
     "type": "function",
-    "name": "custom_tool",
+    "name": "edge_shape_tool",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

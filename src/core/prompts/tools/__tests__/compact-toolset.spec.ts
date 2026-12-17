@@ -36,9 +36,6 @@ function names(tools: OpenAI.Chat.ChatCompletionTool[]): string[] {
 	return tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
 }
 
-/** No experiment unlocks a native tool any more (image generation and run_slash_command are gone). */
-const experiments = {}
-
 function advertised(
 	mode: string,
 	settings: Record<string, any>,
@@ -50,7 +47,6 @@ function advertised(
 			catalog,
 			mode,
 			options.customModes,
-			experiments,
 			liveCodeIndexManager,
 			settings,
 			mcpHubWithResources,
@@ -236,16 +232,10 @@ describe("filterMcpToolsForMode - compact profile", () => {
 	} as OpenAI.Chat.ChatCompletionTool
 
 	it("advertises no MCP tool under compact, whatever the slim MCP flag says", () => {
-		expect(filterMcpToolsForMode([mcpTool], "code", undefined, {}, {})).toHaveLength(1)
-		expect(filterMcpToolsForMode([mcpTool], "code", undefined, {}, compact)).toEqual([])
+		expect(filterMcpToolsForMode([mcpTool], "code", undefined, {})).toHaveLength(1)
+		expect(filterMcpToolsForMode([mcpTool], "code", undefined, compact)).toEqual([])
 		expect(
-			filterMcpToolsForMode(
-				[mcpTool],
-				"code",
-				undefined,
-				{},
-				{ ...compact, slimToolset: true, slimHidesMcp: false },
-			),
+			filterMcpToolsForMode([mcpTool], "code", undefined, { ...compact, slimToolset: true, slimHidesMcp: false }),
 		).toEqual([])
 	})
 })

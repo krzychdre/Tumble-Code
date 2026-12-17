@@ -1,9 +1,7 @@
-// Slash menu entries (built-in commands and skills), skills and custom tools.
+// Slash menu entries (built-in commands and skills) and skills.
 
 import type { Command as SlashCommand } from "@tumble-code/types"
-import { customToolRegistry } from "@tumble-code/core"
 import { defaultModeSlug } from "../../../shared/modes"
-import { customToolDirectories } from "../../tools/projectToolTrust"
 import {
 	handleRequestSkills,
 	handleCreateSkill,
@@ -96,31 +94,6 @@ const getSlashCommandsAndSkills = async (ctx: HandlerContext): Promise<SlashComm
 }
 
 export const commandsAndSkillsHandlers: DomainHandlerMap<"commandsAndSkills"> = {
-	refreshCustomTools: async (ctx) => {
-		const { provider, getCurrentCwd } = ctx
-		try {
-			// Loading a tool runs its code: nothing loads while the experiment is off.
-			const { experiments } = await provider.getState()
-			if (!experiments?.customTools) {
-				await provider.postMessageToWebview({ type: "customToolsResult", tools: [] })
-				return
-			}
-			const toolDirs = await customToolDirectories(getCurrentCwd(), provider.context)
-			await customToolRegistry.loadFromDirectories(toolDirs)
-
-			await provider.postMessageToWebview({
-				type: "customToolsResult",
-				tools: customToolRegistry.getAllSerialized(),
-			})
-		} catch (error) {
-			await provider.postMessageToWebview({
-				type: "customToolsResult",
-				tools: [],
-				error: error instanceof Error ? error.message : String(error),
-			})
-		}
-	},
-
 	requestCommands: async (ctx) => {
 		const { provider } = ctx
 		try {

@@ -41,7 +41,6 @@ describe("validateToolUse memory carve-out", () => {
 			undefined,
 			{ path: memFile, content: "x" },
 			undefined,
-			undefined,
 			CWD,
 		)
 		expect(allowed).toBe(true)
@@ -56,7 +55,6 @@ describe("validateToolUse memory carve-out", () => {
 				undefined,
 				{ path: "/workspace/src/foo.ts", content: "x" },
 				undefined,
-				undefined,
 				CWD,
 			),
 		).toThrow(FileRestrictionError)
@@ -69,7 +67,6 @@ describe("validateToolUse memory carve-out", () => {
 			mdOnlyMode,
 			undefined,
 			{ path: "/workspace/notes.md", content: "x" },
-			undefined,
 			undefined,
 			CWD,
 		)
@@ -95,7 +92,6 @@ describe("validateToolUse memory carve-out", () => {
 				mdOnlyMode,
 				undefined,
 				{ path: "/workspace/image.png", content: "x" },
-				undefined,
 				undefined,
 				CWD,
 			),

@@ -16,7 +16,6 @@ import {
 	SETTINGS_DEFAULT_KEYS,
 	isRetiredProvider,
 	resolveSettings,
-	experimentDefault,
 	formatLanguage,
 } from "@tumble-code/types"
 import { CloudService, getTumbleCodeApiUrl } from "@tumble-code/cloud"
@@ -101,8 +100,8 @@ const pick = <T extends object, K extends keyof T>(source: T, keys: readonly K[]
 /**
  * The settings with every default applied: the static table from
  * `@tumble-code/types` plus the defaults only the extension host knows (the
- * first built-in mode, the VS Code display language, the experiment and
- * embedding-model registries).
+ * first built-in mode, the VS Code display language, the embedding-model
+ * registry).
  */
 const resolveHostSettings = <T extends Partial<TumbleCodeSettings>>(values: T) => {
 	const settings = resolveSettings(values)
@@ -110,7 +109,6 @@ const resolveHostSettings = <T extends Partial<TumbleCodeSettings>>(values: T) =
 		settings,
 		mode: values.mode ?? defaultModeSlug,
 		language: values.language ?? formatLanguage(vscode.env.language),
-		experiments: values.experiments ?? experimentDefault,
 		codebaseIndexModels: values.codebaseIndexModels ?? EMBEDDING_MODEL_PROFILES,
 	}
 }

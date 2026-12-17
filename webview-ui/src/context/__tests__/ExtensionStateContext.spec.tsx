@@ -150,25 +150,22 @@ describe("mergeExtensionState", () => {
 		expect(result.autoMemoryDirectory).toBe("")
 	})
 
-	it("replaces the profile and support prompts, merges experiments and mode prompts", () => {
+	it("replaces the profile and support prompts, merges mode prompts", () => {
 		const result = merge(
 			{
 				apiConfiguration: { modelMaxTokens: 1234, modelMaxThinkingTokens: 123 },
 				customSupportPrompts: { ENHANCE: "old", CONDENSE: "old" },
-				experiments: { deferredTools: true } as never,
 				customModePrompts: { code: { roleDefinition: "kept" } },
 			},
 			{
 				apiConfiguration: { modelMaxThinkingTokens: 456 },
 				customSupportPrompts: { ENHANCE: "new" },
-				experiments: { customTools: true } as never,
 				customModePrompts: { ask: { roleDefinition: "added" } },
 			},
 		)
 
 		expect(result.apiConfiguration).toEqual({ modelMaxThinkingTokens: 456 })
 		expect(result.customSupportPrompts).toEqual({ ENHANCE: "new" })
-		expect(result.experiments).toEqual({ deferredTools: true, customTools: true })
 		expect(result.customModePrompts).toEqual({
 			code: { roleDefinition: "kept" },
 			ask: { roleDefinition: "added" },

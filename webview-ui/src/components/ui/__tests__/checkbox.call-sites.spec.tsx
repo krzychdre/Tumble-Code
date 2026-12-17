@@ -17,7 +17,6 @@ import userEvent from "@testing-library/user-event"
 
 import { act, fireEvent, render, screen, waitFor } from "@/utils/test-utils"
 
-import { ExperimentalFeature } from "@src/components/settings/ExperimentalFeature"
 import { MemorySettings } from "@src/components/settings/MemorySettings"
 import { renderWithSettingsDraft } from "@src/components/settings/__tests__/settingsDraftTestUtils"
 import McpToolRow from "@src/components/mcp/McpToolRow"
@@ -36,31 +35,6 @@ type CheckableElement = HTMLElement & { checked: boolean }
 describe("checkbox call sites (VSCodeCheckbox replacement characterization)", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-	})
-
-	it("ExperimentalFeature: a labelled, keyboard-focusable checkbox that reports the new state", async () => {
-		const onChange = vi.fn()
-		render(<ExperimentalFeature experimentKey="DEMO" enabled={false} onChange={onChange} />)
-
-		const checkbox = screen.getByRole("checkbox", { name: "settings:experimental.DEMO.name" }) as CheckableElement
-		expect(checkbox.checked).toBe(false)
-		expect(checkbox.tabIndex).toBe(0)
-
-		fireEvent.click(checkbox)
-
-		await waitFor(() => expect(onChange).toHaveBeenCalledWith(true))
-	})
-
-	it("ExperimentalFeature: clicking the label text toggles too, and a checked box reports false", async () => {
-		const onChange = vi.fn()
-		render(<ExperimentalFeature experimentKey="DEMO" enabled={true} onChange={onChange} />)
-
-		const checkbox = screen.getByRole("checkbox", { name: "settings:experimental.DEMO.name" }) as CheckableElement
-		await waitFor(() => expect(checkbox.checked).toBe(true))
-
-		fireEvent.click(screen.getByText("settings:experimental.DEMO.name"))
-
-		await waitFor(() => expect(onChange).toHaveBeenCalledWith(false))
 	})
 
 	it("MemorySettings: data-testid reaches the checkbox; a disabled one ignores clicks", async () => {

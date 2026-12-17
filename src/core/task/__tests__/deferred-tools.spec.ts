@@ -26,22 +26,12 @@ const mcpTool = (
 	},
 })
 
-const customTool = (name: string): OpenAI.Chat.ChatCompletionFunctionTool => ({
-	type: "function",
-	function: {
-		name,
-		description: `Custom tool ${name}.`,
-		parameters: { type: "object", properties: {}, additionalProperties: false },
-	},
-})
-
 describe("applyDeferralStrategy", () => {
-	it("returns identical input + empty catalog when no MCP/custom tools present", () => {
+	it("returns identical input + empty catalog when no MCP tools present", () => {
 		const tools = [nativeTool("read_file"), nativeTool("execute_command")]
 		const result = applyDeferralStrategy({
 			nativeTools: tools,
 			mcpTools: [],
-			customTools: [],
 			materializedDeferredTools: new Set(),
 		})
 		expect(result.activeTools).toEqual(tools)
@@ -53,7 +43,6 @@ describe("applyDeferralStrategy", () => {
 		const result = applyDeferralStrategy({
 			nativeTools: tools,
 			mcpTools: [],
-			customTools: [],
 			materializedDeferredTools: new Set(),
 		})
 		expect(result.activeTools.map((t) => (t as OpenAI.Chat.ChatCompletionFunctionTool).function.name)).toEqual([
@@ -71,7 +60,6 @@ describe("applyDeferralStrategy", () => {
 		const result = applyDeferralStrategy({
 			nativeTools: [nativeTool("read_file")],
 			mcpTools: mcp,
-			customTools: [],
 			materializedDeferredTools: new Set(),
 		})
 		// MCP tools are gone from the active set
@@ -86,25 +74,11 @@ describe("applyDeferralStrategy", () => {
 		expect(jira).toHaveLength(1)
 	})
 
-	it("defers custom tools and groups them under 'custom'", () => {
-		const custom = [customTool("my_jira_search"), customTool("my_pager_page")]
-		const result = applyDeferralStrategy({
-			nativeTools: [],
-			mcpTools: [],
-			customTools: custom,
-			materializedDeferredTools: new Set(),
-		})
-		expect(result.activeTools).toHaveLength(0)
-		expect(result.catalog.entries).toHaveLength(2)
-		expect(result.catalog.entries.every((e) => e.group === "custom")).toBe(true)
-	})
-
 	it("treats ALWAYS_AVAILABLE_TOOLS as alwaysLoad — never deferred", () => {
 		const native = ALWAYS_AVAILABLE_TOOLS.map(nativeTool)
 		const result = applyDeferralStrategy({
 			nativeTools: native,
 			mcpTools: [],
-			customTools: [],
 			materializedDeferredTools: new Set(),
 		})
 		expect(result.activeTools.map((t) => (t as OpenAI.Chat.ChatCompletionFunctionTool).function.name)).toEqual(
@@ -118,7 +92,6 @@ describe("applyDeferralStrategy", () => {
 		const result = applyDeferralStrategy({
 			nativeTools: [],
 			mcpTools: mcp,
-			customTools: [],
 			materializedDeferredTools: materialized,
 		})
 		// The materialized one is active; the other stays deferred
@@ -129,18 +102,15 @@ describe("applyDeferralStrategy", () => {
 		expect(result.catalog.entries[0].name).toBe("mcp--weather--get_forecast")
 	})
 
-	it("preserves a stable group ordering: native first, then mcp servers (sorted), then custom", () => {
+	it("preserves a stable group ordering: mcp servers sorted by name", () => {
 		const mcp = [mcpTool("zeta", "a"), mcpTool("alpha", "b")]
-		const custom = [customTool("c1")]
 		const result = applyDeferralStrategy({
 			nativeTools: [nativeTool("read_file")],
 			mcpTools: mcp,
-			customTools: custom,
 			materializedDeferredTools: new Set(),
 		})
 		const groupOrder = result.catalog.entries.map((e) => e.group)
-		// alpha before zeta; custom last
-		expect(groupOrder).toEqual(["mcp:alpha", "mcp:zeta", "custom"])
+		expect(groupOrder).toEqual(["mcp:alpha", "mcp:zeta"])
 	})
 })
 
@@ -155,7 +125,7 @@ describe("formatDeferredCatalog", () => {
 			entries: [
 				{ group: "mcp:weather", name: "mcp--weather--get_current", brief: "Get current weather." },
 				{ group: "mcp:weather", name: "mcp--weather--get_forecast", brief: "Get N-day forecast." },
-				{ group: "custom", name: "my_jira_search", brief: "Search Jira issues." },
+				{ group: "mcp:jira", name: "mcp--jira--search", brief: "Search Jira issues." },
 			],
 		}
 		const text = formatDeferredCatalog(catalog)
@@ -165,8 +135,8 @@ describe("formatDeferredCatalog", () => {
 		// Names MUST be rendered quoted so weak models pattern-match them as call-site strings.
 		expect(text).toContain(`"mcp--weather--get_current"`)
 		expect(text).toContain("Get current weather.")
-		expect(text).toContain("## custom")
-		expect(text).toContain(`"my_jira_search"`)
+		expect(text).toContain("## mcp:jira")
+		expect(text).toContain(`"mcp--jira--search"`)
 	})
 
 	it("includes the literal two-step procedure with a worked JSON example", () => {
@@ -191,7 +161,7 @@ describe("formatDeferredCatalog", () => {
 	it("clips descriptions to first sentence and to 200 chars max", () => {
 		const longDesc = "First sentence. " + "x".repeat(500)
 		const catalog: DeferredCatalog = {
-			entries: [{ group: "custom", name: "tool_a", brief: longDesc }],
+			entries: [{ group: "mcp:x", name: "tool_a", brief: longDesc }],
 		}
 		// The formatter is the one that clips, not the catalog builder; supply a pre-clipped brief here
 		// and assert that already-short inputs are emitted verbatim.
