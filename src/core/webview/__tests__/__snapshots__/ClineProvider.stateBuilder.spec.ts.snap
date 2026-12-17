@@ -98,11 +98,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a fully 
   "enableSubfolderRules": true,
   "enhancementApiConfigId": "cfg-enhance",
   "enterBehavior": "newline",
-  "experiments": {
-    "customTools": false,
-    "deferredTools": false,
-    "preventFocusDisruption": true,
-  },
+  "experiments": "<experimentDefault>",
   "followupAutoApproveTimeoutMs": 12000,
   "historyPreviewCollapsed": true,
   "includeCurrentCost": false,
@@ -145,6 +141,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a fully 
   "pinnedApiConfigs": {
     "cfg-work": true,
   },
+  "preventFocusDisruption": true,
   "profileThresholds": {
     "cfg-work": 60,
   },
@@ -294,11 +291,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a fully 
   "enableSubfolderRules": true,
   "enhancementApiConfigId": "cfg-enhance",
   "enterBehavior": "newline",
-  "experiments": {
-    "customTools": false,
-    "deferredTools": false,
-    "preventFocusDisruption": true,
-  },
+  "experiments": "<experimentDefault>",
   "followupAutoApproveTimeoutMs": 12000,
   "hasOpenedModeSelector": false,
   "historyPreviewCollapsed": true,
@@ -355,6 +348,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a fully 
   "pinnedApiConfigs": {
     "cfg-work": true,
   },
+  "preventFocusDisruption": true,
   "profileThresholds": {
     "cfg-work": 60,
   },
@@ -502,6 +496,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a missin
   "organizationSettingsVersion": -1,
   "parallelTasksMaxConcurrency": 3,
   "pinnedApiConfigs": {},
+  "preventFocusDisruption": false,
   "profileThresholds": {},
   "pruneBeforeCondense": true,
   "pruneToolResultBudget": 4096,
@@ -659,6 +654,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a missin
   "organizationSettingsVersion": -1,
   "parallelTasksMaxConcurrency": 3,
   "pinnedApiConfigs": {},
+  "preventFocusDisruption": false,
   "profileThresholds": {},
   "pruneBeforeCondense": true,
   "pruneToolResultBudget": 4096,
@@ -801,6 +797,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with an empty
   "organizationSettingsVersion": -1,
   "parallelTasksMaxConcurrency": 3,
   "pinnedApiConfigs": {},
+  "preventFocusDisruption": false,
   "profileThresholds": {},
   "pruneBeforeCondense": true,
   "pruneToolResultBudget": 4096,
@@ -955,6 +952,7 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with an empty
   "organizationSettingsVersion": -1,
   "parallelTasksMaxConcurrency": 3,
   "pinnedApiConfigs": {},
+  "preventFocusDisruption": false,
   "profileThresholds": {},
   "pruneBeforeCondense": true,
   "pruneToolResultBudget": 4096,

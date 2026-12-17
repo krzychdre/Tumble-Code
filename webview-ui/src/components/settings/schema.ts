@@ -122,6 +122,7 @@ export const SETTINGS_SCHEMA = {
 	pruneBeforeCondense: { apply: "onSave", default: true },
 	pruneToolResultBudget: { apply: "onSave", default: PRUNE_CONDENSE_DEFAULTS.DEFAULT_TOOL_RESULT_BUDGET },
 	writeDelayMs: onSave,
+	preventFocusDisruption: { apply: "onSave", default: SETTINGS_DEFAULTS.preventFocusDisruption },
 	terminalShellIntegrationTimeout: {
 		apply: "onSave",
 		default: SETTINGS_DEFAULTS.terminalShellIntegrationTimeout,

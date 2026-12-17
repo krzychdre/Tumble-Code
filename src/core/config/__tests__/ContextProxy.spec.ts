@@ -126,6 +126,23 @@ describe("ContextProxy", () => {
 			expect(stateMap.get("qwenCodeBaseUrl")).toBe(tokenPlanChina)
 		})
 
+		it.each([
+			["on", true, true],
+			["off", false, undefined],
+		])(
+			"moves background editing stored %s under experiments to its own setting",
+			async (_label, stored, expected) => {
+				const { proxy, stateMap } = await startProxy({
+					experiments: { preventFocusDisruption: stored, customTools: true },
+				})
+
+				expect(proxy.getValue("preventFocusDisruption")).toBe(expected)
+				expect(stateMap.get("preventFocusDisruption")).toBe(expected)
+				expect(stateMap.get("experiments")).toEqual({ customTools: true })
+				expect(proxy.getGlobalSettings().experiments).toEqual({ customTools: true })
+			},
+		)
+
 		it("writes nothing when no removed key or secret is stored", async () => {
 			const { globalState, secretStorage } = await startProxy({
 				apiProvider: "openai",

@@ -160,7 +160,7 @@ const baseState = () => ({
 	reasoningBlockCollapsed: true,
 	enterBehavior: "send",
 	uiDensity: "comfortable",
-	experiments: { preventFocusDisruption: false },
+	experiments: {},
 	language: "en",
 })
 
@@ -245,9 +245,10 @@ const EDITS: { tab: string; edit: () => void; immediate: unknown[]; changed: Rec
 		edit: () => {
 			fireEvent.click(byTestId("show-rooignored-files-checkbox"))
 			fireEvent.change(byTestId("write-delay-slider"), { target: { value: "100" } })
+			fireEvent.click(byTestId("background-editing-checkbox"))
 		},
 		immediate: [],
-		changed: { showRooIgnoredFiles: true, writeDelayMs: 100 },
+		changed: { showRooIgnoredFiles: true, writeDelayMs: 100, preventFocusDisruption: true },
 	},
 	{
 		tab: "terminal",
@@ -275,9 +276,9 @@ const EDITS: { tab: string; edit: () => void; immediate: unknown[]; changed: Rec
 	},
 	{
 		tab: "experimental",
-		edit: () => fireEvent.click(checkbox("settings:experimental.PREVENT_FOCUS_DISRUPTION.name")),
+		edit: () => fireEvent.click(checkbox("settings:experimental.DEFERRED_TOOLS.name")),
 		immediate: [],
-		changed: { experiments: { preventFocusDisruption: true } },
+		changed: { experiments: { deferredTools: true } },
 	},
 	{
 		tab: "language",

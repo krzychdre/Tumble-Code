@@ -1,7 +1,7 @@
 import path from "path"
 import fs from "fs/promises"
 
-import type { ClineSayTool } from "@tumble-code/types"
+import { type ClineSayTool, SETTINGS_DEFAULTS } from "@tumble-code/types"
 
 import { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
@@ -10,7 +10,6 @@ import { fileExistsAtPath, createDirectoriesForFile } from "../../utils/fs"
 import { stripLineNumbers, everyLineHasLineNumbers } from "../../integrations/misc/extract-text"
 import { getReadablePath } from "../../utils/path"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
-import { EXPERIMENT_IDS, experiments } from "@tumble-code/types"
 import { convertNewFileToUnifiedDiff } from "../diff/stats"
 import type { ToolUse } from "../../shared/tools"
 
@@ -177,14 +176,12 @@ export class WriteToFileTool extends BaseTool<"write_to_file"> {
 			return
 		}
 
-		// The experiment is read once per streamed call, not once per chunk (CORE-R7 step 3).
+		// The setting is read once per streamed call, not once per chunk (CORE-R7 step 3).
 		const partialState = getToolStreamState(task, this.name)
 		if (partialState.partialPreventFocusDisruption === undefined) {
 			const state = await task.providerRef.deref()?.getState()
-			partialState.partialPreventFocusDisruption = experiments.isEnabled(
-				state?.experiments ?? {},
-				EXPERIMENT_IDS.PREVENT_FOCUS_DISRUPTION,
-			)
+			partialState.partialPreventFocusDisruption =
+				state?.preventFocusDisruption ?? SETTINGS_DEFAULTS.preventFocusDisruption
 		}
 
 		if (partialState.partialPreventFocusDisruption) {

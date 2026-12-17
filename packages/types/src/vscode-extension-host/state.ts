@@ -89,6 +89,7 @@ export type ExtensionState = Pick<
 	| "uiDensity"
 	| "includeCurrentTime"
 	| "includeCurrentCost"
+	| "preventFocusDisruption"
 	| "maxGitStatusFiles"
 	| "parallelTasksMaxConcurrency"
 	| "subagentFollowupTimeoutSec"

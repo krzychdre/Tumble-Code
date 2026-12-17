@@ -30,7 +30,7 @@ interface ToolSpecificStreamState {
 		/** The access result for `lastValidatedPartialPath`. */
 		lastPartialAccessAllowed?: boolean
 		/**
-		 * The prevent-focus-disruption experiment, read once per streamed call
+		 * The background editing setting (`preventFocusDisruption`), read once per streamed call
 		 * instead of once per chunk (CORE-R7 step 3).
 		 */
 		partialPreventFocusDisruption?: boolean

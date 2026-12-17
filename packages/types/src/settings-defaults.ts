@@ -50,6 +50,7 @@ const settingsDefaults = {
 	includeDiagnosticMessages: true,
 	maxDiagnosticMessages: 50,
 	writeDelayMs: DEFAULT_WRITE_DELAY_MS,
+	preventFocusDisruption: false,
 	requestDelaySeconds: 5,
 
 	autoCondenseContext: true,

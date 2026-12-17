@@ -98,7 +98,7 @@ let task: any
 let askApproval: Mock
 let pushToolResult: Mock
 let handleError: Mock
-let experiments: Record<string, boolean>
+let preventFocusDisruption: boolean
 
 function makeTask() {
 	const record =
@@ -118,7 +118,7 @@ function makeTask() {
 			deref: () => ({
 				getState: vi.fn(async () => {
 					log.push("getState")
-					return { diagnosticsEnabled: true, writeDelayMs: 50, experiments }
+					return { diagnosticsEnabled: true, writeDelayMs: 50, preventFocusDisruption }
 				}),
 			}),
 		},
@@ -153,7 +153,7 @@ beforeEach(() => {
 		[abs("plans/plan.md")]: "# Plan\nstep one\n",
 	}
 	log = []
-	experiments = {}
+	preventFocusDisruption = false
 	mockedReadFile.mockImplementation(async (p: string) => {
 		if (!(p in disk)) throw new Error(`ENOENT ${p}`)
 		return disk[p]
@@ -306,8 +306,8 @@ describe("edit pipeline: approval, diff view and save sequence", () => {
 			expect(task.didEditFile).toBe(true)
 		})
 
-		it("writes directly without a diff view when focus-disruption prevention is on", async () => {
-			experiments = { preventFocusDisruption: true }
+		it("writes directly without a diff view when background editing is on", async () => {
+			preventFocusDisruption = true
 
 			await c.run()
 

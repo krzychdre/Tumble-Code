@@ -60,6 +60,7 @@ export const ContextManagementSettings = ({
 	const [includeDiagnosticMessages, setIncludeDiagnosticMessages] = useSetting("includeDiagnosticMessages")
 	const [maxDiagnosticMessages, setMaxDiagnosticMessages] = useSetting("maxDiagnosticMessages")
 	const [writeDelayMs, setWriteDelayMs] = useSetting("writeDelayMs")
+	const [preventFocusDisruption, setPreventFocusDisruption] = useSetting("preventFocusDisruption")
 	const [includeCurrentTime, setIncludeCurrentTime] = useSetting("includeCurrentTime")
 	const [includeCurrentCost, setIncludeCurrentCost] = useSetting("includeCurrentCost")
 	const [maxGitStatusFiles, setMaxGitStatusFiles] = useSetting("maxGitStatusFiles")
@@ -262,6 +263,15 @@ export const ContextManagementSettings = ({
 						onChange={setWriteDelayMs}
 						testId="write-delay-slider"
 						valueText={`${writeDelayMs}ms`}
+					/>
+					<CheckboxRow
+						section="contextManagement"
+						settingId="context-background-editing"
+						label={t("settings:contextManagement.backgroundEditing.label")}
+						description={t("settings:contextManagement.backgroundEditing.description")}
+						checked={preventFocusDisruption}
+						onChange={setPreventFocusDisruption}
+						testId="background-editing-checkbox"
 					/>
 					<CheckboxRow
 						section="contextManagement"

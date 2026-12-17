@@ -5,8 +5,6 @@ import {
 	DEFAULT_WRITE_DELAY_MS,
 	SETTINGS_DEFAULTS,
 	type ToolProgressStatus,
-	EXPERIMENT_IDS,
-	experiments,
 } from "@tumble-code/types"
 
 import { getReadablePath } from "../../../utils/path"
@@ -82,7 +80,7 @@ export type ComputedEditOutcome = "saved" | "rejected" | "unchanged" | "aborted"
  * The approval, diff view and save sequence every edit tool runs once it has
  * computed the new file content (CORE-R8): edit, search_replace, edit_file,
  * apply_patch, apply_diff and write_to_file. One copy, so the direct-write
- * rule (the focus-disruption experiment), the approval card and the
+ * rule (background editing), the approval card and the
  * post-save plan-review gate cannot drift between tools again.
  *
  * Order: diff view setup, empty-diff check, settings, approval card, diff
@@ -113,8 +111,8 @@ export async function applyComputedEdit(
 	const state = await task.providerRef.deref()?.getState()
 	const diagnosticsEnabled = state?.diagnosticsEnabled ?? SETTINGS_DEFAULTS.diagnosticsEnabled
 	const writeDelayMs = state?.writeDelayMs ?? DEFAULT_WRITE_DELAY_MS
-	// The focus-disruption experiment writes straight to disk without opening a diff editor tab.
-	const writesDirectly = experiments.isEnabled(state?.experiments ?? {}, EXPERIMENT_IDS.PREVENT_FOCUS_DISRUPTION)
+	// Background editing writes straight to disk without opening a diff editor tab.
+	const writesDirectly = state?.preventFocusDisruption ?? SETTINGS_DEFAULTS.preventFocusDisruption
 
 	const isWriteProtected = task.rooProtectedController?.isWriteProtected(relPath) || false
 	const sanitizedDiff = sanitizeUnifiedDiff(options.cardPatch ?? diff ?? "")
