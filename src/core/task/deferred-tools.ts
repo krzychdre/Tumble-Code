@@ -85,6 +85,7 @@ function groupForMcp(toolName: string): string {
  *
  * Rules:
  *  - Native tools are never deferred.
+ *  - `tools_load` is left out when there are no MCP tools at all.
  *  - MCP tools are deferred by default.
  *  - Tools whose name is in `ALWAYS_AVAILABLE_TOOLS` are never deferred.
  *  - Tools the model has already materialized via `tools_load` are promoted
@@ -96,8 +97,11 @@ export function applyDeferralStrategy(options: ApplyDeferralOptions): ApplyDefer
 	const activeTools: OpenAI.Chat.ChatCompletionTool[] = []
 	const entries: DeferredCatalogEntry[] = []
 
-	// Native tools first — always active.
+	// Native tools first, always active. `tools_load` only when there are MCP tools to load.
 	for (const tool of nativeTools) {
+		if (getToolName(tool) === "tools_load" && mcpTools.length === 0) {
+			continue
+		}
 		activeTools.push(tool)
 	}
 

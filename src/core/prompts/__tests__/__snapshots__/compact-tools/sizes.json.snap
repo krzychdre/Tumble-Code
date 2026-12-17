@@ -36,18 +36,18 @@
     "compactWithWebToolsSentChars": 5096
   },
   "orchestrator": {
-    "todayTools": 9,
-    "todayNativeChars": 14486,
-    "todaySentChars": 14495,
+    "todayTools": 8,
+    "todayNativeChars": 12977,
+    "todaySentChars": 12985,
     "compactTools": 3,
     "compactNativeChars": 1187,
     "compactSentChars": 1232,
     "compactWithWebToolsSentChars": 1232
   },
   "vision": {
-    "todayTools": 16,
-    "todayNativeChars": 33017,
-    "todaySentChars": 33061,
+    "todayTools": 15,
+    "todayNativeChars": 31508,
+    "todaySentChars": 31551,
     "compactTools": 7,
     "compactNativeChars": 3142,
     "compactSentChars": 3247,

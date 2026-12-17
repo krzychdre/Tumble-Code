@@ -222,14 +222,18 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 			materializedDeferredTools: materializedDeferredTools ?? new Set<string>(),
 		})
 
+		// Gemini may only allow declared functions. Deferred names stay allowed so
+		// the model can call them once materialized via `tools_load`.
+		const declaredOrDeferred = new Set([
+			...deferral.activeTools.map((tool) => getToolName(tool)),
+			...deferral.catalog.entries.map((e) => e.name),
+		])
+
 		return {
 			tools: deferral.activeTools,
-			// IMPORTANT: keep deferred names in allowedFunctionNames so providers
-			// like Gemini still allow the model to call them once materialized
-			// via `tools_load`.
 			allowedFunctionNames: Array.from(
 				new Set([...allowedFunctionNames, ...deferral.catalog.entries.map((e) => e.name)]),
-			),
+			).filter((name) => declaredOrDeferred.has(name)),
 			deferredCatalog: deferral.catalog,
 		}
 	}
