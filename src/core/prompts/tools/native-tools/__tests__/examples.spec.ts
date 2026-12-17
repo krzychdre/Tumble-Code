@@ -265,8 +265,7 @@ describe("getToolMinimalExample", () => {
 		expect(getToolMinimalExample("apply_diff")).toBe(TOOL_MINIMAL_EXAMPLES.apply_diff)
 	})
 
-	it("returns undefined for dynamic, MCP and unknown names", () => {
-		expect(getToolMinimalExample("custom_tool")).toBeUndefined()
+	it("returns undefined for MCP and unknown names", () => {
 		expect(getToolMinimalExample("use_mcp_tool")).toBeUndefined()
 		expect(getToolMinimalExample("mcp--my-server--my_tool")).toBeUndefined()
 		expect(getToolMinimalExample("not_a_tool")).toBeUndefined()

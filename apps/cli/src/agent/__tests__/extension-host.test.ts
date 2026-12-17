@@ -393,7 +393,7 @@ describe("ExtensionHost", () => {
 						commandExecutionTimeout: 1,
 						enableCheckpoints: true,
 						alwaysAllowExecute: false,
-						experiments: { preventFocusDisruption: true },
+						experiments: { customTools: true },
 					},
 				}),
 			)
@@ -405,7 +405,7 @@ describe("ExtensionHost", () => {
 			// though the editor's own alwaysAllowExecute is off.
 			expect(settings.autoApprovalMode).toBe("bypass")
 			expect(settings.alwaysAllowExecute).toBe(false)
-			expect(settings.experiments).toEqual({ preventFocusDisruption: true, customTools: true })
+			expect(settings.experiments).toEqual({ customTools: true })
 		})
 	})
 

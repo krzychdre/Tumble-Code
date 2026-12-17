@@ -22,18 +22,14 @@ import type { ToolName } from "@tumble-code/types"
 
 /**
  * Tool names that exist in the `ToolName` union but are never advertised to the model
- * under that name, so there is no invocation to teach:
- *
- * - `custom_tool` is only a recording bucket. A custom tool is called by its own
- *   registered name and carries its own schema.
- * - `use_mcp_tool` is never in the advertised tool list either: MCP tools are generated
- *   per server as `mcp--<server>--<tool>` by `getMcpServerTools()`, each with its own
- *   schema.
+ * under that name, so there is no invocation to teach: `use_mcp_tool` is never in the
+ * advertised tool list, as MCP tools are generated per server as `mcp--<server>--<tool>`
+ * by `getMcpServerTools()`, each with its own schema.
  *
  * They are excluded by construction rather than filled with a placeholder that a model
  * could copy into a call that would then fail.
  */
-export const DYNAMIC_TOOL_NAMES = ["custom_tool", "use_mcp_tool"] as const
+export const DYNAMIC_TOOL_NAMES = ["use_mcp_tool"] as const
 
 export type DynamicToolName = (typeof DYNAMIC_TOOL_NAMES)[number]
 
@@ -107,7 +103,7 @@ export const TOOL_MINIMAL_EXAMPLES = {
 
 /**
  * Returns the minimal valid `arguments` object for a tool, or `undefined` when the name
- * is not a statically advertised tool (dynamic MCP tools, custom tools, unknown names).
+ * is not a statically advertised tool (dynamic MCP tools, unknown names).
  *
  * Embed the returned value as a nested object in a JSON envelope. Never `JSON.stringify`
  * it into a string field: that escapes it a second time and the model can no longer copy

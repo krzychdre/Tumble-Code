@@ -96,24 +96,6 @@ describe("runtime tool failures are counted and taught", () => {
 		expect(parsed.minimal_valid_example).toEqual(TOOL_MINIMAL_EXAMPLES.list_files)
 	})
 
-	it("does not count a failure reported without a tool name", async () => {
-		// The custom-tool catch keeps the 2-argument form on purpose: it already did its
-		// own accounting under the `custom_tool` bucket.
-		listFilesHandle.mockImplementation(async (_task: any, _block: any, callbacks: any) => {
-			await callbacks.handleError("listing files", new Error("boom"))
-		})
-
-		await presentAssistantMessage(mockTask)
-
-		expect(mockTask.consecutiveMistakeCount).toBe(0)
-		expect(mockTask.recordToolError).not.toHaveBeenCalled()
-
-		const parsed = JSON.parse(String(resultFor("tool_call_list_files").content))
-
-		expect(parsed).not.toHaveProperty("failed_tool")
-		expect(parsed).not.toHaveProperty("minimal_valid_example")
-	})
-
 	it("treats AskIgnoredError as control flow, not as a mistake", async () => {
 		listFilesHandle.mockImplementation(async (_task: any, _block: any, callbacks: any) => {
 			await callbacks.handleError("listing files", new AskIgnoredError("superseded"), "list_files")

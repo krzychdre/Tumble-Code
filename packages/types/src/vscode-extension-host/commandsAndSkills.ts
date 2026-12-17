@@ -4,18 +4,12 @@
  * messages of the same domain.
  */
 
-/** Slash commands, skills and custom tools. */
+/** Slash commands and skills. */
 export type CommandsAndSkillsWebviewMessageType =
-	| "refreshCustomTools"
-	| "requestCommands"
-	| "requestSkills"
-	| "createSkill"
-	| "deleteSkill"
-	| "updateSkillModes"
-	| "openSkillFile"
+	"requestCommands" | "requestSkills" | "createSkill" | "deleteSkill" | "updateSkillModes" | "openSkillFile"
 
-/** Slash command, skill and custom tool lists. */
-export type CommandsAndSkillsExtensionMessageType = "commands" | "customToolsResult" | "skills"
+/** Slash command and skill lists. */
+export type CommandsAndSkillsExtensionMessageType = "commands" | "skills"
 
 /**
  * An entry of the chat "/" menu (the "commands" message). Either a built-in

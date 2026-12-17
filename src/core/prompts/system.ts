@@ -199,12 +199,6 @@ async function generatePrompt(
 		// Forward the allowlist so the deferred catalog honors the per-mode restriction; otherwise a
 		// restricted mode would still advertise every server's tools.
 		allowedMcpServers,
-		// Note: custom tools advertised in this section would need the
-		// CustomToolRegistry — gated behind the `customTools` experiment.
-		// For v1 we only advertise MCP tools in the catalog; custom tools
-		// are still deferred at the API layer but discovered by name via
-		// the existing skill/custom-tool flow if the user has them enabled.
-		customTools: [],
 		materializedDeferredTools,
 	})
 

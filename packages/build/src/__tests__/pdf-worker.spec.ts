@@ -45,10 +45,10 @@ describe("copyPdfWorker", () => {
 	})
 
 	// copyWasms copies every WASM the extension ships (tiktoken, 28 tree-sitter
-	// grammars, esbuild-wasm, the pdf.js worker: about 65 MB). On the Windows CI
-	// runner, where all packages start their tests at once, this whole spec
-	// file took 0.2 to 1.9 s in most runs, but this test alone once took 6.5 s,
-	// past vitest's 5 s default.
+	// grammars, the pdf.js worker). On the Windows CI runner, where all
+	// packages start their tests at once, this whole spec file took 0.2 to
+	// 1.9 s in most runs, but this test alone once took 6.5 s, past vitest's
+	// 5 s default.
 	it("is part of copyWasms, which the release and the nightly build both run", () => {
 		copyWasms(path.dirname(srcNodeModules), distDir, treeSitterGrammars)
 

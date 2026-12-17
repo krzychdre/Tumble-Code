@@ -56,8 +56,7 @@ One class plus rows in typed tables; the compiler enforces the wiring.
 9. **Do not touch**: the legacy `read_file` `files` shape and the tool-name aliases stay (weak models still send
    them; see [04-tools-and-providers.md](04-tools-and-providers.md)).
 
-Custom tools (per-workspace JSON tools) and MCP tools do not need any of this: they register at runtime through the
-custom-tool registry (`packages/core/src/custom-tools/`) and `McpHub` respectively.
+MCP tools do not need any of this: they register at runtime through `McpHub`.
 
 ## Add a provider
 

@@ -20,33 +20,6 @@ vi.mock("../../../services/code-index/manager", () => ({
 	},
 }))
 
-// Two filesystem custom tools, as a user's .roo/tools directory would provide.
-// They are only picked up when the `customTools` experiment is on.
-const customToolFixtures = [
-	{ name: "apply_patch_custom", description: "A user-authored patch tool." },
-	{ name: "deploy_to_staging", description: "A user-authored deploy tool." },
-]
-
-vi.mock("@tumble-code/core", () => ({
-	customToolRegistry: {
-		loadFromDirectoriesIfStale: vi.fn(async () => {}),
-		getAllSerialized: vi.fn(() => customToolFixtures),
-		has: vi.fn(() => false),
-	},
-	formatNative: (tool: { name: string; description: string }) => ({
-		type: "function",
-		function: {
-			name: tool.name,
-			description: tool.description,
-			parameters: { type: "object", properties: {}, additionalProperties: false },
-		},
-	}),
-}))
-
-vi.mock("../../../services/roo-config/index.js", () => ({
-	getRooDirectoriesForCwd: () => ["/test/path/.roo"],
-}))
-
 const mcpHub = {
 	getServers: () => [
 		{
@@ -148,38 +121,6 @@ describe("buildNativeToolsArrayWithRestrictions - slim toolset per profile", () 
 		expect(names).toContain("access_mcp_resource")
 		// The non-MCP half of the restriction still applies.
 		expect(names).not.toContain("run_parallel_tasks")
-	})
-})
-
-describe("buildNativeToolsArrayWithRestrictions - slim toolset and filesystem custom tools", () => {
-	const buildWithCustomTools = (apiConfiguration: ProviderSettings) =>
-		buildNativeToolsArrayWithRestrictions({
-			provider,
-			cwd: "/test/path",
-			mode: "code",
-			customModes: undefined,
-			experiments: { customTools: true },
-			apiConfiguration,
-			webToolsEnabled: true,
-		})
-
-	it("advertises none of the user-authored tools under a slim profile", async () => {
-		const result = await buildWithCustomTools({ apiProvider: "openai", slimToolset: true })
-		const names = advertisedToolNames(result)
-
-		// Custom tools are concatenated after the mode filter, so they need the
-		// intersection applied explicitly or they would slip through.
-		expect(names).not.toContain("apply_patch_custom")
-		expect(names).not.toContain("deploy_to_staging")
-		expect(names).toContain("apply_diff")
-	})
-
-	it("keeps the user-authored tools when the profile is not slim", async () => {
-		const result = await buildWithCustomTools({ apiProvider: "openai" })
-		const names = advertisedToolNames(result)
-
-		expect(names).toContain("apply_patch_custom")
-		expect(names).toContain("deploy_to_staging")
 	})
 })
 

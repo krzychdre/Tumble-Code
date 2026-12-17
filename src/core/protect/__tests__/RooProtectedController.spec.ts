@@ -94,7 +94,6 @@ describe("RooProtectedController", () => {
 			expect(controller.isWriteProtected("/etc/passwd")).toBe(false)
 		})
 	})
-
 })
 
 describe("RooProtectedController beyond the cwd", () => {
@@ -112,7 +111,6 @@ describe("RooProtectedController beyond the cwd", () => {
 		["the workspace's .rooignore from a subfolder", "../../.rooignore"],
 		["the workspace's .vscode settings", "../../.vscode/settings.json"],
 		["the global MCP file of the CLI", path.join(home, ".roo/mcp.json")],
-		["a global custom tool", path.join(home, ".roo/tools/tool.ts")],
 		["VS Code's user settings", path.join(userDir, "settings.json")],
 		["an extension's global storage", path.join(userDir, "globalStorage/x.y/settings/mcp_settings.json")],
 	])("protects %s", (_label, filePath) => {

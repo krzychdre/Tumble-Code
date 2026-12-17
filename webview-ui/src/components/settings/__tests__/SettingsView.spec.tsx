@@ -277,7 +277,7 @@ const EDITS: { tab: string; edit: () => void; immediate: unknown[]; changed: Rec
 	{
 		tab: "experimental",
 		edit: () => fireEvent.click(checkbox("settings:experimental.CUSTOM_TOOLS.name")),
-		immediate: [{ type: "refreshCustomTools" }],
+		immediate: [],
 		changed: { experiments: { customTools: true } },
 	},
 	{

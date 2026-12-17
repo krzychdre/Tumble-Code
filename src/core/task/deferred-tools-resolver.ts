@@ -36,7 +36,7 @@ interface AutoMaterializeOptions {
  *  - If `nativeArgs` validates against the just-materialized schema,
  *    returns `{ kind: "ready" }` so the caller can continue with normal
  *    dispatch (this turn's call can still run because the underlying
- *    handler — MCP server call, custom tool execute, etc. — already knows
+ *    handler (the MCP server call) already knows
  *    how to use the args; the schema unlock was only a prompting concern).
  *  - If args are missing or invalid, returns `{ kind: "guidance", payload }`
  *    where `payload` is a tool_result string containing the now-known

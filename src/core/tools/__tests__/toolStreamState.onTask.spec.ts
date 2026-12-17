@@ -10,11 +10,13 @@
 // (NativeToolCallParser.spec.ts, "per-task instance isolation"): two tasks
 // feed the same singleton alternately, and each must see only its own state.
 
+import type { ToolName } from "@tumble-code/types"
+
 import * as path from "path"
 
 import { fileExistsAtPath } from "../../../utils/fs"
 import type { ToolUse } from "../../../shared/tools"
-import { TOOL_DESCRIPTORS, type DispatchableToolName } from "../toolDescriptors"
+import { TOOL_DESCRIPTORS } from "../toolDescriptors"
 import { getToolHandler } from "../../assistant-message/toolHandlers"
 import type { BaseTool } from "../BaseTool"
 import { writeToFileTool } from "../WriteToFileTool"
@@ -225,7 +227,7 @@ describe("CORE-R12: tool partial-stream state lives on the task", () => {
 	})
 
 	it("no tool singleton keeps state of its own: every handler's only own property is its name", () => {
-		const names = Object.keys(TOOL_DESCRIPTORS) as DispatchableToolName[]
+		const names = Object.keys(TOOL_DESCRIPTORS) as ToolName[]
 		const offenders: string[] = []
 		for (const name of names) {
 			const handler = getToolHandler(name)

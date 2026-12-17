@@ -1,5 +1,7 @@
+import type { ToolName } from "@tumble-code/types"
+
 import { NativeToolCallParser } from "../../assistant-message/NativeToolCallParser"
-import { TOOL_DESCRIPTORS, type DispatchableToolName } from "../toolDescriptors"
+import { TOOL_DESCRIPTORS } from "../toolDescriptors"
 
 /**
  * CORE-R4 c: argument parsing is a `parseArgs(raw, { partial })` function on each
@@ -7,7 +9,7 @@ import { TOOL_DESCRIPTORS, type DispatchableToolName } from "../toolDescriptors"
  * behavior itself is pinned by NativeToolCallParser.args-snapshot.spec.ts.
  */
 
-const names = Object.keys(TOOL_DESCRIPTORS) as DispatchableToolName[]
+const names = Object.keys(TOOL_DESCRIPTORS) as ToolName[]
 
 describe("parseArgs on the tool descriptors", () => {
 	afterEach(() => {

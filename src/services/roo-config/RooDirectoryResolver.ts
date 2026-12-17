@@ -27,7 +27,7 @@ import {
  * order (SkillsManager.getSkillsForMode): a project skill beats a global one,
  * and within one source a mode-specific skill beats a generic one.
  *
- * Custom tools (`tools`) and custom modes read `getRooDirectoriesForCwd`
+ * Custom modes read `getRooDirectoriesForCwd`
  * directly: ~/.roo first, then <cwd>/.roo, the later one overriding.
  *
  * The expensive part, the workspace scan for subfolder .roo directories, is

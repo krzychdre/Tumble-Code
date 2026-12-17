@@ -107,15 +107,15 @@ const mcpServerTools = (): OpenAI.Chat.ChatCompletionTool[] => {
 	return getMcpServerTools(hub as any)
 }
 
-// Non-MCP tools with shapes the native tool set does not cover today (a custom
-// tool, for example): nullable nested objects, nullable arrays of objects, a
-// multi-type union and an explicit additionalProperties: true.
-const customTools = (): OpenAI.Chat.ChatCompletionTool[] => [
+// Schema shapes the native tool set does not cover today: nullable nested
+// objects, nullable arrays of objects, a multi-type union and an explicit
+// additionalProperties: true.
+const edgeShapeTools = (): OpenAI.Chat.ChatCompletionTool[] => [
 	{
 		type: "function",
 		function: {
-			name: "custom_tool",
-			description: "A custom tool",
+			name: "edge_shape_tool",
+			description: "A tool with uncommon schema shapes",
 			parameters: {
 				type: "object",
 				additionalProperties: true,
@@ -150,7 +150,7 @@ const allToolSets = () => ({
 	native: getNativeTools(),
 	nativeWithImages: getNativeTools({ supportsImages: true }),
 	mcp: mcpServerTools(),
-	custom: customTools(),
+	edgeShape: edgeShapeTools(),
 })
 
 const responsesStream = () => ({

@@ -7,18 +7,14 @@ import {
 	type CustomModePrompts,
 	isCompactProfile,
 } from "@tumble-code/types"
-import { customToolRegistry, formatNative } from "@tumble-code/core"
 
 import type { ClineProvider } from "../webview/ClineProvider"
-import { customToolDirectories } from "../tools/projectToolTrust"
 import { getRecallScope } from "../../services/recall/recallScope"
 import { getModeAllowedMcpServers, defaultModeSlug } from "../../shared/modes"
 
 import { getNativeTools, getMcpServerTools } from "../prompts/tools/native-tools"
 import { getCompactNativeTools } from "../prompts/tools/native-tools/compact"
 import {
-	COMPACT_TOOLSET_ALLOWSET,
-	applySlimToolset,
 	filterNativeToolsForMode,
 	filterMcpToolsForMode,
 	isSlimToolsetEnabled,
@@ -188,38 +184,8 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 	const mcpTools = getMcpServerTools(mcpHub, allowedMcpServers)
 	const filteredMcpTools = filterMcpToolsForMode(mcpTools, mode, customModes, experiments, filterSettings)
 
-	// Add custom tools if they are available and the experiment is enabled.
-	let nativeCustomTools: OpenAI.Chat.ChatCompletionFunctionTool[] = []
-
-	if (experiments?.customTools) {
-		const toolDirs = await customToolDirectories(cwd, provider.context)
-		await customToolRegistry.loadFromDirectoriesIfStale(toolDirs)
-		const customTools = customToolRegistry.getAllSerialized()
-
-		if (customTools.length > 0) {
-			nativeCustomTools = customTools.map(formatNative)
-		}
-	}
-
-	// Filesystem custom tools (.roo/tools) are assembled after the mode filter,
-	// so they have to be sent through the same intersection explicitly or a slim
-	// profile would still advertise them. Slim means slim: a user-authored tool
-	// is by definition one more choice, which is exactly what the small-model
-	// profile is trying to remove. A user who needs it runs a non-slim profile.
-	// Routed through applySlimToolset rather than a length check so the
-	// allowlist stays the single source of truth (a custom tool that happens to
-	// be named like an allowlisted one is kept).
-	// Compact supersedes slim and is stricter still: only a custom tool named like
-	// a compact tool survives.
-	if (nativeCustomTools.length > 0 && compactActive) {
-		nativeCustomTools = nativeCustomTools.filter((tool) => COMPACT_TOOLSET_ALLOWSET.has(getToolName(tool)))
-	} else if (nativeCustomTools.length > 0 && isSlimToolsetEnabled(filterSettings)) {
-		const keptCustomToolNames = applySlimToolset(new Set(nativeCustomTools.map(getToolName)), filterSettings)
-		nativeCustomTools = nativeCustomTools.filter((tool) => keptCustomToolNames.has(getToolName(tool)))
-	}
-
 	// Combine filtered tools (for backward compatibility and for allowedFunctionNames)
-	const filteredTools = [...filteredNativeTools, ...filteredMcpTools, ...nativeCustomTools]
+	const filteredTools = [...filteredNativeTools, ...filteredMcpTools]
 
 	// If includeAllToolsWithRestrictions is true, return ALL tools but provide
 	// allowed names based on mode filtering
@@ -256,7 +222,6 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		const deferral = applyDeferralStrategy({
 			nativeTools: slimActive ? filteredNativeTools : nativeTools,
 			mcpTools: slimActive ? filteredMcpTools : mcpTools,
-			customTools: nativeCustomTools,
 			materializedDeferredTools: materializedDeferredTools ?? new Set<string>(),
 		})
 
@@ -275,7 +240,6 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 	const deferral = applyDeferralStrategy({
 		nativeTools: filteredNativeTools,
 		mcpTools: filteredMcpTools,
-		customTools: nativeCustomTools,
 		materializedDeferredTools: materializedDeferredTools ?? new Set<string>(),
 	})
 

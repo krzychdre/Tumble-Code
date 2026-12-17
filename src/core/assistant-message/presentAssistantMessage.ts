@@ -1,7 +1,6 @@
 import type { ArtifactSpillSettings } from "@tumble-code/types"
 import { TelemetryEventName, resolveMaxInlineToolResultBytes } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { customToolRegistry } from "@tumble-code/core"
 
 import type { ToolUse, McpToolUse } from "../../shared/tools"
 
@@ -25,13 +24,7 @@ import {
 	rejectInvalidToolUse,
 	stopRepeatedToolCall,
 } from "./steps/toolUseGuards"
-import {
-	recordToolUse,
-	checkpointSaveAndMark,
-	runCustomTool,
-	answerDeferredDirectCall,
-	rejectUnknownTool,
-} from "./steps/toolUseRun"
+import { recordToolUse, checkpointSaveAndMark, answerDeferredDirectCall, rejectUnknownTool } from "./steps/toolUseRun"
 import { logger } from "../../utils/logging"
 import { beginToolCallProbe, finishToolCallProbe, noteToolCallKind } from "../diagnostics/ErrorReporter"
 
@@ -377,7 +370,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 	})
 
 	if (!block.partial) {
-		recordToolUse(task, block, stateExperiments)
+		recordToolUse(task, block)
 	}
 
 	if (
@@ -425,7 +418,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	// Handle unknown/invalid tool names OR custom tools
+	// Handle unknown/invalid tool names
 	// This is critical for native tool calling where every tool_use MUST have a tool_result
 
 	// CRITICAL: Don't process partial blocks for unknown tools - just let them stream in.
@@ -435,18 +428,10 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	const customTool = stateExperiments?.customTools ? customToolRegistry.get(block.name) : undefined
-
-	if (customTool) {
-		await runCustomTool(task, block, customTool, taskMode, pushToolResult, handleError)
-		return
-	}
-
 	if (answerDeferredDirectCall(task, block, toolCallId)) {
 		return
 	}
 
-	// Not a custom tool - handle as unknown tool error
 	noteToolCallKind(task, "invalid_tool_call")
 	await rejectUnknownTool(task, block, toolCallId)
 }

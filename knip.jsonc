@@ -38,8 +38,6 @@
 				// Loaded with require() in services/ripgrep/internal/loadRipgrep.ts and kept
 				// external in the bundle (packages/build/src/extension.ts).
 				"@vscode/ripgrep",
-				// WASM transpiler copied into dist/bin by packages/build/src/esbuild.ts.
-				"esbuild-wasm",
 				// Only the specs name it, in vi.mock("proper-lockfile"). The mock reaches the lock in
 				// packages/core/src/fs/safeWriteJson.ts only if the id resolves from src, so the
 				// devDependency must stay even though src code no longer imports it.

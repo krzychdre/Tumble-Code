@@ -13,7 +13,7 @@ import type { ToolName } from "@tumble-code/types"
  * each entry contains only the fields the case checks for before populating
  * `nativeArgs`.
  */
-const MINIMAL_VALID_ARGS: Record<Exclude<ToolName, "custom_tool">, Record<string, unknown>> = {
+const MINIMAL_VALID_ARGS: Record<ToolName, Record<string, unknown>> = {
 	read_file: { path: "src/x.ts" },
 	read_artifact: { artifact_id: "cmd-1.txt" },
 	read_command_output: { artifact_id: "cmd-1.txt" },
@@ -472,11 +472,10 @@ describe("NativeToolCallParser", () => {
 	describe("parseToolCall — every registered native tool has a parser case", () => {
 		const fixtureNames = Object.keys(MINIMAL_VALID_ARGS) as Array<keyof typeof MINIMAL_VALID_ARGS>
 
-		// Guard: every native tool in TOOL_DISPLAY_NAMES (except custom_tool,
-		// which goes through customToolRegistry) MUST have a fixture entry.
+		// Guard: every native tool in TOOL_DISPLAY_NAMES MUST have a fixture entry.
 		// Adding a tool to the system without a fixture is itself a test failure.
 		it("has a minimal-args fixture for every native tool in TOOL_DISPLAY_NAMES", () => {
-			const advertised = (Object.keys(TOOL_DISPLAY_NAMES) as ToolName[]).filter((n) => n !== "custom_tool")
+			const advertised = Object.keys(TOOL_DISPLAY_NAMES) as ToolName[]
 			const missingFixtures = advertised.filter((n) => !(n in MINIMAL_VALID_ARGS))
 			expect(missingFixtures).toEqual([])
 		})
