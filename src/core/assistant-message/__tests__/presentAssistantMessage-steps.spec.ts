@@ -299,7 +299,7 @@ describe("tool_use steps", () => {
 			type: "tool_result",
 			tool_use_id: "call-1",
 			content:
-				"Tool `deferred_tool` was deferred but is now available. Its full schema will be in your tools list next turn \u2014 retry it then.",
+				"Tool `deferred_tool` was deferred but is now available. Its full schema will be in your tools list next turn; retry it then.",
 		})
 		expect(task.consecutiveMistakeCount).toBe(0)
 	})

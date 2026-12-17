@@ -82,7 +82,7 @@ export function answerDeferredDirectCall(task: Task, block: ToolUse, toolCallId:
 		outcome.kind === "guidance"
 			? outcome.payload
 			: `Tool \`${block.name}\` was deferred but is now available. ` +
-				`Its full schema will be in your tools list next turn \u2014 retry it then.`
+				`Its full schema will be in your tools list next turn; retry it then.`
 	task.pushToolResultToUserContent({
 		type: "tool_result",
 		tool_use_id: sanitizeToolUseId(toolCallId),

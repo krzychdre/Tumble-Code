@@ -87,7 +87,7 @@ describe("applyDeferralStrategy", () => {
 		expect(jira).toHaveLength(1)
 	})
 
-	it("treats ALWAYS_AVAILABLE_TOOLS as alwaysLoad — never deferred", () => {
+	it("treats ALWAYS_AVAILABLE_TOOLS as alwaysLoad, never deferred", () => {
 		const native = ALWAYS_AVAILABLE_TOOLS.map(nativeTool)
 		const result = applyDeferralStrategy({
 			nativeTools: native,
@@ -160,7 +160,7 @@ describe("formatDeferredCatalog", () => {
 			],
 		}
 		const text = formatDeferredCatalog(catalog)
-		// Step labels — explicit two-step instructions for weak models.
+		// Step labels: explicit two-step instructions for weak models.
 		expect(text).toContain("STEP 1")
 		expect(text).toContain("STEP 2")
 		// Literal worked example must appear verbatim so the model can copy it.
@@ -180,7 +180,7 @@ describe("formatDeferredCatalog", () => {
 		// and assert that already-short inputs are emitted verbatim.
 		const text = formatDeferredCatalog(catalog)
 		expect(text).toContain("tool_a")
-		// Each rendered line is bounded — guard against runaway lengths in the formatted output.
+		// Each rendered line is bounded; guard against runaway lengths in the formatted output.
 		for (const line of text.split("\n")) {
 			expect(line.length).toBeLessThanOrEqual(260)
 		}

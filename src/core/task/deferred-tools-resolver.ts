@@ -50,7 +50,7 @@ export function tryAutoMaterializeDirectCall(options: AutoMaterializeOptions): A
 	const directory = task.deferredToolDirectory
 	const entry = directory?.get(blockName)
 	if (!entry) {
-		// Not a deferred-tool name — fall through to the caller's
+		// Not a deferred-tool name: fall through to the caller's
 		// standard "unknown tool" handling. NEVER mutate state.
 		return null
 	}
@@ -114,7 +114,7 @@ function buildSchemaGuidance(name: string, description: string, parameters: unkn
 	const lines: string[] = []
 	lines.push(
 		`Tool \`${name}\` was deferred but you called it directly. It is now ` +
-			`available — retry on the next turn with valid arguments matching ` +
+			`available. Retry on the next turn with valid arguments matching ` +
 			`the schema below.`,
 	)
 	if (description) {
