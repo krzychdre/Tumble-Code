@@ -276,9 +276,9 @@ const EDITS: { tab: string; edit: () => void; immediate: unknown[]; changed: Rec
 	},
 	{
 		tab: "experimental",
-		edit: () => fireEvent.click(checkbox("settings:experimental.DEFERRED_TOOLS.name")),
-		immediate: [],
-		changed: { experiments: { deferredTools: true } },
+		edit: () => fireEvent.click(checkbox("settings:experimental.CUSTOM_TOOLS.name")),
+		immediate: [{ type: "refreshCustomTools" }],
+		changed: { experiments: { customTools: true } },
 	},
 	{
 		tab: "language",
