@@ -157,7 +157,6 @@ function build(mode: string, extras: BuildExtras = {}): Promise<string> {
 		mode: mode as never,
 		mcpHub,
 		skillsManager,
-		experiments: { deferredTools: true },
 		customModes: extras.customModes,
 		language: "language" in extras ? extras.language : "en",
 		settings: extras.settings ?? COMPACT,

@@ -24,14 +24,14 @@ describe("createSettingsDraftStore", () => {
 	})
 
 	it("ignores writes that change nothing: an equal field, a clean setDirty(false), an unchanged experiment", () => {
-		const store = seed({ soundEnabled: false, experiments: { deferredTools: false } as never })
+		const store = seed({ soundEnabled: false, experiments: { customTools: false } as never })
 		const before = store.getState()
 		const listener = vi.fn()
 		const unsubscribe = store.subscribe(listener)
 
 		store.setField("soundEnabled", false)
 		store.setDirty(false)
-		store.setExperimentEnabled("deferredTools", false)
+		store.setExperimentEnabled("customTools", false)
 
 		expect(store.getState()).toBe(before)
 		expect(store.isDirty()).toBe(false)
@@ -91,11 +91,11 @@ describe("createSettingsDraftStore", () => {
 	})
 
 	it("setExperimentEnabled writes one flag and marks the buffer dirty", () => {
-		const store = seed({ experiments: { deferredTools: false } as never })
+		const store = seed({ experiments: { customTools: false } as never })
 
-		store.setExperimentEnabled("deferredTools", true)
+		store.setExperimentEnabled("customTools", true)
 
-		expect(store.getState().experiments?.deferredTools).toBe(true)
+		expect(store.getState().experiments?.customTools).toBe(true)
 		expect(store.isDirty()).toBe(true)
 	})
 

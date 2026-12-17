@@ -63,7 +63,6 @@ vi.mock("../../../services/code-index/manager", () => ({
 	},
 }))
 
-import type OpenAI from "openai"
 import type { ProviderSettings } from "@tumble-code/types"
 
 import type { McpHub } from "../../../services/mcp/McpHub"
@@ -71,6 +70,7 @@ import type { ClineProvider } from "../../webview/ClineProvider"
 import { buildNativeToolsArrayWithRestrictions } from "../../task/build-tools"
 import { SYSTEM_PROMPT } from "../system"
 import type { SystemPromptSettings } from "../types"
+import { advertisedToolNames } from "./utils"
 
 /** MCP hub with one connected server exposing one tool, so every MCP prompt path has something to say. */
 const mcpHubWithServer = {
@@ -98,7 +98,6 @@ async function buildPrompt(settings: SystemPromptSettings): Promise<string> {
 		cwd: "/test/path",
 		mcpHub: mcpHubWithServer,
 		mode: "code",
-		experiments: { deferredTools: true },
 		language: "en",
 		settings,
 	})
@@ -128,7 +127,7 @@ async function buildAdvertisedToolNames(apiConfiguration: ProviderSettings): Pro
 		webToolsEnabled: true,
 	})
 
-	return result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
+	return advertisedToolNames(result)
 }
 
 describe("system prompt - slim toolset", () => {

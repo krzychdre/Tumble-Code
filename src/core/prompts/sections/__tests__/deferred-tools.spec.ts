@@ -22,17 +22,8 @@ const server = (name: string, tools: Array<{ name: string; description: string }
 })
 
 describe("getDeferredToolsSection", () => {
-	it("returns empty string when the deferredTools experiment is off", () => {
-		const text = getDeferredToolsSection({
-			experiments: { deferredTools: false },
-			mcpHub: mcpHub([server("weather", [{ name: "get_current", description: "Get current." }])]),
-		})
-		expect(text).toBe("")
-	})
-
 	it("returns empty string when there are no MCP and no custom tools", () => {
 		const text = getDeferredToolsSection({
-			experiments: { deferredTools: true },
 			mcpHub: undefined,
 			customTools: [],
 		})
@@ -41,7 +32,6 @@ describe("getDeferredToolsSection", () => {
 
 	it("renders deferred MCP tools grouped by server", () => {
 		const text = getDeferredToolsSection({
-			experiments: { deferredTools: true },
 			mcpHub: mcpHub([
 				server("weather", [
 					{ name: "get_current", description: "Get current weather." },
@@ -64,7 +54,6 @@ describe("getDeferredToolsSection", () => {
 
 	it("omits an MCP tool from the catalog once it has been materialized", () => {
 		const text = getDeferredToolsSection({
-			experiments: { deferredTools: true },
 			mcpHub: mcpHub([
 				server("weather", [
 					{ name: "get_current", description: "Get current." },

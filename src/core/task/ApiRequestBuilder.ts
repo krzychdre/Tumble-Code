@@ -273,29 +273,27 @@ export class ApiRequestBuilder {
 		// MCP server might connect, custom tool files might change on disk).
 		const directory = this.access.deferredToolDirectory
 		directory.clear()
-		if (toolsResult.deferredCatalog) {
-			const provider2 = this.access.providerRef.deref()
-			const mcpTools = provider2?.getMcpHub()
-				? (await import("../prompts/tools/native-tools")).getMcpServerTools(provider2.getMcpHub())
-				: []
-			const candidates = new Map<string, OpenAI.Chat.ChatCompletionTool>()
-			for (const tool of mcpTools) {
-				candidates.set((tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name, tool)
+		const provider2 = this.access.providerRef.deref()
+		const mcpTools = provider2?.getMcpHub()
+			? (await import("../prompts/tools/native-tools")).getMcpServerTools(provider2.getMcpHub())
+			: []
+		const candidates = new Map<string, OpenAI.Chat.ChatCompletionTool>()
+		for (const tool of mcpTools) {
+			candidates.set((tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name, tool)
+		}
+		// Also include filesystem-discovered custom tools when the experiment is on.
+		if (state?.experiments?.customTools) {
+			const { customToolRegistry, formatNative } = await import("@tumble-code/core")
+			const customSerialized = customToolRegistry.getAllSerialized()
+			for (const tool of customSerialized) {
+				const formatted = formatNative(tool)
+				candidates.set(formatted.function.name, formatted)
 			}
-			// Also include filesystem-discovered custom tools when the experiment is on.
-			if (state?.experiments?.customTools) {
-				const { customToolRegistry, formatNative } = await import("@tumble-code/core")
-				const customSerialized = customToolRegistry.getAllSerialized()
-				for (const tool of customSerialized) {
-					const formatted = formatNative(tool)
-					candidates.set(formatted.function.name, formatted)
-				}
-			}
-			for (const entry of toolsResult.deferredCatalog.entries) {
-				const tool = candidates.get(entry.name)
-				if (tool) {
-					directory.set(entry.name, tool)
-				}
+		}
+		for (const entry of toolsResult.deferredCatalog.entries) {
+			const tool = candidates.get(entry.name)
+			if (tool) {
+				directory.set(entry.name, tool)
 			}
 		}
 

@@ -92,7 +92,6 @@ vi.mock("../../../services/code-index/manager", () => ({
 	},
 }))
 
-import type OpenAI from "openai"
 import type * as vscode from "vscode"
 
 import type { ModeConfig, ProviderSettings } from "@tumble-code/types"
@@ -104,6 +103,7 @@ import { SYSTEM_PROMPT, STABLE_PROMPT_OPENER } from "../system"
 import { COMPACT_PROMPT_OPENER } from "../sections/compact"
 import { getThinkingSummarySection } from "../sections/thinking-summary"
 import type { SystemPromptSettings } from "../types"
+import { advertisedToolNames } from "./utils"
 
 /** Two servers, each with a tool and a resource, so every MCP prompt path has something to say. */
 const mcpHubWithServers = {
@@ -157,7 +157,6 @@ async function buildPrompt(
 	mode: string,
 	settings: SystemPromptSettings = baseSettings,
 	mcpHub: McpHub | undefined = mcpHubWithServers,
-	experiments: Record<string, boolean> = {},
 	extras: PromptExtras = {},
 ): Promise<string> {
 	return SYSTEM_PROMPT({
@@ -166,7 +165,6 @@ async function buildPrompt(
 		mcpHub,
 		mode: mode as never,
 		customModes: extras.customModes,
-		experiments,
 		language: "language" in extras ? extras.language : "en",
 		settings,
 	})
@@ -484,15 +482,9 @@ describe("stable opener points only at sections that exist", () => {
 		["with customInstructions", customModeWithInstructions],
 		["without customInstructions", customModeWithoutInstructions],
 	])("delivers every section the opener names, in a custom mode %s", async (_label, customMode) => {
-		const prompt = await buildPrompt(
-			customMode.slug,
-			baseSettings,
-			mcpHubWithServers,
-			{},
-			{
-				customModes: [customMode],
-			},
-		)
+		const prompt = await buildPrompt(customMode.slug, baseSettings, mcpHubWithServers, {
+			customModes: [customMode],
+		})
 
 		expect(prompt.startsWith(STABLE_PROMPT_OPENER)).toBe(true)
 
@@ -520,15 +512,9 @@ describe("stable opener points only at sections that exist", () => {
 		// switching from a built-in mode to a user's own mode has to keep the
 		// cached prefix.
 		const builtIn = await buildPrompt("code")
-		const custom = await buildPrompt(
-			"release-manager",
-			baseSettings,
-			mcpHubWithServers,
-			{},
-			{
-				customModes: [customModeWithInstructions],
-			},
-		)
+		const custom = await buildPrompt("release-manager", baseSettings, mcpHubWithServers, {
+			customModes: [customModeWithInstructions],
+		})
 
 		expect(custom.slice(0, STABLE_PROMPT_OPENER.length)).toBe(builtIn.slice(0, STABLE_PROMPT_OPENER.length))
 		expect(commonPrefixLength(builtIn, custom)).toBeGreaterThanOrEqual(STABLE_PROMPT_OPENER.length)
@@ -563,7 +549,7 @@ describe("USER'S CUSTOM INSTRUCTIONS is unconditional", () => {
 		// no customInstructions of its own, the cwd has no .roo rules, and the
 		// language argument is left undefined so the DEFAULT path runs rather
 		// than a hardcoded "en" from this harness.
-		const prompt = await buildPrompt("code", baseSettings, mcpHubWithServers, {}, { language: undefined })
+		const prompt = await buildPrompt("code", baseSettings, mcpHubWithServers, { language: undefined })
 
 		expect(prompt).toContain("====\n\nUSER'S CUSTOM INSTRUCTIONS")
 
@@ -586,16 +572,10 @@ describe("USER'S CUSTOM INSTRUCTIONS is unconditional", () => {
 			groups: ["read"],
 		}
 
-		const prompt = await buildPrompt(
-			"bare-mode",
-			baseSettings,
-			mcpHubWithServers,
-			{},
-			{
-				customModes: [bareCustomMode],
-				language: undefined,
-			},
-		)
+		const prompt = await buildPrompt("bare-mode", baseSettings, mcpHubWithServers, {
+			customModes: [bareCustomMode],
+			language: undefined,
+		})
 
 		expect(prompt).toContain("====\n\nUSER'S CUSTOM INSTRUCTIONS")
 		expect(prompt).toContain("Language Preference:")
@@ -650,7 +630,7 @@ describe("system prompt section order", () => {
 		// The catalog is the only section that shrinks WITHIN a conversation:
 		// every `tools_load` materialization removes an entry. Anything printed
 		// after it would be re-prefilled on the next request, so nothing may be.
-		const prompt = await buildPrompt("code", baseSettings, mcpHubWithServers, { deferredTools: true })
+		const prompt = await buildPrompt("code", baseSettings, mcpHubWithServers)
 
 		const catalogIndex = prompt.indexOf("# Deferred tools (load on demand)")
 		expect(catalogIndex).toBeGreaterThan(-1)
@@ -701,10 +681,8 @@ describe("MCP server ordering is independent of connection order", () => {
 	const reversedHub = hubReturning([serverB, serverA])
 
 	it("builds the same prompt whichever order the hub lists its servers in", async () => {
-		// `deferredTools` on, so the catalog actually names the servers: with it
-		// off the prompt mentions no server at all and the test would be vacuous.
-		const forward = await buildPrompt("code", baseSettings, forwardHub, { deferredTools: true })
-		const reversed = await buildPrompt("code", baseSettings, reversedHub, { deferredTools: true })
+		const forward = await buildPrompt("code", baseSettings, forwardHub)
+		const reversed = await buildPrompt("code", baseSettings, reversedHub)
 
 		expect(reversed).toStrictEqual(forward)
 		expect(forward).toContain("alpha-server")
@@ -723,7 +701,7 @@ describe("MCP server ordering is independent of connection order", () => {
 				apiConfiguration: { apiProvider: "openai" },
 				webToolsEnabled: true,
 			})
-			return result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
+			return advertisedToolNames(result)
 		}
 
 		const forward = await namesFor(forwardHub)
@@ -759,7 +737,7 @@ describe("advertised tool array order", () => {
 			webToolsEnabled: true,
 		})
 
-		return result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
+		return advertisedToolNames(result)
 	}
 
 	it("advertises the same tools in the same order for a fixed config", async () => {
@@ -868,8 +846,7 @@ describe("compact profile: its own stable head", () => {
 		const variants = [
 			await buildPrompt("code", { ...compact, isStealthModel: true }),
 			await buildPrompt("code", { ...compact, removedTools: ["switch_mode"] }),
-			await buildPrompt("code", compact, mcpHubWithServers, {}, { language: "pl" }),
-			await buildPrompt("code", compact, mcpHubWithServers, { deferredTools: true }),
+			await buildPrompt("code", compact, mcpHubWithServers, { language: "pl" }),
 		]
 		const headEnd = plain.indexOf(COMPACT_MEMORY_INDEX_STUB) + COMPACT_MEMORY_INDEX_STUB.length
 
@@ -905,7 +882,7 @@ describe("compact profile: its own stable head", () => {
 	it.each(MODES)("delivers both sections the compact opener names, in %s mode", async (mode) => {
 		// The language argument is left undefined so the default path runs, as in
 		// the USER'S CUSTOM INSTRUCTIONS guard above.
-		const prompt = await buildPrompt(mode, compact, mcpHubWithServers, {}, { language: undefined })
+		const prompt = await buildPrompt(mode, compact, mcpHubWithServers, { language: undefined })
 
 		expect(prompt.startsWith(COMPACT_PROMPT_OPENER)).toBe(true)
 		expect(prompt).toContain("====\n\nMODE\n\n")

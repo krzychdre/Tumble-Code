@@ -15,7 +15,6 @@ async function runStartTask(toolCount: number, dismissedUpsells: string[] | unde
 	const provider = {
 		getValue: (key: string) => (key === "dismissedUpsells" ? dismissedUpsells : undefined),
 		setValue,
-		getState: async () => ({ experiments: {} }),
 		postStateToWebviewWithoutTaskHistory: vi.fn().mockResolvedValue(undefined),
 	}
 	const access = {

@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > deferred tools on, one tool loaded 1`] = `
+exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > one deferred tool loaded 1`] = `
 {
   "length": 15263,
   "sha256": "0b70eae13ddb221e99a267e4be34e3f1d7457c96e4531bfc55aef50480842020",
@@ -9,14 +9,14 @@ exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > 
 
 exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > plain task 1`] = `
 {
-  "length": 14535,
-  "sha256": "5bb4753ec602e2a1f5c5762628aa8671745fafe6559196d4d6fe764e9fa8d353",
+  "length": 15379,
+  "sha256": "aafcf4f46268cf197c28637207d23ce62ea08f528da8845ab5190bd4ee1edbb7",
 }
 `;
 
 exports[`system prompt: live bytes are pinned (CORE-R11 must not change them) > state without an mcpEnabled value 1`] = `
 {
-  "length": 14535,
-  "sha256": "5bb4753ec602e2a1f5c5762628aa8671745fafe6559196d4d6fe764e9fa8d353",
+  "length": 15379,
+  "sha256": "aafcf4f46268cf197c28637207d23ce62ea08f528da8845ab5190bd4ee1edbb7",
 }
 `;

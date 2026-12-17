@@ -21,18 +21,14 @@ interface AutoMaterializeOptions {
 	task: Task
 	blockName: string
 	nativeArgs: unknown
-	experiments?: Record<string, boolean>
 }
 
 /**
  * Detect "the model called a deferred tool name directly without using
  * `tools_load` first" and recover gracefully.
  *
- * Returns `null` when:
- *  - the `deferredTools` experiment is disabled (byte-identical behaviour
- *    to today is mandatory in that mode),
- *  - the block name is NOT in the Task's deferred directory (lets the
- *    standard "unknown tool" path fire for genuine typos).
+ * Returns `null` when the block name is NOT in the Task's deferred directory
+ * (lets the standard "unknown tool" path fire for genuine typos).
  *
  * Otherwise:
  *  - Adds the name to `task.materializedDeferredTools` so subsequent turns
@@ -49,13 +45,7 @@ interface AutoMaterializeOptions {
  * See `ai_plans/archive/undated/deferred-tool-loading.md` §8.3.
  */
 export function tryAutoMaterializeDirectCall(options: AutoMaterializeOptions): AutoMaterializeOutcome | null {
-	const { task, blockName, nativeArgs, experiments } = options
-
-	// Gate everything on the experiment so behaviour with it OFF is
-	// byte-identical to today.
-	if (experiments?.deferredTools !== true) {
-		return null
-	}
+	const { task, blockName, nativeArgs } = options
 
 	const directory = task.deferredToolDirectory
 	const entry = directory?.get(blockName)

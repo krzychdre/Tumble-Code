@@ -2,7 +2,9 @@
 
 import { ApiRequestBuilder, type ApiRequestBuilderAccess } from "../ApiRequestBuilder"
 
-const buildToolsMock = vi.hoisted(() => vi.fn().mockResolvedValue({ tools: [], allowedFunctionNames: undefined }))
+const buildToolsMock = vi.hoisted(() =>
+	vi.fn().mockResolvedValue({ tools: [], allowedFunctionNames: undefined, deferredCatalog: { entries: [] } }),
+)
 vi.mock("../build-tools", () => ({ buildNativeToolsArrayWithRestrictions: buildToolsMock }))
 
 /**
@@ -15,7 +17,7 @@ describe("ApiRequestBuilder tool restrictions follow the provider capability", (
 		buildToolsMock.mockClear()
 		const access = {
 			taskId: "task-1",
-			providerRef: { deref: () => ({}) },
+			providerRef: { deref: () => ({ getMcpHub: () => undefined }) },
 			cwd: "/workspace",
 			isBackground: false,
 			materializedDeferredTools: new Set<string>(),

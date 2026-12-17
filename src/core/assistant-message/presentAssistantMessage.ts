@@ -263,20 +263,12 @@ async function presentMcpToolUse(task: Task, mcpBlock: McpToolUse): Promise<void
 		// Auto-materialize: if the model called a deferred MCP tool directly
 		// (without using `tools_load` first), promote it to the active set so
 		// the next turn carries the full schema. The live MCP execution below
-		// works regardless. Gated on the deferredTools experiment so behaviour
-		// is byte-identical with the flag off. See ai_plans/archive/undated/deferred-tool-loading.md §8.3.
-		try {
-			const stateForResolver = await task.providerRef.deref()?.getState()
-			tryAutoMaterializeDirectCall({
-				task,
-				blockName: mcpBlock.name,
-				nativeArgs: mcpBlock.arguments,
-				experiments: stateForResolver?.experiments,
-			})
-		} catch (resolverErr) {
-			// Resolver is best-effort: never block a live MCP execution if it throws.
-			logger.warn("[presentAssistantMessage] auto-materialize hook failed:", resolverErr)
-		}
+		// works regardless. See ai_plans/archive/undated/deferred-tool-loading.md §8.3.
+		tryAutoMaterializeDirectCall({
+			task,
+			blockName: mcpBlock.name,
+			nativeArgs: mcpBlock.arguments,
+		})
 	}
 
 	// Resolve sanitized server name back to original server name
@@ -450,7 +442,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	if (answerDeferredDirectCall(task, block, toolCallId, stateExperiments)) {
+	if (answerDeferredDirectCall(task, block, toolCallId)) {
 		return
 	}
 

@@ -549,29 +549,5 @@
         "additionalProperties": false
       }
     }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "mcp--docs-server--lookup",
-      "description": "Look a symbol up.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "symbol": {
-            "description": "The symbol name.",
-            "type": "string"
-          },
-          "limit": {
-            "description": "Maximum number of hits.",
-            "type": "number"
-          }
-        },
-        "required": [
-          "symbol"
-        ],
-        "additionalProperties": false
-      }
-    }
   }
 ]

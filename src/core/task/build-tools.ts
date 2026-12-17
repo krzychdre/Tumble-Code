@@ -68,7 +68,6 @@ interface BuildToolsOptions {
 	 * Tool names the current Task has already materialized via the
 	 * `tools_load` meta-tool. Each entry is re-promoted back into the active
 	 * tools array so the model can actually call them on subsequent turns.
-	 * Ignored unless the `deferredTools` experiment is enabled.
 	 */
 	materializedDeferredTools?: ReadonlySet<string>
 }
@@ -88,12 +87,11 @@ interface BuildToolsResult {
 	allowedFunctionNames?: string[]
 	/**
 	 * Catalog of tools whose schemas were withheld from the active `tools`
-	 * array. Populated only when the `deferredTools` experiment is enabled and
-	 * at least one MCP/custom tool is deferred. Consumers (`getDeferredToolsSection`)
+	 * array. Consumers (`getDeferredToolsSection`)
 	 * read this to advertise the names in the system prompt so the model
 	 * knows what is callable via `tools_load`.
 	 */
-	deferredCatalog?: DeferredCatalog
+	deferredCatalog: DeferredCatalog
 }
 
 /**
@@ -223,14 +221,12 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 	// Combine filtered tools (for backward compatibility and for allowedFunctionNames)
 	const filteredTools = [...filteredNativeTools, ...filteredMcpTools, ...nativeCustomTools]
 
-	const deferralEnabled = experiments?.deferredTools === true
-
 	// If includeAllToolsWithRestrictions is true, return ALL tools but provide
 	// allowed names based on mode filtering
 	if (includeAllToolsWithRestrictions) {
-		// This branch is taken for Gemini only. Normally it declares EVERY schema
-		// and restricts what may actually be called through allowedFunctionNames,
-		// so the model can still refer to historical tool calls.
+		// This branch is taken for Gemini only. Normally it declares every schema
+		// that is not deferred and restricts what may actually be called through
+		// allowedFunctionNames, so the model can still refer to historical tool calls.
 		//
 		// A slim profile cannot work that way: hiding the choice from the model is
 		// the entire point, and declaring 26 schemas while blocking most of them
@@ -247,25 +243,15 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		// A compact profile is narrowed the same way, for the same reason.
 		const slimActive = isSlimToolsetEnabled(filterSettings) || compactActive
 
-		// Combine ALL tools (unfiltered native + all MCP + custom), or the slim set.
-		const allTools = slimActive ? filteredTools : [...nativeTools, ...mcpTools, ...nativeCustomTools]
-
 		// Extract names of tools that are allowed based on mode filtering.
-		// Resolve any alias names to canonical names to ensure consistency with allTools
-		// (which uses canonical names). This prevents Gemini errors when tools are renamed
-		// to aliases in filteredTools but allTools contains the original canonical names.
-		// Under slim, allTools IS the filtered array, so the declared names are used
+		// Resolve any alias names to canonical names to ensure consistency with the
+		// declared tools (which use canonical names). This prevents Gemini errors when
+		// tools are renamed to aliases in filteredTools.
+		// Under slim, the declared tools ARE the filtered array, so the names are used
 		// verbatim: resolving aliases there would name a function that is not declared.
 		const allowedFunctionNames = slimActive
 			? filteredTools.map((tool) => getToolName(tool))
 			: filteredTools.map((tool) => resolveToolAlias(getToolName(tool)))
-
-		if (!deferralEnabled) {
-			return {
-				tools: allTools,
-				allowedFunctionNames,
-			}
-		}
 
 		const deferral = applyDeferralStrategy({
 			nativeTools: slimActive ? filteredNativeTools : nativeTools,
@@ -278,18 +264,11 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 			tools: deferral.activeTools,
 			// IMPORTANT: keep deferred names in allowedFunctionNames so providers
 			// like Gemini still allow the model to call them once materialized
-			// via `tools_load`. allTools already covers the deferred names; we
-			// re-resolve via the deferred catalog to be explicit.
+			// via `tools_load`.
 			allowedFunctionNames: Array.from(
 				new Set([...allowedFunctionNames, ...deferral.catalog.entries.map((e) => e.name)]),
 			),
 			deferredCatalog: deferral.catalog,
-		}
-	}
-
-	if (!deferralEnabled) {
-		return {
-			tools: filteredTools,
 		}
 	}
 

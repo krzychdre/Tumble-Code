@@ -120,24 +120,13 @@ export async function runCustomTool(
  *     execute (no live handler on this turn) but the schema is now active,
  *     so the model retries next turn. Either way it's strictly better than
  *     an "Unknown tool" error.
- * Gated on the `deferredTools` experiment. See §8.3. Returns true when it
- * answered the block.
+ * See §8.3. Returns true when it answered the block.
  */
-export function answerDeferredDirectCall(
-	task: Task,
-	block: ToolUse,
-	toolCallId: string,
-	stateExperiments: Experiments | undefined,
-): boolean {
-	if (stateExperiments?.deferredTools !== true) {
-		return false
-	}
-
+export function answerDeferredDirectCall(task: Task, block: ToolUse, toolCallId: string): boolean {
 	const outcome = tryAutoMaterializeDirectCall({
 		task,
 		blockName: block.name,
 		nativeArgs: block.nativeArgs,
-		experiments: stateExperiments,
 	})
 	if (!outcome) {
 		return false

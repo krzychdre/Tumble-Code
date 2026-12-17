@@ -3,8 +3,10 @@ import { z } from "zod"
 /**
  * Maximum number of MCP tools that can be enabled before showing a warning.
  * LLMs tend to perform poorly when given too many tools to choose from.
+ * MCP tool schemas are deferred (loaded on demand through `tools_load`), so
+ * the per-turn prompt carries only their names and the ceiling can be high.
  */
-export const MAX_MCP_TOOLS_THRESHOLD = 60
+export const MAX_MCP_TOOLS_THRESHOLD = 120
 
 /**
  * Id under which a "don't show again" click on the too-many-tools warning is
@@ -12,22 +14,6 @@ export const MAX_MCP_TOOLS_THRESHOLD = 60
  * back under the threshold, so the warning returns if the count grows again.
  */
 export const TOO_MANY_TOOLS_DISMISSAL_ID = "too-many-tools-warning"
-
-/**
- * Higher warning threshold used when the `deferredTools` experiment is enabled.
- * Deferred loading hides MCP tool schemas from the per-turn prompt, so the
- * model is exposed to far fewer concurrent tools and tolerates a larger
- * installed-tool universe before the warning becomes useful.
- */
-export const MAX_MCP_TOOLS_THRESHOLD_DEFERRED = 120
-
-/**
- * Pick the appropriate "too many tools" warning threshold based on whether
- * the `deferredTools` experiment is enabled.
- */
-export function getMaxMcpToolsThreshold(deferredToolsEnabled: boolean): number {
-	return deferredToolsEnabled ? MAX_MCP_TOOLS_THRESHOLD_DEFERRED : MAX_MCP_TOOLS_THRESHOLD
-}
 
 /**
  * McpServerUse

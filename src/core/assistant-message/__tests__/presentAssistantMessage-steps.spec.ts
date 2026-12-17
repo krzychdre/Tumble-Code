@@ -31,7 +31,6 @@ vi.mock("@tumble-code/telemetry", () => ({
 
 let log: string[]
 let task: any
-let experiments: Record<string, boolean>
 
 function makeTask() {
 	const t: any = makePresentTask({
@@ -48,7 +47,7 @@ function makeTask() {
 		checkpointSave: vi.fn(async () => void log.push("checkpointSave")),
 		providerRef: {
 			deref: () => ({
-				getState: vi.fn(async () => ({ mode: "code", customModes: [], experiments })),
+				getState: vi.fn(async () => ({ mode: "code", customModes: [] })),
 				getMcpHub: () => undefined,
 			}),
 		},
@@ -66,7 +65,6 @@ const toolResult = () => task.userMessageContent.find((b: any) => b.type === "to
 beforeEach(() => {
 	vi.clearAllMocks()
 	log = []
-	experiments = {}
 	task = makeTask()
 	vi.mocked(isValidToolName).mockReturnValue(true)
 	vi.mocked(validateToolUse).mockImplementation(() => void log.push("validateToolUse"))
@@ -158,7 +156,6 @@ describe("tool_use steps", () => {
 	})
 
 	it("answers a deferred tool called without arguments with the resolver's guidance", async () => {
-		experiments = { deferredTools: true }
 		vi.mocked(tryAutoMaterializeDirectCall).mockReturnValue({ kind: "guidance", payload: "GUIDANCE" } as any)
 		task.assistantMessageContent = [block({ nativeArgs: undefined })]
 
@@ -293,7 +290,6 @@ describe("tool_use steps", () => {
 	})
 
 	it("tells the model a deferred tool it called directly is available next turn", async () => {
-		experiments = { deferredTools: true }
 		vi.mocked(tryAutoMaterializeDirectCall).mockReturnValue({ kind: "ready" } as any)
 		task.assistantMessageContent = [block({ name: "deferred_tool" })]
 
