@@ -93,21 +93,18 @@ export function rejectMalformedToolCall(
 	// MUST be allowed to reach their handler with empty/undefined
 	// nativeArgs. Weak tool-calling models routinely emit `tools_load`
 	// with `input: {}`: the ToolsLoadTool handler converts that into
-	// structured guidance instead of an error. Gated by `deferredTools`
-	// so behaviour with the experiment OFF is byte-identical to today.
+	// structured guidance instead of an error.
 	// See ai_plans/archive/undated/deferred-tool-loading.md §8.2.
-	const allowsEmptyNativeArgs = stateExperiments?.deferredTools === true && block.name === "tools_load"
+	const allowsEmptyNativeArgs = block.name === "tools_load"
 
 	// Auto-materialize: a direct call to a deferred tool name without
 	// args. Resolver returns `guidance` with the schema inlined so the
-	// model can retry next turn with valid args. Gated on the
-	// `deferredTools` experiment. See §8.3.
-	if (!block.nativeArgs && !customTool && stateExperiments?.deferredTools === true) {
+	// model can retry next turn with valid args. See §8.3.
+	if (!block.nativeArgs && !customTool) {
 		const outcome = tryAutoMaterializeDirectCall({
 			task,
 			blockName: block.name,
 			nativeArgs: block.nativeArgs,
-			experiments: stateExperiments,
 		})
 		if (outcome && outcome.kind === "guidance") {
 			task.pushToolResultToUserContent({

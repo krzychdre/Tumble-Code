@@ -173,13 +173,6 @@ const createMockMcpHub = (withServers: boolean = false): McpHub =>
 
 describe("SYSTEM_PROMPT", () => {
 	let mockMcpHub: McpHub
-	let experiments: Record<string, boolean> | undefined
-
-	beforeEach(() => {
-		// Reset experiments before each test to ensure they're disabled by default.
-		experiments = {}
-	})
-
 	beforeEach(() => {
 		vi.clearAllMocks()
 	})
@@ -195,7 +188,6 @@ describe("SYSTEM_PROMPT", () => {
 			memoryIndex: "",
 			cwd: "/test/path",
 			mode: defaultModeSlug,
-			experiments,
 		})
 
 		await expect(prompt).toMatchFileSnapshot("./__snapshots__/system-prompt/consistent-system-prompt.snap")
@@ -209,7 +201,6 @@ describe("SYSTEM_PROMPT", () => {
 			cwd: "/test/path",
 			mcpHub: mockMcpHub,
 			mode: defaultModeSlug,
-			experiments,
 		})
 
 		await expect(prompt).toMatchFileSnapshot("./__snapshots__/system-prompt/with-mcp-hub-provided.snap")
@@ -304,7 +295,6 @@ describe("SYSTEM_PROMPT", () => {
 			mode: "custom-mode",
 			customModes,
 			globalCustomInstructions: "Global instructions",
-			experiments,
 		})
 
 		// Role definition now lives in the MODE section, after the stable head
@@ -379,7 +369,6 @@ describe("SYSTEM_PROMPT", () => {
 				mcpHub: mockMcpHub,
 				mode: "filtered-mode",
 				customModes,
-				experiments,
 			})
 
 			expect(prompt).not.toContain("MCP servers")
@@ -404,7 +393,6 @@ describe("SYSTEM_PROMPT", () => {
 				mcpHub: mockMcpHub,
 				mode: "mcp-mode",
 				customModes,
-				experiments,
 			})
 
 			expect(prompt).toContain("MCP servers")
@@ -417,7 +405,7 @@ describe("SYSTEM_PROMPT", () => {
 })
 
 // A hub exposing two named servers, each with one deferred MCP tool. Lets us assert that the
-// deferred-tools catalog (rendered when the `deferredTools` experiment is on) advertises only the
+// deferred-tools catalog advertises only the
 // servers a mode allows. Tool names are `mcp--<server>--<tool>` (see buildMcpToolName).
 const createTwoServerHub = (): McpHub =>
 	({
@@ -459,7 +447,6 @@ describe("SYSTEM_PROMPT per-mode MCP allowlist (built-in modes)", () => {
 			cwd: "/test/path",
 			mcpHub: createTwoServerHub(),
 			mode: "code",
-			experiments: { deferredTools: true },
 		})
 
 		expect(prompt).toContain("mcp--allowed-srv--ping")
@@ -475,7 +462,6 @@ describe("SYSTEM_PROMPT per-mode MCP allowlist (built-in modes)", () => {
 			mcpHub: createTwoServerHub(),
 			mode: "code",
 			customModePrompts,
-			experiments: { deferredTools: true },
 		})
 
 		// Only the allowed server's tool is advertised; the blocked server's tool must NOT leak.
@@ -494,7 +480,6 @@ describe("SYSTEM_PROMPT per-mode MCP allowlist (built-in modes)", () => {
 			mcpHub: createTwoServerHub(),
 			mode: "code",
 			customModePrompts,
-			experiments: {},
 		})
 
 		expect(prompt).not.toContain("You have access to MCP servers")

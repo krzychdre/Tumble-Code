@@ -226,7 +226,7 @@ describe("system prompt: preview equals live (CORE-R11)", () => {
 
 	it("builds the same bytes after the task loaded a deferred tool", async () => {
 		const [loaded, stillDeferred] = mcpToolNames()
-		const { preview, live } = await previewAndLive(makeState({ experiments: { deferredTools: true } }), [loaded])
+		const { preview, live } = await previewAndLive(makeState(), [loaded])
 
 		// The live catalog no longer offers the tool the task already loaded.
 		expect(live).toContain(stillDeferred)
@@ -266,9 +266,7 @@ describe("system prompt: preview equals live (CORE-R11)", () => {
 
 	it("passes the same input to SYSTEM_PROMPT", async () => {
 		const [loaded] = mcpToolNames()
-		const { previewInput, liveInput } = await previewAndLive(makeState({ experiments: { deferredTools: true } }), [
-			loaded,
-		])
+		const { previewInput, liveInput } = await previewAndLive(makeState(), [loaded])
 
 		expect(previewInput).toEqual(liveInput)
 	})
@@ -290,8 +288,8 @@ describe("system prompt: live bytes are pinned (CORE-R11 must not change them)",
 		expect(fingerprint(live)).toMatchSnapshot()
 	})
 
-	it("deferred tools on, one tool loaded", async () => {
-		const { live } = await previewAndLive(makeState({ experiments: { deferredTools: true } }), [mcpToolNames()[0]])
+	it("one deferred tool loaded", async () => {
+		const { live } = await previewAndLive(makeState(), [mcpToolNames()[0]])
 		expect(fingerprint(live)).toMatchSnapshot()
 	})
 

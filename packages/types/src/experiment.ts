@@ -6,7 +6,7 @@ import type { Keys, Values, Equals, AssertEqual } from "./type-fu.js"
  * ExperimentId
  */
 
-export const experimentIds = ["customTools", "deferredTools"] as const
+export const experimentIds = ["customTools"] as const
 
 export const experimentIdsSchema = z.enum(experimentIds)
 
@@ -18,7 +18,6 @@ export type ExperimentId = z.infer<typeof experimentIdsSchema>
 
 export const experimentsSchema = z.object({
 	customTools: z.boolean().optional(),
-	deferredTools: z.boolean().optional(),
 })
 
 export type Experiments = z.infer<typeof experimentsSchema>
@@ -31,7 +30,6 @@ type _AssertExperiments = AssertEqual<Equals<ExperimentId, Keys<Experiments>>>
 
 export const EXPERIMENT_IDS = {
 	CUSTOM_TOOLS: "customTools",
-	DEFERRED_TOOLS: "deferredTools",
 } as const satisfies Record<string, ExperimentId>
 
 type _AssertExperimentIds = AssertEqual<Equals<ExperimentId, Values<typeof EXPERIMENT_IDS>>>
@@ -44,7 +42,6 @@ export interface ExperimentConfig {
 
 export const experimentConfigsMap: Record<ExperimentKey, ExperimentConfig> = {
 	CUSTOM_TOOLS: { enabled: false },
-	DEFERRED_TOOLS: { enabled: false },
 }
 
 export const experimentDefault = Object.fromEntries(

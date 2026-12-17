@@ -356,11 +356,12 @@ describe("compact profile off: golden bytes", () => {
 		expect(prompt).toContain("====\n\nMCP SERVERS")
 		expect(prompt).toContain("Golden note 40")
 		expect(prompt).toContain(MEMORY_ROOT)
+		expect(prompt).toContain(`"mcp--docs-server--lookup"`)
 		expect(MEMORY_INDEX_FIXTURE.length).toBeGreaterThan(3_000)
 
 		const { allTools } = await buildLiveTools({}, "code")
 		const names = allTools.map((tool) => (tool as { function: { name: string } }).function.name)
-		expect(names).toContain("mcp--docs-server--lookup")
+		expect(names).toContain("tools_load")
 		expect(names).toContain("apply_diff")
 	})
 

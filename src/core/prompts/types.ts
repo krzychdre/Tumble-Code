@@ -73,7 +73,6 @@ export interface SystemPromptOptions {
 	customModePrompts?: CustomModePrompts
 	customModes?: ModeConfig[]
 	globalCustomInstructions?: string
-	experiments?: Record<string, boolean>
 	/** Reply language; defaults to the VS Code display language. */
 	language?: string
 	rooIgnoreInstructions?: string

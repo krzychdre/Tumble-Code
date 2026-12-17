@@ -54,39 +54,19 @@ vi.mock("../../prompts/tools/native-tools", () => {
 	}
 })
 
-const makeProvider = (experiments: Record<string, boolean> | undefined): ClineProvider =>
-	({
-		getMcpHub: () => undefined,
-		context: {} as unknown,
-	}) as unknown as ClineProvider
+const provider = {
+	getMcpHub: () => undefined,
+	context: {} as unknown,
+} as unknown as ClineProvider
 
 describe("buildNativeToolsArrayWithRestrictions — deferral", () => {
-	it("with deferredTools experiment OFF returns the full tool universe unchanged (v0 behavior)", async () => {
+	it("drops MCP schemas and exposes the catalog", async () => {
 		const result = await buildNativeToolsArrayWithRestrictions({
-			provider: makeProvider({}),
+			provider,
 			cwd: "/tmp",
 			mode: "code",
 			customModes: undefined,
-			experiments: { deferredTools: false },
-			apiConfiguration: undefined,
-		})
-		const names = result.tools.map((t) => (t as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
-		// Native + MCP all present, no deferred catalog
-		expect(names).toContain("read_file")
-		expect(names).toContain("apply_diff")
-		expect(names).toContain("mcp--weather--get_current")
-		expect(names).toContain("mcp--weather--get_forecast")
-		expect(names).toContain("mcp--jira--search")
-		expect(result.deferredCatalog).toBeUndefined()
-	})
-
-	it("with deferredTools experiment ON drops MCP schemas and exposes the catalog", async () => {
-		const result = await buildNativeToolsArrayWithRestrictions({
-			provider: makeProvider({}),
-			cwd: "/tmp",
-			mode: "code",
-			customModes: undefined,
-			experiments: { deferredTools: true },
+			experiments: undefined,
 			apiConfiguration: undefined,
 		})
 		const names = result.tools.map((t) => (t as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
@@ -97,17 +77,16 @@ describe("buildNativeToolsArrayWithRestrictions — deferral", () => {
 		expect(names).not.toContain("mcp--weather--get_current")
 		expect(names).not.toContain("mcp--jira--search")
 		// Catalog populated
-		expect(result.deferredCatalog).toBeDefined()
-		expect(result.deferredCatalog?.entries.length).toBe(3)
+		expect(result.deferredCatalog.entries.length).toBe(3)
 	})
 
 	it("re-expands materialized deferred tools when a Task already loaded them", async () => {
 		const result = await buildNativeToolsArrayWithRestrictions({
-			provider: makeProvider({}),
+			provider,
 			cwd: "/tmp",
 			mode: "code",
 			customModes: undefined,
-			experiments: { deferredTools: true },
+			experiments: undefined,
 			apiConfiguration: undefined,
 			materializedDeferredTools: new Set(["mcp--weather--get_current"]),
 		})
@@ -117,16 +96,16 @@ describe("buildNativeToolsArrayWithRestrictions — deferral", () => {
 		// The others are still deferred
 		expect(names).not.toContain("mcp--weather--get_forecast")
 		expect(names).not.toContain("mcp--jira--search")
-		expect(result.deferredCatalog?.entries.length).toBe(2)
+		expect(result.deferredCatalog.entries.length).toBe(2)
 	})
 
 	it("with includeAllToolsWithRestrictions=true keeps deferred tool names in allowedFunctionNames", async () => {
 		const result = await buildNativeToolsArrayWithRestrictions({
-			provider: makeProvider({}),
+			provider,
 			cwd: "/tmp",
 			mode: "code",
 			customModes: undefined,
-			experiments: { deferredTools: true },
+			experiments: undefined,
 			apiConfiguration: undefined,
 			includeAllToolsWithRestrictions: true,
 		})

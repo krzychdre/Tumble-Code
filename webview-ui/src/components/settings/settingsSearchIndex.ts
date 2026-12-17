@@ -113,11 +113,6 @@ export const STATIC_SEARCH_INDEX: StaticSearchEntry[] = [
 		section: "experimental",
 		labelKey: "settings:experimental.CUSTOM_TOOLS.name",
 	},
-	{
-		settingId: "experimental-deferred_tools",
-		section: "experimental",
-		labelKey: "settings:experimental.DEFERRED_TOOLS.name",
-	},
 ]
 
 /**

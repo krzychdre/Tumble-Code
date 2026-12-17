@@ -7,7 +7,7 @@ import {
 	type ClineMessage,
 	type TaskEvents,
 	TumbleCodeEventName,
-	getMaxMcpToolsThreshold,
+	MAX_MCP_TOOLS_THRESHOLD,
 	TOO_MANY_TOOLS_DISMISSAL_ID,
 	SETTINGS_DEFAULTS,
 	TelemetryEventName,
@@ -477,31 +477,26 @@ export class TaskLifecycle {
 
 			await this.access.askSay.say("text", task, images)
 
-			// Check for too many MCP tools and warn the user. The threshold is
-			// relaxed when the `deferredTools` experiment is on, because deferred
-			// loading keeps MCP tool schemas out of the per-turn prompt.
+			// Check for too many MCP tools and warn the user.
 			const { enabledToolCount, enabledServerCount } = await this.access.contextManager.getEnabledMcpToolsCount()
-			const deferredToolsEnabled =
-				(await this.access.providerRef.deref()?.getState())?.experiments?.deferredTools === true
-			const threshold = getMaxMcpToolsThreshold(deferredToolsEnabled)
 			// A "don't show again" click stays in force until the count drops
 			// back under the threshold; then it is forgotten so a later rise warns again.
 			const provider = this.access.providerRef.deref()
 			const dismissals = provider?.getValue("dismissedUpsells") ?? []
 			const warningDismissed = dismissals.includes(TOO_MANY_TOOLS_DISMISSAL_ID)
-			if (enabledToolCount <= threshold && warningDismissed) {
+			if (enabledToolCount <= MAX_MCP_TOOLS_THRESHOLD && warningDismissed) {
 				await provider?.setValue(
 					"dismissedUpsells",
 					dismissals.filter((id) => id !== TOO_MANY_TOOLS_DISMISSAL_ID),
 				)
 			}
-			if (enabledToolCount > threshold && !warningDismissed) {
+			if (enabledToolCount > MAX_MCP_TOOLS_THRESHOLD && !warningDismissed) {
 				await this.access.askSay.say(
 					"too_many_tools_warning",
 					JSON.stringify({
 						toolCount: enabledToolCount,
 						serverCount: enabledServerCount,
-						threshold,
+						threshold: MAX_MCP_TOOLS_THRESHOLD,
 					}),
 					undefined,
 					undefined,

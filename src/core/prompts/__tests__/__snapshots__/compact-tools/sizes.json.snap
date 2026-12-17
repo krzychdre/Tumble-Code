@@ -1,35 +1,35 @@
 {
   "architect": {
-    "todayTools": 18,
-    "todayNativeChars": 32210,
-    "todaySentChars": 32270,
+    "todayTools": 17,
+    "todayNativeChars": 31952,
+    "todaySentChars": 31997,
     "compactTools": 8,
     "compactNativeChars": 3905,
     "compactSentChars": 4025,
     "compactWithWebToolsSentChars": 4665
   },
   "code": {
-    "todayTools": 20,
-    "todayNativeChars": 37991,
-    "todaySentChars": 38067,
+    "todayTools": 19,
+    "todayNativeChars": 37733,
+    "todaySentChars": 37794,
     "compactTools": 9,
     "compactNativeChars": 4321,
     "compactSentChars": 4456,
     "compactWithWebToolsSentChars": 5096
   },
   "ask": {
-    "todayTools": 16,
-    "todayNativeChars": 28496,
-    "todaySentChars": 28540,
+    "todayTools": 15,
+    "todayNativeChars": 28238,
+    "todaySentChars": 28267,
     "compactTools": 6,
     "compactNativeChars": 2726,
     "compactSentChars": 2816,
     "compactWithWebToolsSentChars": 3456
   },
   "debug": {
-    "todayTools": 20,
-    "todayNativeChars": 37991,
-    "todaySentChars": 38067,
+    "todayTools": 19,
+    "todayNativeChars": 37733,
+    "todaySentChars": 37794,
     "compactTools": 9,
     "compactNativeChars": 4321,
     "compactSentChars": 4456,

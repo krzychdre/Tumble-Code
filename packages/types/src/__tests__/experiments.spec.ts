@@ -7,7 +7,6 @@ describe("experiments", () => {
 		it("returns false when experiment is not enabled", () => {
 			const experiments: Record<ExperimentId, boolean> = {
 				customTools: false,
-				deferredTools: false,
 			}
 			expect(Experiments.isEnabled(experiments, EXPERIMENT_IDS.CUSTOM_TOOLS)).toBe(false)
 		})
@@ -15,7 +14,6 @@ describe("experiments", () => {
 		it("returns true when experiment is enabled", () => {
 			const experiments: Record<ExperimentId, boolean> = {
 				customTools: true,
-				deferredTools: false,
 			}
 			expect(Experiments.isEnabled(experiments, EXPERIMENT_IDS.CUSTOM_TOOLS)).toBe(true)
 		})
@@ -23,7 +21,6 @@ describe("experiments", () => {
 		it("returns false when experiment is not present", () => {
 			const experiments: Record<ExperimentId, boolean> = {
 				customTools: false,
-				deferredTools: false,
 			}
 			expect(Experiments.isEnabled(experiments, EXPERIMENT_IDS.CUSTOM_TOOLS)).toBe(false)
 		})

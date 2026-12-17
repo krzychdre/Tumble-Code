@@ -6,6 +6,7 @@ import type { ProviderSettings } from "@tumble-code/types"
 
 import { buildNativeToolsArrayWithRestrictions } from "../build-tools"
 import type { ClineProvider } from "../../webview/ClineProvider"
+import { advertisedToolNames } from "../../prompts/__tests__/utils"
 
 // The code index is reported as fully live so codebase_search survives and the
 // slim allowlist is exercised against a realistic set.
@@ -97,7 +98,7 @@ async function advertisedToolsForMode(mode: string): Promise<string[]> {
 		apiConfiguration,
 		webToolsEnabled: true,
 	})
-	return result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
+	return advertisedToolNames(result)
 }
 
 describe("buildNativeToolsArrayWithRestrictions - slim toolset per profile", () => {
@@ -141,7 +142,7 @@ describe("buildNativeToolsArrayWithRestrictions - slim toolset per profile", () 
 			apiConfiguration: { apiProvider: "openai", slimToolset: true, slimHidesMcp: false },
 			webToolsEnabled: true,
 		})
-		const names = result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
+		const names = advertisedToolNames(result)
 
 		expect(names.some((name) => name.includes("docs-server"))).toBe(true)
 		expect(names).toContain("access_mcp_resource")
@@ -164,7 +165,7 @@ describe("buildNativeToolsArrayWithRestrictions - slim toolset and filesystem cu
 
 	it("advertises none of the user-authored tools under a slim profile", async () => {
 		const result = await buildWithCustomTools({ apiProvider: "openai", slimToolset: true })
-		const names = result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
+		const names = advertisedToolNames(result)
 
 		// Custom tools are concatenated after the mode filter, so they need the
 		// intersection applied explicitly or they would slip through.
@@ -175,7 +176,7 @@ describe("buildNativeToolsArrayWithRestrictions - slim toolset and filesystem cu
 
 	it("keeps the user-authored tools when the profile is not slim", async () => {
 		const result = await buildWithCustomTools({ apiProvider: "openai" })
-		const names = result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
+		const names = advertisedToolNames(result)
 
 		expect(names).toContain("apply_patch_custom")
 		expect(names).toContain("deploy_to_staging")
@@ -212,16 +213,16 @@ describe("buildNativeToolsArrayWithRestrictions - slim toolset on the Gemini bra
 		expect(declared).toContain("write_to_file")
 	})
 
-	it("still declares the whole universe when the profile is not slim", async () => {
+	it("declares every native schema when the profile is not slim", async () => {
 		const result = await buildForGemini({ apiProvider: "gemini" })
 		const declared = result.tools.map((tool) => (tool as OpenAI.Chat.ChatCompletionFunctionTool).function.name)
 
-		// Unchanged pre-slim behaviour: every schema is declared so the model can
-		// still refer to historical calls, and allowedFunctionNames is the narrower
-		// mode-filtered list.
+		// Every native schema is declared so the model can still refer to
+		// historical calls, and allowedFunctionNames is the narrower mode-filtered
+		// list.
 		expect(declared).toContain("edit_file")
 		expect(declared).toContain("apply_patch")
-		expect(declared.some((name) => name.includes("docs-server"))).toBe(true)
+		expect(declared.some((name) => name.includes("docs-server"))).toBe(false)
 		expect(result.allowedFunctionNames!.length).toBeLessThan(declared.length)
 		expect(result.allowedFunctionNames).not.toContain("edit_file")
 	})

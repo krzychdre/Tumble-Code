@@ -21,7 +21,6 @@ export interface SystemPromptState {
 	customModes?: ModeConfig[]
 	customModePrompts?: CustomModePrompts
 	customInstructions?: string
-	experiments?: Record<string, boolean>
 	language?: string
 	enableSubfolderRules?: boolean
 	disabledTools?: string[]
@@ -139,7 +138,6 @@ export function buildSystemPromptInput(source: SystemPromptSource): SystemPrompt
 		customModePrompts: state?.customModePrompts,
 		customModes: state?.customModes,
 		globalCustomInstructions: state?.customInstructions,
-		experiments: state?.experiments,
 		language: state?.language,
 		rooIgnoreInstructions: source.rooIgnoreController?.getInstructions(),
 		settings: {

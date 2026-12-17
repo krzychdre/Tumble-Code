@@ -132,3 +132,24 @@ The following additional instructions are provided by the user, and should be fo
 
 Language Preference:
 Write your replies in the language the user writes to you in. If the user's language is unclear (for example the message contains only code, a log or a file path), write in the "English" (en) language. If the user asks you for a specific language, follow that request instead of both rules above.
+
+# Deferred tools (load on demand)
+
+You have additional tools available below. Their input schemas have been withheld to keep your context small, but you CAN use them via this two-step procedure:
+
+  STEP 1 — Call the `tools_load` tool with the names you need. Example:
+      tools_load({"names": ["mcp--build-server--compile", "mcp--docs-server--lookup"]})
+
+  STEP 2 — On the next turn the requested tools become callable like any
+  other tool. Use their normal schemas.
+
+Rules:
+  • `names` MUST be a non-empty array of strings.
+  • Names are case-sensitive and must match the entries below EXACTLY.
+  • Batch related tools in one call instead of calling tools_load repeatedly.
+
+## mcp:build-server  (1 tool)
+- "mcp--build-server--compile"  — Compile the project.
+
+## mcp:docs-server  (1 tool)
+- "mcp--docs-server--lookup"  — Look a symbol up.

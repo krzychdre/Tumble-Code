@@ -7,7 +7,7 @@ import { ApiRequestBuilder, type ApiRequestBuilderAccess } from "../ApiRequestBu
 const systemPromptMock = vi.hoisted(() => vi.fn().mockResolvedValue("system prompt"))
 vi.mock("../../prompts/system", () => ({ SYSTEM_PROMPT: systemPromptMock }))
 
-const buildToolsMock = vi.hoisted(() => vi.fn().mockResolvedValue({ tools: [] }))
+const buildToolsMock = vi.hoisted(() => vi.fn().mockResolvedValue({ tools: [], deferredCatalog: { entries: [] } }))
 vi.mock("../build-tools", () => ({ buildNativeToolsArrayWithRestrictions: buildToolsMock }))
 
 /**

@@ -678,7 +678,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	/**
 	 * Tool names that the model has materialized via `tools_load` during this
 	 * Task's lifetime. They are re-promoted into the active tools array on
-	 * subsequent turns. Used only when the `deferredTools` experiment is on.
+	 * subsequent turns.
 	 */
 	materializedDeferredTools: Set<string> = new Set<string>()
 

@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
-import { countEnabledMcpTools, getMaxMcpToolsThreshold } from "@tumble-code/types"
+import { countEnabledMcpTools, MAX_MCP_TOOLS_THRESHOLD } from "@tumble-code/types"
 
 export interface TooManyToolsInfo {
 	/** Number of enabled and connected MCP servers */
@@ -28,26 +28,24 @@ export function useTooManyTools(): TooManyToolsInfo {
 	const { t } = useAppTranslation()
 	// P1: narrow slices.
 	const mcpServers = useExtensionSelector((s) => s.mcpServers)
-	const experiments = useExtensionSelector((s) => s.experiments)
 
 	const { enabledServerCount, enabledToolCount } = useMemo(() => countEnabledMcpTools(mcpServers), [mcpServers])
 
-	const threshold = getMaxMcpToolsThreshold(experiments?.deferredTools === true)
-	const isOverThreshold = enabledToolCount > threshold
+	const isOverThreshold = enabledToolCount > MAX_MCP_TOOLS_THRESHOLD
 
 	const toolsPart = t("chat:tooManyTools.toolsPart", { count: enabledToolCount })
 	const serversPart = t("chat:tooManyTools.serversPart", { count: enabledServerCount })
 	const message = t("chat:tooManyTools.messageTemplate", {
 		tools: toolsPart,
 		servers: serversPart,
-		threshold,
+		threshold: MAX_MCP_TOOLS_THRESHOLD,
 	})
 
 	return {
 		enabledServerCount,
 		enabledToolCount,
 		isOverThreshold,
-		threshold,
+		threshold: MAX_MCP_TOOLS_THRESHOLD,
 		title: t("chat:tooManyTools.title"),
 		message,
 	}

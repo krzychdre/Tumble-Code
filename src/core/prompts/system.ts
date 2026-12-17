@@ -149,15 +149,7 @@ async function generatePrompt(
 	mode: Mode,
 	promptComponent: PromptComponent | undefined,
 ): Promise<string> {
-	const {
-		cwd,
-		mcpHub,
-		customModes: customModeConfigs,
-		experiments,
-		settings,
-		skillsManager,
-		materializedDeferredTools,
-	} = options
+	const { cwd, mcpHub, customModes: customModeConfigs, settings, skillsManager, materializedDeferredTools } = options
 
 	// Get the full mode config to ensure we have the role definition (used for groups, etc.)
 	const modeConfig = getModeBySlug(mode, customModeConfigs) || modes.find((m) => m.slug === mode) || modes[0]
@@ -203,10 +195,9 @@ async function generatePrompt(
 	const toolsCatalog = ""
 
 	const deferredToolsSection = getDeferredToolsSection({
-		experiments,
 		mcpHub: shouldIncludeMcp ? mcpHub : undefined,
 		// Forward the allowlist so the deferred catalog honors the per-mode restriction; otherwise a
-		// restricted mode would still advertise every server's tools when deferredTools is enabled.
+		// restricted mode would still advertise every server's tools.
 		allowedMcpServers,
 		// Note: custom tools advertised in this section would need the
 		// CustomToolRegistry — gated behind the `customTools` experiment.

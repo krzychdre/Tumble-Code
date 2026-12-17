@@ -26,38 +26,12 @@ function makeTask(deferred: OpenAI.Chat.ChatCompletionFunctionTool[]): Task {
 }
 
 describe("tryAutoMaterializeDirectCall", () => {
-	it("returns null when the deferredTools experiment is OFF", () => {
-		const task = makeTask([mcpTool("weather", "get_current")])
-		const result = tryAutoMaterializeDirectCall({
-			task,
-			blockName: "mcp--weather--get_current",
-			nativeArgs: { city: "Warsaw" },
-			experiments: { deferredTools: false },
-		})
-		expect(result).toBeNull()
-		// Must not mutate state when experiment is off — byte-identical behaviour.
-		expect(task.materializedDeferredTools.size).toBe(0)
-	})
-
-	it("returns null when the experiments object is missing entirely", () => {
-		const task = makeTask([mcpTool("weather", "get_current")])
-		const result = tryAutoMaterializeDirectCall({
-			task,
-			blockName: "mcp--weather--get_current",
-			nativeArgs: { city: "Warsaw" },
-			experiments: undefined,
-		})
-		expect(result).toBeNull()
-		expect(task.materializedDeferredTools.size).toBe(0)
-	})
-
 	it("returns null when the block name is NOT in the deferred directory (typo fallthrough)", () => {
 		const task = makeTask([mcpTool("weather", "get_current")])
 		const result = tryAutoMaterializeDirectCall({
 			task,
 			blockName: "mcp--weather--get_currrent", // typo
 			nativeArgs: { city: "Warsaw" },
-			experiments: { deferredTools: true },
 		})
 		expect(result).toBeNull()
 		// Must NOT add a typo to the materialized set.
@@ -70,7 +44,6 @@ describe("tryAutoMaterializeDirectCall", () => {
 			task,
 			blockName: "mcp--weather--get_current",
 			nativeArgs: { city: "Warsaw" },
-			experiments: { deferredTools: true },
 		})
 		expect(result).not.toBeNull()
 		expect(result!.kind).toBe("ready")
@@ -85,7 +58,6 @@ describe("tryAutoMaterializeDirectCall", () => {
 			task,
 			blockName: "mcp--weather--get_current",
 			nativeArgs: undefined,
-			experiments: { deferredTools: true },
 		})
 		expect(result).not.toBeNull()
 		expect(result!.kind).toBe("guidance")
@@ -103,7 +75,6 @@ describe("tryAutoMaterializeDirectCall", () => {
 			task,
 			blockName: "mcp--weather--get_current",
 			nativeArgs: {}, // empty object — required `city` missing
-			experiments: { deferredTools: true },
 		})
 		expect(result).not.toBeNull()
 		expect(result!.kind).toBe("guidance")
@@ -117,7 +88,6 @@ describe("tryAutoMaterializeDirectCall", () => {
 			task,
 			blockName: "mcp--weather--get_current",
 			nativeArgs: { city: "Warsaw" },
-			experiments: { deferredTools: true },
 		})
 		expect(result).not.toBeNull()
 		expect(result!.kind).toBe("ready")
