@@ -120,7 +120,6 @@ describe("editTool", () => {
 				getState: vi.fn().mockResolvedValue({
 					diagnosticsEnabled: true,
 					writeDelayMs: 1000,
-					experiments: {},
 				}),
 			}),
 		}
@@ -464,7 +463,7 @@ describe("editTool", () => {
 				getState: vi.fn().mockResolvedValue({
 					diagnosticsEnabled: true,
 					writeDelayMs: 1000,
-					experiments: { preventFocusDisruption: true },
+					preventFocusDisruption: true,
 				}),
 			})
 

@@ -109,11 +109,6 @@ export const STATIC_SEARCH_INDEX: StaticSearchEntry[] = [
 	// Experimental tab: ExperimentalSettings maps these dynamically at runtime;
 	// the ids are stable (ExperimentKey), so declare them statically.
 	{
-		settingId: "experimental-prevent_focus_disruption",
-		section: "experimental",
-		labelKey: "settings:experimental.PREVENT_FOCUS_DISRUPTION.name",
-	},
-	{
 		settingId: "experimental-custom_tools",
 		section: "experimental",
 		labelKey: "settings:experimental.CUSTOM_TOOLS.name",

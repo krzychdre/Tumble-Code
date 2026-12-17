@@ -133,7 +133,7 @@ describe("write_to_file: diff opened for a truncated partial path (SVC-17)", () 
 			cwd,
 			consecutiveMistakeCount: 0,
 			didEditFile: false,
-			providerRef: new WeakRef({ getState: async () => ({ experiments: {} }) }),
+			providerRef: new WeakRef({ getState: async () => ({}) }),
 			rooIgnoreController: { validateAccess: () => true },
 			api: { getModel: () => ({ id: "claude-test" }) },
 			fileContextTracker: { trackFileContext: vi.fn().mockResolvedValue(undefined) },

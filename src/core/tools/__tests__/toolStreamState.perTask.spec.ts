@@ -55,7 +55,7 @@ function makeTask(name: string): any {
 		didEditFile: false,
 		providerRef: {
 			deref: () => ({
-				getState: vi.fn().mockResolvedValue({ diagnosticsEnabled: false, writeDelayMs: 0, experiments: {} }),
+				getState: vi.fn().mockResolvedValue({ diagnosticsEnabled: false, writeDelayMs: 0 }),
 			}),
 		},
 		rooIgnoreController: { validateAccess: vi.fn().mockReturnValue(true) },

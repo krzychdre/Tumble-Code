@@ -155,7 +155,7 @@ describe("mergeExtensionState", () => {
 			{
 				apiConfiguration: { modelMaxTokens: 1234, modelMaxThinkingTokens: 123 },
 				customSupportPrompts: { ENHANCE: "old", CONDENSE: "old" },
-				experiments: { preventFocusDisruption: true } as never,
+				experiments: { deferredTools: true } as never,
 				customModePrompts: { code: { roleDefinition: "kept" } },
 			},
 			{
@@ -168,7 +168,7 @@ describe("mergeExtensionState", () => {
 
 		expect(result.apiConfiguration).toEqual({ modelMaxThinkingTokens: 456 })
 		expect(result.customSupportPrompts).toEqual({ ENHANCE: "new" })
-		expect(result.experiments).toEqual({ preventFocusDisruption: true, customTools: true })
+		expect(result.experiments).toEqual({ deferredTools: true, customTools: true })
 		expect(result.customModePrompts).toEqual({
 			code: { roleDefinition: "kept" },
 			ask: { roleDefinition: "added" },

@@ -11,6 +11,7 @@ import {
 	type SecretState,
 	type GlobalState,
 	type TumbleCodeSettings,
+	type Experiments,
 	providerSettingsSchema,
 	globalSettingsSchema,
 	codebaseIndexProviderSchema,
@@ -133,8 +134,28 @@ export class ContextProxy {
 		await Promise.all(promises)
 
 		await this.migrateRemovedProviderState()
+		await this.migrateBackgroundEditingExperiment()
 
 		this._isInitialized = true
+	}
+
+	/**
+	 * Background editing is the `preventFocusDisruption` setting; a value stored under `experiments`
+	 * becomes that setting and leaves `experiments`.
+	 */
+	private async migrateBackgroundEditingExperiment() {
+		const stored = this.originalContext.globalState.get<Experiments & { preventFocusDisruption?: boolean }>(
+			"experiments",
+		)
+		if (stored?.preventFocusDisruption === undefined) {
+			return
+		}
+
+		const { preventFocusDisruption, ...experiments } = stored
+		if (preventFocusDisruption === true) {
+			await this.updateGlobalState("preventFocusDisruption", true)
+		}
+		await this.updateGlobalState("experiments", experiments)
 	}
 
 	/**

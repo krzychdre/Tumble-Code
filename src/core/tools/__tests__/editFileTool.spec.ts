@@ -122,7 +122,6 @@ describe("editFileTool", () => {
 				getState: vi.fn().mockResolvedValue({
 					diagnosticsEnabled: true,
 					writeDelayMs: 1000,
-					experiments: {},
 				}),
 			}),
 		}

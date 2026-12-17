@@ -40,7 +40,7 @@ function createTask(compactProfile: boolean | undefined) {
 		ask: vi.fn().mockResolvedValue(undefined),
 		recordToolError: vi.fn(),
 		processQueuedMessages: vi.fn(),
-		providerRef: { deref: vi.fn().mockReturnValue({ getState: vi.fn().mockResolvedValue({ experiments: {} }) }) },
+		providerRef: { deref: vi.fn().mockReturnValue({ getState: vi.fn().mockResolvedValue({}) }) },
 		diffViewProvider: {
 			isEditing: false,
 			originalContent: "",

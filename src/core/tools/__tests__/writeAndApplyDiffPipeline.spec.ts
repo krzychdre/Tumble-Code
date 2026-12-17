@@ -94,7 +94,7 @@ let task: any
 let askApproval: Mock
 let pushToolResult: Mock
 let handleError: Mock
-let experiments: Record<string, boolean>
+let preventFocusDisruption: boolean
 
 function makeTask() {
 	let session: { relPath: string; editType: "create" | "modify" } | undefined
@@ -135,7 +135,7 @@ function makeTask() {
 			deref: () => ({
 				getState: vi.fn(async () => {
 					log.push("getState")
-					return { diagnosticsEnabled: true, writeDelayMs: 50, experiments }
+					return { diagnosticsEnabled: true, writeDelayMs: 50, preventFocusDisruption }
 				}),
 			}),
 		},
@@ -165,7 +165,7 @@ beforeEach(() => {
 	vi.clearAllMocks()
 	disk = { [abs("src/a.ts")]: ORIGINAL }
 	log = []
-	experiments = {}
+	preventFocusDisruption = false
 	mockedReadFile.mockImplementation(async (p: string) => {
 		if (!(p in disk)) throw new Error(`ENOENT ${p}`)
 		return disk[p]
@@ -253,8 +253,8 @@ describe("write_to_file", () => {
 		expect(mockedPushToolWriteResult).toHaveBeenCalledWith(task, true)
 	})
 
-	it("writes directly without a diff view and without showing the file when focus-disruption prevention is on", async () => {
-		experiments = { preventFocusDisruption: true }
+	it("writes directly without a diff view and without showing the file when background editing is on", async () => {
+		preventFocusDisruption = true
 
 		await writeFile("src/a.ts", PATCHED)
 
@@ -274,7 +274,7 @@ describe("write_to_file", () => {
 	})
 
 	it("writes a new file directly without showing it", async () => {
-		experiments = { preventFocusDisruption: true }
+		preventFocusDisruption = true
 
 		await writeFile("src/new.ts", "export {}\n")
 
@@ -302,7 +302,7 @@ describe("write_to_file", () => {
 	})
 
 	it("stops without a revert when the user rejects a direct write", async () => {
-		experiments = { preventFocusDisruption: true }
+		preventFocusDisruption = true
 		rejectApproval()
 
 		await writeFile("src/a.ts", PATCHED)
@@ -359,7 +359,7 @@ describe("write_to_file", () => {
 		expect(task.diffViewProvider.update).toHaveBeenCalledWith("const a = 1\nconst b = 3", true)
 
 		task = makeTask()
-		experiments = { preventFocusDisruption: true }
+		preventFocusDisruption = true
 		await writeFile("src/a.ts", "1 | const a = 1\n2 | const b = 3")
 		expect(task.diffViewProvider.saveDirectly).toHaveBeenCalledWith(
 			"src/a.ts",
@@ -416,8 +416,8 @@ describe("apply_diff", () => {
 		expect(task.didEditFile).toBe(true)
 	})
 
-	it("writes directly without a diff view when focus-disruption prevention is on", async () => {
-		experiments = { preventFocusDisruption: true }
+	it("writes directly without a diff view when background editing is on", async () => {
+		preventFocusDisruption = true
 
 		await applyDiff()
 
@@ -456,7 +456,7 @@ describe("apply_diff", () => {
 	// Shared step: a rejected direct write also processes the queue, as a
 	// rejection in the diff view always did.
 	it("stops when the user rejects a direct write", async () => {
-		experiments = { preventFocusDisruption: true }
+		preventFocusDisruption = true
 		rejectApproval()
 
 		await applyDiff()
