@@ -126,7 +126,6 @@ function makeHost(overrides: Partial<BackgroundTaskHost> = {}) {
 		getState: vi.fn(async () => ({
 			apiConfiguration: ACTIVE,
 			currentApiConfigName: "active",
-			experiments: {},
 			organizationAllowList: ALLOW_ALL,
 			mode: "code",
 		})),
@@ -169,7 +168,6 @@ describe("BackgroundTaskRunner.createBackgroundTask", () => {
 			apiConfiguration: ACTIVE,
 			consecutiveMistakeLimit: 3,
 			enableCheckpoints: false,
-			experiments: {},
 			task: "extract",
 			taskMode: "code",
 			workspacePath: "/mem",
@@ -347,7 +345,6 @@ describe("BackgroundTaskRunner.createBackgroundTask", () => {
 				getState: vi.fn(async () => ({
 					apiConfiguration: active,
 					currentApiConfigName: "active",
-					experiments: {},
 					organizationAllowList: { allowAll: false, providers: { anthropic: { allowAll: true } } },
 					mode: "code",
 				})),

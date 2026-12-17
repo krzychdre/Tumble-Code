@@ -1,4 +1,4 @@
-import type { ToolName, ClineAsk, Experiments, ModeConfig } from "@tumble-code/types"
+import type { ToolName, ClineAsk, ModeConfig } from "@tumble-code/types"
 import { ConsecutiveMistakeError, TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
@@ -80,12 +80,7 @@ export function skipToolAfterRejection(
  * This avoids executing an invalid tool_use block and prevents
  * duplicate/fragmented error reporting.
  */
-export function rejectMalformedToolCall(
-	task: Task,
-	block: ToolUse,
-	toolCallId: string,
-	stateExperiments: Experiments | undefined,
-): boolean {
+export function rejectMalformedToolCall(task: Task, block: ToolUse, toolCallId: string): boolean {
 	const isKnownTool = isValidToolName(String(block.name))
 	// Allow-list: tools that own their own missing-args handling and
 	// MUST be allowed to reach their handler with empty/undefined
@@ -149,7 +144,6 @@ export interface ToolUseValidationContext {
 	taskMode: string
 	customModes: ModeConfig[] | undefined
 	disabledTools: string[] | undefined
-	stateExperiments: Experiments | undefined
 }
 
 /**
@@ -161,7 +155,7 @@ export async function rejectInvalidToolUse(
 	task: Task,
 	block: ToolUse,
 	toolCallId: string,
-	{ taskMode, customModes, disabledTools, stateExperiments }: ToolUseValidationContext,
+	{ taskMode, customModes, disabledTools }: ToolUseValidationContext,
 ): Promise<boolean> {
 	const modelInfo = task.api.getModel()
 	// Resolve aliases in includedTools before validation
@@ -194,7 +188,6 @@ export async function rejectInvalidToolUse(
 			customModes ?? [],
 			toolRequirements,
 			block.params,
-			stateExperiments,
 			includedTools,
 			task.cwd,
 		)

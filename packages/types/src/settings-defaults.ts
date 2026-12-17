@@ -131,8 +131,8 @@ const settingsDefaults = {
  *
  * Not in the table, because their default is only known at runtime in the
  * extension host: `mode` (the first built-in mode), `language` (the VS Code
- * display language), `experiments` and `codebaseIndexModels` (built from
- * extension-side registries), and `maxInlineToolResultBytes` (follows the
+ * display language), `codebaseIndexModels` (built from an extension-side
+ * registry), and `maxInlineToolResultBytes` (follows the
  * task's model, see `resolveMaxInlineToolResultBytes`; it stays unset here so
  * the task can tell an explicit value from none). Settings resolved by a
  * clamping function are handled in `resolveSettings` below

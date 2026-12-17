@@ -1,4 +1,4 @@
-import type { ToolName, Experiments } from "@tumble-code/types"
+import type { ToolName } from "@tumble-code/types"
 import { TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 

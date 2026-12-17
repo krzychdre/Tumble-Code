@@ -460,11 +460,12 @@ describe("importExport", () => {
 			expect(customModesManager.updateCustomMode).not.toHaveBeenCalled()
 		})
 
-		it("drops the settings of the removed image generation feature without a warning", async () => {
+		it("drops the settings of removed features without a warning", async () => {
 			const { warnings, applied } = await importGlobalSettings({
 				imageGenerationProvider: "openrouter",
 				openRouterImageApiKey: "sk-image",
 				openRouterImageGenerationSelectedModel: "google/gemini-2.5-flash-image",
+				experiments: { customTools: true },
 				customInstructions: "Keep this setting",
 			})
 

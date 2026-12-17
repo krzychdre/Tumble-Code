@@ -38,7 +38,6 @@
 		"terminal": "終端機",
 		"prompts": "提示詞",
 		"ui": "UI",
-		"experimental": "實驗性",
 		"language": "語言",
 		"about": "關於 Tumble Code",
 		"skills": "Skills",
@@ -723,46 +722,6 @@
 		"strictTools": {
 			"label": "嚴格工具",
 			"tooltip": "以嚴格模式傳送工具：供應商會強制每次工具呼叫遵循 schema 並填入所有參數。部分較弱或本機模型在此模式下會失敗，因此除非模型需要，否則請保持關閉。"
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "使用實驗性統一差異比對策略",
-			"description": "啟用實驗性的統一差異比對策略。此策略可能減少因模型錯誤而導致的重試次數，但也可能導致意外行為或錯誤的編輯。請務必了解風險，並願意仔細檢查所有變更後再啟用。"
-		},
-		"INSERT_BLOCK": {
-			"name": "使用實驗性插入內容工具",
-			"description": "啟用實驗性的插入內容工具，允許 Tumble 直接在指定行號插入內容，而無需產生差異比對。"
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "啟用並行檔案讀取",
-			"description": "啟用後，Tumble 可以在單一請求中讀取多個檔案。停用後，Tumble 必須逐一讀取檔案。在使用能力較弱的模型或希望對檔案存取有更多控制時，停用此功能可能會有所幫助。"
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "使用實驗性多區塊差異比對工具",
-			"description": "啟用後，Tumble 將使用多區塊差異比對工具，嘗試在單一請求中更新檔案內的多個程式碼區塊。"
-		},
-		"MARKETPLACE": {
-			"name": "啟用 Marketplace",
-			"description": "啟用後，您可以從 Marketplace 安裝 MCP 和自訂模式。"
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "使用全新訊息解析器",
-			"description": "啟用實驗性的串流訊息解析器。透過更有效率地處理訊息，能顯著提升長回覆的效能。"
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "要求新工作提供 'todos' 清單",
-			"description": "啟用後，new_task 工具將需要提供 todos 參數。這可以確保所有新工作都以明確的目標列表開始。停用時（預設），todos 參數保持可選，以實現向後相容。"
-		},
-		"CUSTOM_TOOLS": {
-			"name": "啟用自訂工具",
-			"description": "啟用後，Tumble 可以從專案中的 .roo/tools 目錄或全域工具目錄 ~/.roo/tools 載入並使用自訂 TypeScript/JavaScript 工具。注意：這些工具將自動獲得核准。",
-			"toolsHeader": "可用自訂工具",
-			"noTools": "未載入自訂工具。請向專案的 .roo/tools 目錄或全域工具目錄 ~/.roo/tools 新增 .ts 或 .js 檔案。",
-			"refreshButton": "重新整理",
-			"refreshing": "正在重新整理...",
-			"refreshError": "工具重新整理失敗",
-			"toolParameters": "參數"
 		}
 	},
 	"temperature": {

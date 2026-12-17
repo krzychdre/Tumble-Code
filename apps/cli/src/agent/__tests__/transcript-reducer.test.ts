@@ -213,7 +213,6 @@ describe("transcript reducer", () => {
 				taskHistory: [],
 				mcpEnabled: false,
 				writeDelayMs: 1000,
-				experiments: {},
 				telemetrySetting: "off",
 				renderContext: "sidebar",
 				customModes: [],

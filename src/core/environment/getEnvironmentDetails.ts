@@ -5,7 +5,7 @@ import * as vscode from "vscode"
 import pWaitFor from "p-wait-for"
 import delay from "delay"
 
-import { type ExperimentId, SETTINGS_DEFAULTS, formatLanguage, isCompactProfile } from "@tumble-code/types"
+import { SETTINGS_DEFAULTS, formatLanguage, isCompactProfile } from "@tumble-code/types"
 
 import { getFullModeDetails } from "../prompts/modeDetails"
 import { consolidateTokenUsage } from "@tumble-code/core/browser"
@@ -330,13 +330,7 @@ export async function getEnvironmentDetails(
 	const { id: modelId } = task.api.getModel()
 
 	// Add current mode and any mode-specific warnings.
-	const {
-		customModes,
-		customModePrompts,
-		experiments = {} as Record<ExperimentId, boolean>,
-		customInstructions: globalCustomInstructions,
-		language,
-	} = state ?? {}
+	const { customModes, customModePrompts, customInstructions: globalCustomInstructions, language } = state ?? {}
 
 	// The task's own mode, not the one in provider state: that is the focused task's mode,
 	// and a background subagent or a delegated child may run in another one.

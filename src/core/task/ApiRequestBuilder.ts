@@ -255,7 +255,6 @@ export class ApiRequestBuilder {
 			mode,
 			customModes: state?.customModes,
 			customModePrompts: state?.customModePrompts,
-			experiments: state?.experiments,
 			apiConfiguration,
 			disabledTools,
 			modelInfo,

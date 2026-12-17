@@ -1,11 +1,5 @@
-import type { ToolName, ModeConfig, ExperimentId, GroupOptions, GroupEntry } from "@tumble-code/types"
-import {
-	toolNames as validToolNames,
-	EXPERIMENT_IDS,
-	TOOL_GROUPS,
-	ALWAYS_AVAILABLE_TOOLS,
-	TOOL_ALIASES,
-} from "@tumble-code/types"
+import type { ToolName, ModeConfig, GroupOptions, GroupEntry } from "@tumble-code/types"
+import { toolNames as validToolNames, TOOL_GROUPS, ALWAYS_AVAILABLE_TOOLS, TOOL_ALIASES } from "@tumble-code/types"
 
 import { type Mode, FileRestrictionError, getModeBySlug, getGroupName } from "../../shared/modes"
 import { isAutoMemPath } from "../memory/paths"
@@ -36,7 +30,6 @@ export function validateToolUse(
 	customModes?: ModeConfig[],
 	toolRequirements?: Record<string, boolean>,
 	toolParams?: Record<string, unknown>,
-	experiments?: Record<string, boolean>,
 	includedTools?: string[],
 	cwd?: string,
 ): void {
@@ -49,18 +42,7 @@ export function validateToolUse(
 	}
 
 	// Then check if the tool is allowed for the current mode
-	if (
-		!isToolAllowedForMode(
-			toolName,
-			mode,
-			customModes ?? [],
-			toolRequirements,
-			toolParams,
-			experiments,
-			includedTools,
-			cwd,
-		)
-	) {
+	if (!isToolAllowedForMode(toolName, mode, customModes ?? [], toolRequirements, toolParams, includedTools, cwd)) {
 		throw new Error(`Tool "${toolName}" is not allowed in ${mode} mode.`)
 	}
 }
@@ -127,7 +109,6 @@ export function isToolAllowedForMode(
 	customModes: ModeConfig[],
 	toolRequirements?: Record<string, boolean>,
 	toolParams?: Record<string, any>, // All tool parameters
-	experiments?: Record<string, boolean>,
 	includedTools?: string[], // Opt-in tools explicitly included (e.g., from modelInfo)
 	cwd?: string, // The task cwd, used for the auto-memory write carve-out
 ): boolean {
@@ -158,12 +139,6 @@ export function isToolAllowedForMode(
 	// Check if this is a dynamic MCP tool (mcp_serverName_toolName)
 	// These should be allowed if the mcp group is allowed for the mode
 	const isDynamicMcpTool = tool.startsWith("mcp_")
-
-	if (experiments && Object.values(EXPERIMENT_IDS).includes(tool as ExperimentId)) {
-		if (!experiments[tool]) {
-			return false
-		}
-	}
 
 	const mode = getModeBySlug(modeSlug, customModes)
 

@@ -697,7 +697,6 @@ describe("MCP server ordering is independent of connection order", () => {
 				cwd: "/test/path",
 				mode: "code",
 				customModes: undefined,
-				experiments: {},
 				apiConfiguration: { apiProvider: "openai" },
 				webToolsEnabled: true,
 			})
@@ -732,7 +731,6 @@ describe("advertised tool array order", () => {
 			cwd: "/test/path",
 			mode,
 			customModes: undefined,
-			experiments: {},
 			apiConfiguration,
 			webToolsEnabled: true,
 		})

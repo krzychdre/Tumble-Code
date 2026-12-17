@@ -67,7 +67,6 @@ async function advertisedToolsForMode(mode: string): Promise<string[]> {
 		cwd: "/test/path",
 		mode,
 		customModes: undefined,
-		experiments: {},
 		apiConfiguration,
 		webToolsEnabled: true,
 	})
@@ -111,7 +110,6 @@ describe("buildNativeToolsArrayWithRestrictions - slim toolset per profile", () 
 			cwd: "/test/path",
 			mode: "code",
 			customModes: undefined,
-			experiments: {},
 			apiConfiguration: { apiProvider: "openai", slimToolset: true, slimHidesMcp: false },
 			webToolsEnabled: true,
 		})
@@ -132,7 +130,6 @@ describe("buildNativeToolsArrayWithRestrictions - slim toolset on the Gemini bra
 			cwd: "/test/path",
 			mode: "code",
 			customModes: undefined,
-			experiments: {},
 			apiConfiguration,
 			webToolsEnabled: true,
 			includeAllToolsWithRestrictions: true,

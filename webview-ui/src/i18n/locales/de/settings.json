@@ -38,7 +38,6 @@
 		"terminal": "Terminal",
 		"prompts": "Eingabeaufforderungen",
 		"ui": "UI",
-		"experimental": "Experimentell",
 		"language": "Sprache",
 		"about": "Über Tumble Code",
 		"skills": "Skills",
@@ -707,46 +706,6 @@
 		"strictTools": {
 			"label": "Strikte Werkzeuge",
 			"tooltip": "Sendet die Werkzeuge im strikten Modus: Der Anbieter zwingt jeden Werkzeugaufruf, dem Schema zu folgen und jeden Parameter auszufüllen. Einige schwächere oder lokale Modelle scheitern daran, lass es also aus, sofern das Modell es nicht braucht."
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "Experimentelle einheitliche Diff-Strategie verwenden",
-			"description": "Aktiviere die experimentelle einheitliche Diff-Strategie. Diese Strategie könnte die Anzahl der durch Modellfehler verursachten Wiederholungsversuche reduzieren, kann aber zu unerwartetem Verhalten oder falschen Bearbeitungen führen. Aktiviere sie nur, wenn du die Risiken verstehst und bereit bist, alle Änderungen sorgfältig zu überprüfen."
-		},
-		"INSERT_BLOCK": {
-			"name": "Experimentelles Inhalts-Einfügewerkzeug verwenden",
-			"description": "Aktiviere das experimentelle Inhalts-Einfügewerkzeug, mit dem Tumble Inhalte an bestimmten Zeilennummern einfügen kann, ohne einen Diff erstellen zu müssen."
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "Gleichzeitiges Lesen von Dateien aktivieren",
-			"description": "Wenn aktiviert, kann Tumble mehrere Dateien in einer einzigen Anfrage lesen. Wenn deaktiviert, muss Tumble Dateien einzeln lesen. Das Deaktivieren kann hilfreich sein, wenn mit weniger fähigen Modellen gearbeitet wird oder wenn du mehr Kontrolle über den Dateizugriff haben möchtest."
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "Experimentelles Multi-Block-Diff-Tool verwenden",
-			"description": "Wenn aktiviert, wird Tumble das Multi-Block-Diff-Tool verwenden. Dies wird versuchen, mehrere Codeblöcke in der Datei in einer Anfrage zu aktualisieren."
-		},
-		"MARKETPLACE": {
-			"name": "Marktplatz aktivieren",
-			"description": "Wenn aktiviert, können Sie MCPs und benutzerdefinierte Modi aus dem Marketplace installieren."
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "Neuen Nachrichtenparser verwenden",
-			"description": "Aktiviere den experimentellen Streaming-Nachrichtenparser, der lange Antworten durch effizientere Verarbeitung spürbar schneller macht."
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "'todos'-Liste für neue Aufgaben anfordern",
-			"description": "Wenn aktiviert, erfordert das new_task-Tool die Angabe eines todos-Parameters. Dies stellt sicher, dass alle neuen Aufgaben mit einer klaren Zielliste beginnen. Wenn deaktiviert (Standard), bleibt der todos-Parameter aus Gründen der Abwärtskompatibilität optional."
-		},
-		"CUSTOM_TOOLS": {
-			"name": "Benutzerdefinierte Tools aktivieren",
-			"description": "Wenn aktiviert, kann Tumble benutzerdefinierte TypeScript/JavaScript-Tools aus dem .roo/tools-Verzeichnis deines Projekts oder ~/.roo/tools für globale Tools laden und verwenden. Hinweis: Diese Tools werden automatisch genehmigt.",
-			"toolsHeader": "Verfügbare benutzerdefinierte Tools",
-			"noTools": "Keine benutzerdefinierten Tools geladen. Füge .ts- oder .js-Dateien zum .roo/tools-Verzeichnis deines Projekts oder ~/.roo/tools für globale Tools hinzu.",
-			"refreshButton": "Aktualisieren",
-			"refreshing": "Aktualisieren...",
-			"refreshError": "Fehler beim Aktualisieren der Tools",
-			"toolParameters": "Parameter"
 		}
 	},
 	"temperature": {

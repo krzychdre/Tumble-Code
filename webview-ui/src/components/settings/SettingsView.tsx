@@ -18,7 +18,6 @@ import {
 	Brain,
 	Database,
 	SquareTerminal,
-	FlaskConical,
 	Globe,
 	Info,
 	MessageSquare,
@@ -64,7 +63,6 @@ import { NotificationSettings } from "./NotificationSettings"
 import { ContextManagementSettings } from "./ContextManagementSettings"
 import { SubagentSettings } from "./SubagentSettings"
 import { TerminalSettings } from "./TerminalSettings"
-import { ExperimentalSettings } from "./ExperimentalSettings"
 import { LanguageSettings } from "./LanguageSettings"
 import { About } from "./About"
 import { Section } from "./Section"
@@ -125,7 +123,6 @@ export const sectionNames = [
 	"subagents",
 	"prompts",
 	"ui",
-	"experimental",
 	"language",
 	"about",
 ] as const
@@ -149,7 +146,6 @@ const sections: { id: SectionName; icon: LucideIcon }[] = [
 	{ id: "worktrees", icon: GitBranch },
 	{ id: "subagents", icon: Bot },
 	{ id: "ui", icon: Glasses },
-	{ id: "experimental", icon: FlaskConical },
 	{ id: "language", icon: Globe },
 	{ id: "about", icon: Info },
 ]
@@ -361,7 +357,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	}, [scrollToActiveTab])
 
 	// Search index: a static, declarative index (tab titles, Modes/MCP
-	// headings, experiment flags) is available immediately, so search never
+	// headings) is available immediately, so search never
 	// needs to mount tabs. Eager tabs still augment the index at runtime via
 	// SearchableSetting registration (batched by the registry).
 	const getSectionLabel = useCallback((section: SectionName) => t(`settings:sections.${section}`), [t])
@@ -371,7 +367,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 	const searchIndex = useMemo(() => {
 		// Static entries are keyed with their own ids (`tab-*`, `modes-*`,
-		// `mcp-*`, `experimental-*`); runtime entries use the setting ids the
+		// `mcp-*`); runtime entries use the setting ids the
 		// components pass. Neither set can collide, and since the lazy
 		// Modes/MCP tabs never register at runtime, nothing double-lists.
 		const merged = new Map(staticIndex.map((entry) => [entry.settingId, entry]))
@@ -626,9 +622,6 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 							{/* UI Section */}
 							{activeTab === "ui" && <UISettings />}
-
-							{/* Experimental Section */}
-							{activeTab === "experimental" && <ExperimentalSettings />}
 
 							{/* Language Section */}
 							{activeTab === "language" && <LanguageSettings />}

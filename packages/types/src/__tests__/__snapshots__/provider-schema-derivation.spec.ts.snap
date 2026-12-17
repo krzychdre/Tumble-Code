@@ -3146,7 +3146,6 @@ exports[`generated provider settings schemas > keeps the global state keys in or
   "execaShellPath",
   "diagnosticsEnabled",
   "rateLimitSeconds",
-  "experiments",
   "codebaseIndexModels",
   "codebaseIndexConfig",
   "language",

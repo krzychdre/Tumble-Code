@@ -1,15 +1,19 @@
-# Remove the custom tools feature
+# Remove the custom tools feature and the experiments mechanism
 
 Status: done, pending review
 
-Branch: `refactor/remove-custom-tools` from `origin/main`, in the `/tmp/roo-wt-rm-custom-tools` worktree (two other
-agents work in parallel: one moves `preventFocusDisruption` to a normal setting, one removes the `deferredTools` flag).
+Branch: `refactor/remove-custom-tools` on top of `origin/main` after #1467 (background editing became a regular
+setting) and #1468 (tool schemas are always deferred), in the `/tmp/roo-wt-rm-custom-tools` worktree. Two commits:
+the custom tools feature, then the experiments mechanism.
 
 ## Problem
 
 The owner decided to drop the experimental "Enable custom tools" feature: TypeScript or JavaScript files in a
 project's `.roo/tools` or in `~/.roo/tools`, bundled with esbuild-wasm and imported into the extension host. Everything
 belonging to it goes, unless removing a part would break something that stays.
+
+`customTools` was the last experiment, so the experiments mechanism goes too: the `experiments` setting, its schema,
+the plumbing that carried it to the tool filters and the prompt, and the Experimental tab of Settings.
 
 ## Map of uses and decision per place
 
@@ -18,7 +22,6 @@ Removed (only custom tools used them):
 - `packages/core/src/custom-tools/` (registry, esbuild runner, serialize, format-native, fixtures, specs) and its export
   in `packages/core/src/index.ts`.
 - `packages/types/src/custom-tool.ts` (`defineCustomTool`, `parametersSchema`, the definition types) and its spec.
-- The `customTools` experiment in `packages/types/src/experiment.ts` (id, schema key, `CUSTOM_TOOLS` key, default).
 - The `custom_tool` entry of `toolNames` and `TOOL_DISPLAY_NAMES` (`packages/types/src/tool.ts`). It was only the
   usage-statistics bucket a custom tool call was recorded under; nothing records it now. With it gone,
   `DispatchableToolName` (`Exclude<ToolName, "custom_tool">`) equalled `ToolName` and was replaced by it
@@ -31,17 +34,15 @@ Removed (only custom tools used them):
   other project-level features do not use it. The `trustedProjectToolDirectories` globalState key it wrote is left
   behind in existing installs, unread.
 - Registry calls in `NativeToolCallParser.ts`, `presentAssistantMessage.ts`, `steps/toolUseGuards.ts`,
-  `steps/toolUseRun.ts` (`runCustomTool`, the `custom_tool` recording), `validateToolUse.ts` (`isValidToolName` lost
-  its `experiments` parameter), `build-tools.ts`, `ApiRequestBuilder.ts`, `src/extension.ts`.
+  `steps/toolUseRun.ts` (`runCustomTool`, the `custom_tool` recording), `validateToolUse.ts`, `build-tools.ts`,
+  `ApiRequestBuilder.ts`, `src/extension.ts`.
 - Deferral: the `customTools` input of `applyDeferralStrategy` (`src/core/task/deferred-tools.ts`) and of
   `getDeferredToolsSection` (`src/core/prompts/sections/deferred-tools.ts`), and the `customTools: []` in
   `system.ts`. The surrounding deferral logic is untouched (the other agent's area).
 - `handleError`'s optional tool name (`src/shared/tools.ts`, `toolCallbacks.ts`): the custom tool catch was the only
   caller that left it out on purpose, so the parameter is now required and the "no tool name" guard is gone.
-- CLI: `apps/cli/src/agent/extension-host.ts` no longer forces `experiments.customTools: true`; the editor's
-  experiments still pass through via `vscodeSettings`.
-- Webview: `CustomToolsSettings.tsx` and its spec, its branch and import in `ExperimentalSettings.tsx`, the search
-  index entry, the `experimental.CUSTOM_TOOLS` keys in all 18 `settings.json`, the `customTools.trust` keys in all 18
+- CLI: `apps/cli/src/agent/extension-host.ts` no longer forces `experiments.customTools: true`.
+- Webview: `CustomToolsSettings.tsx` and its spec, the `customTools.trust` keys in all 18
   `src/i18n/locales/*/tools.json`.
 - Build and deps: the esbuild-wasm copy into `dist/bin` (`packages/build/src/esbuild.ts`), `esbuild-wasm` in
   `src/package.json`, the `pnpm-workspace.yaml` override, `.github/dependabot.yml`, `knip.jsonc`; `execa` and `openai`
@@ -66,11 +67,38 @@ Kept (not part of the feature):
   unchanged.
 - `CHANGELOG.md` and `ai_plans/` history.
 
+## Experiments mechanism (second commit)
+
+Removed:
+
+- `packages/types/src/experiment.ts` and `experiments.spec.ts`, the `experiments` key of `globalSettingsSchema`, the
+  `experiments` field of the extension state (`vscode-extension-host/state.ts`) and of `CreateTaskOptions`.
+- The `experiments` parameters and fields that only carried the flags: `filterNativeToolsForMode`,
+  `filterMcpToolsForMode`, `isToolAllowedForMode` and `validateToolUse` (with the experiment-gated tool check),
+  `rejectMalformedToolCall` and the tool-use validation context, `build-tools.ts`, `ApiRequestBuilder.ts`,
+  `TaskContextManager.buildCondensingMetadata`, `Task`, `BackgroundTaskRunner`, `ClineProvider`,
+  `ProviderStateBuilder`, `getEnvironmentDetails`, the `experiments` branch of `messageHandlers/settings.ts`.
+- Webview: `ExperimentalSettings.tsx`, `ExperimentalFeature.tsx`, the Experimental tab (nav entry, section name,
+  search index entries), `setExperimentEnabled` in `settingsDraftStore.ts`, the `experiments` entry of the save
+  schema, the `experiments` merge in `extensionStateReducer.ts`, the `sections.experimental` key and the whole
+  `experimental` section of all 18 `settings.json` (it still held strings of experiments retired long ago).
+- `apps/cli/README.md` no longer lists experiments among the settings the editor passes to the CLI.
+
+Kept:
+
+- `experimentalDecorators` in `src/tsconfig.json`, the tree-sitter fixtures, the Portuguese verb "experimente" in two
+  locale strings, "Separation experiment" in `scripts/agent-bench/README.md`, the other branches' changesets, and
+  `CHANGELOG.md`.
+
 ## Stored settings
 
-An existing user's `experiments` may still hold `customTools: true`. `experimentsSchema` is a plain `z.object`, so the
-key is stripped at parse; a case in `zod-behavior.characterization.spec.ts` pins it
-(`globalSettingsSchema.parse({ experiments: { customTools: true } })` gives `{ experiments: {} }`).
+An existing install may still store `experiments` in globalState (`customTools`, `preventFocusDisruption`, older
+ids). `ContextProxy.migrateRemovedExperiments` reads the raw key at startup, moves `preventFocusDisruption: true` to the
+top-level `preventFocusDisruption` setting (the migration #1467 introduced), and deletes the key. The schema no longer
+knows `experiments`, so a value that slips past is stripped at parse.
+
+An exported settings file may still contain `experiments`. `importExport.ts` lists it in `REMOVED_GLOBAL_SETTINGS_KEYS`,
+so the import drops it without an "unknown setting" warning; `importExport.spec.ts` covers it.
 
 ## Tests
 
@@ -79,13 +107,11 @@ key is stripped at parse; a case in `zod-behavior.characterization.spec.ts` pins
   case of `presentAssistantMessage-runtime-errors`, the custom cases of the parser snapshot spec, the deferral specs
   and `teaching-errors`.
 - Updated snapshots: `NativeToolCallParser.args-snapshot` (two cases removed), `ClineProvider.stateBuilder`
-  (`customTools: false` gone), `strict-schema-characterization` (set renamed).
+  (`experiments` gone), `strict-schema-characterization` (set renamed), `provider-schema-derivation` (`experiments`
+  gone from the global settings keys).
 - `registry.spec.ts`: 138 routed message types.
-- Specs that used `customTools` as an example experiment id (`settingsDraftStore.spec.ts`,
-  `ExtensionStateContext.spec.tsx`) now use `deferredTools`.
-
-## Caveats
-
-- `settingsDraftStore.spec.ts`, `ExtensionStateContext.spec.tsx`, `experiments.spec.ts` and the CLI
-  `extension-host.test.ts` now name `deferredTools` / `preventFocusDisruption`, which the parallel branches remove;
-  expect conflicts there.
+- Experiments used as samples lost that part: the `setExperimentEnabled` and `ExperimentalFeature` tests are deleted;
+  `settingsDraftStore.spec.ts`, `ExtensionStateContext.spec.tsx`, `SettingsView.spec.tsx` (the Experimental row) and
+  the CLI `extension-host.test.ts` keep their other assertions; `experiments: {}` fixtures are gone.
+- `ContextProxy.spec.ts`: the migration case covers `preventFocusDisruption` on, off and absent, and checks the
+  `experiments` key is deleted each time.

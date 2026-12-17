@@ -23,15 +23,14 @@ describe("createSettingsDraftStore", () => {
 		expect(listener).toHaveBeenCalledTimes(1)
 	})
 
-	it("ignores writes that change nothing: an equal field, a clean setDirty(false), an unchanged experiment", () => {
-		const store = seed({ soundEnabled: false, experiments: { customTools: false } as never })
+	it("ignores writes that change nothing: an equal field and a clean setDirty(false)", () => {
+		const store = seed({ soundEnabled: false })
 		const before = store.getState()
 		const listener = vi.fn()
 		const unsubscribe = store.subscribe(listener)
 
 		store.setField("soundEnabled", false)
 		store.setDirty(false)
-		store.setExperimentEnabled("customTools", false)
 
 		expect(store.getState()).toBe(before)
 		expect(store.isDirty()).toBe(false)
@@ -90,15 +89,6 @@ describe("createSettingsDraftStore", () => {
 		expect(store.isDirty()).toBe(true)
 	})
 
-	it("setExperimentEnabled writes one flag and marks the buffer dirty", () => {
-		const store = seed({ experiments: { customTools: false } as never })
-
-		store.setExperimentEnabled("customTools", true)
-
-		expect(store.getState().experiments?.customTools).toBe(true)
-		expect(store.isDirty()).toBe(true)
-	})
-
 	it("mergeFromState keeps absent keys, takes present ones and clears the dirty flag", () => {
 		const store = seed({ soundEnabled: true, language: "de" })
 		store.setField("soundVolume", 0.3)
@@ -122,7 +112,7 @@ describe("createSettingsDraftStore", () => {
 
 describe("SettingsDraftStore dirty scopes", () => {
 	it("records the scope of every kind of edit, and none for writes that are no edit", () => {
-		const store = seed({ soundEnabled: false, webToolsEnabled: false, apiConfiguration: {}, experiments: {} })
+		const store = seed({ soundEnabled: false, webToolsEnabled: false, apiConfiguration: {} })
 		expect(scopes(store)).toEqual([])
 
 		store.setScope("notifications")
@@ -134,12 +124,10 @@ describe("SettingsDraftStore dirty scopes", () => {
 		store.setApiConfigurationField("apiModelId", "claude-y")
 		store.setScope("web")
 		store.setField("webToolsEnabled", true)
-		store.setScope("experimental")
-		store.setExperimentEnabled("customTools", true)
 		store.setScope("terminal")
 		store.setDirty(true)
 
-		expect(scopes(store)).toEqual(["experimental", "providers", "terminal", "web"])
+		expect(scopes(store)).toEqual(["providers", "terminal", "web"])
 	})
 
 	it("does not mark the scope of a provider form syncing its defaults while another tab is dirty", () => {

@@ -80,7 +80,6 @@ describe("getEnvironmentDetails", () => {
 			maxOpenTabsContext: 10,
 			mode: "code",
 			customModes: [],
-			experiments: {},
 			customInstructions: "test instructions",
 			language: "en",
 			showRooIgnoredFiles: false,

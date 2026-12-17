@@ -338,7 +338,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 	// Fetch state early so it's available for toolDescription and validation
 	// (read once per block while it streams, fresh for the complete block).
 	const state = await getStateForToolBlock(task, toolCallId, block.partial === true)
-	const { customModes, experiments: stateExperiments, disabledTools } = state ?? {}
+	const { customModes, disabledTools } = state ?? {}
 	// The task's own mode, not the one in provider state: that is the focused task's
 	// mode, and a background subagent or a delegated child may run in another one.
 	const taskMode = await task.getTaskMode()
@@ -358,7 +358,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	if (!block.partial && rejectMalformedToolCall(task, block, toolCallId, stateExperiments)) {
+	if (!block.partial && rejectMalformedToolCall(task, block, toolCallId)) {
 		noteToolCallKind(task, "invalid_tool_call")
 		return
 	}
@@ -379,7 +379,6 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 			taskMode,
 			customModes,
 			disabledTools,
-			stateExperiments,
 		}))
 	) {
 		noteToolCallKind(task, "invalid_tool_call")

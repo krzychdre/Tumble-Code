@@ -1,4 +1,4 @@
-import type { ExperimentId, ExtensionState, ProviderSettings } from "@tumble-code/types"
+import type { ExtensionState, ProviderSettings } from "@tumble-code/types"
 
 import { type BufferedKey, type CachedSettings, isSettingChange, pickCachedSettings } from "./schema"
 
@@ -44,7 +44,6 @@ export interface SettingsDraftStore {
 		value: ProviderSettings[K],
 		isUserAction?: boolean,
 	) => void
-	setExperimentEnabled: (id: ExperimentId, enabled: boolean) => void
 	/** Takes the settings of `state` over the buffer (keys absent from `state` keep their buffered value). */
 	mergeFromState: (state: Partial<ExtensionState>) => void
 	/** Throws away every unsaved edit. */
@@ -138,19 +137,6 @@ export function createSettingsDraftStore(initial: CachedSettings): SettingsDraft
 				},
 				dirty || isEdit,
 				isEdit,
-			)
-		},
-		setExperimentEnabled: (id, enabled) => {
-			if (state.experiments?.[id] === enabled) {
-				return
-			}
-			commit(
-				{
-					...state,
-					experiments: { ...state.experiments, [id]: enabled } as ExtensionState["experiments"],
-				},
-				true,
-				true,
 			)
 		},
 		mergeFromState: (fromState) => commit({ ...state, ...pickCachedSettings(fromState) }, false),

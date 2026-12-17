@@ -12,7 +12,7 @@ const SettingsDraftContext = createContext<SettingsDraftStore | undefined>(undef
 
 export const SettingsDraftProvider = SettingsDraftContext.Provider
 
-/** The whole draft store: for the writes `useSetting` does not cover (experiments, provider fields, dirty flag). */
+/** The whole draft store: for the writes `useSetting` does not cover (provider fields, dirty flag). */
 export function useSettingsDraft(): SettingsDraftStore {
 	const store = useContext(SettingsDraftContext)
 	if (store === undefined) {

@@ -34,7 +34,6 @@ interface BuildToolsOptions {
 	 * built-in mode can restrict servers, not just custom modes.
 	 */
 	customModePrompts?: CustomModePrompts
-	experiments: Record<string, boolean> | undefined
 	apiConfiguration: ProviderSettings | undefined
 	disabledTools?: string[]
 	modelInfo?: ModelInfo
@@ -116,7 +115,6 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		mode,
 		customModes,
 		customModePrompts,
-		experiments,
 		apiConfiguration,
 		disabledTools,
 		modelInfo,
@@ -173,7 +171,6 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 		nativeTools,
 		mode,
 		customModes,
-		experiments,
 		codeIndexManager,
 		filterSettings,
 		mcpHub,
@@ -182,7 +179,7 @@ export async function buildNativeToolsArrayWithRestrictions(options: BuildToolsO
 
 	// Filter MCP tools based on mode restrictions.
 	const mcpTools = getMcpServerTools(mcpHub, allowedMcpServers)
-	const filteredMcpTools = filterMcpToolsForMode(mcpTools, mode, customModes, experiments, filterSettings)
+	const filteredMcpTools = filterMcpToolsForMode(mcpTools, mode, customModes, filterSettings)
 
 	// Combine filtered tools (for backward compatibility and for allowedFunctionNames)
 	const filteredTools = [...filteredNativeTools, ...filteredMcpTools]

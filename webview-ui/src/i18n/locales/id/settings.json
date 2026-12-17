@@ -38,7 +38,6 @@
 		"terminal": "Terminal",
 		"prompts": "Prompt",
 		"ui": "UI",
-		"experimental": "Eksperimental",
 		"language": "Bahasa",
 		"about": "Tentang Tumble Code",
 		"skills": "Skills",
@@ -707,46 +706,6 @@
 		"strictTools": {
 			"label": "Alat ketat",
 			"tooltip": "Mengirim alat dalam mode ketat: penyedia memaksa setiap panggilan alat mengikuti skema dan mengisi semua parameter. Beberapa model yang lebih lemah atau lokal gagal dengan mode ini, jadi biarkan nonaktif kecuali model membutuhkannya."
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "Gunakan strategi unified diff eksperimental",
-			"description": "Aktifkan strategi unified diff eksperimental. Strategi ini mungkin mengurangi jumlah retry yang disebabkan oleh error model tetapi dapat menyebabkan perilaku yang tidak terduga atau edit yang salah. Hanya aktifkan jika kamu memahami risikonya dan bersedia meninjau semua perubahan dengan hati-hati."
-		},
-		"INSERT_BLOCK": {
-			"name": "Gunakan tool insert content eksperimental",
-			"description": "Aktifkan tool insert content eksperimental, memungkinkan Tumble menyisipkan konten pada nomor baris spesifik tanpa perlu membuat diff."
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "Aktifkan pembacaan file bersamaan",
-			"description": "Ketika diaktifkan, Tumble dapat membaca beberapa file dalam satu permintaan. Ketika dinonaktifkan, Tumble harus membaca file satu per satu. Menonaktifkan ini dapat membantu saat bekerja dengan model yang kurang mampu atau ketika kamu ingin kontrol lebih terhadap akses file."
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "Gunakan tool multi block diff eksperimental",
-			"description": "Ketika diaktifkan, Tumble akan menggunakan tool multi block diff. Ini akan mencoba memperbarui beberapa blok kode dalam file dalam satu permintaan."
-		},
-		"MARKETPLACE": {
-			"name": "Aktifkan Marketplace",
-			"description": "Ketika diaktifkan, kamu dapat menginstal MCP dan mode kustom dari Marketplace."
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "Gunakan parser pesan baru",
-			"description": "Aktifkan parser pesan streaming eksperimental yang meningkatkan kinerja untuk respons panjang dengan memproses pesan lebih efisien."
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "Membutuhkan daftar 'todos' untuk tugas baru",
-			"description": "Ketika diaktifkan, alat new_task akan membutuhkan parameter todos untuk disediakan. Ini memastikan semua tugas baru dimulai dengan daftar tujuan yang jelas. Ketika dinonaktifkan (default), parameter todos tetap opsional untuk kompatibilitas mundur."
-		},
-		"CUSTOM_TOOLS": {
-			"name": "Aktifkan tool kustom",
-			"description": "Ketika diaktifkan, Tumble dapat memuat dan menggunakan tool TypeScript/JavaScript kustom dari direktori .roo/tools proyek Anda atau ~/.roo/tools untuk tool global. Catatan: tool ini akan disetujui otomatis.",
-			"toolsHeader": "Tool Kustom yang Tersedia",
-			"noTools": "Tidak ada tool kustom yang dimuat. Tambahkan file .ts atau .js ke direktori .roo/tools proyek Anda atau ~/.roo/tools untuk tool global.",
-			"refreshButton": "Refresh",
-			"refreshing": "Merefresh...",
-			"refreshError": "Gagal merefresh tool",
-			"toolParameters": "Parameter"
 		}
 	},
 	"temperature": {

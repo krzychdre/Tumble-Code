@@ -110,7 +110,6 @@ const hydratedState = {
 	didHydrateState: true,
 	showWelcome: false,
 	shouldShowAnnouncement: false,
-	experiments: {},
 	language: "en",
 }
 

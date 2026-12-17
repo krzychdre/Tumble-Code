@@ -157,7 +157,7 @@ describe("Task reasoning preservation in API history", () => {
 		const provider = {
 			postStateToWebview: vi.fn().mockResolvedValue(undefined),
 			postStateToWebviewWithoutTaskHistory: vi.fn().mockResolvedValue(undefined),
-			getState: vi.fn().mockResolvedValue({ mode: "code", experiments: {} }),
+			getState: vi.fn().mockResolvedValue({ mode: "code" }),
 			context: { globalStorageUri: { fsPath: "/test/storage" }, extensionPath: "/test/extension" },
 			updateTaskHistory: vi.fn().mockResolvedValue(undefined),
 			postMessageToWebview: vi.fn().mockResolvedValue(undefined),

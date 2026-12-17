@@ -1000,8 +1000,7 @@ export class ClineProvider
 		// per-mode settings) before the task reads its configuration.
 		await this.modeProfiles.restoreForHistoryItem(historyItem)
 
-		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout, experiments } =
-			await this.getState()
+		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
 
 		// The profile is known only now, after the saved mode and profile were
 		// restored above. A reopened task obeys the same organization allow
@@ -1018,7 +1017,7 @@ export class ClineProvider
 
 		const task = this.newTaskFromHistory(
 			historyItem,
-			{ profileOptions, enableCheckpoints, checkpointTimeout, experiments },
+			{ profileOptions, enableCheckpoints, checkpointTimeout },
 			options?.startTask ?? true,
 		)
 
@@ -1066,13 +1065,12 @@ export class ClineProvider
 	 */
 	private newTaskFromHistory(
 		historyItem: HistoryItem & { parentTask?: Task },
-		settings: Pick<
-			Awaited<ReturnType<ClineProvider["getState"]>>,
-			"enableCheckpoints" | "checkpointTimeout" | "experiments"
-		> & { profileOptions: ReturnType<typeof profileTaskOptions> },
+		settings: Pick<Awaited<ReturnType<ClineProvider["getState"]>>, "enableCheckpoints" | "checkpointTimeout"> & {
+			profileOptions: ReturnType<typeof profileTaskOptions>
+		},
 		startTask: boolean,
 	): Task {
-		const { profileOptions, enableCheckpoints, checkpointTimeout, experiments } = settings
+		const { profileOptions, enableCheckpoints, checkpointTimeout } = settings
 		return new Task({
 			provider: this,
 			...profileOptions,
@@ -1081,7 +1079,6 @@ export class ClineProvider
 			enableCheckpoints: enableCheckpoints && !historyItem.isSubagent,
 			checkpointTimeout,
 			historyItem,
-			experiments,
 			parentTask: historyItem.parentTask,
 			taskNumber: historyItem.number,
 			workspacePath: historyItem.workspace,
@@ -1099,13 +1096,12 @@ export class ClineProvider
 	 * stay with the task the user is looking at.
 	 */
 	private async createDetachedTaskFromHistory(historyItem: HistoryItem): Promise<Task> {
-		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout, experiments } =
-			await this.getState()
+		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
 		const own = await this.modeProfiles.getApiConfigurationForTask(historyItem)
 		const profileOptions = profileTaskOptions(own?.apiConfiguration ?? apiConfiguration, organizationAllowList)
 		const task = this.newTaskFromHistory(
 			historyItem,
-			{ profileOptions, enableCheckpoints, checkpointTimeout, experiments },
+			{ profileOptions, enableCheckpoints, checkpointTimeout },
 			false,
 		)
 		this.taskSlot.detach(task)
@@ -1742,8 +1738,7 @@ export class ClineProvider
 			}
 		}
 
-		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout, experiments } =
-			await this.getState()
+		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
 
 		// Single-open-task invariant: always enforce for user-initiated top-level tasks
 		if (!parentTask) {
@@ -1758,7 +1753,6 @@ export class ClineProvider
 			checkpointTimeout,
 			task: text,
 			images,
-			experiments,
 			// The root of a delegation chain is the parent's root, or the
 			// parent itself when the parent is a top-level task. Read the id,
 			// not a Task object: a Task only keeps its root as an id string,
@@ -1805,7 +1799,7 @@ export class ClineProvider
 		mode: string,
 		options: CreateTaskOptions,
 	): Promise<Task> {
-		const { organizationAllowList, enableCheckpoints, checkpointTimeout, experiments } = await this.getState()
+		const { organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
 		const modeProfile = await this.getApiConfigurationForMode(mode)
 		const task = new Task({
 			provider: this,
@@ -1813,7 +1807,6 @@ export class ClineProvider
 			enableCheckpoints,
 			checkpointTimeout,
 			task: text,
-			experiments,
 			taskMode: mode,
 			rootTaskId: parentTask.rootTaskId ?? parentTask.taskId,
 			parentTask,

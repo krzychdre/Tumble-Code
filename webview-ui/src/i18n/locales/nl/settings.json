@@ -38,7 +38,6 @@
 		"terminal": "Terminal",
 		"prompts": "Prompts",
 		"ui": "UI",
-		"experimental": "Experimenteel",
 		"language": "Taal",
 		"about": "Over Tumble Code",
 		"skills": "Skills",
@@ -707,46 +706,6 @@
 		"strictTools": {
 			"label": "Strikte tools",
 			"tooltip": "Verstuurt de tools in strikte modus: de provider dwingt elke toolaanroep het schema te volgen en elke parameter in te vullen. Sommige zwakkere of lokale modellen lopen daarop vast, dus laat dit uit tenzij het model het nodig heeft."
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "Experimentele unified diff-strategie gebruiken",
-			"description": "Schakel de experimentele unified diff-strategie in. Deze strategie kan het aantal herhalingen door model fouten verminderen, maar kan onverwacht gedrag of onjuiste bewerkingen veroorzaken. Alleen inschakelen als je de risico's begrijpt en wijzigingen zorgvuldig wilt controleren."
-		},
-		"INSERT_BLOCK": {
-			"name": "Experimentele inhoud-invoeg-tool gebruiken",
-			"description": "Schakel de experimentele inhoud-invoeg-tool in, waarmee Tumble inhoud op specifieke regelnummers kan invoegen zonder een diff te maken."
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "Experimentele multi-block diff-tool gebruiken",
-			"description": "Indien ingeschakeld, gebruikt Tumble de multi-block diff-tool. Hiermee wordt geprobeerd meerdere codeblokken in het bestand in één verzoek bij te werken."
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "Gelijktijdig lezen van bestanden inschakelen",
-			"description": "Wanneer ingeschakeld, kan Tumble meerdere bestanden in één verzoek lezen. Wanneer uitgeschakeld, moet Tumble bestanden één voor één lezen. Uitschakelen kan helpen bij het werken met minder capabele modellen of wanneer u meer controle over bestandstoegang wilt."
-		},
-		"MARKETPLACE": {
-			"name": "Marketplace inschakelen",
-			"description": "Wanneer ingeschakeld kun je MCP's en aangepaste modi uit de Marketplace installeren."
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "Nieuwe berichtparser gebruiken",
-			"description": "Schakel de experimentele streaming-berichtparser in die lange antwoorden sneller maakt door berichten efficiënter te verwerken."
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "'todos'-lijst vereisen voor nieuwe taken",
-			"description": "Wanneer ingeschakeld, vereist de new_task-tool dat een todos-parameter wordt opgegeven. Dit zorgt ervoor dat alle nieuwe taken beginnen met een duidelijke lijst met doelstellingen. Wanneer uitgeschakeld (standaard), blijft de todos-parameter optioneel voor achterwaartse compatibiliteit."
-		},
-		"CUSTOM_TOOLS": {
-			"name": "Aangepaste tools inschakelen",
-			"description": "Indien ingeschakeld kan Tumble aangepaste TypeScript/JavaScript-tools laden en gebruiken uit de map .roo/tools van je project of ~/.roo/tools voor globale tools. Opmerking: deze tools worden automatisch goedgekeurd.",
-			"toolsHeader": "Beschikbare aangepaste tools",
-			"noTools": "Geen aangepaste tools geladen. Voeg .ts- of .js-bestanden toe aan de map .roo/tools van je project of ~/.roo/tools voor globale tools.",
-			"refreshButton": "Vernieuwen",
-			"refreshing": "Vernieuwen...",
-			"refreshError": "Fout bij vernieuwen van tools",
-			"toolParameters": "Parameters"
 		}
 	},
 	"temperature": {

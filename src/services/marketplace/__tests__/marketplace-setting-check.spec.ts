@@ -19,10 +19,7 @@ describe("Marketplace General Availability", () => {
 	})
 
 	it("should allow marketplace API calls (marketplace is generally available)", async () => {
-		// Mock state without marketplace experiment (since it's now generally available)
-		mockProvider.getState.mockResolvedValue({
-			experiments: {},
-		})
+		mockProvider.getState.mockResolvedValue({})
 
 		const message = {
 			type: "filterMarketplaceItems" as const,
@@ -41,10 +38,7 @@ describe("Marketplace General Availability", () => {
 	})
 
 	it("should allow marketplace installation (marketplace is generally available)", async () => {
-		// Mock state without marketplace experiment (since it's now generally available)
-		mockProvider.getState.mockResolvedValue({
-			experiments: {},
-		})
+		mockProvider.getState.mockResolvedValue({})
 
 		const mockInstallMarketplaceItem = vi.fn().mockResolvedValue(undefined)
 		const mockMarketplaceManagerWithInstall = {

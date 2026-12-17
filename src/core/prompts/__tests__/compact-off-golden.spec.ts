@@ -160,7 +160,7 @@ vi.mock("openai", () => {
 
 import type * as vscode from "vscode"
 
-import { type ProviderSettings, experimentDefault } from "@tumble-code/types"
+import type { ProviderSettings } from "@tumble-code/types"
 
 import { OpenAiHandler } from "../../../api/providers/openai"
 import { initMemoryPaths, resetMemoryPaths } from "../../memory/paths"
@@ -241,7 +241,6 @@ function makeState(profile: ProviderSettings): ProviderState {
 		mcpEnabled: true,
 		customModes: [],
 		customModePrompts: {},
-		experiments: { ...experimentDefault },
 		language: "en",
 		enableSubfolderRules: false,
 		webToolsEnabled: false,

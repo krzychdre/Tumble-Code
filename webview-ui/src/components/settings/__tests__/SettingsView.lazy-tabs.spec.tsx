@@ -45,7 +45,6 @@ const mockState = vi.hoisted(() => ({
 		currentApiConfigName: "default",
 		listApiConfigMeta: [],
 		apiConfiguration: { apiProvider: "openai" },
-		experiments: {},
 	},
 }))
 vi.mock("@src/context/ExtensionStateContext", () => ({

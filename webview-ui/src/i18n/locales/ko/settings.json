@@ -38,7 +38,6 @@
 		"terminal": "터미널",
 		"prompts": "프롬프트",
 		"ui": "UI",
-		"experimental": "실험적",
 		"language": "언어",
 		"about": "Tumble Code 정보",
 		"skills": "Skills",
@@ -707,46 +706,6 @@
 		"strictTools": {
 			"label": "엄격한 도구",
 			"tooltip": "도구를 strict 모드로 보냅니다. 제공자가 모든 도구 호출이 스키마를 따르고 모든 매개변수를 채우도록 강제합니다. 일부 성능이 낮거나 로컬에서 실행되는 모델은 이 모드에서 실패하므로, 모델에 필요하지 않다면 꺼 두세요."
-		}
-	},
-	"experimental": {
-		"DIFF_STRATEGY_UNIFIED": {
-			"name": "실험적 통합 diff 전략 사용",
-			"description": "실험적 통합 diff 전략을 활성화합니다. 이 전략은 모델 오류로 인한 재시도 횟수를 줄일 수 있지만 예기치 않은 동작이나 잘못된 편집을 일으킬 수 있습니다. 위험을 이해하고 모든 변경 사항을 신중하게 검토할 의향이 있는 경우에만 활성화하십시오."
-		},
-		"INSERT_BLOCK": {
-			"name": "실험적 콘텐츠 삽입 도구 사용",
-			"description": "실험적 콘텐츠 삽입 도구를 활성화하여 Tumble가 diff를 만들 필요 없이 특정 줄 번호에 콘텐츠를 삽입할 수 있게 합니다."
-		},
-		"MULTI_SEARCH_AND_REPLACE": {
-			"name": "실험적 다중 블록 diff 도구 사용",
-			"description": "활성화하면 Tumble가 다중 블록 diff 도구를 사용합니다. 이것은 하나의 요청에서 파일의 여러 코드 블록을 업데이트하려고 시도합니다."
-		},
-		"CONCURRENT_FILE_READS": {
-			"name": "동시 파일 읽기 활성화",
-			"description": "활성화하면 Tumble가 한 번의 요청으로 여러 파일 을 읽을 수 있습니다. 비활성화하면 Tumble는 파일을 하나씩 읽어야 합니다. 성능이 낮은 모델로 작업하거나 파일 액세스를 더 제어하려는 경우 비활성화하면 도움이 될 수 있습니다."
-		},
-		"MARKETPLACE": {
-			"name": "Marketplace 활성화",
-			"description": "활성화하면 Marketplace에서 MCP와 사용자 정의 모드를 설치할 수 있습니다."
-		},
-		"ASSISTANT_MESSAGE_PARSER": {
-			"name": "새 메시지 파서 사용",
-			"description": "실험적 스트리밍 메시지 파서를 활성화합니다. 긴 응답을 더 효율적으로 처리해 지연을 줄입니다."
-		},
-		"NEW_TASK_REQUIRE_TODOS": {
-			"name": "새 작업에 'todos' 목록 필요",
-			"description": "활성화하면 new_task 도구에 todos 매개변수를 제공해야 합니다. 이렇게 하면 모든 새 작업이 명확한 목표 목록으로 시작됩니다. 비활성화하면(기본값) 이전 버전과의 호환성을 위해 todos 매개변수는 선택 사항으로 유지됩니다."
-		},
-		"CUSTOM_TOOLS": {
-			"name": "사용자 정의 도구 활성화",
-			"description": "활성화하면 Tumble가 프로젝트의 .roo/tools 디렉터리 또는 전역 도구를 위한 ~/.roo/tools에서 사용자 정의 TypeScript/JavaScript 도구를 로드하고 사용할 수 있습니다. 참고: 이러한 도구는 자동으로 자동 승인됩니다.",
-			"toolsHeader": "사용 가능한 사용자 정의 도구",
-			"noTools": "로드된 사용자 정의 도구가 없습니다. 프로젝트의 .roo/tools 디렉터리 또는 전역 도구를 위한 ~/.roo/tools에 .ts 또는 .js 파일을 추가하세요.",
-			"refreshButton": "새로고침",
-			"refreshing": "새로고침 중...",
-			"refreshError": "도구 새로고침에 실패했습니다",
-			"toolParameters": "매개변수"
 		}
 	},
 	"temperature": {

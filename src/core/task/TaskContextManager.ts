@@ -301,7 +301,6 @@ export class TaskContextManager {
 		// Build tools for condensing metadata (same tools used for normal API calls)
 		const metadata = await this.buildCondensingMetadata(
 			state?.customModes,
-			state?.experiments,
 			apiConfiguration,
 			state?.disabledTools,
 			state?.webToolsEnabled,
@@ -451,7 +450,6 @@ export class TaskContextManager {
 		// Build tools for condensing metadata
 		const metadata = await this.buildCondensingMetadata(
 			state?.customModes,
-			state?.experiments,
 			apiConfiguration,
 			state?.disabledTools,
 			state?.webToolsEnabled,
@@ -586,7 +584,6 @@ export class TaskContextManager {
 		const { apiConfiguration } = state ?? {}
 		const metadata = await this.buildCondensingMetadata(
 			state?.customModes,
-			state?.experiments,
 			apiConfiguration,
 			state?.disabledTools,
 			state?.webToolsEnabled,
@@ -875,7 +872,6 @@ export class TaskContextManager {
 	 */
 	private async buildCondensingMetadata(
 		customModes: ModeConfig[] | undefined,
-		experiments: Record<string, boolean> | undefined,
 		apiConfiguration: ProviderSettings | undefined,
 		disabledTools: string[] | undefined,
 		webToolsEnabled: boolean | undefined,
@@ -893,7 +889,6 @@ export class TaskContextManager {
 				cwd: this.access.cwd,
 				mode,
 				customModes,
-				experiments,
 				apiConfiguration,
 				disabledTools,
 				modelInfo,

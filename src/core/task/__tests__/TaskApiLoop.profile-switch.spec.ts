@@ -25,7 +25,7 @@ vi.mock("../../prompts/system", () => ({ SYSTEM_PROMPT: systemPromptMock }))
 
 import type * as vscode from "vscode"
 
-import { type ProviderSettings, experimentDefault } from "@tumble-code/types"
+import type { ProviderSettings } from "@tumble-code/types"
 
 import type { ApiHandlerCreateMessageMetadata } from "../../../api"
 import { logger } from "../../../utils/logging"
@@ -72,7 +72,6 @@ function makeTask(initial: ProviderSettings) {
 		mcpEnabled: false,
 		customModes: [],
 		customModePrompts: {},
-		experiments: { ...experimentDefault },
 		apiConfiguration: initial,
 	}
 	const provider = {

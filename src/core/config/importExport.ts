@@ -53,6 +53,8 @@ const REMOVED_GLOBAL_SETTINGS_KEYS: ReadonlySet<string> = new Set([
 	"imageGenerationProvider",
 	"openRouterImageApiKey",
 	"openRouterImageGenerationSelectedModel",
+	// The experiments mechanism.
+	"experiments",
 ])
 
 function formatZodIssues(error: ZodError): string {
