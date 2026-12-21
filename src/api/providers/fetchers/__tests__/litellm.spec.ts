@@ -111,6 +111,19 @@ describe("getLiteLLMModels", () => {
 		expect(models.m.supportsReasoningEffort).toEqual(supportsReasoningEffort)
 	})
 
+	// `supported_openai_params` is what litellm.get_supported_openai_params gives for the deployment's model.
+	it.each([
+		["no temperature for a list without it", { supported_openai_params: ["stream", "max_tokens"] }, false],
+		["the default for a list with it", { supported_openai_params: ["temperature", "max_tokens"] }, undefined],
+		["the default for no list", { supported_openai_params: null }, undefined],
+	])("maps %s", async (_label, params, supportsTemperature) => {
+		get.mockResolvedValueOnce({ data: { data: [entry("m", { max_tokens: 4096, ...params })] } })
+
+		const models = await getLiteLLMModels("key", "http://localhost:4000")
+
+		expect(models.m.supportsTemperature).toBe(supportsTemperature)
+	})
+
 	it.each([
 		[
 			"an unexpected response shape",

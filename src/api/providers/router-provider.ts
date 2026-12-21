@@ -87,10 +87,6 @@ export abstract class RouterProvider extends BaseProvider {
 			models: this.models,
 		})
 	}
-
-	protected supportsTemperature(modelId: string): boolean {
-		return !modelId.startsWith("openai/o3-mini")
-	}
 }
 
 /**

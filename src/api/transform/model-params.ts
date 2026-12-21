@@ -154,7 +154,7 @@ export function getModelParams({
 		// o1 and o3-mini take no temperature. The id check covers them on every
 		// OpenAI-format provider, also where the model info does not set
 		// `supportsTemperature: false`.
-		if (modelId.startsWith("o1") || modelId.startsWith("o3-mini")) {
+		if (model.supportsTemperature === false || modelId.startsWith("o1") || modelId.startsWith("o3-mini")) {
 			params.temperature = undefined
 		}
 
