@@ -270,7 +270,6 @@ const cases: HandlerCase[] = [
 		build: (status) => {
 			const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol" })
 			vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-			vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 			// An auth failure refreshes the token once and repeats the request.
 			vi.spyOn(openAiCodexOAuthManager, "forceRefreshAccessToken").mockResolvedValue("test-token-2")
 			Reflect.set(handler, "client", { responses: { create: vi.fn(rejectWith(openAiSdkError(status))) } })

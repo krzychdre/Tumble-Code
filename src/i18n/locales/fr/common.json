@@ -76,7 +76,7 @@
 		"manual_url_auth_failed": "Authentification par URL manuelle échouée",
 		"manual_url_auth_error": "Échec de l'authentification",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "Non connecté avec ChatGPT. Utilisez \"Continuer avec ChatGPT\" dans les paramètres du fournisseur, ou lancez `tumble auth codex login` dans la CLI. Si vous utilisiez déjà ce fournisseur, reconnectez-vous une fois : il utilise maintenant la connexion d'OpenAI pour les applications open source.",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "L'utilisation du forfait ChatGPT n'est pas disponible pour ce compte, cet espace de travail ou cette politique. Utilisez un autre fournisseur, par exemple OpenAI avec une clé API.",
+				"usageLimitExceeded": "La limite d'utilisation du forfait ChatGPT pour Tumble Code est atteinte. Vérifiez la limite du forfait ou de l'application dans les paramètres de ChatGPT : {{url}}",
+				"usageUnavailable": "ChatGPT ne peut pas vérifier l'utilisation de votre forfait pour le moment. Réessayez plus tard.",
+				"unsupportedCapability": "L'utilisation du forfait ChatGPT ne prend pas en charge une partie de cette requête : {{param}}.",
+				"routeNotSupported": "L'utilisation du forfait ChatGPT n'accepte pas cette route de requête.",
+				"invalidUser": "ChatGPT n'a pas pu valider votre compte. Déconnectez-vous puis reconnectez-vous avec ChatGPT.",
+				"scopeNotAuthorized": "La connexion ChatGPT n'autorise pas cette requête. Déconnectez-vous puis reconnectez-vous avec ChatGPT.",
+				"userUnavailable": "Les informations du compte ChatGPT sont temporairement indisponibles. Réessayez plus tard."
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "Aucun contenu de terminal sélectionné",
-		"auto_import_failed": "Échec de l'importation automatique des paramètres Tumble Code : {{error}}"
+		"auto_import_failed": "Échec de l'importation automatique des paramètres Tumble Code : {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "Déconnecté, mais OpenAI n'a pas confirmé la révocation de la session. Vous pouvez déconnecter Tumble Code dans les paramètres de ChatGPT."
 	},
 	"info": {
 		"clipboard_copy": "Prompt système copié dans le presse-papiers",
@@ -111,7 +122,8 @@
 		"mode_exported": "Mode '{{mode}}' exporté avec succès",
 		"mode_imported": "Mode importé avec succès",
 		"memory_saved": "Mémoire : {{count}} nouveaux souvenirs enregistrés",
-		"memory_consolidated": "Mémoire : {{count}} souvenirs consolidés"
+		"memory_consolidated": "Mémoire : {{count}} souvenirs consolidés",
+		"chatGptPlanSignedIn": "Vous utilisez votre forfait ChatGPT. Les requêtes éligibles dans Tumble Code l'utilisent ; gérez l'utilisation dans les paramètres de ChatGPT : https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Oui"

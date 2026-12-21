@@ -243,40 +243,12 @@
 		"openRouterApiKey": "Clé API OpenRouter",
 		"getOpenRouterApiKey": "Obtenir la clé API OpenRouter",
 		"apiKeyStorageNotice": "Les clés API sont stockées en toute sécurité dans le stockage sécurisé de VSCode",
-		"openAiCodexRateLimits": {
-			"title": "Usage Limits for Codex{{planLabel}}",
-			"loading": "Loading usage limits...",
-			"loadError": "Failed to load usage limits",
-			"retry": "Retry",
-			"usedPercent": "{{percent}}% used",
-			"resetsIn": "Resets in {{time}}",
-			"plan": {
-				"default": "",
-				"withType": " ({{planType}})"
-			},
-			"time": {
-				"now": "Now",
-				"notAvailable": "N/A"
-			},
-			"duration": {
-				"daysHours": "{{days}}d {{hours}}h",
-				"hoursMinutes": "{{hours}}h {{minutes}}m",
-				"minutes": "{{minutes}}m"
-			},
-			"window": {
-				"usage": "Usage",
-				"fiveHour": "5h limit",
-				"oneHour": "1h limit",
-				"daily": "Daily limit",
-				"weekly": "Weekly limit",
-				"days": "{{days}}d limit",
-				"hours": "{{hours}}h limit",
-				"minutes": "{{minutes}}m limit"
-			}
-		},
 		"openAiCodex": {
-			"signInButton": "Se connecter à OpenAI Codex",
-			"signOutButton": "Se déconnecter"
+			"signInButton": "Continuer avec ChatGPT",
+			"signOutButton": "Se déconnecter",
+			"planDescription": "Utilisez votre forfait ChatGPT : les requêtes éligibles dans Tumble Code consomment l'usage inclus dans votre forfait ChatGPT Plus ou Pro. Si vous utilisiez déjà ce fournisseur, reconnectez-vous une fois.",
+			"usingPlan": "Forfait ChatGPT utilisé",
+			"manageUsage": "Gérer l'utilisation"
 		},
 		"useCustomBaseUrl": "Utiliser une URL de base personnalisée",
 		"useReasoning": "Activer le raisonnement",

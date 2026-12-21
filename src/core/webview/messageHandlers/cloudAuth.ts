@@ -115,16 +115,15 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 		const { provider } = ctx
 		try {
 			const { openAiCodexOAuthManager } = await import("../../../integrations/openai-codex/oauth")
-			const authUrl = openAiCodexOAuthManager.startAuthorizationFlow()
+			const authUrl = await openAiCodexOAuthManager.startAuthorizationFlow()
 
-			// Open the authorization URL in the browser
 			await vscode.env.openExternal(vscode.Uri.parse(authUrl))
 
-			// Wait for the callback in a separate promise (non-blocking)
+			// Not awaited: the browser returns whenever the user finishes.
 			openAiCodexOAuthManager
 				.waitForCallback()
 				.then(async () => {
-					vscode.window.showInformationMessage("Successfully signed in to OpenAI Codex")
+					vscode.window.showInformationMessage(t("common:info.chatGptPlanSignedIn"))
 					await provider.postStateToWebview()
 				})
 				.catch((error) => {
@@ -143,8 +142,12 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 		const { provider } = ctx
 		try {
 			const { openAiCodexOAuthManager } = await import("../../../integrations/openai-codex/oauth")
-			await openAiCodexOAuthManager.clearCredentials()
-			vscode.window.showInformationMessage("Signed out from OpenAI Codex")
+			const { revoked } = await openAiCodexOAuthManager.signOut()
+			if (revoked) {
+				vscode.window.showInformationMessage("Signed out from OpenAI Codex")
+			} else {
+				vscode.window.showWarningMessage(t("common:warnings.chatGptPlanRevocationUnconfirmed"))
+			}
 			await provider.postStateToWebview()
 		} catch (error) {
 			logger.error(`OpenAI Codex sign out failed: ${error}`)
@@ -236,35 +239,22 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 		}
 	},
 
-	requestOpenAiCodexRateLimits: async (ctx) => {
+	requestOpenAiCodexModels: async (ctx) => {
 		const { provider } = ctx
 		try {
 			const { openAiCodexOAuthManager } = await import("../../../integrations/openai-codex/oauth")
 			const accessToken = await openAiCodexOAuthManager.getAccessToken()
-
 			if (!accessToken) {
-				provider.postMessageToWebview({
-					type: "openAiCodexRateLimits",
-					error: "Not authenticated with OpenAI Codex",
-				})
+				provider.postMessageToWebview({ type: "openAiCodexModels", error: "Not signed in with ChatGPT" })
 				return
 			}
-
-			const accountId = await openAiCodexOAuthManager.getAccountId()
-			const { fetchOpenAiCodexRateLimitInfo } = await import("../../../integrations/openai-codex/rate-limits")
-			const rateLimits = await fetchOpenAiCodexRateLimitInfo(accessToken, { accountId })
-
-			provider.postMessageToWebview({
-				type: "openAiCodexRateLimits",
-				values: rateLimits,
-			})
+			const { fetchChatGptPlanModelIds } = await import("../../../integrations/openai-codex/models")
+			const modelIds = await fetchChatGptPlanModelIds(accessToken)
+			provider.postMessageToWebview({ type: "openAiCodexModels", values: { modelIds } })
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
-			logger.error(`Error fetching OpenAI Codex rate limits: ${errorMessage}`)
-			provider.postMessageToWebview({
-				type: "openAiCodexRateLimits",
-				error: errorMessage,
-			})
+			logger.error(`Error listing the ChatGPT plan models: ${errorMessage}`)
+			provider.postMessageToWebview({ type: "openAiCodexModels", error: errorMessage })
 		}
 	},
 }

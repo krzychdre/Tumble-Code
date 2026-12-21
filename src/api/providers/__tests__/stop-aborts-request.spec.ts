@@ -228,7 +228,6 @@ describe("Stop aborts the HTTP request", () => {
 		function createHandler(create: (body: unknown, opts?: { signal?: AbortSignal }) => unknown) {
 			const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol" })
 			vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-			vitest.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 			const createSpy = vitest.fn(create)
 			Reflect.set(handler, "client", { responses: { create: createSpy } })
 			return { handler, createSpy }

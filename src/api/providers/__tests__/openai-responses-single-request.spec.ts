@@ -168,7 +168,6 @@ describe("OpenAiCodexHandler sends a request once (DEF-C44)", () => {
 	function codexHandler(server: FakeServer, client: unknown = realClient(server, "http://fake.test/codex")) {
 		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol" })
 		vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vitest.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		// No new token: the auth retry (a deliberate second request with a NEW token) is not taken.
 		vitest.spyOn(openAiCodexOAuthManager, "forceRefreshAccessToken").mockResolvedValue(null)
 		Reflect.set(handler, "client", client)

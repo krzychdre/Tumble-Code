@@ -79,7 +79,6 @@ describe("OpenAiCodexHandler usage", () => {
 	// the Codex copy of the usage code did not (D4 in the refactor plan).
 	it("reports GPT-5.6 cache writes from input_tokens_details", async () => {
 		vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vitest.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol" })
 		Reflect.set(handler, "client", {
 			responses: {
@@ -149,7 +148,6 @@ describe("OpenAiCodexHandler.completePrompt", () => {
 	function createHandler(options: Partial<ApiHandlerOptions> = {}) {
 		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol", ...options })
 		vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vitest.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		// The Codex endpoint answers a non-streaming request with this error.
 		vitest.stubGlobal(
 			"fetch",
@@ -343,5 +341,144 @@ describe("OpenAiCodexHandler.completePrompt", () => {
 		).rejects.toThrow("stream broke")
 		expect(texts).toEqual(["Hello"])
 		expect(mockFetch).not.toHaveBeenCalled()
+	})
+})
+
+// The real openai SDK runs; only the network (fetch) and the stored sign-in are replaced.
+describe("OpenAiCodexHandler on ChatGPT plan usage", () => {
+	let fetchMock: ReturnType<typeof vitest.fn>
+
+	beforeEach(() => {
+		fetchMock = vitest.fn()
+		vitest.stubGlobal("fetch", fetchMock)
+		vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("plan-token")
+		vitest.spyOn(openAiCodexOAuthManager, "forceRefreshAccessToken").mockResolvedValue("plan-token")
+	})
+
+	afterEach(() => {
+		vitest.restoreAllMocks()
+		vitest.unstubAllGlobals()
+	})
+
+	function sse(events: Array<Record<string, unknown>>) {
+		const body = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("")
+		return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } })
+	}
+
+	const completed = { type: "response.completed", response: { id: "r1", status: "completed", output: [] } }
+
+	async function run(options: Partial<ApiHandlerOptions> = {}) {
+		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-6.2-sol", ...options })
+		const texts: string[] = []
+		for await (const chunk of handler.createMessage("system prompt", [{ role: "user", content: "Hi" }], {
+			taskId: "task-1",
+		})) {
+			if (chunk.type === "text") texts.push(chunk.text)
+		}
+		return texts
+	}
+
+	it("streams from POST https://api.openai.com/v1/responses with the bearer token and the preview's body", async () => {
+		fetchMock.mockResolvedValue(sse([{ type: "response.output_text.delta", delta: "Hello" }, completed]))
+
+		await expect(run({ modelTemperature: 0.7, reasoningEffort: "high" })).resolves.toEqual(["Hello"])
+
+		const [url, init] = fetchMock.mock.calls[0]!
+		const headers = new Headers(init.headers)
+		const body = JSON.parse(init.body)
+		expect(url).toBe("https://api.openai.com/v1/responses")
+		expect(init.method).toBe("POST")
+		expect(headers.get("authorization")).toBe("Bearer plan-token")
+		expect(headers.has("chatgpt-account-id")).toBe(false)
+		expect(body).toMatchObject({
+			model: "gpt-6.2-sol",
+			stream: true,
+			store: false,
+			input: [
+				{ role: "developer", content: [{ type: "input_text", text: "system prompt" }] },
+				{ role: "user", content: [{ type: "input_text", text: "Hi" }] },
+			],
+			reasoning: { effort: "high", summary: "auto" },
+		})
+		for (const field of [
+			"max_output_tokens",
+			"temperature",
+			"metadata",
+			"prompt_cache_retention",
+			"previous_response_id",
+			"instructions",
+		]) {
+			expect(body).not.toHaveProperty(field)
+		}
+	})
+
+	it("does not let the SDK retry a usage-limit answer; the error names the code and the request id", async () => {
+		fetchMock.mockResolvedValue(
+			Response.json(
+				{ error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit", param: null } },
+				{ status: 429, headers: { "x-request-id": "req_123" } },
+			),
+		)
+
+		const error = await run().catch((e: unknown) => e)
+
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		expect(error).toMatchObject({
+			message:
+				"errors.openAiCodex.plan.usageLimitExceeded (subscription_sharing_usage_limit_exceeded, request req_123)",
+			status: 429,
+		})
+	})
+
+	it("names the unsupported part of the request from error.param", async () => {
+		fetchMock.mockResolvedValue(
+			Response.json(
+				{
+					error: {
+						code: "subscription_sharing_unsupported_capability",
+						message: "unsupported",
+						param: "tools[0]",
+					},
+				},
+				{ status: 400 },
+			),
+		)
+		const translate = vitest.spyOn(await import("../../../i18n"), "t")
+
+		const error = await run().catch((e: unknown) => e)
+
+		expect(error).toMatchObject({ status: 400 })
+		expect((error as Error).message).toContain("(subscription_sharing_unsupported_capability)")
+		expect(translate).toHaveBeenCalledWith("common:errors.openAiCodex.plan.unsupportedCapability", {
+			param: "tools[0]",
+			url: "https://chatgpt.com/settings/usage",
+		})
+	})
+
+	it("stops on a response.failed event that arrives after streaming began", async () => {
+		fetchMock.mockResolvedValue(
+			sse([
+				{ type: "response.output_text.delta", delta: "partial" },
+				{
+					type: "response.failed",
+					response: {
+						id: "r1",
+						status: "failed",
+						output: [],
+						error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" },
+					},
+				},
+			]),
+		)
+
+		await expect(run()).rejects.toThrow(
+			"errors.openAiCodex.plan.usageLimitExceeded (subscription_sharing_usage_limit_exceeded)",
+		)
+	})
+
+	it("leaves an error without a documented code as it is", async () => {
+		fetchMock.mockResolvedValue(new Response('{"detail":"region not permitted"}', { status: 403 }))
+
+		await expect(run()).rejects.toMatchObject({ status: 403, message: '403 {"detail":"region not permitted"}' })
 	})
 })

@@ -76,7 +76,7 @@
 		"manual_url_auth_failed": "Handmatige URL-authenticatie mislukt",
 		"manual_url_auth_error": "Authenticatie mislukt",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "Niet aangemeld met ChatGPT. Gebruik \"Doorgaan met ChatGPT\" in de providerinstellingen, of voer `tumble auth codex login` uit in de CLI. Als je deze provider al gebruikte, meld je dan nog één keer aan: hij gebruikt nu de aanmelding van OpenAI voor opensource-apps.",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "Gebruik van het ChatGPT-abonnement is niet beschikbaar voor dit account, deze werkruimte of dit beleid. Gebruik een andere provider, bijvoorbeeld OpenAI met een API-sleutel.",
+				"usageLimitExceeded": "De gebruikslimiet van het ChatGPT-abonnement voor Tumble Code is bereikt. Bekijk de abonnements- of app-limiet in de ChatGPT-instellingen: {{url}}",
+				"usageUnavailable": "ChatGPT kan het gebruik van je abonnement nu niet controleren. Probeer het later opnieuw.",
+				"unsupportedCapability": "Gebruik van het ChatGPT-abonnement ondersteunt een deel van dit verzoek niet: {{param}}.",
+				"routeNotSupported": "Gebruik van het ChatGPT-abonnement accepteert deze verzoekroute niet.",
+				"invalidUser": "ChatGPT kon je account niet valideren. Meld je af en meld je opnieuw aan met ChatGPT.",
+				"scopeNotAuthorized": "De ChatGPT-aanmelding staat dit verzoek niet toe. Meld je af en meld je opnieuw aan met ChatGPT.",
+				"userUnavailable": "Accountgegevens van ChatGPT zijn tijdelijk niet beschikbaar. Probeer het later opnieuw."
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "Geen terminalinhoud geselecteerd",
-		"auto_import_failed": "Automatisch importeren van Tumble Code-instellingen mislukt: {{error}}"
+		"auto_import_failed": "Automatisch importeren van Tumble Code-instellingen mislukt: {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "Afgemeld, maar OpenAI heeft de intrekking van de sessie niet bevestigd. Je kunt Tumble Code ontkoppelen in de ChatGPT-instellingen."
 	},
 	"info": {
 		"clipboard_copy": "Systeemprompt succesvol gekopieerd naar klembord",
@@ -111,7 +122,8 @@
 		"mode_exported": "Modus '{{mode}}' succesvol geëxporteerd",
 		"mode_imported": "Modus succesvol geïmporteerd",
 		"memory_saved": "Geheugen: {{count}} nieuwe herinneringen opgeslagen",
-		"memory_consolidated": "Geheugen: {{count}} herinneringen geconsolideerd"
+		"memory_consolidated": "Geheugen: {{count}} herinneringen geconsolideerd",
+		"chatGptPlanSignedIn": "Je gebruikt je ChatGPT-abonnement. Geschikte verzoeken in Tumble Code gebruiken het; beheer het gebruik in de ChatGPT-instellingen: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Ja"

@@ -5,15 +5,10 @@ import type { Mock } from "vitest"
 // Mock dependencies - must come before imports
 vi.mock("../../../api/providers/fetchers/modelCache")
 
-vi.mock("../../../integrations/openai-codex/oauth", () => ({
-	openAiCodexOAuthManager: {
-		getAccessToken: vi.fn(),
-		getAccountId: vi.fn(),
-	},
-}))
-
-vi.mock("../../../integrations/openai-codex/rate-limits", () => ({
-	fetchOpenAiCodexRateLimitInfo: vi.fn(),
+// The stored sign-in is the credentials source; the rest of the module stays real.
+vi.mock("../../../integrations/openai-codex/oauth", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../../integrations/openai-codex/oauth")>()),
+	openAiCodexOAuthManager: { getAccessToken: vi.fn() },
 }))
 
 vi.mock("../../../services/command/built-in-commands", () => ({
@@ -45,13 +40,10 @@ import type { ClineProvider } from "../ClineProvider"
 import { getModels } from "../../../api/providers/fetchers/modelCache"
 import { getBuiltInCommands } from "../../../services/command/built-in-commands"
 const { openAiCodexOAuthManager } = await import("../../../integrations/openai-codex/oauth")
-const { fetchOpenAiCodexRateLimitInfo } = await import("../../../integrations/openai-codex/rate-limits")
 
 const mockGetModels = getModels as Mock<typeof getModels>
 const mockGetCommands = vi.mocked(getBuiltInCommands)
 const mockGetAccessToken = vi.mocked(openAiCodexOAuthManager.getAccessToken)
-const mockGetAccountId = vi.mocked(openAiCodexOAuthManager.getAccountId)
-const mockFetchOpenAiCodexRateLimitInfo = vi.mocked(fetchOpenAiCodexRateLimitInfo)
 
 // Mock ClineProvider
 const mockClineProvider = {
@@ -263,39 +255,62 @@ describe("webviewMessageHandler - requestProviderModels", () => {
 	})
 })
 
-describe("webviewMessageHandler - requestOpenAiCodexRateLimits", () => {
+describe("webviewMessageHandler - requestOpenAiCodexModels", () => {
+	let fetchMock: Mock
+
 	beforeEach(() => {
 		vi.clearAllMocks()
+		fetchMock = vi.fn()
+		vi.stubGlobal("fetch", fetchMock)
 		mockGetAccessToken.mockResolvedValue(null)
-		mockGetAccountId.mockResolvedValue(null)
 	})
 
-	it("posts error when not authenticated", async () => {
-		await webviewMessageHandler(mockClineProvider, { type: "requestOpenAiCodexRateLimits" } as any)
+	afterEach(() => {
+		vi.unstubAllGlobals()
+	})
 
+	it("posts an error without a request when not signed in", async () => {
+		await webviewMessageHandler(mockClineProvider, { type: "requestOpenAiCodexModels" })
+
+		expect(fetchMock).not.toHaveBeenCalled()
 		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
-			type: "openAiCodexRateLimits",
-			error: "Not authenticated with OpenAI Codex",
+			type: "openAiCodexModels",
+			error: "Not signed in with ChatGPT",
 		})
 	})
 
-	it("posts values when authenticated", async () => {
+	it("lists the account's picker models from GET /v1/models with the access token", async () => {
 		mockGetAccessToken.mockResolvedValue("token")
-		mockGetAccountId.mockResolvedValue("acct_123")
-		mockFetchOpenAiCodexRateLimitInfo.mockResolvedValue({
-			primary: { usedPercent: 10, resetsAt: 1700000000000 },
-			fetchedAt: 1700000000000,
-		})
+		fetchMock.mockResolvedValue(
+			Response.json({
+				models: [
+					{ slug: "gpt-6.2-sol", display_name: "GPT-6.2 Sol", visibility: "list" },
+					{ slug: "internal-model", display_name: "Internal", visibility: "hide" },
+					{ slug: "gpt-6.3-astra", display_name: "GPT-6.3 Astra", visibility: "list" },
+				],
+			}),
+		)
 
-		await webviewMessageHandler(mockClineProvider, { type: "requestOpenAiCodexRateLimits" } as any)
+		await webviewMessageHandler(mockClineProvider, { type: "requestOpenAiCodexModels" })
 
-		expect(mockFetchOpenAiCodexRateLimitInfo).toHaveBeenCalledWith("token", { accountId: "acct_123" })
+		const [url, init] = fetchMock.mock.calls[0]!
+		expect(url).toBe("https://api.openai.com/v1/models")
+		expect(init.headers).toEqual({ Authorization: "Bearer token" })
 		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
-			type: "openAiCodexRateLimits",
-			values: {
-				primary: { usedPercent: 10, resetsAt: 1700000000000 },
-				fetchedAt: 1700000000000,
-			},
+			type: "openAiCodexModels",
+			values: { modelIds: ["gpt-6.2-sol", "gpt-6.3-astra"] },
+		})
+	})
+
+	it("posts the status and body when the listing fails", async () => {
+		mockGetAccessToken.mockResolvedValue("token")
+		fetchMock.mockResolvedValue(new Response('{"detail":"not enabled"}', { status: 503 }))
+
+		await webviewMessageHandler(mockClineProvider, { type: "requestOpenAiCodexModels" })
+
+		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
+			type: "openAiCodexModels",
+			error: 'Listing the ChatGPT plan models failed: 503 {"detail":"not enabled"}',
 		})
 	})
 })

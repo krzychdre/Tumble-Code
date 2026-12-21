@@ -24,7 +24,7 @@ exports[`Responses API handlers: fallback HTTP errors > 401 with an error messag
   "codex": {
     "chunks": [],
     "encryptedContent": undefined,
-    "error": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+    "error": "Not signed in with ChatGPT. Use "Continue with ChatGPT" in the provider settings, or run \`tumble auth codex login\` in the CLI. If you used this provider before, sign in once more: it now uses OpenAI's sign-in for open-source apps.",
     "responseId": undefined,
     "status": 401,
   },
@@ -909,11 +909,13 @@ exports[`Responses API handlers: replayed event fixtures > response.failed 1`] =
   "native": {
     "chunks": [],
     "encryptedContent": undefined,
+    "error": "Response failed: Something went wrong",
     "responseId": "resp_failed",
   },
   "nativeSse": {
     "chunks": [],
     "encryptedContent": undefined,
+    "error": "Failed to connect to Responses API: Error processing response stream: Response failed: Something went wrong",
     "responseId": "resp_failed",
   },
 }

@@ -76,7 +76,7 @@
 		"manual_url_auth_failed": "Xác thực URL thủ công thất bại",
 		"manual_url_auth_error": "Xác thực thất bại",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "Chưa đăng nhập bằng ChatGPT. Dùng \"Tiếp tục với ChatGPT\" trong cài đặt nhà cung cấp, hoặc chạy `tumble auth codex login` trong CLI. Nếu bạn đã dùng nhà cung cấp này trước đây, hãy đăng nhập thêm một lần: giờ nó dùng cách đăng nhập của OpenAI cho ứng dụng mã nguồn mở.",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "Không thể dùng gói ChatGPT cho tài khoản, không gian làm việc hoặc chính sách này. Hãy dùng nhà cung cấp khác, ví dụ OpenAI với khóa API.",
+				"usageLimitExceeded": "Đã đạt giới hạn sử dụng gói ChatGPT cho Tumble Code. Xem giới hạn của gói hoặc ứng dụng trong cài đặt ChatGPT: {{url}}",
+				"usageUnavailable": "ChatGPT hiện không thể kiểm tra mức sử dụng gói của bạn. Hãy thử lại sau.",
+				"unsupportedCapability": "Việc dùng gói ChatGPT không hỗ trợ một phần của yêu cầu này: {{param}}.",
+				"routeNotSupported": "Việc dùng gói ChatGPT không chấp nhận đường dẫn yêu cầu này.",
+				"invalidUser": "ChatGPT không thể xác thực tài khoản của bạn. Hãy đăng xuất rồi đăng nhập lại bằng ChatGPT.",
+				"scopeNotAuthorized": "Lần đăng nhập ChatGPT không cho phép yêu cầu này. Hãy đăng xuất rồi đăng nhập lại bằng ChatGPT.",
+				"userUnavailable": "Thông tin tài khoản ChatGPT tạm thời không khả dụng. Hãy thử lại sau."
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "Không có nội dung terminal được chọn",
-		"auto_import_failed": "Không thể tự động nhập cài đặt Tumble Code: {{error}}"
+		"auto_import_failed": "Không thể tự động nhập cài đặt Tumble Code: {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "Đã đăng xuất, nhưng OpenAI chưa xác nhận việc thu hồi phiên. Bạn có thể ngắt kết nối Tumble Code trong cài đặt ChatGPT."
 	},
 	"info": {
 		"clipboard_copy": "Lời nhắc hệ thống đã được sao chép thành công vào clipboard",
@@ -111,7 +122,8 @@
 		"mode_exported": "Chế độ '{{mode}}' đã được xuất thành công",
 		"mode_imported": "Chế độ đã được nhập thành công",
 		"memory_saved": "Bộ nhớ: đã lưu {{count}} ký ức mới",
-		"memory_consolidated": "Bộ nhớ: đã gộp {{count}} ký ức"
+		"memory_consolidated": "Bộ nhớ: đã gộp {{count}} ký ức",
+		"chatGptPlanSignedIn": "Bạn đang dùng gói ChatGPT của mình. Các yêu cầu đủ điều kiện trong Tumble Code sử dụng gói này; quản lý mức sử dụng trong cài đặt ChatGPT: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Có"

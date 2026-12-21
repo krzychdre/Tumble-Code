@@ -4,11 +4,10 @@ import type { ModelInfo } from "../model.js"
 import { OPENAI_ORIGINAL_DETAIL_IMAGES } from "./openai.js"
 
 /**
- * OpenAI Codex Provider
- *
- * This provider uses OAuth authentication via ChatGPT Plus/Pro subscription
- * instead of direct API keys. Requests are routed to the Codex backend at
- * https://chatgpt.com/backend-api/codex/responses
+ * OpenAI - ChatGPT Plus/Pro: Sign in with ChatGPT instead of an API key; requests go to
+ * https://api.openai.com/v1/responses on the user's ChatGPT plan. The account's
+ * `GET /v1/models` lists model ids only, so the limits below stay here and the list
+ * only narrows the settings picker.
  */
 
 export type OpenAiCodexModelId = keyof typeof openAiCodexModels
@@ -16,8 +15,8 @@ export type OpenAiCodexModelId = keyof typeof openAiCodexModels
 export const openAiCodexDefaultModelId: OpenAiCodexModelId = "gpt-6.2-sol"
 
 /**
- * The Codex backend rejects `max_output_tokens`, so this provider never sends it
- * (see `buildRequestBody` in `src/api/providers/openai-codex.ts`). `maxTokens` here
+ * ChatGPT plan usage rejects `max_output_tokens`, so this provider never sends it
+ * (see `src/api/providers/openai-codex.ts`). `maxTokens` here
  * is therefore purely a bookkeeping value: it is what `getModelMaxOutputTokens`
  * reserves out of the context window for the response, which in turn sets the
  * auto-condense/truncation threshold (`contextWindow * 0.9 - reservedTokens`).

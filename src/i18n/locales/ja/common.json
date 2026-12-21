@@ -76,7 +76,7 @@
 		"manual_url_auth_failed": "手動 URL 認証が失敗しました",
 		"manual_url_auth_error": "認証に失敗しました",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "ChatGPT でサインインしていません。プロバイダー設定の \"ChatGPT で続行\" を使うか、CLI で `tumble auth codex login` を実行してください。以前からこのプロバイダーを使っていた場合は、もう一度サインインしてください。現在はオープンソースアプリ向けの OpenAI のサインインを使用しています。",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "このアカウント、ワークスペース、またはポリシーでは ChatGPT プランを利用できません。API キーを使う OpenAI など、別のプロバイダーを使用してください。",
+				"usageLimitExceeded": "Tumble Code の ChatGPT プラン利用上限に達しました。ChatGPT の設定でプランまたはアプリの上限を確認してください: {{url}}",
+				"usageUnavailable": "ChatGPT は現在プランの使用状況を確認できません。後でもう一度お試しください。",
+				"unsupportedCapability": "ChatGPT プランの利用では、このリクエストの一部がサポートされていません: {{param}}。",
+				"routeNotSupported": "ChatGPT プランの利用では、このリクエストのルートは受け付けられません。",
+				"invalidUser": "ChatGPT がアカウントを検証できませんでした。サインアウトしてから ChatGPT で再度サインインしてください。",
+				"scopeNotAuthorized": "ChatGPT のサインインではこのリクエストは許可されていません。サインアウトしてから ChatGPT で再度サインインしてください。",
+				"userUnavailable": "ChatGPT のアカウント情報は一時的に利用できません。後でもう一度お試しください。"
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "選択されたターミナルコンテンツがありません",
-		"auto_import_failed": "Tumble Code設定の自動インポートに失敗しました：{{error}}"
+		"auto_import_failed": "Tumble Code設定の自動インポートに失敗しました：{{error}}",
+		"chatGptPlanRevocationUnconfirmed": "サインアウトしましたが、OpenAI はセッションの取り消しを確認しませんでした。ChatGPT の設定で Tumble Code の接続を解除できます。"
 	},
 	"info": {
 		"clipboard_copy": "システムメッセージがクリップボードに正常にコピーされました",
@@ -111,7 +122,8 @@
 		"mode_exported": "モード「{{mode}}」が正常にエクスポートされました",
 		"mode_imported": "モードが正常にインポートされました",
 		"memory_saved": "メモリ: 新しいメモリを {{count}} 件保存しました",
-		"memory_consolidated": "メモリ: {{count}} 件のメモリを統合しました"
+		"memory_consolidated": "メモリ: {{count}} 件のメモリを統合しました",
+		"chatGptPlanSignedIn": "ChatGPT プランを使用しています。Tumble Code の対象リクエストはこのプランを使います。使用状況は ChatGPT の設定で管理できます: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "はい"

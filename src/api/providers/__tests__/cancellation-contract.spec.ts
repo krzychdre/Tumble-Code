@@ -309,7 +309,6 @@ const cases: HandlerCase[] = [
 		build: (sdk) => {
 			const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol" })
 			vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-			vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 			Reflect.set(handler, "client", responsesClient(sdk))
 			return handler
 		},

@@ -27,7 +27,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("yields tool_call_partial chunks when API returns function_call-only response", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 
 		// Mock OpenAI SDK streaming (preferred path).
 		;(handler as any).client = {
@@ -102,7 +101,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("yields text when Codex emits assistant message only in response.output_item.done", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		;(handler as any).client = {
 			responses: {
 				create: vi.fn().mockResolvedValue({
@@ -153,7 +151,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("yields text when Codex emits assistant message only in response.completed output", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		;(handler as any).client = {
 			responses: {
 				create: vi.fn().mockResolvedValue({
@@ -195,7 +192,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("yields text when Codex emits response.output_text.done without deltas", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		;(handler as any).client = {
 			responses: {
 				create: vi.fn().mockResolvedValue({
@@ -235,7 +231,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("yields tool_call when Codex emits function_call only in response.output_item.done", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		;(handler as any).client = {
 			responses: {
 				create: vi.fn().mockResolvedValue({
@@ -285,7 +280,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("yields text when Codex emits response.content_part.added", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		;(handler as any).client = {
 			responses: {
 				create: vi.fn().mockResolvedValue({
@@ -330,7 +324,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("does not duplicate text when Codex emits delta and output_text.done", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		;(handler as any).client = {
 			responses: {
 				create: vi.fn().mockResolvedValue({
@@ -368,7 +361,6 @@ describe("OpenAiCodexHandler native tool calls", () => {
 
 	it("does not duplicate text when Codex emits delta and content_part.added", async () => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 		;(handler as any).client = {
 			responses: {
 				create: vi.fn().mockResolvedValue({
