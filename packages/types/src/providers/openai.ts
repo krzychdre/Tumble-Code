@@ -15,7 +15,6 @@ export const OPENAI_ORIGINAL_DETAIL_IMAGES = {
 	maxImageTokens: 30_000,
 	imagePatchSize: 32,
 } satisfies Partial<ModelInfo>
-const OPENAI_PATCH_LIMIT_IMAGES = { maxImageTokens: 30_000, imagePatchSize: 32 } satisfies Partial<ModelInfo>
 const GPT_5_5_IMAGES = {
 	maxImageSide: 6000,
 	maxImageTokens: 10_000,
@@ -34,15 +33,53 @@ const GPT_5_2_IMAGES = {
 const OPENAI_TILED_IMAGES = { maxImageSide: 2048, maxImagePixels: 2048 * 768 } satisfies Partial<ModelInfo>
 
 export const openAiNativeModels = {
-	// GPT-6 prices: https://developers.openai.com/api/docs/pricing (checked 2026-12-05).
+	// GPT-6 prices: https://developers.openai.com/api/docs/pricing (checked 2026-12-21).
 	// Above 272K input tokens the whole request bills at 2x input/cache and 1.5x output, in each
 	// tier `appliesToServiceTiers` lists. OpenAI's Fast mode is the `priority` service tier.
-	// `supportsReasoningModePro` on GPT-5.6 and GPT-6: "GPT-5.6 and GPT-6 models support `standard` and
-	// `pro` reasoning modes in the Responses API" (developers.openai.com/api/docs/guides/reasoning).
+	// `supportsReasoningModePro`: "On supported GPT-5.6 and GPT-6 models, set `reasoning.mode` to `pro`",
+	// and "GPT-6.3 Astra doesn't support `pro` mode" (developers.openai.com/api/docs/guides/reasoning).
 	// `systemPromptAsDeveloperMessage` on the models the prompt caching guide
 	// (developers.openai.com/api/docs/guides/prompt-caching) names: "models starting with
 	// GPT-6.2 append top-level `instructions` after `input` and bill those tokens at the uncached
 	// input rate, even on a cache hit".
+	"gpt-6.3-astra": {
+		maxTokens: 128_000,
+		contextWindow: 1_050_000,
+		includedTools: ["apply_patch"],
+		excludedTools: ["apply_diff", "write_to_file"],
+		supportsImages: true,
+		supportsPromptCache: true,
+		// The model page lists only low..max, no `none`.
+		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
+		requiredReasoningEffort: true,
+		reasoningEffort: "medium",
+		inputPrice: 8,
+		outputPrice: 40,
+		cacheReadsPrice: 0.4,
+		cacheWritesPrice: 10,
+		longContextPricing: {
+			thresholdTokens: 272_000,
+			inputPriceMultiplier: 2,
+			outputPriceMultiplier: 1.5,
+			cacheWritesPriceMultiplier: 2,
+			cacheReadsPriceMultiplier: 2,
+			appliesToServiceTiers: ["default", "priority"],
+		},
+		supportsVerbosity: true,
+		supportsTemperature: false,
+		systemPromptAsDeveloperMessage: true,
+		tiers: [
+			{
+				name: "priority",
+				contextWindow: 1_050_000,
+				inputPrice: 16,
+				outputPrice: 80,
+				cacheReadsPrice: 0.8,
+				cacheWritesPrice: 20,
+			},
+		],
+		description: "GPT-6.3 Astra: OpenAI's flagship model for the hardest projects",
+	},
 	"gpt-6.2-astra": {
 		maxTokens: 128_000,
 		contextWindow: 1_050_000,
@@ -80,7 +117,7 @@ export const openAiNativeModels = {
 				cacheWritesPrice: 20,
 			},
 		],
-		description: "GPT-6.2 Astra: OpenAI's most capable model for the hardest projects, from start to finish",
+		description: "GPT-6.2 Astra: A reasoning model for coding, computer use, and document editing",
 	},
 	"gpt-6.2-sol": {
 		maxTokens: 128_000,
@@ -697,75 +734,6 @@ export const openAiNativeModels = {
 			"GPT-5.1: The best model for coding and agentic tasks across domains. Deprecated: shuts down on Apr 1, 2027, use gpt-6.2-sol instead.",
 		deprecated: true,
 	},
-	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.2-sol.
-	"gpt-5": {
-		maxTokens: 128000,
-		contextWindow: 400000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		...OPENAI_TILED_IMAGES,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
-		inputPrice: 1.25,
-		outputPrice: 10.0,
-		cacheReadsPrice: 0.125,
-		supportsVerbosity: true,
-		supportsTemperature: false,
-		tiers: [
-			{ name: "flex", contextWindow: 400000, inputPrice: 0.625, outputPrice: 5.0, cacheReadsPrice: 0.0625 },
-			{ name: "priority", contextWindow: 400000, inputPrice: 2.5, outputPrice: 20.0, cacheReadsPrice: 0.25 },
-		],
-		description:
-			"GPT-5: The best model for coding and agentic tasks across domains. Deprecated: shuts down on Dec 11, 2026, use gpt-6.2-sol instead.",
-		deprecated: true,
-	},
-	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.1-terra.
-	"gpt-5-mini": {
-		maxTokens: 128000,
-		contextWindow: 400000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		...OPENAI_PATCH_LIMIT_IMAGES,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
-		inputPrice: 0.25,
-		outputPrice: 2.0,
-		cacheReadsPrice: 0.025,
-		supportsVerbosity: true,
-		supportsTemperature: false,
-		tiers: [
-			{ name: "flex", contextWindow: 400000, inputPrice: 0.125, outputPrice: 1.0, cacheReadsPrice: 0.0125 },
-			{ name: "priority", contextWindow: 400000, inputPrice: 0.45, outputPrice: 3.6, cacheReadsPrice: 0.045 },
-		],
-		description:
-			"GPT-5 Mini: A faster, more cost-efficient version of GPT-5 for well-defined tasks. Deprecated: shuts down on Dec 11, 2026, use gpt-6.1-terra instead.",
-		deprecated: true,
-	},
-	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6-luna.
-	"gpt-5-nano": {
-		maxTokens: 128000,
-		contextWindow: 400000,
-		includedTools: ["apply_patch"],
-		excludedTools: ["apply_diff", "write_to_file"],
-		supportsImages: true,
-		...OPENAI_PATCH_LIMIT_IMAGES,
-		supportsPromptCache: true,
-		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
-		reasoningEffort: "medium",
-		inputPrice: 0.05,
-		outputPrice: 0.4,
-		cacheReadsPrice: 0.005,
-		supportsVerbosity: true,
-		supportsTemperature: false,
-		tiers: [{ name: "flex", contextWindow: 400000, inputPrice: 0.025, outputPrice: 0.2, cacheReadsPrice: 0.0025 }],
-		description:
-			"GPT-5 Nano: Fastest, most cost-efficient version of GPT-5. Deprecated: shuts down on Dec 11, 2026, use gpt-6-luna instead.",
-		deprecated: true,
-	},
 	// Deprecated by OpenAI; shuts down Jan 14, 2027, replacement gpt-6-luna.
 	"gpt-4.1": {
 		maxTokens: 32_768,
@@ -802,26 +770,6 @@ export const openAiNativeModels = {
 			{ name: "priority", contextWindow: 1_047_576, inputPrice: 0.7, outputPrice: 2.8, cacheReadsPrice: 0.175 },
 		],
 		description: "Deprecated: shuts down on Jan 14, 2027, use gpt-6-luna instead.",
-		deprecated: true,
-	},
-	// Deprecated by OpenAI; shuts down Dec 11, 2026, replacement gpt-6.2-sol.
-	o3: {
-		maxTokens: 100_000,
-		contextWindow: 200_000,
-		supportsImages: true,
-		...OPENAI_TILED_IMAGES,
-		supportsPromptCache: true,
-		inputPrice: 2.0,
-		outputPrice: 8.0,
-		cacheReadsPrice: 0.5,
-		supportsReasoningEffort: ["low", "medium", "high"],
-		reasoningEffort: "medium",
-		supportsTemperature: false,
-		tiers: [
-			{ name: "flex", contextWindow: 200_000, inputPrice: 1.0, outputPrice: 4.0, cacheReadsPrice: 0.25 },
-			{ name: "priority", contextWindow: 200_000, inputPrice: 3.5, outputPrice: 14.0, cacheReadsPrice: 0.875 },
-		],
-		description: "Deprecated: shuts down on Dec 11, 2026, use gpt-6.2-sol instead.",
 		deprecated: true,
 	},
 	// Deprecated by OpenAI; shuts down Jan 14, 2027, replacement gpt-6-luna.

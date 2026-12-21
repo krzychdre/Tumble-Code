@@ -112,7 +112,7 @@
 					"type": "disabled"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work."
+				"description": "Claude Sonnet 5, succeeded by Sonnet 5.5, reaches near-Opus quality on coding and agentic work."
 			},
 			"claude-sonnet-4-6": {
 				"maxTokens": 128000,
@@ -234,7 +234,7 @@
 					"type": "unavailable"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research."
+				"description": "Claude Fable 5.1, succeeded by Fable 5.2, for long-running agentic coding and research."
 			},
 			"claude-fable-5": {
 				"maxTokens": 128000,
@@ -257,7 +257,7 @@
 					"type": "unavailable"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work."
+				"description": "Claude Fable 5, succeeded by Fable 5.1 and Fable 5.2, for demanding reasoning and long-horizon agentic work."
 			},
 			"claude-mythos-5-2": {
 				"maxTokens": 128000,
@@ -404,6 +404,7 @@
 		"order": [
 			"gemini-4-carbon",
 			"gemini-4-neon",
+			"gemini-helium",
 			"gemini-4-hydrogen",
 			"gemini-4-argon",
 			"gemini-3.8-flash",
@@ -652,7 +653,7 @@
 					"type": "disabled"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work."
+				"description": "Claude Sonnet 5, succeeded by Sonnet 5.5, reaches near-Opus quality on coding and agentic work."
 			},
 			"claude-fable-5-2": {
 				"maxTokens": 128000,
@@ -698,7 +699,7 @@
 					"type": "unavailable"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research."
+				"description": "Claude Fable 5.1, succeeded by Fable 5.2, for long-running agentic coding and research."
 			},
 			"claude-fable-5": {
 				"maxTokens": 128000,
@@ -721,7 +722,7 @@
 					"type": "unavailable"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work."
+				"description": "Claude Fable 5, succeeded by Fable 5.1 and Fable 5.2, for demanding reasoning and long-horizon agentic work."
 			},
 			"claude-mythos-5-2": {
 				"maxTokens": 128000,
@@ -839,6 +840,7 @@
 			"anthropic.claude-haiku-5-5",
 			"anthropic.claude-haiku-4-5-20251001-v1:0",
 			"openai.gpt-6.2-sol",
+			"openai.gpt-6.3-astra",
 			"openai.gpt-6.2-astra",
 			"xai.grok-4.7",
 			"deepseek.r1-v1:0",
@@ -1049,7 +1051,7 @@
 					"type": "disabled"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work.",
+				"description": "Claude Sonnet 5, succeeded by Sonnet 5.5, reaches near-Opus quality on coding and agentic work.",
 				"minTokensPerCachePoint": 1024,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
@@ -1101,7 +1103,7 @@
 					"type": "unavailable"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research.",
+				"description": "Claude Fable 5.1, succeeded by Fable 5.2, for long-running agentic coding and research.",
 				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]
@@ -1127,7 +1129,7 @@
 					"type": "unavailable"
 				},
 				"supportsTemperature": false,
-				"description": "Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
+				"description": "Claude Fable 5, succeeded by Fable 5.1 and Fable 5.2, for demanding reasoning and long-horizon agentic work.",
 				"minTokensPerCachePoint": 512,
 				"maxCachePoints": 4,
 				"cachableFields": ["system", "messages", "tools"]

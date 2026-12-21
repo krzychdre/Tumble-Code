@@ -17,6 +17,7 @@ describe("OpenAiCodexHandler.getModel", () => {
 		["gpt-6.2-sol", 500_000, 100_000, "low"],
 		["gpt-6.1-sol", 500_000, 100_000, "low"],
 		["gpt-6.1-terra", 500_000, 100_000, "low"],
+		["gpt-6.3-astra", 272_000, 54_400, "low"],
 		["gpt-6.2-astra", 272_000, 54_400, "low"],
 		["gpt-6-astra", 272_000, 54_400, "low"],
 		["gpt-6-sol", 272_000, 54_400, "medium"],
@@ -46,6 +47,7 @@ describe("OpenAiCodexHandler.getModel", () => {
 	it("should expose only the current ChatGPT subscription model catalog", () => {
 		expect(Object.keys(openAiCodexModels)).toEqual([
 			"gpt-6.2-sol",
+			"gpt-6.3-astra",
 			"gpt-6.2-astra",
 			"gpt-6.1-sol",
 			"gpt-6.1-terra",

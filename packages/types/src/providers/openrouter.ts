@@ -16,7 +16,8 @@ export const openRouterDefaultModelInfo: ModelInfo = {
 	cacheReadsPrice: 0.2,
 	supportsReasoningBudget: true,
 	supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
-	reasoningEffort: "medium",
+	requiredReasoningEffort: true,
+	reasoningEffort: "high",
 	supportsReasoningBinary: true,
 	effortRequiresReasoning: true,
 	supportsTemperature: false,
@@ -88,5 +89,4 @@ export const OPEN_ROUTER_REASONING_BUDGET_MODELS = new Set([
 	"~anthropic/claude-sonnet-latest",
 	"~anthropic/claude-fable-latest",
 	"~anthropic/claude-haiku-latest",
-	"google/gemini-2.5-pro-preview",
 ])

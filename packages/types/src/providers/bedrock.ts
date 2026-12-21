@@ -41,10 +41,10 @@ const NOVA_CACHE_POINTS = {
 const NOVA_IMAGES = { maxImageSide: 8000 } satisfies Partial<ModelInfo>
 const MISTRAL_LARGE_3_IMAGES = { maxImageSide: 1540, maxImagePixels: 1540 * 1540 } satisfies Partial<ModelInfo>
 
-// Checked on 2026-11-29 against the model cards (docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html),
+// Checked on 2026-12-21 against the model cards (docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html),
 // the model lifecycle pages and the AWS Price List API (offers AmazonBedrock and AmazonBedrockFoundationModels,
-// us-east-1, Standard tier). Claude, GPT and Grok prices are the Global cross-Region rates; Bedrock bills
-// in-Region and geo cross-Region requests for them 10% higher.
+// us-east-1, Standard tier). A model with a Global cross-Region profile is priced at the Global rates; Bedrock
+// bills in-Region and geo cross-Region requests for it 10% higher.
 export const bedrockModels = {
 	"anthropic.claude-sonnet-4-6": {
 		...claudeModels["sonnet-4-6"],
@@ -81,10 +81,10 @@ export const bedrockModels = {
 		supportsImages: true,
 		...NOVA_IMAGES,
 		supportsPromptCache: true,
-		inputPrice: 0.33,
-		outputPrice: 2.75,
+		inputPrice: 0.3,
+		outputPrice: 2.5,
 		cacheWritesPrice: 0,
-		cacheReadsPrice: 0.0825,
+		cacheReadsPrice: 0.075,
 		...NOVA_CACHE_POINTS,
 		// Extended thinking is off unless a level is sent.
 		supportsReasoningEffort: ["disable", "low", "medium", "high"],
@@ -106,7 +106,6 @@ export const bedrockModels = {
 		contextWindow: 1_000_000,
 		supportsImages: false,
 		supportsPromptCache: true,
-		// Global cross-Region rates (model card).
 		inputPrice: 1.0,
 		outputPrice: 3.0,
 		cacheWritesPrice: 1.25,
@@ -164,6 +163,26 @@ export const bedrockModels = {
 		},
 		description: "GPT-6.2 Sol - OpenAI's fast, versatile model for everyday work. Cross-region inference only.",
 	},
+	"openai.gpt-6.3-astra": {
+		maxTokens: 130_000,
+		contextWindow: 1_050_000,
+		supportsImages: true,
+		supportsPromptCache: false,
+		supportsTemperature: false,
+		inputPrice: 8.0,
+		outputPrice: 40.0,
+		cacheWritesPrice: 10.0,
+		cacheReadsPrice: 0.4,
+		longContextPricing: {
+			thresholdTokens: 272_000,
+			inputPriceMultiplier: 2,
+			outputPriceMultiplier: 1.5,
+			cacheWritesPriceMultiplier: 2,
+			cacheReadsPriceMultiplier: 2,
+		},
+		description:
+			"GPT-6.3 Astra - OpenAI's most capable model for the hardest projects. Cross-region inference only.",
+	},
 	"openai.gpt-6.2-astra": {
 		maxTokens: 128_000,
 		contextWindow: 1_050_000,
@@ -181,8 +200,7 @@ export const bedrockModels = {
 			cacheWritesPriceMultiplier: 2,
 			cacheReadsPriceMultiplier: 2,
 		},
-		description:
-			"GPT-6.2 Astra - OpenAI's most capable model for the hardest projects. Cross-region inference only.",
+		description: "GPT-6.2 Astra - The previous generation of GPT-6.3 Astra. Cross-region inference only.",
 	},
 	"xai.grok-4.7": {
 		// Input and output share the 524,288-token window; this is the request cap of the xAI table.
@@ -344,7 +362,7 @@ export const bedrockModels = {
 	"zai.glm-5.4": {
 		maxTokens: 128_000,
 		contextWindow: 1_000_000,
-		supportsImages: false,
+		supportsImages: true,
 		// Cache points through Converse are unverified for GLM; the cache prices bill the cache tokens the
 		// usage reports.
 		supportsPromptCache: false,
@@ -472,7 +490,7 @@ const OPEN_WEIGHT_IN_REGION = [
 ]
 
 // Cross-Region inference profiles per model, from the "Regional availability" and "Programmatic access" sections
-// of the model cards (docs.aws.amazon.com/bedrock/latest/userguide/model-card-*.html, checked 2026-12-05). A model
+// of the model cards (docs.aws.amazon.com/bedrock/latest/userguide/model-card-*.html, checked 2026-12-21). A model
 // missing here is served In-Region only, by its bare id. `ca` comes before `us`, so a Canadian Region keeps its data
 // in Canada when the model has a CA profile.
 export const BEDROCK_INFERENCE_PROFILES: Partial<Record<BedrockModelId, BedrockInferenceProfiles>> = {
@@ -512,13 +530,21 @@ export const BEDROCK_INFERENCE_PROFILES: Partial<Record<BedrockModelId, BedrockI
 	"anthropic.claude-opus-4-6-v1": { inRegion: ["eu-west-2"], geo: { us: US_CA, eu: EU, au: AU_NZ }, global: true },
 	"anthropic.claude-opus-4-7": { geo: { us: US_CA, eu: EU, jp: JP, au: AU }, global: true },
 	"anthropic.claude-opus-4-8": { geo: { us: US_CA, eu: EU, jp: JP, au: AU }, global: true },
-	"anthropic.claude-opus-5-5": { inRegion: ["eu-west-2"], geo: { us: US_CA, eu: EU, au: AU, jp: JP }, global: true },
+	"anthropic.claude-opus-5-5": {
+		inRegion: ["eu-west-2", "ap-northeast-2"],
+		geo: { us: US_CA, eu: EU, au: AU, jp: JP },
+		global: true,
+	},
 	"anthropic.claude-opus-5": {
 		inRegion: ["ap-northeast-2"],
 		geo: { us: US_CA, eu: EU, au: AU, in: IN },
 		global: true,
 	},
-	"anthropic.claude-sonnet-5-5": { geo: { ca: CA, us: US_CA, eu: EU, au: AU }, global: true },
+	"anthropic.claude-sonnet-5-5": {
+		inRegion: ["eu-west-2"],
+		geo: { ca: CA, us: US_CA, eu: EU, au: AU, jp: JP },
+		global: true,
+	},
 	"anthropic.claude-sonnet-5": {
 		inRegion: ["eu-west-2", "ap-northeast-2", "ap-southeast-1"],
 		geo: { us: US_CA, eu: EU, au: AU, in: IN },
@@ -530,12 +556,17 @@ export const BEDROCK_INFERENCE_PROFILES: Partial<Record<BedrockModelId, BedrockI
 	"anthropic.claude-mythos-5-2": { geo: { us: US_CA }, global: true },
 	"anthropic.claude-mythos-5-1": { geo: { us: US_CA }, global: true },
 	"anthropic.claude-opus-4-5-20251101-v1:0": { geo: { us: [...US, "ca-central-1"], eu: EU }, global: true },
-	"anthropic.claude-haiku-5-5": { geo: { ca: CA, us: US_CA, eu: EU, au: AU, jp: JP }, global: true },
+	"anthropic.claude-haiku-5-5": {
+		inRegion: ["eu-west-2"],
+		geo: { ca: CA, us: US_CA, eu: EU, au: AU, jp: JP, in: IN },
+		global: true,
+	},
 	"anthropic.claude-haiku-4-5-20251001-v1:0": {
 		geo: { us: [...US, "ca-central-1"], eu: EU, au: AU_NZ, jp: JP, in: IN },
 		global: true,
 	},
 	"openai.gpt-6.2-sol": { geo: { us: US_CA }, global: true },
+	"openai.gpt-6.3-astra": { geo: { us: US_CA }, global: true },
 	"openai.gpt-6.2-astra": { geo: { us: US_CA }, global: true },
 	"xai.grok-4.7": { geo: { us: US_CA }, global: true },
 	"deepseek.r1-v1:0": { geo: { us: US_NO_CALIFORNIA } },

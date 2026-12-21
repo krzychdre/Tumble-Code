@@ -1,7 +1,7 @@
 import type { ModelInfo } from "../model.js"
 
-// https://docs.x.ai/developers/models
-// https://docs.x.ai/developers/pricing
+// https://docs.grok.com/developers/models
+// https://docs.grok.com/developers/pricing
 export type XAIModelId = keyof typeof xaiModels
 
 export const xaiDefaultModelId: XAIModelId = "grok-4.7"
@@ -19,10 +19,10 @@ export const xaiDefaultModelId: XAIModelId = "grok-4.7"
 // at its rates. Those entries share grok-4.3's info and carry the deprecated
 // flag, so the picker offers the current model instead. The reasoning effort
 // fields live on the grok-4.3 entry only: the redirect applies its own effort.
-// https://docs.x.ai/developers/migration/may-15-retirement
+// https://docs.grok.com/developers/migration/may-15-retirement
 //
 // Reasoning effort levels and defaults per model:
-// https://docs.x.ai/developers/model-capabilities/text/reasoning
+// https://docs.grok.com/developers/model-capabilities/text/reasoning
 //
 // `thinkingBlocks: "reasoningItems"` marks the ids that return reasoning items: the task sends
 // them back unchanged (docs.grok.com/developers/advanced-api-usage/troubleshooting-reasoning).
@@ -125,8 +125,7 @@ export const xaiModels = {
 		reasoningEffort: "low",
 		thinkingBlocks: "reasoningItems",
 	},
-	// The vendor no longer serves the undated `grok-4.20`; only the dated
-	// 0309 snapshot ids remain.
+	// Undated names such as `grok-4.20` are aliases of these dated 0309 snapshot ids.
 	"grok-4.20-0309-reasoning": {
 		maxTokens: 65_536,
 		contextWindow: 1_000_000,
