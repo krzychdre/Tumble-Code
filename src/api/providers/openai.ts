@@ -7,6 +7,8 @@ import {
 	openAiModelInfoSaneDefaults,
 	DEEP_SEEK_DEFAULT_TEMPERATURE,
 	isCompactProfile,
+	findZaiModelInId,
+	zaiModelAlwaysReasons,
 } from "@tumble-code/types"
 
 import { type ApiHandlerOptions, shouldUseReasoningEffort } from "@tumble-code/core/browser"
@@ -61,14 +63,13 @@ function isGLMThinkingModel(modelId: string): boolean {
  * Detects GLM models that always reason. These reject `thinking: { type: "disabled" }`
  * with an API error, so reasoning must stay enabled even when the user turns it off.
  *
- * Matched by model ID rather than by `supportsReasoningEffort`, because on this
- * OpenAI-compatible path the model metadata is supplied by the user and often carries
- * no capability flags at all.
- *
- * @see https://docs.z.ai/guides/capabilities/thinking
+ * Decided by the Z.ai table entry the ID names, not by the profile's model info: on this
+ * OpenAI-compatible path that info is supplied by the user and often carries no
+ * capability flags at all.
  */
 function isGLMForcedThinkingModel(modelId: string): boolean {
-	return modelId.toLowerCase().includes("glm-5.3")
+	const zaiInfo = findZaiModelInId(modelId)
+	return zaiInfo !== undefined && zaiModelAlwaysReasons(zaiInfo)
 }
 
 export class OpenAiHandler extends BaseProvider implements SingleCompletionHandler {

@@ -398,6 +398,28 @@ const mainlandOnlyZAiModels = {
 
 const zaiModelRecords = { ...internationalZAiModels, ...mainlandOnlyZAiModels }
 
+/**
+ * Whether a Z.ai model always reasons. The API rejects `thinking: { type: "disabled" }` for
+ * these models, and their effort list is the one without "disable".
+ *
+ * @see https://docs.z.ai/guides/capabilities/thinking
+ */
+export const zaiModelAlwaysReasons = (info: ModelInfo): boolean =>
+	Array.isArray(info.supportsReasoningEffort) && !info.supportsReasoningEffort.includes("disable")
+
+// Longest first, so "glm-5.3-flash" wins over "glm-5.3" and "glm-5.2" over "glm-5".
+const zaiModelIdsLongestFirst = Object.keys(zaiModelRecords).sort((a, b) => b.length - a.length)
+
+/**
+ * The Z.ai record of a GLM model served under another id, as local servers do
+ * (`zai-org/GLM-5.4-FP8`, `GLM-5.3-NVFP4`): the longest Z.ai id the id contains.
+ */
+export function findZaiModelInId(modelId: string): ModelInfo | undefined {
+	const normalized = modelId.toLowerCase()
+	const id = zaiModelIdsLongestFirst.find((zaiId) => normalized.includes(zaiId))
+	return id === undefined ? undefined : zaiModelRecords[id as keyof typeof zaiModelRecords]
+}
+
 const mainlandZAiOverrides = {
 	"glm-4.5": { inputPrice: 0.29, outputPrice: 1.14, cacheReadsPrice: 0.057 },
 	"glm-4.5-air": { inputPrice: 0.11, outputPrice: 0.29, cacheReadsPrice: 0.023 },
