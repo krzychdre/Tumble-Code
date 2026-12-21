@@ -212,6 +212,9 @@ export const bedrockModels = {
 		inputPrice: 2.0,
 		outputPrice: 6.0,
 		cacheReadsPrice: 0.5,
+		// Always reasons; "high" is the model's default.
+		supportsReasoningEffort: ["low", "medium", "high", "xhigh"],
+		reasoningEffort: "high",
 		description: "Grok 4.7 - xAI's frontier model for coding and agentic work. Cross-region inference only.",
 	},
 	"deepseek.r1-v1:0": {
@@ -366,7 +369,7 @@ export const bedrockModels = {
 		// Cache points through Converse are unverified for GLM; the cache prices bill the cache tokens the
 		// usage reports.
 		supportsPromptCache: false,
-		// Always reasons; AWS names the top level "highest" (BEDROCK_REASONING_REQUESTS) and runs it by default.
+		// Always reasons; "max" is the model's default.
 		supportsReasoningEffort: ["low", "high", "max"],
 		reasoningEffort: "max",
 		inputPrice: 1.4,
@@ -624,22 +627,18 @@ export const BEDROCK_REGIONS = [
 // The additionalModelRequestFields member that carries a non-Claude model's reasoning level.
 export type BedrockReasoningField = "reasoningConfig" | "reasoning_effort"
 
-export interface BedrockReasoningRequest {
-	field: BedrockReasoningField
-	/** The model's name for one of our levels, where it differs. */
-	levelNames?: Partial<Record<string, string>>
-}
-
 // How the non-Claude models with documented reasoning controls take the level chosen in the settings (their
 // `supportsReasoningEffort`). Claude models use thinking and output_config instead.
 // Nova 2: docs.aws.amazon.com/nova/latest/nova2-userguide/extended-thinking.html (`reasoningConfig`).
 // GPT-OSS: the OpenAI request body page sends Chat Completions fields (`reasoning_effort`) in
 // additionalModelRequestFields. GLM 5.4: model card, "Converse API: `reasoning_effort` in additionalModelRequestFields".
-export const BEDROCK_REASONING_REQUESTS: Partial<Record<BedrockModelId, BedrockReasoningRequest>> = {
-	"amazon.nova-2-lite-v1:0": { field: "reasoningConfig" },
-	"openai.gpt-oss-20b-1:0": { field: "reasoning_effort" },
-	"openai.gpt-oss-120b-1:0": { field: "reasoning_effort" },
-	"zai.glm-5.4": { field: "reasoning_effort", levelNames: { max: "highest" } },
+// Grok 4.7: AWS launch post, `additionalModelRequestFields={"reasoning_effort": "xhigh"}` on Converse.
+export const BEDROCK_REASONING_REQUESTS: Partial<Record<BedrockModelId, BedrockReasoningField>> = {
+	"amazon.nova-2-lite-v1:0": "reasoningConfig",
+	"openai.gpt-oss-20b-1:0": "reasoning_effort",
+	"openai.gpt-oss-120b-1:0": "reasoning_effort",
+	"zai.glm-5.4": "reasoning_effort",
+	"xai.grok-4.7": "reasoning_effort",
 }
 
 // Amazon Bedrock Service Tier types

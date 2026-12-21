@@ -109,8 +109,8 @@ describe("bedrock request builders", () => {
 		it.each([
 			["amazon.nova-2-lite-v1:0", "low", { reasoningConfig: { type: "enabled", maxReasoningEffort: "low" } }],
 			["openai.gpt-oss-120b-1:0", "high", { reasoning_effort: "high" }],
-			["zai.glm-5.4", "low", { reasoning_effort: "low" }],
-			["zai.glm-5.4", "max", { reasoning_effort: "highest" }],
+			["zai.glm-5.4", "max", { reasoning_effort: "max" }],
+			["xai.grok-4.7", "xhigh", { reasoning_effort: "xhigh" }],
 		] as const)("sends %s the chosen level %s", (id, reasoningEffort, fields) => {
 			expect(buildReasoning(listed(id), id, { reasoningEffort })).toEqual({ fields, ...KEEP_ALL })
 		})
@@ -124,10 +124,11 @@ describe("bedrock request builders", () => {
 			})
 		})
 
-		// Unset leaves the model's default (GPT-OSS medium, GLM 5.4 highest, Nova 2 Lite off) to the model.
+		// Unset leaves the model's default (GPT-OSS medium, GLM 5.4 max, Grok 4.7 high, Nova 2 Lite off) to the model.
 		it.each([
 			["openai.gpt-oss-20b-1:0", undefined],
 			["zai.glm-5.4", undefined],
+			["xai.grok-4.7", undefined],
 			["amazon.nova-2-lite-v1:0", "disable"],
 			["openai.gpt-oss-20b-1:0", "xhigh"],
 		] as const)("sends %s nothing for the level %s", (id, reasoningEffort) => {

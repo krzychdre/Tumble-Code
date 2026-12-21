@@ -271,8 +271,8 @@ export function buildReasoning(
 	catalogModelId: string,
 	settings: ProviderSettings,
 ): BedrockReasoning {
-	const request = BEDROCK_REASONING_REQUESTS[catalogModelId as BedrockModelId]
-	if (!request) {
+	const field = BEDROCK_REASONING_REQUESTS[catalogModelId as BedrockModelId]
+	if (!field) {
 		const fields = buildThinkingFields(model, settings)
 		return { fields, omitTemperature: isThinkingOn(fields), omitMaxTokens: false }
 	}
@@ -281,7 +281,7 @@ export function buildReasoning(
 	if (!level || level === "disable" || !levels.includes(level)) {
 		return { fields: undefined, omitTemperature: false, omitMaxTokens: false }
 	}
-	return LEVEL_REQUESTS[request.field](request.levelNames?.[level] ?? level)
+	return LEVEL_REQUESTS[field](level)
 }
 
 /** The additionalModelRequestFields entry, plus the top-level anthropic_version that thinking needs. */
