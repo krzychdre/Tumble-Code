@@ -422,14 +422,18 @@ describe("GLM thinking", () => {
 			{ enableReasoningEffort: false, openAiPreserveReasoning: true },
 			{ type: "disabled" },
 		],
-		// GLM-5.3 rejects thinking: disabled, so it stays enabled.
-		["GLM-5.3 with reasoning off", "glm-5.3", { enableReasoningEffort: false }, { type: "enabled" }],
+		// Models Z.ai lists without a "disable" effort reject thinking: disabled, so it stays enabled.
+		["GLM-5.3 with reasoning off", "GLM-5.3-NVFP4", { enableReasoningEffort: false }, { type: "enabled" }],
 		[
 			"GLM-5.3 with reasoning off and returned",
 			"GLM-5.3-Flash",
 			{ enableReasoningEffort: false, openAiPreserveReasoning: true },
 			{ type: "enabled", clear_thinking: false },
 		],
+		// Local servers serve the Z.ai models under org prefixes and quantization suffixes.
+		["GLM-5.4 with reasoning off", "zai-org/GLM-5.4-FP8", { enableReasoningEffort: false }, { type: "enabled" }],
+		["GLM-5.3-FlashX with reasoning off", "glm-5.3-flashx", { enableReasoningEffort: false }, { type: "enabled" }],
+		["GLM-5.2 with reasoning off", "GLM-5.2-NVFP4", { enableReasoningEffort: false }, { type: "disabled" }],
 		["a non-GLM model", "gpt-4-turbo", { enableReasoningEffort: true }, undefined],
 	])("%s (%s)", async (_label, openAiModelId, options, thinking) => {
 		const bodies = await bodiesOf({

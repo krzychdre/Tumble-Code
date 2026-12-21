@@ -7,6 +7,7 @@ import {
 	getZaiApiLineConfig,
 	resolveCatalogModel,
 	zaiModelCatalog,
+	zaiModelAlwaysReasons,
 } from "@tumble-code/types"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
@@ -92,13 +93,10 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 			return on === undefined ? {} : { thinking: thinkingParam(on, info) }
 		}
 
-		// Some models always reason and reject `thinking: { type: "disabled" }` outright
-		// (GLM-5.3). We detect them by the absence of "disable" in the supported effort
-		// list, and then ignore both the global reasoning toggle and any stale "disable"
-		// value still sitting in the user's settings from a previously selected model.
-		// @see https://docs.z.ai/guides/capabilities/thinking
+		// A model that always reasons ignores both the global reasoning toggle and any stale
+		// "disable" value still sitting in the user's settings from a previously selected model.
 		const supported = info.supportsReasoningEffort
-		const canDisableReasoning = !Array.isArray(supported) || supported.includes("disable")
+		const canDisableReasoning = !zaiModelAlwaysReasons(info)
 
 		// Fall back to the model default when the resolved effort isn't supported by the model.
 		const raw =
