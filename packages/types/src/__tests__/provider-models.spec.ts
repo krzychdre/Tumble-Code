@@ -7,7 +7,6 @@ import {
 	internationalZAiDefaultModelId,
 	isTypicalProvider,
 	litellmDefaultModelId,
-	mainlandZAiDefaultModelId,
 	modelIdKeysByProvider,
 	openRouterDefaultModelId,
 	providerModelDefinitions,
@@ -85,10 +84,6 @@ describe("getProviderDefaultModelId (values pinned before the table existed)", (
 		const id = getProviderDefaultModelId(provider as ProviderName)
 
 		expect(id).toBe(expected[provider] ?? definition.defaultModelId)
-	})
-
-	it("uses the mainland Z.ai default for China", () => {
-		expect(getProviderDefaultModelId("zai", { isChina: true })).toBe(mainlandZAiDefaultModelId)
 	})
 })
 

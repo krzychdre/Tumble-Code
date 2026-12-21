@@ -149,19 +149,27 @@ describe("providerModelConfig", () => {
 
 	describe("getStaticModelsForProvider", () => {
 		it("returns models for anthropic provider", () => {
-			const models = getStaticModelsForProvider("anthropic")
+			const models = getStaticModelsForProvider("anthropic", {})
 			expect(Object.keys(models).length).toBeGreaterThan(0)
 		})
 
 		it("adds custom-arn option for bedrock provider", () => {
-			const models = getStaticModelsForProvider("bedrock", "Use Custom ARN")
+			const models = getStaticModelsForProvider("bedrock", {}, "Use Custom ARN")
 			expect(models["custom-arn"]).toBeDefined()
 			expect(models["custom-arn"].description).toBe("Use Custom ARN")
 		})
 
 		it("returns empty object for providers without static models", () => {
-			const models = getStaticModelsForProvider("openrouter")
+			const models = getStaticModelsForProvider("openrouter", {})
 			expect(Object.keys(models).length).toBe(0)
+		})
+
+		// Regression: the picker showed the international list on every line, so the Coding Plan
+		// lines offered models the plan does not serve and the China lines missed their own.
+		it.each(types.zaiApiLineSchema.options)("lists the models of the Z.ai %s line", (zaiApiLine) => {
+			expect(getStaticModelsForProvider("zai", { apiProvider: "zai", zaiApiLine })).toBe(
+				types.zaiApiLineConfigs[zaiApiLine].models,
+			)
 		})
 	})
 
