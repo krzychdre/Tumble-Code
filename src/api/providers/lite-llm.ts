@@ -51,12 +51,6 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 		})
 	}
 
-	private isGpt5(modelId: string): boolean {
-		// Match gpt-5, gpt5, and variants like gpt-5o, gpt-5-turbo, gpt5-preview, gpt-5.1
-		// Avoid matching gpt-50, gpt-500, etc.
-		return /\bgpt-?5(?!\d)/i.test(modelId)
-	}
-
 	/**
 	 * Whether the model is a Gemini 2.5 or later, which validates thought signatures on tool calls.
 	 * Matches the version after a whole word `gemini` (`gemini-4-argon`, `vertex_ai/gemini-3-pro`,
@@ -121,10 +115,21 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 		})
 	}
 
-	/** `reasoning_effort` for the profile's chosen level, when the model info has the capability. */
-	private reasoningParams(modelId: string, info: ModelInfo) {
-		return getModelParams({ format: "openai", modelId, model: info, settings: this.options, defaultTemperature: 0 })
-			.reasoning
+	/**
+	 * The output limit, temperature and `reasoning_effort` of both request kinds. A temperature goes out only
+	 * when the user sets one: the proxy rejects any other than 1 for Claude 4.7 and later and for OpenAI
+	 * reasoning models. `max_tokens` serves every model; the proxy sends it as `max_completion_tokens` to
+	 * OpenAI reasoning models, which it recognizes by the deployment's model, not by the name we send.
+	 */
+	private requestParams(modelId: string, info: ModelInfo) {
+		const { temperature, reasoning } = getModelParams({
+			format: "openai",
+			modelId,
+			model: info,
+			settings: this.options,
+			defaultTemperature: undefined,
+		})
+		return { max_tokens: info.maxTokens ?? undefined, temperature, ...reasoning }
 	}
 
 	override async *createMessage(
@@ -184,12 +189,6 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 			enhancedMessages = openAiMessages
 		}
 
-		// Required by some providers; others default to max tokens allowed
-		const maxTokens: number | undefined = info.maxTokens ?? undefined
-
-		// Check if this is a GPT-5 model that requires max_completion_tokens instead of max_tokens
-		const isGPT5Model = this.isGpt5(modelId)
-
 		// For Gemini models with native protocol: inject fake reasoning.encrypted block for tool calls
 		// This is required when switching from other models to Gemini to satisfy API validation.
 		// Gemini 3 models validate thought signatures for function calls, and when conversation
@@ -210,18 +209,7 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 			},
 			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 			tool_choice: metadata?.tool_choice,
-			...this.reasoningParams(modelId, info),
-		}
-
-		// GPT-5 models require max_completion_tokens instead of the deprecated max_tokens parameter
-		if (isGPT5Model && maxTokens) {
-			requestOptions.max_completion_tokens = maxTokens
-		} else if (maxTokens) {
-			requestOptions.max_tokens = maxTokens
-		}
-
-		if (this.supportsTemperature(modelId)) {
-			requestOptions.temperature = this.options.modelTemperature ?? 0
+			...this.requestParams(modelId, info),
 		}
 
 		try {
@@ -250,25 +238,11 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
 		const { id: modelId, info } = await this.fetchModel()
 
-		// Check if this is a GPT-5 model that requires max_completion_tokens instead of max_tokens
-		const isGPT5Model = this.isGpt5(modelId)
-
 		try {
 			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
 				model: modelId,
 				messages: [{ role: "user", content: prompt }],
-				...this.reasoningParams(modelId, info),
-			}
-
-			if (this.supportsTemperature(modelId)) {
-				requestOptions.temperature = this.options.modelTemperature ?? 0
-			}
-
-			// GPT-5 models require max_completion_tokens instead of the deprecated max_tokens parameter
-			if (isGPT5Model && info.maxTokens) {
-				requestOptions.max_completion_tokens = info.maxTokens
-			} else if (info.maxTokens) {
-				requestOptions.max_tokens = info.maxTokens
+				...this.requestParams(modelId, info),
 			}
 
 			const response = await this.client.chat.completions.create(requestOptions)

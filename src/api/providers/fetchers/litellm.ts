@@ -22,6 +22,17 @@ function litellmReasoningEffort(modelInfo: {
 }
 
 /**
+ * `supportsTemperature: false` when the deployment's `supported_openai_params` leaves out `temperature`.
+ * The list keeps it for models that take only temperature 1 (Claude 4.7 and later, OpenAI reasoning models),
+ * so those are not told apart here.
+ */
+function litellmTemperature(modelInfo: {
+	supported_openai_params?: string[] | null
+}): Pick<ModelInfo, "supportsTemperature"> {
+	return modelInfo.supported_openai_params?.includes("temperature") === false ? { supportsTemperature: false } : {}
+}
+
+/**
  * Fetches available models from a LiteLLM server
  *
  * @param apiKey The API key for the LiteLLM server
@@ -75,6 +86,7 @@ export async function getLiteLLMModels(apiKey: string, baseUrl: string): Promise
 						: undefined,
 					description: `${modelName} via LiteLLM proxy`,
 					...litellmReasoningEffort(modelInfo),
+					...litellmTemperature(modelInfo),
 				}
 			}
 		} else {

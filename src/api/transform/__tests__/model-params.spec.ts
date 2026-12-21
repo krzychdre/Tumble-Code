@@ -36,8 +36,7 @@ describe("temperature", () => {
 		["openrouter", noTemperature, "test-model", undefined],
 		["openai", base, "o1-preview", undefined],
 		["openai", base, "o3-mini-high", undefined],
-		// The openai format decides by id only.
-		["openai", noTemperature, "gpt-4", 0.5],
+		["openai", noTemperature, "gpt-4", undefined],
 		["gemini", noTemperature, "gemini-3-pro", 0.5],
 	] as const)("%s format with %o and id %s sends %s", (format, model, modelId, temperature) => {
 		expect(params(format, model, {}, modelId).temperature).toBe(temperature)

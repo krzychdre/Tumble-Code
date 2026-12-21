@@ -1,7 +1,7 @@
 // cd src && ./node_modules/.bin/vitest run api/providers/__tests__/lite-llm.spec.ts
 // Stream reading is pinned for the LiteLLM loop by chat-completions-characterization and the
 // usage field names by the completion-usage spec. This spec covers what LiteLLMHandler adds:
-// prompt cache marks, the max tokens field per model, temperature, the reasoning effort, the Gemini thought
+// prompt cache marks, the max tokens field, temperature, the reasoning effort, the Gemini thought
 // signature, tool id normalization, the price with the fetched model info and its errors.
 
 const mocks = vi.hoisted(() => ({ create: vi.fn() }))
@@ -27,6 +27,8 @@ vi.mock("../fetchers/modelCache", async () => {
 		// What the fetcher builds for `supports_reasoning` with and without `reasoning_effort_levels`.
 		"glm-levels": { ...litellmDefaultModelInfo, supportsReasoningEffort: ["low", "high", "max"] },
 		"qwen-reasoning": { ...litellmDefaultModelInfo, supportsReasoningEffort: true },
+		// What the fetcher builds when `supported_openai_params` leaves out `temperature`.
+		"gpt-5-search-api": { ...litellmDefaultModelInfo, supportsTemperature: false },
 	}
 	// An id containing "no-max" has no max tokens in its info.
 	const models = new Proxy(special, {
@@ -128,8 +130,8 @@ describe("createMessage request", () => {
 			stream_options: { include_usage: true },
 			tool_choice: "auto",
 			max_tokens: 8192,
-			temperature: 0,
 		})
+		expect(body.temperature).toBeUndefined()
 		expect(body.tools.map((tool: any) => tool.function.name)).toEqual(["read_file"])
 		expect(requestOptions).toEqual({ signal })
 	})
@@ -165,41 +167,32 @@ describe("createMessage request", () => {
 		])
 	})
 
-	// GPT-5 rejects the deprecated max_tokens; gpt-50 and the like are not GPT-5.
-	it.each([
-		["gpt-5", "max_completion_tokens"],
-		["gpt5", "max_completion_tokens"],
-		["GPT-5", "max_completion_tokens"],
-		["gpt-5-turbo", "max_completion_tokens"],
-		["gpt5-preview", "max_completion_tokens"],
-		["gpt-5.1", "max_completion_tokens"],
-		["openai/gpt-5-mini", "max_completion_tokens"],
-		["gpt-50", "max_tokens"],
-		["gpt-4", "max_tokens"],
-	])("%s gets its limit as %s on both request kinds", async (litellmModelId, field) => {
-		const { body } = await requestOf({ litellmModelId })
-		await handlerFor({ litellmModelId }).completePrompt("p")
+	// LiteLLM renames max_tokens for OpenAI reasoning models by the deployment's model, which we do not see.
+	it("sends the limit as max_tokens on both request kinds, also for GPT-5", async () => {
+		const { body } = await requestOf({ litellmModelId: "gpt-5.5" })
+		await handlerFor({ litellmModelId: "gpt-5.5" }).completePrompt("p")
 		const completion = mocks.create.mock.calls.at(-1)![0]
 		for (const request of [body, completion]) {
-			expect(request[field]).toBe(8192)
-			expect(Object.keys(request).filter((key) => key.startsWith("max_"))).toEqual([field])
+			expect(request.max_tokens).toBe(8192)
+			expect(request.max_completion_tokens).toBeUndefined()
 		}
 	})
 
-	it.each(["gpt-5-no-max", "llama-no-max"])(
-		"sends no limit when the model info has none (%s)",
-		async (litellmModelId) => {
-			const { body } = await requestOf({ litellmModelId })
-			expect(Object.keys(body).filter((key) => key.startsWith("max_"))).toEqual([])
-		},
-	)
+	it("sends no limit when the model info has none", async () => {
+		const { body } = await requestOf({ litellmModelId: "llama-no-max" })
+		expect(body.max_tokens).toBeUndefined()
+	})
 
 	it.each([
 		["the user's temperature", "gpt-4", { modelTemperature: 0.7 }, 0.7],
-		["none to o3-mini", "openai/o3-mini", { modelTemperature: 0.7 }, undefined],
-	])("sends %s", async (_label, litellmModelId, options, temperature) => {
+		["no temperature unless the user sets one", litellmDefaultModelId, {}, undefined],
+		["no temperature to a model that takes none", "gpt-5-search-api", { modelTemperature: 0.7 }, undefined],
+	])("sends %s on both request kinds", async (_label, litellmModelId, options, temperature) => {
 		const { body } = await requestOf({ litellmModelId, ...options })
+		await handlerFor({ litellmModelId, ...options }).completePrompt("p")
+		const completion = mocks.create.mock.calls.at(-1)![0]
 		expect(body.temperature).toBe(temperature)
+		expect(completion.temperature).toBe(temperature)
 	})
 
 	it("normalizes tool call ids to OpenAI's limit", async () => {
