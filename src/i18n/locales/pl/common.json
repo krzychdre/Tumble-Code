@@ -76,7 +76,7 @@
 		"manual_url_auth_failed": "Ręczne uwierzytelnienie URL nie powiodło się",
 		"manual_url_auth_error": "Uwierzytelnienie nie powiodło się",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "Nie zalogowano przez ChatGPT. Użyj przycisku \"Kontynuuj z ChatGPT\" w ustawieniach dostawcy albo uruchom `tumble auth codex login` w CLI. Jeśli używałeś już tego dostawcy, zaloguj się jeszcze raz: korzysta on teraz z logowania OpenAI dla aplikacji open source.",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "Korzystanie z planu ChatGPT nie jest dostępne dla tego konta, obszaru roboczego lub zasad. Użyj innego dostawcy, na przykład OpenAI z kluczem API.",
+				"usageLimitExceeded": "Osiągnięto limit użycia planu ChatGPT dla Tumble Code. Sprawdź limit planu lub aplikacji w ustawieniach ChatGPT: {{url}}",
+				"usageUnavailable": "ChatGPT nie może teraz sprawdzić użycia Twojego planu. Spróbuj ponownie później.",
+				"unsupportedCapability": "Korzystanie z planu ChatGPT nie obsługuje części tego zapytania: {{param}}.",
+				"routeNotSupported": "Korzystanie z planu ChatGPT nie przyjmuje zapytań tą ścieżką.",
+				"invalidUser": "ChatGPT nie może zweryfikować Twojego konta. Wyloguj się i zaloguj ponownie przez ChatGPT.",
+				"scopeNotAuthorized": "Logowanie przez ChatGPT nie zezwala na to zapytanie. Wyloguj się i zaloguj ponownie przez ChatGPT.",
+				"userUnavailable": "Informacje o koncie ChatGPT są chwilowo niedostępne. Spróbuj ponownie później."
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "Nie wybrano zawartości terminala",
-		"auto_import_failed": "Nie udało się automatycznie zaimportować ustawień Tumble Code: {{error}}"
+		"auto_import_failed": "Nie udało się automatycznie zaimportować ustawień Tumble Code: {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "Wylogowano, ale OpenAI nie potwierdziło unieważnienia sesji. Możesz odłączyć Tumble Code w ustawieniach ChatGPT."
 	},
 	"info": {
 		"clipboard_copy": "Komunikat systemowy został pomyślnie skopiowany do schowka",
@@ -111,7 +122,8 @@
 		"mode_exported": "Tryb '{{mode}}' pomyślnie wyeksportowany",
 		"mode_imported": "Tryb pomyślnie zaimportowany",
 		"memory_saved": "Pamięć: zapisano {{count}} nowych wspomnień",
-		"memory_consolidated": "Pamięć: skonsolidowano {{count}} wspomnień"
+		"memory_consolidated": "Pamięć: skonsolidowano {{count}} wspomnień",
+		"chatGptPlanSignedIn": "Korzystasz z planu ChatGPT. Kwalifikujące się zapytania w Tumble Code zużywają jego limit; użyciem zarządzasz w ustawieniach ChatGPT: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Tak"

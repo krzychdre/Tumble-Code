@@ -76,7 +76,7 @@
 		"manual_url_auth_error": "身份驗證失敗",
 		"mode_import_failed": "匯入模式失敗：{{error}}",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "尚未使用 ChatGPT 登入。請在供應商設定中使用「使用 ChatGPT 繼續」，或在 CLI 中執行 `tumble auth codex login`。如果你之前用過此供應商，請再登入一次：它現在使用 OpenAI 為開源應用程式提供的登入方式。",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "此帳戶、工作區或政策無法使用 ChatGPT 方案。請使用其他供應商，例如使用 API 金鑰的 OpenAI。",
+				"usageLimitExceeded": "Tumble Code 的 ChatGPT 方案用量已達上限。請在 ChatGPT 設定中查看方案或應用程式的限制：{{url}}",
+				"usageUnavailable": "ChatGPT 暫時無法檢查你的方案用量。請稍後再試。",
+				"unsupportedCapability": "ChatGPT 方案用量不支援此請求的部分內容：{{param}}。",
+				"routeNotSupported": "ChatGPT 方案用量不接受此請求路徑。",
+				"invalidUser": "ChatGPT 無法驗證你的帳戶。請登出後重新使用 ChatGPT 登入。",
+				"scopeNotAuthorized": "此 ChatGPT 登入不允許該請求。請登出後重新使用 ChatGPT 登入。",
+				"userUnavailable": "ChatGPT 帳戶資訊暫時無法使用。請稍後再試。"
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "沒有選擇終端機內容",
-		"auto_import_failed": "自動匯入 Tumble Code 設定失敗：{{error}}"
+		"auto_import_failed": "自動匯入 Tumble Code 設定失敗：{{error}}",
+		"chatGptPlanRevocationUnconfirmed": "已登出，但 OpenAI 未確認工作階段已撤銷。你可以在 ChatGPT 設定中中斷 Tumble Code 的連線。"
 	},
 	"info": {
 		"clipboard_copy": "系統訊息已成功複製到剪貼簿",
@@ -111,7 +122,8 @@
 		"mode_exported": "模式 '{{mode}}' 已成功匯出",
 		"mode_imported": "模式已成功匯入",
 		"memory_saved": "記憶:已儲存 {{count}} 個新記憶",
-		"memory_consolidated": "記憶:已合併 {{count}} 個記憶"
+		"memory_consolidated": "記憶:已合併 {{count}} 個記憶",
+		"chatGptPlanSignedIn": "你正在使用 ChatGPT 方案。Tumble Code 中符合條件的請求會使用它；可在 ChatGPT 設定中管理用量：https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "是"

@@ -131,7 +131,6 @@ function nativeHandler(options: Partial<ApiHandlerOptions> = {}) {
 
 function codexHandler(options: Partial<ApiHandlerOptions> = {}) {
 	vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-	vitest.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 	// A 401 makes Codex refresh the token once; here the refresh fails (signed out).
 	vitest.spyOn(openAiCodexOAuthManager, "forceRefreshAccessToken").mockResolvedValue(null)
 	return new OpenAiCodexHandler({ apiModelId: "gpt-6.1-sol", ...options })

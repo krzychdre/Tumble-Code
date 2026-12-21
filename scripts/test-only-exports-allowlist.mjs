@@ -35,9 +35,9 @@ export const allowlist = [
 	// The extension <-> webview channel surface is pinned by
 	// packages/types/src/__tests__/vscode-extension-host-surface.spec.ts;
 	// these payload types are the message contracts the host emits
-	// (openAiCodexRateLimits, indexingStatusUpdate) with no TS importer.
-	"packages/types/src/vscode-extension-host/cloudAuth.ts: OpenAiCodexRateLimitsMessage",
-	"packages/types/src/vscode-extension-host/cloudAuth.ts: RequestOpenAiCodexRateLimitsMessage",
+	// (openAiCodexModels, indexingStatusUpdate) with no TS importer.
+	"packages/types/src/vscode-extension-host/cloudAuth.ts: OpenAiCodexModelsMessage",
+	"packages/types/src/vscode-extension-host/cloudAuth.ts: RequestOpenAiCodexModelsMessage",
 	"packages/types/src/vscode-extension-host/codeIndex.ts: IndexingStatusUpdateMessage",
 
 	// Events/validation schemas characterized by specs as the public types

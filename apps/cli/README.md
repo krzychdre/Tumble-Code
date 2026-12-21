@@ -337,9 +337,9 @@ When the agent asks a followup question, a permission-bordered dialog renders th
 
 ## Auth Commands
 
-### ChatGPT Plus/Pro (OpenAI Codex OAuth)
+### ChatGPT Plus/Pro (Sign in with ChatGPT)
 
-ChatGPT subscription access is separate from usage billed through an
+Requests on your ChatGPT plan are separate from usage billed through an
 `OPENAI_API_KEY`. Sign in once, then select the `openai-codex` provider:
 
 ```bash
@@ -347,17 +347,20 @@ tumble auth codex login
 tumble --provider openai-codex --model gpt-6.2-sol
 ```
 
-The browser flow supports eligible ChatGPT Plus, Pro, Team, and Enterprise
-accounts. The authorization URL is always printed for remote/headless shells.
-The callback listener uses `127.0.0.1:1455`, so when the CLI runs over SSH that
-port must reach the machine running the CLI. `--ephemeral` is intentionally not
-supported because it discards the OAuth credential store.
+The sign-in is OpenAI's Sign in with ChatGPT for open-source apps: the first
+sign-in registers Tumble Code with your ChatGPT account and asks you to allow it
+to use your ChatGPT plan. Review usage and limits in
+[ChatGPT settings](https://chatgpt.com/settings/usage). The authorization URL is
+always printed for remote/headless shells. The callback listener uses
+`127.0.0.1:1455`, so when the CLI runs over SSH that port must reach the machine
+running the CLI. `--ephemeral` is intentionally not supported because it
+discards the credential store.
 
-| Command                    | Description                                      |
-| -------------------------- | ------------------------------------------------ |
-| `tumble auth codex login`  | Sign in with an eligible ChatGPT subscription    |
-| `tumble auth codex logout` | Remove stored OpenAI Codex credentials           |
-| `tumble auth codex status` | Show the OpenAI Codex subscription sign-in state |
+| Command                    | Description                                                 |
+| -------------------------- | ----------------------------------------------------------- |
+| `tumble auth codex login`  | Sign in with ChatGPT and allow Tumble Code to use your plan |
+| `tumble auth codex logout` | Revoke the session at OpenAI and remove the stored tokens   |
+| `tumble auth codex status` | Show whether Tumble Code is signed in with ChatGPT          |
 
 ### Tumble Code Cloud
 

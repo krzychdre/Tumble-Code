@@ -243,40 +243,12 @@
 		"openRouterApiKey": "Clau API d'OpenRouter",
 		"getOpenRouterApiKey": "Obtenir clau API d'OpenRouter",
 		"apiKeyStorageNotice": "Les claus API s'emmagatzemen de forma segura a l'Emmagatzematge Secret de VSCode",
-		"openAiCodexRateLimits": {
-			"title": "Usage Limits for Codex{{planLabel}}",
-			"loading": "Loading usage limits...",
-			"loadError": "Failed to load usage limits",
-			"retry": "Retry",
-			"usedPercent": "{{percent}}% used",
-			"resetsIn": "Resets in {{time}}",
-			"plan": {
-				"default": "",
-				"withType": " ({{planType}})"
-			},
-			"time": {
-				"now": "Now",
-				"notAvailable": "N/A"
-			},
-			"duration": {
-				"daysHours": "{{days}}d {{hours}}h",
-				"hoursMinutes": "{{hours}}h {{minutes}}m",
-				"minutes": "{{minutes}}m"
-			},
-			"window": {
-				"usage": "Usage",
-				"fiveHour": "5h limit",
-				"oneHour": "1h limit",
-				"daily": "Daily limit",
-				"weekly": "Weekly limit",
-				"days": "{{days}}d limit",
-				"hours": "{{hours}}h limit",
-				"minutes": "{{minutes}}m limit"
-			}
-		},
 		"openAiCodex": {
-			"signInButton": "Inicia sessió a OpenAI Codex",
-			"signOutButton": "Tanca la sessió"
+			"signInButton": "Continua amb ChatGPT",
+			"signOutButton": "Tanca la sessió",
+			"planDescription": "Fes servir el teu pla de ChatGPT: les sol·licituds elegibles a Tumble Code consumeixen l'ús inclòs al teu pla ChatGPT Plus o Pro. Si ja feies servir aquest proveïdor, torna a iniciar la sessió una vegada.",
+			"usingPlan": "S'està fent servir el pla de ChatGPT",
+			"manageUsage": "Gestiona l'ús"
 		},
 		"useCustomBaseUrl": "Utilitzar URL base personalitzada",
 		"useReasoning": "Activar raonament",

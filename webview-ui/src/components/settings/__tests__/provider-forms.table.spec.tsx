@@ -59,7 +59,6 @@ vi.mock("@/hooks/models/useOpenRouterKeyInfo", () => ({
 
 vi.mock("../ModelPicker", () => ({ ModelPicker: () => null }))
 vi.mock("../ThinkingBudget", () => ({ ThinkingBudget: () => null }))
-vi.mock("../providers/OpenAICodexRateLimitDashboard", () => ({ OpenAICodexRateLimitDashboard: () => null }))
 
 type FormProvider = {
 	[P in keyof typeof providerUiRegistry]: (typeof providerUiRegistry)[P] extends { status: "form" } ? P : never

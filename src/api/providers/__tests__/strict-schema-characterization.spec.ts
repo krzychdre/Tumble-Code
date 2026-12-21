@@ -229,7 +229,6 @@ describe("strict tool schema characterization (API-3)", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks()
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
-		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("acct_test")
 	})
 
 	describe.each(Object.keys(allToolSets()) as Array<keyof ReturnType<typeof allToolSets>>)("%s tools", (set) => {

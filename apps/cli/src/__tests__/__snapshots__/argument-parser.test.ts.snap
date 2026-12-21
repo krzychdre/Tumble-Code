@@ -79,7 +79,7 @@ Options:
   -h, --help      display help for command
 
 Commands:
-  codex           Manage ChatGPT subscription access for OpenAI Codex
+  codex           Manage Sign in with ChatGPT for the ChatGPT Plus/Pro provider
   cloud           Manage the Tumble Code Cloud sign-in (set cloudApiUrl in
                   ~/.roo/settings.json first)
   help [command]  display help for command
@@ -120,16 +120,16 @@ Options:
 exports[`CLI argument parser (commander characterization) > help output > ["auth","codex","--help"] 1`] = `
 "Usage: tumble auth codex [options] [command]
 
-Manage ChatGPT subscription access for OpenAI Codex
+Manage Sign in with ChatGPT for the ChatGPT Plus/Pro provider
 
 Options:
   -h, --help      display help for command
 
 Commands:
-  login           Sign in to OpenAI Codex with ChatGPT Plus, Pro, Team, or
-                  Enterprise
-  logout          Remove the stored OpenAI Codex OAuth credentials
-  status          Show OpenAI Codex OAuth status
+  login           Sign in with ChatGPT and allow Tumble Code to use your ChatGPT
+                  plan
+  logout          Revoke the ChatGPT session and remove the stored tokens
+  status          Show whether Tumble Code is signed in with ChatGPT
   help [command]  display help for command
 "
 `;
@@ -137,7 +137,7 @@ Commands:
 exports[`CLI argument parser (commander characterization) > help output > ["auth","codex","status","--help"] 1`] = `
 "Usage: tumble auth codex status [options]
 
-Show OpenAI Codex OAuth status
+Show whether Tumble Code is signed in with ChatGPT
 
 Options:
   -h, --help  display help for command

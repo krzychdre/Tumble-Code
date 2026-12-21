@@ -4,8 +4,6 @@
  * messages of the same domain.
  */
 
-import type { OpenAiCodexRateLimitInfo } from "../providers/openai-codex-rate-limits.js"
-
 /** Cloud account, sharing, organization and OpenAI Codex sign-in. */
 export type CloudAuthWebviewMessageType =
 	| "shareCurrentTask"
@@ -16,7 +14,7 @@ export type CloudAuthWebviewMessageType =
 	| "openAiCodexSignOut"
 	| "rooCloudManualUrl"
 	| "switchOrganization"
-	| "requestOpenAiCodexRateLimits"
+	| "requestOpenAiCodexModels"
 
 /**
  * Cloud account, sharing, organization and OpenAI Codex replies.
@@ -27,14 +25,15 @@ export type CloudAuthWebviewMessageType =
  * mutes the extension's notifications.
  */
 export type CloudAuthExtensionMessageType =
-	"shareTaskSuccess" | "organizationSwitchResult" | "openAiCodexRateLimits" | "cloudAuthResult"
+	"shareTaskSuccess" | "organizationSwitchResult" | "openAiCodexModels" | "cloudAuthResult"
 
-export interface OpenAiCodexRateLimitsMessage {
-	type: "openAiCodexRateLimits"
-	values?: OpenAiCodexRateLimitInfo
+/** The models the signed-in ChatGPT account may use (`GET /v1/models`), or why they are unknown. */
+export interface OpenAiCodexModelsMessage {
+	type: "openAiCodexModels"
+	values?: { modelIds: string[] }
 	error?: string
 }
 
-export interface RequestOpenAiCodexRateLimitsMessage {
-	type: "requestOpenAiCodexRateLimits"
+export interface RequestOpenAiCodexModelsMessage {
+	type: "requestOpenAiCodexModels"
 }

@@ -4,23 +4,16 @@ import { openExternal } from "@/lib/utils/open-external.js"
 
 import { activateHeadlessExtension } from "./headless-extension.js"
 
-export interface OpenAiCodexCredentials {
-	type: "openai-codex"
-	access_token: string
-	refresh_token: string
-	expires: number
-	email?: string
-	accountId?: string
-}
-
 export interface OpenAiCodexOAuthManager {
-	startAuthorizationFlow(): string
-	waitForCallback(): Promise<OpenAiCodexCredentials>
+	startAuthorizationFlow(): Promise<string>
+	waitForCallback(): Promise<{ email?: string }>
 	cancelAuthorizationFlow(): void
-	clearCredentials(): Promise<void>
+	signOut(): Promise<{ revoked: boolean }>
 	isAuthenticated(): Promise<boolean>
 	getEmail(): Promise<string | null>
 }
+
+const CHATGPT_USAGE_SETTINGS_URL = "https://chatgpt.com/settings/usage"
 
 interface OpenAiCodexExtensionApi {
 	getOpenAiCodexOAuthManager(): OpenAiCodexOAuthManager
@@ -89,7 +82,7 @@ export async function loginToOpenAiCodex(
 ): Promise<OpenAiCodexLoginResult> {
 	try {
 		return await withManager(dependencies, async (manager) => {
-			const authUrl = manager.startAuthorizationFlow()
+			const authUrl = await manager.startAuthorizationFlow()
 			console.log("Opening browser for ChatGPT authentication...")
 			console.log(`If the browser doesn't open, visit: ${authUrl}`)
 
@@ -98,10 +91,11 @@ export async function loginToOpenAiCodex(
 				console.log("Please open the URL above in your browser manually.")
 			}
 
-			const credentials = await manager.waitForCallback()
-			console.log(`✓ Signed in to OpenAI Codex${credentials.email ? ` as ${credentials.email}` : ""}.`)
+			const { email } = await manager.waitForCallback()
+			console.log(`✓ Signed in with ChatGPT${email ? ` as ${email}` : ""}. You're using your ChatGPT plan.`)
+			console.log(`Manage usage in ChatGPT settings: ${CHATGPT_USAGE_SETTINGS_URL}`)
 			console.log(`Run: tumble --provider openai-codex --model ${openAiCodexDefaultModelId}`)
-			return { success: true, email: credentials.email }
+			return { success: true, email }
 		})
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)
@@ -114,8 +108,13 @@ export async function logoutFromOpenAiCodex(
 	dependencies: OpenAiCodexAuthDependencies = {},
 ): Promise<OpenAiCodexLogoutResult> {
 	try {
-		await withManager(dependencies, async (manager) => manager.clearCredentials())
+		const { revoked } = await withManager(dependencies, async (manager) => manager.signOut())
 		console.log("✓ Signed out from OpenAI Codex.")
+		if (!revoked) {
+			console.log(
+				"OpenAI did not confirm that the session was revoked. You can disconnect Tumble Code in ChatGPT settings.",
+			)
+		}
 		return { success: true }
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)

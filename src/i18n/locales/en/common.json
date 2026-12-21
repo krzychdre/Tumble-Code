@@ -68,7 +68,7 @@
 			"sources": "Sources:"
 		},
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "Not signed in with ChatGPT. Use \"Continue with ChatGPT\" in the provider settings, or run `tumble auth codex login` in the CLI. If you used this provider before, sign in once more: it now uses OpenAI's sign-in for open-source apps.",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -83,7 +83,17 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "ChatGPT plan usage is not available for this account, workspace or policy. Use another provider, for example OpenAI with an API key.",
+				"usageLimitExceeded": "The ChatGPT plan usage limit for Tumble Code is reached. Review your plan or app limit in ChatGPT settings: {{url}}",
+				"usageUnavailable": "ChatGPT could not check your plan usage right now. Try again later.",
+				"unsupportedCapability": "ChatGPT plan usage does not support part of this request: {{param}}.",
+				"routeNotSupported": "ChatGPT plan usage does not accept this request route.",
+				"invalidUser": "ChatGPT could not validate your account. Sign out and sign in with ChatGPT again.",
+				"scopeNotAuthorized": "The ChatGPT sign-in does not allow this request. Sign out and sign in with ChatGPT again.",
+				"userUnavailable": "ChatGPT account information is temporarily unavailable. Try again later."
+			}
 		},
 		"api": {
 			"invalidKeyInvalidChars": "API key contains invalid characters."
@@ -96,7 +106,8 @@
 	},
 	"warnings": {
 		"no_terminal_content": "No terminal content selected",
-		"auto_import_failed": "Failed to auto-import Tumble Code settings: {{error}}"
+		"auto_import_failed": "Failed to auto-import Tumble Code settings: {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "Signed out, but OpenAI did not confirm that the session was revoked. You can disconnect Tumble Code in ChatGPT settings."
 	},
 	"info": {
 		"clipboard_copy": "System prompt successfully copied to clipboard",
@@ -111,7 +122,8 @@
 		"mode_exported": "Mode '{{mode}}' exported successfully",
 		"mode_imported": "Mode imported successfully",
 		"memory_saved": "Memory: saved {{count}} new memories",
-		"memory_consolidated": "Memory: consolidated {{count}} memories"
+		"memory_consolidated": "Memory: consolidated {{count}} memories",
+		"chatGptPlanSignedIn": "You're using your ChatGPT plan. Eligible requests in Tumble Code use it; manage usage in ChatGPT settings: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Yes"

@@ -137,11 +137,13 @@ program
 
 const authCommand = program.command("auth").description("Manage provider and cloud authentication")
 
-const codexAuthCommand = authCommand.command("codex").description("Manage ChatGPT subscription access for OpenAI Codex")
+const codexAuthCommand = authCommand
+	.command("codex")
+	.description("Manage Sign in with ChatGPT for the ChatGPT Plus/Pro provider")
 
 codexAuthCommand
 	.command("login")
-	.description("Sign in to OpenAI Codex with ChatGPT Plus, Pro, Team, or Enterprise")
+	.description("Sign in with ChatGPT and allow Tumble Code to use your ChatGPT plan")
 	.action(async () => {
 		const { loginToOpenAiCodex } = await import("@/commands/auth/openai-codex.js")
 		const result = await loginToOpenAiCodex()
@@ -150,7 +152,7 @@ codexAuthCommand
 
 codexAuthCommand
 	.command("logout")
-	.description("Remove the stored OpenAI Codex OAuth credentials")
+	.description("Revoke the ChatGPT session and remove the stored tokens")
 	.action(async () => {
 		const { logoutFromOpenAiCodex } = await import("@/commands/auth/openai-codex.js")
 		const result = await logoutFromOpenAiCodex()
@@ -159,7 +161,7 @@ codexAuthCommand
 
 codexAuthCommand
 	.command("status")
-	.description("Show OpenAI Codex OAuth status")
+	.description("Show whether Tumble Code is signed in with ChatGPT")
 	.action(async () => {
 		const { getOpenAiCodexAuthStatus } = await import("@/commands/auth/openai-codex.js")
 		const result = await getOpenAiCodexAuthStatus()

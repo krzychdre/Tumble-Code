@@ -243,40 +243,12 @@
 		"openRouterApiKey": "Clave API de OpenRouter",
 		"getOpenRouterApiKey": "Obtener clave API de OpenRouter",
 		"apiKeyStorageNotice": "Las claves API se almacenan de forma segura en el Almacenamiento Secreto de VSCode",
-		"openAiCodexRateLimits": {
-			"title": "Usage Limits for Codex{{planLabel}}",
-			"loading": "Loading usage limits...",
-			"loadError": "Failed to load usage limits",
-			"retry": "Retry",
-			"usedPercent": "{{percent}}% used",
-			"resetsIn": "Resets in {{time}}",
-			"plan": {
-				"default": "",
-				"withType": " ({{planType}})"
-			},
-			"time": {
-				"now": "Now",
-				"notAvailable": "N/A"
-			},
-			"duration": {
-				"daysHours": "{{days}}d {{hours}}h",
-				"hoursMinutes": "{{hours}}h {{minutes}}m",
-				"minutes": "{{minutes}}m"
-			},
-			"window": {
-				"usage": "Usage",
-				"fiveHour": "5h limit",
-				"oneHour": "1h limit",
-				"daily": "Daily limit",
-				"weekly": "Weekly limit",
-				"days": "{{days}}d limit",
-				"hours": "{{hours}}h limit",
-				"minutes": "{{minutes}}m limit"
-			}
-		},
 		"openAiCodex": {
-			"signInButton": "Iniciar sesión en OpenAI Codex",
-			"signOutButton": "Cerrar sesión"
+			"signInButton": "Continuar con ChatGPT",
+			"signOutButton": "Cerrar sesión",
+			"planDescription": "Usa tu plan de ChatGPT: las solicitudes elegibles en Tumble Code consumen el uso incluido en tu plan ChatGPT Plus o Pro. Si ya usabas este proveedor, inicia sesión una vez más.",
+			"usingPlan": "Usando el plan de ChatGPT",
+			"manageUsage": "Gestionar uso"
 		},
 		"useCustomBaseUrl": "Usar URL base personalizada",
 		"useReasoning": "Habilitar razonamiento",

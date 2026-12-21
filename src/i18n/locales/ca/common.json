@@ -71,7 +71,7 @@
 			"sources": "Fonts:"
 		},
 		"openAiCodex": {
-			"notAuthenticated": "No esteu autenticat amb OpenAI Codex. Si us plau, inicieu sessió mitjançant el flux OAuth d'OpenAI Codex.",
+			"notAuthenticated": "No has iniciat la sessió amb ChatGPT. Fes servir \"Continua amb ChatGPT\" a la configuració del proveïdor o executa `tumble auth codex login` a la CLI. Si ja feies servir aquest proveïdor, torna a iniciar la sessió una vegada: ara fa servir l'inici de sessió d'OpenAI per a aplicacions de codi obert.",
 			"invalidRequest": "Sol·licitud no vàlida a l'API de Codex. Si us plau, comproveu els paràmetres d'entrada.",
 			"authenticationFailed": "Ha fallat l'autenticació. Si us plau, torneu a autenticar-vos amb OpenAI Codex.",
 			"accessDenied": "Accés denegat. La vostra subscripció a ChatGPT pot no incloure accés a Codex.",
@@ -86,7 +86,17 @@
 			"responseFailed": "La resposta ha fallat: {{message}}",
 			"streamProcessingError": "Error en processar el flux de resposta: {{message}}",
 			"unexpectedStreamError": "Error inesperat en processar el flux de resposta",
-			"completionError": "Error de finalització d'OpenAI Codex: {{message}}"
+			"completionError": "Error de finalització d'OpenAI Codex: {{message}}",
+			"plan": {
+				"userNotEligible": "L'ús del pla de ChatGPT no està disponible per a aquest compte, espai de treball o política. Fes servir un altre proveïdor, per exemple OpenAI amb una clau d'API.",
+				"usageLimitExceeded": "S'ha arribat al límit d'ús del pla de ChatGPT per a Tumble Code. Revisa el límit del pla o de l'aplicació a la configuració de ChatGPT: {{url}}",
+				"usageUnavailable": "ChatGPT no pot comprovar ara l'ús del teu pla. Torna-ho a provar més tard.",
+				"unsupportedCapability": "L'ús del pla de ChatGPT no admet una part d'aquesta sol·licitud: {{param}}.",
+				"routeNotSupported": "L'ús del pla de ChatGPT no accepta aquesta ruta de sol·licitud.",
+				"invalidUser": "ChatGPT no ha pogut validar el teu compte. Tanca la sessió i torna a iniciar-la amb ChatGPT.",
+				"scopeNotAuthorized": "L'inici de sessió de ChatGPT no permet aquesta sol·licitud. Tanca la sessió i torna a iniciar-la amb ChatGPT.",
+				"userUnavailable": "La informació del compte de ChatGPT no està disponible temporalment. Torna-ho a provar més tard."
+			}
 		},
 		"api": {
 			"invalidKeyInvalidChars": "La clau API conté caràcters no vàlids."
@@ -100,7 +110,8 @@
 	},
 	"warnings": {
 		"no_terminal_content": "No s'ha seleccionat contingut de terminal",
-		"auto_import_failed": "Ha fallat la importació automàtica de la configuració de Tumble Code: {{error}}"
+		"auto_import_failed": "Ha fallat la importació automàtica de la configuració de Tumble Code: {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "S'ha tancat la sessió, però OpenAI no ha confirmat la revocació de la sessió. Pots desconnectar Tumble Code a la configuració de ChatGPT."
 	},
 	"info": {
 		"clipboard_copy": "Missatge del sistema copiat correctament al portapapers",
@@ -115,7 +126,8 @@
 		"mode_exported": "Mode '{{mode}}' exportat correctament",
 		"mode_imported": "Mode importat correctament",
 		"memory_saved": "Memòria: s'han desat {{count}} records nous",
-		"memory_consolidated": "Memòria: {{count}} records consolidats"
+		"memory_consolidated": "Memòria: {{count}} records consolidats",
+		"chatGptPlanSignedIn": "Estàs fent servir el teu pla de ChatGPT. Les sol·licituds elegibles a Tumble Code el fan servir; gestiona l'ús a la configuració de ChatGPT: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Sí"

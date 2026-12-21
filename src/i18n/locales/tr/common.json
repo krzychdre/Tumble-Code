@@ -76,7 +76,7 @@
 		"manual_url_auth_failed": "Manuel URL kimlik doğrulama başarısız",
 		"manual_url_auth_error": "Kimlik doğrulama başarısız",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "ChatGPT ile oturum açılmadı. Sağlayıcı ayarlarında \"ChatGPT ile devam et\" seçeneğini kullan veya CLI'da `tumble auth codex login` komutunu çalıştır. Bu sağlayıcıyı daha önce kullandıysan bir kez daha oturum aç: artık OpenAI'nin açık kaynak uygulamalar için oturum açma yöntemini kullanıyor.",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "ChatGPT planı kullanımı bu hesap, çalışma alanı veya politika için kullanılamıyor. Başka bir sağlayıcı kullan, örneğin API anahtarıyla OpenAI.",
+				"usageLimitExceeded": "Tumble Code için ChatGPT planı kullanım sınırına ulaşıldı. Plan veya uygulama sınırını ChatGPT ayarlarında incele: {{url}}",
+				"usageUnavailable": "ChatGPT şu anda plan kullanımını denetleyemiyor. Daha sonra tekrar dene.",
+				"unsupportedCapability": "ChatGPT planı kullanımı bu isteğin bir bölümünü desteklemiyor: {{param}}.",
+				"routeNotSupported": "ChatGPT planı kullanımı bu istek yolunu kabul etmiyor.",
+				"invalidUser": "ChatGPT hesabını doğrulayamadı. Oturumu kapat ve ChatGPT ile yeniden oturum aç.",
+				"scopeNotAuthorized": "ChatGPT oturumu bu isteğe izin vermiyor. Oturumu kapat ve ChatGPT ile yeniden oturum aç.",
+				"userUnavailable": "ChatGPT hesap bilgileri geçici olarak kullanılamıyor. Daha sonra tekrar dene."
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "Seçili terminal içeriği yok",
-		"auto_import_failed": "Tumble Code ayarları otomatik olarak içe aktarılamadı: {{error}}"
+		"auto_import_failed": "Tumble Code ayarları otomatik olarak içe aktarılamadı: {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "Oturum kapatıldı ancak OpenAI oturumun iptal edildiğini doğrulamadı. Tumble Code bağlantısını ChatGPT ayarlarından kesebilirsin."
 	},
 	"info": {
 		"clipboard_copy": "Sistem istemi panoya başarıyla kopyalandı",
@@ -111,7 +122,8 @@
 		"mode_exported": "'{{mode}}' modu başarıyla dışa aktarıldı",
 		"mode_imported": "Mod başarıyla içe aktarıldı",
 		"memory_saved": "Bellek: {{count}} yeni anı kaydedildi",
-		"memory_consolidated": "Bellek: {{count}} anı birleştirildi"
+		"memory_consolidated": "Bellek: {{count}} anı birleştirildi",
+		"chatGptPlanSignedIn": "ChatGPT planını kullanıyorsun. Tumble Code içindeki uygun istekler onu kullanır; kullanımı ChatGPT ayarlarında yönet: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Evet"

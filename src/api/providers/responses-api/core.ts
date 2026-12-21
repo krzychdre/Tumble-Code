@@ -95,6 +95,7 @@ const PROCESSED_EVENT_TYPES = new Set<string>([
 	"response.output_item.done",
 	"response.done",
 	"response.completed",
+	"response.failed",
 	"response.tool_call_arguments.delta",
 	"response.function_call_arguments.delta",
 	"response.tool_call_arguments.done",
@@ -545,13 +546,6 @@ export class ResponsesApiCore {
 			return
 		}
 
-		if (parsed.type === "response.failed") {
-			if (parsed.error || parsed.message) {
-				throw new Error(texts.responseFailed(parsed.error?.message || parsed.message || "Unknown failure"))
-			}
-			return
-		}
-
 		if (IGNORED_SSE_EVENT_TYPES.has(parsed.type)) {
 			return
 		}
@@ -593,6 +587,14 @@ export class ResponsesApiCore {
 	 */
 	async *processEvent(event: any, info: ModelInfo): ApiStream {
 		this.captureResponse(event)
+
+		// The error code stays on the thrown error for the handler (ChatGPT plan usage codes).
+		if (event?.type === "response.failed") {
+			const error = event.response?.error
+			throw Object.assign(new Error(this.options.texts.responseFailed(error?.message ?? "Unknown failure")), {
+				code: error?.code,
+			})
+		}
 
 		if (event?.type === "response.text.delta" || event?.type === "response.output_text.delta") {
 			if (event?.delta) {

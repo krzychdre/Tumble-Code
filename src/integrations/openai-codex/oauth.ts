@@ -7,654 +7,290 @@ import { CONTROL_REQUEST_TIMEOUT_MS } from "../../api/providers/utils/timeout-co
 import { logger } from "../../utils/logging"
 
 /**
- * OpenAI Codex OAuth Configuration
- *
- * Based on the OpenAI Codex OAuth implementation guide:
- * - ISSUER: https://auth.openai.com
- * - Authorization endpoint: https://auth.openai.com/oauth/authorize
- * - Token endpoint: https://auth.openai.com/oauth/token
- * - Fixed callback port: 1455
- * - Codex-specific params: codex_cli_simplified_flow=true, originator=roo-code
+ * Sign in with ChatGPT, ChatGPT plan usage for open-source clients
+ * (developers.openai.com/siwc/token-sharing-open-source). The first sign-in registers
+ * a client with `dynamic_agent_client`; later sign-ins, refreshes and revocation use
+ * the issued client id.
  */
 export const OPENAI_CODEX_OAUTH_CONFIG = {
-	authorizationEndpoint: "https://auth.openai.com/oauth/authorize",
-	tokenEndpoint: "https://auth.openai.com/oauth/token",
-	clientId: "app_EMoamEEZ73f0CkXaXp7hrann",
-	redirectUri: "http://localhost:1455/auth/callback",
-	scopes: "openid profile email offline_access",
+	issuer: "https://auth.openai.com",
+	authorizationEndpoint: "https://auth.openai.com/api/accounts/authorize",
+	tokenEndpoint: "https://auth.openai.com/api/accounts/oauth/token",
+	revocationEndpoint: "https://auth.openai.com/api/accounts/oauth/revoke",
+	jwksUri: "https://auth.openai.com/.well-known/jwks.json",
+	registrationClientId: "dynamic_agent_client",
+	agentName: "Tumble Code",
+	scopes: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+	planUsageScope: "chatgpt.tokens.use.direct",
+	resource: "https://api.openai.com/v1",
+	redirectUri: "http://127.0.0.1:1455/auth/callback",
 	callbackPort: 1455,
 } as const
 
-// Token storage key
+/** Where requests that use the ChatGPT plan go: the public Responses API. */
+export const CHATGPT_PLAN_API_BASE_URL = OPENAI_CODEX_OAUTH_CONFIG.resource
+
+export const CHATGPT_USAGE_SETTINGS_URL = "https://chatgpt.com/settings/usage"
+
+// A record of the earlier Codex-client sign-in under this key fails the schema and is deleted.
 const OPENAI_CODEX_CREDENTIALS_KEY = "openai-codex-oauth-credentials"
 
-// Credentials schema
-const openAiCodexCredentialsSchema = z.object({
-	type: z.literal("openai-codex"),
+const tokensSchema = z.object({
 	access_token: z.string().min(1),
 	refresh_token: z.string().min(1),
-	// expires is in milliseconds since epoch
+	/** Milliseconds since epoch. */
 	expires: z.number(),
-	email: z.string().optional(),
-	// ChatGPT account ID extracted from JWT claims (for ChatGPT-Account-Id header)
-	accountId: z.string().optional(),
-})
-
-export type OpenAiCodexCredentials = z.infer<typeof openAiCodexCredentialsSchema>
-
-// Token response schema from OpenAI
-const tokenResponseSchema = z.object({
-	access_token: z.string(),
-	refresh_token: z.string().min(1).optional(),
-	id_token: z.string().optional(),
-	expires_in: z.number(),
-	email: z.string().optional(),
-	token_type: z.string().optional(),
 })
 
 /**
- * JWT claims structure for extracting ChatGPT account ID
+ * This host's registration: the host id is created before the first sign-in and kept for
+ * good, the issued client id and account from the first sign-in on. Signing out removes
+ * only `tokens`.
  */
-interface IdTokenClaims {
-	chatgpt_account_id?: string
-	organizations?: Array<{ id: string }>
-	email?: string
-	"https://api.openai.com/auth"?: {
-		chatgpt_account_id?: string
+const registrationSchema = z.object({
+	hostId: z.string().min(1),
+	clientId: z.string().min(1).optional(),
+	subject: z.string().optional(),
+	email: z.string().optional(),
+	/** The last sign-in did not grant plan usage; the next one asks for consent again. */
+	planUsageDeclined: z.boolean().optional(),
+	tokens: tokensSchema.optional(),
+})
+
+export type OpenAiCodexRegistration = z.infer<typeof registrationSchema>
+
+const tokenResponseSchema = z.object({
+	access_token: z.string().min(1),
+	refresh_token: z.string().min(1),
+	id_token: z.string().min(1),
+	expires_in: z.number(),
+	scope: z.string(),
+})
+
+const refreshResponseSchema = z.object({
+	access_token: z.string().min(1),
+	refresh_token: z.string().min(1),
+	expires_in: z.number(),
+})
+
+/** Refresh error codes after which the refresh token can never work again. */
+const UNUSABLE_REFRESH_TOKEN_CODES = new Set([
+	"invalid_grant",
+	"invalid_refresh_token",
+	"token_expired",
+	"refresh_token_expired",
+	"refresh_token_invalidated",
+	"refresh_token_reused",
+])
+
+export class OpenAiCodexOAuthTokenError extends Error {
+	constructor(
+		message: string,
+		public readonly errorCode?: string,
+	) {
+		super(message)
+		this.name = "OpenAiCodexOAuthTokenError"
 	}
 }
 
-/**
- * Parse JWT claims from a token
- * Returns undefined if the token is invalid or cannot be parsed
- */
-function parseJwtClaims(token: string): IdTokenClaims | undefined {
-	const parts = token.split(".")
-	if (parts.length !== 3) return undefined
+/** The machine-readable code of an OAuth error body: `error` as a string, or `error.code`. */
+function oauthErrorCode(body: string): string | undefined {
 	try {
-		// Use base64url decoding (Node.js Buffer handles this)
-		const payload = Buffer.from(parts[1]!, "base64url").toString("utf-8")
-		return JSON.parse(payload) as IdTokenClaims
+		const json = JSON.parse(body)
+		return typeof json.error === "string" ? json.error : json.error?.code
 	} catch {
 		return undefined
 	}
 }
 
-/**
- * Extract ChatGPT account ID from JWT claims
- * Checks multiple locations:
- * 1. Root-level chatgpt_account_id
- * 2. Nested under https://api.openai.com/auth
- * 3. First organization ID
- */
-function extractAccountIdFromClaims(claims: IdTokenClaims): string | undefined {
-	return (
-		claims.chatgpt_account_id ||
-		claims["https://api.openai.com/auth"]?.chatgpt_account_id ||
-		claims.organizations?.[0]?.id
-	)
+function randomUrlSafe(): string {
+	return crypto.randomBytes(32).toString("base64url")
 }
 
-/**
- * Extract ChatGPT account ID from token response
- * Tries id_token first, then access_token
- */
-function extractAccountId(tokens: { id_token?: string; access_token: string }): string | undefined {
-	// Try id_token first (more reliable source)
-	if (tokens.id_token) {
-		const claims = parseJwtClaims(tokens.id_token)
-		const accountId = claims && extractAccountIdFromClaims(claims)
-		if (accountId) return accountId
-	}
-	// Fall back to access_token
-	if (tokens.access_token) {
-		const claims = parseJwtClaims(tokens.access_token)
-		return claims ? extractAccountIdFromClaims(claims) : undefined
-	}
-	return undefined
-}
-
-class OpenAiCodexOAuthTokenError extends Error {
-	public readonly status?: number
-	public readonly errorCode?: string
-
-	constructor(message: string, opts?: { status?: number; errorCode?: string }) {
-		super(message)
-		this.name = "OpenAiCodexOAuthTokenError"
-		this.status = opts?.status
-		this.errorCode = opts?.errorCode
-	}
-
-	public isLikelyInvalidGrant(): boolean {
-		if (this.errorCode && /invalid_grant/i.test(this.errorCode)) {
-			return true
-		}
-		if (this.status === 400 || this.status === 401 || this.status === 403) {
-			return /invalid_grant|revoked|expired|invalid refresh/i.test(this.message)
-		}
-		return false
-	}
-}
-
-function parseOAuthErrorDetails(errorText: string): { errorCode?: string; errorMessage?: string } {
-	try {
-		const json: unknown = JSON.parse(errorText)
-		if (!json || typeof json !== "object") {
-			return {}
-		}
-
-		const obj = json as Record<string, unknown>
-		const errorField = obj.error
-
-		const errorCode: string | undefined =
-			typeof errorField === "string"
-				? errorField
-				: errorField &&
-					  typeof errorField === "object" &&
-					  typeof (errorField as Record<string, unknown>).type === "string"
-					? ((errorField as Record<string, unknown>).type as string)
-					: undefined
-
-		const errorDescription = obj.error_description
-		const errorMessageFromError =
-			errorField && typeof errorField === "object" ? (errorField as Record<string, unknown>).message : undefined
-
-		const errorMessage: string | undefined =
-			typeof errorDescription === "string"
-				? errorDescription
-				: typeof errorMessageFromError === "string"
-					? errorMessageFromError
-					: typeof obj.message === "string"
-						? obj.message
-						: undefined
-
-		return { errorCode, errorMessage }
-	} catch {
-		return {}
-	}
-}
-
-/**
- * Generates a cryptographically random PKCE code verifier
- * Must be 43-128 characters long using unreserved characters
- */
-export function generateCodeVerifier(): string {
-	const buffer = crypto.randomBytes(32)
-	return buffer.toString("base64url")
-}
-
-/**
- * Generates the PKCE code challenge from the verifier using S256 method
- */
 export function generateCodeChallenge(verifier: string): string {
-	const hash = crypto.createHash("sha256").update(verifier).digest()
-	return hash.toString("base64url")
+	return crypto.createHash("sha256").update(verifier).digest("base64url")
 }
 
-/**
- * Generates a random state parameter for CSRF protection
- */
-export function generateState(): string {
-	return crypto.randomBytes(16).toString("hex")
+export interface AuthorizationRequest {
+	codeChallenge: string
+	state: string
+	nonce: string
+	registration: OpenAiCodexRegistration
 }
 
-/**
- * Builds the authorization URL for OpenAI Codex OAuth flow
- * Includes Codex-specific parameters per the implementation guide
- */
-export function buildAuthorizationUrl(codeChallenge: string, state: string): string {
+export function buildAuthorizationUrl({ codeChallenge, state, nonce, registration }: AuthorizationRequest): string {
+	const { clientId, email, hostId, planUsageDeclined } = registration
 	const params = new URLSearchParams({
-		client_id: OPENAI_CODEX_OAUTH_CONFIG.clientId,
+		client_id: clientId ?? OPENAI_CODEX_OAUTH_CONFIG.registrationClientId,
+		...(clientId ? {} : { agent_name_hint: OPENAI_CODEX_OAUTH_CONFIG.agentName }),
+		ext_agent_host_id: hostId,
+		...(clientId && email ? { login_hint: email } : {}),
+		response_type: "code",
 		redirect_uri: OPENAI_CODEX_OAUTH_CONFIG.redirectUri,
 		scope: OPENAI_CODEX_OAUTH_CONFIG.scopes,
-		code_challenge: codeChallenge,
-		code_challenge_method: "S256",
-		response_type: "code",
+		resource: OPENAI_CODEX_OAUTH_CONFIG.resource,
 		state,
-		// Codex-specific parameters
-		codex_cli_simplified_flow: "true",
-		originator: "roo-code",
+		nonce,
+		code_challenge_method: "S256",
+		code_challenge: codeChallenge,
+		...(planUsageDeclined ? { prompt: "consent" } : {}),
 	})
-
 	return `${OPENAI_CODEX_OAUTH_CONFIG.authorizationEndpoint}?${params.toString()}`
 }
 
 /**
- * POSTs a form to the token endpoint. Per the implementation guide the body is
- * application/x-www-form-urlencoded, not JSON.
+ * Checks the callback of one attempt and returns the code and the client id to exchange it
+ * with: the saved one on a returning sign-in, the issued one on a new registration.
  */
-function postTokenForm(fields: Record<string, string>): Promise<Response> {
-	return fetch(OPENAI_CODEX_OAUTH_CONFIG.tokenEndpoint, {
+export function readCallback(
+	params: URLSearchParams,
+	pending: { state: string; clientId?: string },
+): { code: string; clientId: string } {
+	if (params.get("state") !== pending.state) {
+		throw new Error("State mismatch")
+	}
+	const error = params.get("error")
+	if (error === "access_denied") {
+		throw new Error(
+			"Sign-in was declined. Sign in again and allow Tumble Code to use your ChatGPT plan to use this provider.",
+		)
+	}
+	if (error) {
+		throw new Error(`OAuth error: ${error}`)
+	}
+	const code = params.get("code")
+	if (!code) {
+		throw new Error("Missing code parameter")
+	}
+	const returnedClientId = params.get("client_id")
+	if (pending.clientId && returnedClientId && returnedClientId !== pending.clientId) {
+		throw new Error("The sign-in returned a different client id than this registration")
+	}
+	const clientId = pending.clientId ?? returnedClientId
+	if (!clientId) {
+		throw new Error("Registration is incomplete: the sign-in returned no client id")
+	}
+	return { code, clientId }
+}
+
+function postForm(url: string, fields: Record<string, string>): Promise<Response> {
+	return fetch(url, {
 		method: "POST",
-		headers: {
-			"Content-Type": "application/x-www-form-urlencoded",
-		},
+		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams(fields).toString(),
 		signal: AbortSignal.timeout(CONTROL_REQUEST_TIMEOUT_MS),
 	})
 }
 
-/**
- * Exchanges the authorization code for tokens
- * Important: Uses application/x-www-form-urlencoded (not JSON)
- * Important: state must NOT be included in token exchange body
- */
-export async function exchangeCodeForTokens(code: string, codeVerifier: string): Promise<OpenAiCodexCredentials> {
-	// Per the implementation guide: use application/x-www-form-urlencoded
-	// and do NOT include state in the body (OpenAI returns error if included)
-	const response = await postTokenForm({
-		grant_type: "authorization_code",
-		client_id: OPENAI_CODEX_OAUTH_CONFIG.clientId,
-		code,
-		redirect_uri: OPENAI_CODEX_OAUTH_CONFIG.redirectUri,
-		code_verifier: codeVerifier,
-	})
+function decodeJwtPart(part: string): any {
+	return JSON.parse(Buffer.from(part, "base64url").toString("utf-8"))
+}
 
+/**
+ * Validates the ID token: RS256 signature against OpenAI's JWKS, issuer, audience (the
+ * issued client id), expiry and the attempt's nonce. Returns the verified identity.
+ */
+export async function verifyIdToken(
+	idToken: string,
+	expected: { clientId: string; nonce: string },
+): Promise<{ subject: string; email?: string }> {
+	const [headerPart, payloadPart, signaturePart] = idToken.split(".")
+	const header = decodeJwtPart(headerPart!)
+	const claims = decodeJwtPart(payloadPart!)
+
+	const jwksResponse = await fetch(OPENAI_CODEX_OAUTH_CONFIG.jwksUri, {
+		signal: AbortSignal.timeout(CONTROL_REQUEST_TIMEOUT_MS),
+	})
+	if (!jwksResponse.ok) {
+		throw new Error(`Could not load OpenAI's signing keys: ${jwksResponse.status}`)
+	}
+	const { keys } = (await jwksResponse.json()) as { keys: Array<crypto.JsonWebKey & { kid: string }> }
+	const jwk = keys.find((key) => key.kid === header.kid)
+	const signatureValid =
+		header.alg === "RS256" &&
+		jwk !== undefined &&
+		crypto.verify(
+			"sha256",
+			Buffer.from(`${headerPart}.${payloadPart}`),
+			crypto.createPublicKey({ key: jwk, format: "jwk" }),
+			Buffer.from(signaturePart!, "base64url"),
+		)
+	if (!signatureValid) {
+		throw new Error("The ID token signature is not valid")
+	}
+
+	const audiences: unknown[] = Array.isArray(claims.aud) ? claims.aud : [claims.aud]
+	if (claims.iss !== OPENAI_CODEX_OAUTH_CONFIG.issuer) {
+		throw new Error("The ID token has an unexpected issuer")
+	}
+	if (!audiences.includes(expected.clientId)) {
+		throw new Error("The ID token was issued for another client")
+	}
+	if (typeof claims.exp !== "number" || claims.exp * 1000 <= Date.now()) {
+		throw new Error("The ID token has expired")
+	}
+	if (claims.nonce !== expected.nonce) {
+		throw new Error("The ID token nonce does not match this sign-in")
+	}
+	return { subject: claims.sub, email: claims.email }
+}
+
+/** Exchanges the code; the tokens and the granted scopes as the token endpoint returns them. */
+export async function exchangeCodeForTokens(params: {
+	code: string
+	codeVerifier: string
+	clientId: string
+}): Promise<z.infer<typeof tokenResponseSchema>> {
+	const response = await postForm(OPENAI_CODEX_OAUTH_CONFIG.tokenEndpoint, {
+		grant_type: "authorization_code",
+		client_id: params.clientId,
+		code: params.code,
+		code_verifier: params.codeVerifier,
+		redirect_uri: OPENAI_CODEX_OAUTH_CONFIG.redirectUri,
+		resource: OPENAI_CODEX_OAUTH_CONFIG.resource,
+	})
 	if (!response.ok) {
 		const errorText = await response.text()
 		throw new Error(`Token exchange failed: ${response.status} ${response.statusText} - ${errorText}`)
 	}
-
-	const data = await response.json()
-	const tokenResponse = tokenResponseSchema.parse(data)
-
-	if (!tokenResponse.refresh_token) {
-		throw new Error("Token exchange did not return a refresh_token")
-	}
-
-	// Per the implementation guide: expires is in milliseconds since epoch
-	const expiresAt = Date.now() + tokenResponse.expires_in * 1000
-
-	// Extract ChatGPT account ID from JWT claims
-	const accountId = extractAccountId({
-		id_token: tokenResponse.id_token,
-		access_token: tokenResponse.access_token,
-	})
-
-	return {
-		type: "openai-codex",
-		access_token: tokenResponse.access_token,
-		refresh_token: tokenResponse.refresh_token,
-		expires: expiresAt,
-		email: tokenResponse.email,
-		accountId,
-	}
+	return tokenResponseSchema.parse(await response.json())
 }
 
-/**
- * Refreshes the access token using the refresh token
- * Uses application/x-www-form-urlencoded (not JSON)
- */
-export async function refreshAccessToken(credentials: OpenAiCodexCredentials): Promise<OpenAiCodexCredentials> {
-	const response = await postTokenForm({
+export async function refreshTokens(
+	clientId: string,
+	tokens: z.infer<typeof tokensSchema>,
+): Promise<z.infer<typeof tokensSchema>> {
+	const response = await postForm(OPENAI_CODEX_OAUTH_CONFIG.tokenEndpoint, {
 		grant_type: "refresh_token",
-		client_id: OPENAI_CODEX_OAUTH_CONFIG.clientId,
-		refresh_token: credentials.refresh_token,
+		client_id: clientId,
+		refresh_token: tokens.refresh_token,
+		resource: OPENAI_CODEX_OAUTH_CONFIG.resource,
 	})
-
 	if (!response.ok) {
 		const errorText = await response.text()
-		const { errorCode, errorMessage } = parseOAuthErrorDetails(errorText)
-		const details = errorMessage ? errorMessage : errorText
 		throw new OpenAiCodexOAuthTokenError(
-			`Token refresh failed: ${response.status} ${response.statusText}${details ? ` - ${details}` : ""}`,
-			{ status: response.status, errorCode },
+			`Token refresh failed: ${response.status} ${response.statusText} - ${errorText}`,
+			oauthErrorCode(errorText),
 		)
 	}
-
-	const data = await response.json()
-	const tokenResponse = tokenResponseSchema.parse(data)
-
-	// Per the implementation guide: expires is in milliseconds since epoch
-	const expiresAt = Date.now() + tokenResponse.expires_in * 1000
-
-	// Extract new account ID from refreshed tokens, or preserve existing one
-	const newAccountId = extractAccountId({
-		id_token: tokenResponse.id_token,
-		access_token: tokenResponse.access_token,
-	})
-
+	const data = refreshResponseSchema.parse(await response.json())
 	return {
-		type: "openai-codex",
-		access_token: tokenResponse.access_token,
-		refresh_token: tokenResponse.refresh_token ?? credentials.refresh_token,
-		expires: expiresAt,
-		email: tokenResponse.email ?? credentials.email,
-		// Prefer newly extracted accountId, fall back to existing
-		accountId: newAccountId ?? credentials.accountId,
+		access_token: data.access_token,
+		refresh_token: data.refresh_token,
+		expires: Date.now() + data.expires_in * 1000,
 	}
 }
 
-/**
- * Checks if the credentials are expired (with 5 minute buffer)
- * Per the implementation guide: expires is in milliseconds since epoch
- */
-export function isTokenExpired(credentials: OpenAiCodexCredentials): boolean {
-	const bufferMs = 5 * 60 * 1000 // 5 minutes buffer
-	return Date.now() >= credentials.expires - bufferMs
+/** Refreshes 5 minutes before the access token expires. */
+export function isTokenExpired(tokens: z.infer<typeof tokensSchema>): boolean {
+	return Date.now() >= tokens.expires - 5 * 60 * 1000
 }
 
-/**
- * OpenAiCodexOAuthManager - Handles OAuth flow and token management
- */
-export class OpenAiCodexOAuthManager {
-	private context: ExtensionContext | null = null
-	private credentials: OpenAiCodexCredentials | null = null
-	private refreshPromise: Promise<OpenAiCodexCredentials> | null = null
-	/**
-	 * Cached answer of {@link getAuthenticationStatus}; `undefined` means
-	 * unknown. Kept in sync by saveCredentials / clearCredentials and reset
-	 * when the stored credentials change outside this manager.
-	 */
-	private authStatus: boolean | undefined
-	private pendingAuth: {
-		codeVerifier: string
-		state: string
-		server?: http.Server
-	} | null = null
-
-	private log(message: string): void {
-		logger.info(message)
-	}
-
-	private logError(message: string, error?: unknown): void {
-		const details = error instanceof Error ? error.message : error !== undefined ? String(error) : undefined
-		const full = details ? `${message} ${details}` : message
-		logger.error(full)
-	}
-
-	/**
-	 * Initialize the OAuth manager with VS Code extension context
-	 */
-	initialize(context: ExtensionContext): void {
-		this.context = context
-		this.authStatus = undefined
-
-		// Another window (same secret storage) may sign in or out.
-		const subscription = context.secrets?.onDidChange?.((event) => {
-			if (event.key === OPENAI_CODEX_CREDENTIALS_KEY) {
-				this.authStatus = undefined
-			}
-		})
-		if (subscription) {
-			context.subscriptions?.push(subscription)
-		}
-	}
-
-	/**
-	 * Force a refresh using the stored refresh token even if the access token is not expired.
-	 * Useful when the server invalidates an access token early.
-	 */
-	async forceRefreshAccessToken(): Promise<string | null> {
-		if (!this.credentials) {
-			await this.loadCredentials()
-		}
-
-		if (!this.credentials) {
-			return null
-		}
-
-		return this.refreshAndPersist(this.credentials, true)
-	}
-
-	/**
-	 * Refreshes the given credentials (one request shared by concurrent callers),
-	 * stores the result and returns the new access token, or null when the
-	 * refresh fails. The stored credentials are cleared only when the refresh
-	 * token is clearly invalid or revoked. `forced` only changes the log wording.
-	 */
-	private async refreshAndPersist(credentials: OpenAiCodexCredentials, forced: boolean): Promise<string | null> {
-		try {
-			// De-dupe concurrent refreshes
-			if (!this.refreshPromise) {
-				const prevRefreshToken = credentials.refresh_token
-				this.log(
-					forced
-						? `[openai-codex-oauth] Forcing token refresh (expires=${credentials.expires})...`
-						: `[openai-codex-oauth] Access token expired (expires=${credentials.expires}). Refreshing...`,
-				)
-				this.refreshPromise = refreshAccessToken(credentials).then((newCreds) => {
-					const rotated = newCreds.refresh_token !== prevRefreshToken
-					this.log(
-						`[openai-codex-oauth] ${forced ? "Forced refresh" : "Refresh"} response received (expires_in≈${Math.round(
-							(newCreds.expires - Date.now()) / 1000,
-						)}s, refresh_token_rotated=${rotated})`,
-					)
-					return newCreds
-				})
-			}
-
-			const newCredentials = await this.refreshPromise
-			this.refreshPromise = null
-			await this.saveCredentials(newCredentials)
-			this.log(
-				`[openai-codex-oauth] ${forced ? "Forced token" : "Token"} persisted (expires=${newCredentials.expires})`,
-			)
-			return newCredentials.access_token
-		} catch (error) {
-			this.refreshPromise = null
-			this.logError(`[openai-codex-oauth] Failed to ${forced ? "force refresh" : "refresh"} token:`, error)
-
-			// Only clear secrets when the refresh token is clearly invalid/revoked.
-			if (error instanceof OpenAiCodexOAuthTokenError && error.isLikelyInvalidGrant()) {
-				this.log("[openai-codex-oauth] Refresh token appears invalid; clearing stored credentials")
-				await this.clearCredentials()
-			}
-			return null
-		}
-	}
-
-	/**
-	 * Load credentials from storage
-	 */
-	async loadCredentials(): Promise<OpenAiCodexCredentials | null> {
-		if (!this.context) {
-			return null
-		}
-
-		try {
-			const credentialsJson = await this.context.secrets.get(OPENAI_CODEX_CREDENTIALS_KEY)
-			if (!credentialsJson) {
-				return null
-			}
-
-			const parsed = JSON.parse(credentialsJson)
-			this.credentials = openAiCodexCredentialsSchema.parse(parsed)
-			return this.credentials
-		} catch (error) {
-			this.logError("[openai-codex-oauth] Failed to load credentials:", error)
-			return null
-		}
-	}
-
-	/**
-	 * Save credentials to storage
-	 */
-	async saveCredentials(credentials: OpenAiCodexCredentials): Promise<void> {
-		if (!this.context) {
-			throw new Error("OAuth manager not initialized")
-		}
-
-		await this.context.secrets.store(OPENAI_CODEX_CREDENTIALS_KEY, JSON.stringify(credentials))
-		this.credentials = credentials
-		this.authStatus = true
-	}
-
-	/**
-	 * Clear credentials from storage
-	 */
-	async clearCredentials(): Promise<void> {
-		if (!this.context) {
-			return
-		}
-
-		await this.context.secrets.delete(OPENAI_CODEX_CREDENTIALS_KEY)
-		this.credentials = null
-		this.authStatus = false
-	}
-
-	/**
-	 * Get a valid access token, refreshing if necessary
-	 */
-	async getAccessToken(): Promise<string | null> {
-		// Try to load credentials if not already loaded
-		if (!this.credentials) {
-			await this.loadCredentials()
-		}
-
-		if (!this.credentials) {
-			return null
-		}
-
-		// Check if token is expired and refresh if needed
-		if (isTokenExpired(this.credentials)) {
-			return this.refreshAndPersist(this.credentials, false)
-		}
-
-		return this.credentials.access_token
-	}
-
-	/**
-	 * Get the user's email from credentials
-	 */
-	async getEmail(): Promise<string | null> {
-		if (!this.credentials) {
-			await this.loadCredentials()
-		}
-		return this.credentials?.email || null
-	}
-
-	/**
-	 * Get the ChatGPT account ID from credentials
-	 * Used for the ChatGPT-Account-Id header required by the Codex API
-	 */
-	async getAccountId(): Promise<string | null> {
-		if (!this.credentials) {
-			await this.loadCredentials()
-		}
-		return this.credentials?.accountId || null
-	}
-
-	/**
-	 * Check if the user is authenticated
-	 */
-	async isAuthenticated(): Promise<boolean> {
-		const token = await this.getAccessToken()
-		return token !== null
-	}
-
-	/**
-	 * Cheap sign-in check for UI state (the webview state is rebuilt on every
-	 * push). Answers from a cache once the status is known, so a status read
-	 * neither touches secret storage nor refreshes an expired token; the API
-	 * handler still calls getAccessToken, which refreshes when needed.
-	 *
-	 * Only definitive answers are cached: a valid token, or no stored
-	 * credentials at all. A refresh that failed while the credentials are
-	 * still stored may be transient, so the next call tries again.
-	 */
-	async getAuthenticationStatus(): Promise<boolean> {
-		if (this.authStatus !== undefined) {
-			return this.authStatus
-		}
-		const authenticated = await this.isAuthenticated()
-		if (authenticated || !this.credentials) {
-			this.authStatus = authenticated
-		}
-		return authenticated
-	}
-
-	/**
-	 * Start the OAuth authorization flow
-	 * Returns the authorization URL to open in browser
-	 */
-	startAuthorizationFlow(): string {
-		// Cancel any existing authorization flow before starting a new one
-		this.cancelAuthorizationFlow()
-
-		const codeVerifier = generateCodeVerifier()
-		const codeChallenge = generateCodeChallenge(codeVerifier)
-		const state = generateState()
-
-		this.pendingAuth = {
-			codeVerifier,
-			state,
-		}
-
-		return buildAuthorizationUrl(codeChallenge, state)
-	}
-
-	/**
-	 * Start a local server to receive the OAuth callback
-	 * Returns a promise that resolves when authentication is complete
-	 */
-	async waitForCallback(): Promise<OpenAiCodexCredentials> {
-		if (!this.pendingAuth) {
-			throw new Error("No pending authorization flow")
-		}
-
-		// Close any existing server before starting a new one
-		if (this.pendingAuth.server) {
-			try {
-				this.pendingAuth.server.close()
-			} catch {
-				// Ignore errors when closing
-			}
-			this.pendingAuth.server = undefined
-		}
-
-		return new Promise((resolve, reject) => {
-			const server = http.createServer(async (req, res) => {
-				try {
-					const url = new URL(req.url || "", `http://localhost:${OPENAI_CODEX_OAUTH_CONFIG.callbackPort}`)
-
-					if (url.pathname !== "/auth/callback") {
-						res.writeHead(404)
-						res.end("Not Found")
-						return
-					}
-
-					const code = url.searchParams.get("code")
-					const state = url.searchParams.get("state")
-					const error = url.searchParams.get("error")
-
-					if (error) {
-						res.writeHead(400)
-						res.end(`Authentication failed: ${error}`)
-						reject(new Error(`OAuth error: ${error}`))
-						server.close()
-						return
-					}
-
-					if (!code || !state) {
-						res.writeHead(400)
-						res.end("Missing code or state parameter")
-						reject(new Error("Missing code or state parameter"))
-						server.close()
-						return
-					}
-
-					if (state !== this.pendingAuth?.state) {
-						res.writeHead(400)
-						res.end("State mismatch - possible CSRF attack")
-						reject(new Error("State mismatch"))
-						server.close()
-						return
-					}
-
-					try {
-						// Note: state is validated above but not passed to exchangeCodeForTokens
-						// per the implementation guide (OpenAI rejects it)
-						const credentials = await exchangeCodeForTokens(code, this.pendingAuth.codeVerifier)
-
-						await this.saveCredentials(credentials)
-
-						res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
-						res.end(`<!DOCTYPE html>
+const SIGN_IN_PAGE = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Authentication Successful</title>
+<title>Signed in with ChatGPT</title>
 <style>
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -676,83 +312,305 @@ export class OpenAiCodexOAuthManager {
 </head>
 <body>
 <div class="container">
-<h1>&#10003; Authentication Successful</h1>
+<h1>&#10003; You're using your ChatGPT plan</h1>
 <p>You can close this window and return to VS Code or the Tumble CLI.</p>
 </div>
 <script>setTimeout(() => window.close(), 3000);</script>
 </body>
-</html>`)
+</html>`
 
-						this.pendingAuth = null
-						server.close()
-						resolve(credentials)
-					} catch (exchangeError) {
-						res.writeHead(500)
-						res.end(`Token exchange failed: ${exchangeError}`)
-						reject(exchangeError)
-						server.close()
-					}
-				} catch (err) {
-					res.writeHead(500)
-					res.end("Internal server error")
-					reject(err)
+export class OpenAiCodexOAuthManager {
+	private context: ExtensionContext | null = null
+	private registration: OpenAiCodexRegistration | null = null
+	private refreshPromise: Promise<string | null> | null = null
+	/**
+	 * Cached answer of {@link getAuthenticationStatus}; `undefined` means unknown. Kept in
+	 * sync by saveRegistration and reset when the stored record changes outside this manager.
+	 */
+	private authStatus: boolean | undefined
+	private pendingAuth: {
+		codeVerifier: string
+		state: string
+		nonce: string
+		server?: http.Server
+	} | null = null
+
+	initialize(context: ExtensionContext): void {
+		this.context = context
+		this.registration = null
+		this.authStatus = undefined
+
+		// Another window (same secret storage) may sign in or out. The CLI's vscode shim has no onDidChange.
+		const subscription = context.secrets.onDidChange?.((event) => {
+			if (event.key === OPENAI_CODEX_CREDENTIALS_KEY) {
+				this.registration = null
+				this.authStatus = undefined
+			}
+		})
+		if (subscription) {
+			context.subscriptions.push(subscription)
+		}
+	}
+
+	private get secrets() {
+		if (!this.context) {
+			throw new Error("OAuth manager not initialized")
+		}
+		return this.context.secrets
+	}
+
+	/** The stored record; a record that does not parse is deleted and reads as none. */
+	async loadRegistration(): Promise<OpenAiCodexRegistration | null> {
+		if (this.registration) {
+			return this.registration
+		}
+		const stored = await this.secrets.get(OPENAI_CODEX_CREDENTIALS_KEY)
+		if (!stored) {
+			return null
+		}
+		const parsed = registrationSchema.safeParse(JSON.parse(stored))
+		if (!parsed.success) {
+			logger.info("[openai-codex-oauth] Stored sign-in is from an earlier sign-in method; deleting it")
+			await this.secrets.delete(OPENAI_CODEX_CREDENTIALS_KEY)
+			return null
+		}
+		this.registration = parsed.data
+		return this.registration
+	}
+
+	private async saveRegistration(registration: OpenAiCodexRegistration): Promise<void> {
+		await this.secrets.store(OPENAI_CODEX_CREDENTIALS_KEY, JSON.stringify(registration))
+		this.registration = registration
+		this.authStatus = registration.tokens !== undefined
+	}
+
+	/** Drops the tokens and keeps the host id and the registration. */
+	private async dropTokens(registration: OpenAiCodexRegistration): Promise<void> {
+		const { tokens: _dropped, ...rest } = registration
+		await this.saveRegistration(rest)
+	}
+
+	/** A valid access token, refreshed when it is about to expire; null when signed out. */
+	async getAccessToken(): Promise<string | null> {
+		const registration = await this.loadRegistration()
+		if (!registration?.tokens) {
+			return null
+		}
+		if (isTokenExpired(registration.tokens)) {
+			return this.refresh(false)
+		}
+		return registration.tokens.access_token
+	}
+
+	/** Refreshes even when the access token has not expired, after the server refused it. */
+	async forceRefreshAccessToken(): Promise<string | null> {
+		const registration = await this.loadRegistration()
+		return registration?.tokens ? this.refresh(true) : null
+	}
+
+	/**
+	 * One refresh shared by concurrent callers. The tokens are dropped only when the refresh
+	 * token can never work again; other failures keep them for the next try.
+	 */
+	private refresh(forced: boolean): Promise<string | null> {
+		this.refreshPromise ??= this.runRefresh(forced).finally(() => {
+			this.refreshPromise = null
+		})
+		return this.refreshPromise
+	}
+
+	private async runRefresh(forced: boolean): Promise<string | null> {
+		const registration = (await this.loadRegistration())!
+		logger.info(`[openai-codex-oauth] ${forced ? "Forcing token refresh" : "Access token expired, refreshing"}`)
+		try {
+			const tokens = await refreshTokens(registration.clientId!, registration.tokens!)
+			await this.saveRegistration({ ...registration, tokens })
+			return tokens.access_token
+		} catch (error) {
+			logger.error(`[openai-codex-oauth] Token refresh failed: ${error instanceof Error ? error.message : error}`)
+			if (
+				error instanceof OpenAiCodexOAuthTokenError &&
+				UNUSABLE_REFRESH_TOKEN_CODES.has(error.errorCode ?? "")
+			) {
+				await this.dropTokens(registration)
+			}
+			return null
+		}
+	}
+
+	async getEmail(): Promise<string | null> {
+		return (await this.loadRegistration())?.email ?? null
+	}
+
+	async isAuthenticated(): Promise<boolean> {
+		return (await this.getAccessToken()) !== null
+	}
+
+	/**
+	 * Cheap sign-in check for UI state (the webview state is rebuilt on every push). Answers
+	 * from a cache once the status is known. Only definitive answers are cached: a valid
+	 * token, or no stored tokens at all; a refresh that failed with the tokens still stored
+	 * may be transient, so the next call tries again.
+	 */
+	async getAuthenticationStatus(): Promise<boolean> {
+		if (this.authStatus !== undefined) {
+			return this.authStatus
+		}
+		const authenticated = await this.isAuthenticated()
+		if (authenticated || !this.registration?.tokens) {
+			this.authStatus = authenticated
+		}
+		return authenticated
+	}
+
+	/**
+	 * Starts an attempt and returns the URL to open. The host id is created and stored
+	 * before the first sign-in.
+	 */
+	async startAuthorizationFlow(): Promise<string> {
+		this.cancelAuthorizationFlow()
+
+		let registration = await this.loadRegistration()
+		if (!registration) {
+			registration = { hostId: `urn:uuid:${crypto.randomUUID()}` }
+			await this.saveRegistration(registration)
+		}
+
+		const codeVerifier = randomUrlSafe()
+		const state = randomUrlSafe()
+		const nonce = randomUrlSafe()
+		this.pendingAuth = { codeVerifier, state, nonce }
+
+		return buildAuthorizationUrl({ codeChallenge: generateCodeChallenge(codeVerifier), state, nonce, registration })
+	}
+
+	/**
+	 * Completes the attempt from its callback parameters: exchanges the code, validates the
+	 * ID token, the account and the plan-usage scope, then stores the registration.
+	 */
+	async completeAuthorization(params: URLSearchParams): Promise<OpenAiCodexRegistration> {
+		const pending = this.pendingAuth!
+		const registration = (await this.loadRegistration())!
+		const { code, clientId } = readCallback(params, { state: pending.state, clientId: registration.clientId })
+
+		const response = await exchangeCodeForTokens({ code, codeVerifier: pending.codeVerifier, clientId })
+		const identity = await verifyIdToken(response.id_token, { clientId, nonce: pending.nonce })
+		if (registration.subject && registration.subject !== identity.subject) {
+			throw new Error(
+				`This sign-in is registered to ${registration.email ?? "another ChatGPT account"}; sign in with that account.`,
+			)
+		}
+
+		const account = { hostId: registration.hostId, clientId, subject: identity.subject, email: identity.email }
+		if (!response.scope.split(" ").includes(OPENAI_CODEX_OAUTH_CONFIG.planUsageScope)) {
+			await this.saveRegistration({ ...account, planUsageDeclined: true })
+			throw new Error(
+				"ChatGPT plan usage was not allowed for Tumble Code. Sign in again and allow it to use this provider.",
+			)
+		}
+
+		const signedIn: OpenAiCodexRegistration = {
+			...account,
+			tokens: {
+				access_token: response.access_token,
+				refresh_token: response.refresh_token,
+				expires: Date.now() + response.expires_in * 1000,
+			},
+		}
+		await this.saveRegistration(signedIn)
+		return signedIn
+	}
+
+	/**
+	 * Listens on the loopback callback until the browser returns, then completes the
+	 * attempt. Resolves with the stored registration.
+	 */
+	waitForCallback(): Promise<OpenAiCodexRegistration> {
+		if (!this.pendingAuth) {
+			throw new Error("No pending authorization flow")
+		}
+		this.pendingAuth.server?.close()
+
+		return new Promise((resolve, reject) => {
+			const server = http.createServer(async (req, res) => {
+				const url = new URL(req.url ?? "", OPENAI_CODEX_OAUTH_CONFIG.redirectUri)
+				if (url.pathname !== "/auth/callback") {
+					res.writeHead(404)
+					res.end("Not Found")
+					return
+				}
+				try {
+					const registration = await this.completeAuthorization(url.searchParams)
+					res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
+					res.end(SIGN_IN_PAGE)
+					resolve(registration)
+				} catch (error) {
+					res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
+					res.end(`Sign-in failed: ${error instanceof Error ? error.message : error}`)
+					reject(error)
+				} finally {
+					this.pendingAuth = null
 					server.close()
 				}
 			})
 
 			server.on("error", (err: NodeJS.ErrnoException) => {
 				this.pendingAuth = null
-				if (err.code === "EADDRINUSE") {
-					reject(
-						new Error(
-							`Port ${OPENAI_CODEX_OAUTH_CONFIG.callbackPort} is already in use. ` +
-								`Please close any other applications using this port and try again.`,
-						),
-					)
-				} else {
-					reject(err)
-				}
+				reject(
+					err.code === "EADDRINUSE"
+						? new Error(
+								`Port ${OPENAI_CODEX_OAUTH_CONFIG.callbackPort} is already in use. ` +
+									`Please close any other applications using this port and try again.`,
+							)
+						: err,
+				)
 			})
 
-			// Set a timeout for the callback
 			const timeout = setTimeout(
 				() => {
 					server.close()
 					reject(new Error("Authentication timed out"))
 				},
 				5 * 60 * 1000,
-			) // 5 minutes
+			)
+			server.on("close", () => clearTimeout(timeout))
 
-			server.listen(OPENAI_CODEX_OAUTH_CONFIG.callbackPort, () => {
+			server.listen(OPENAI_CODEX_OAUTH_CONFIG.callbackPort, "127.0.0.1", () => {
 				if (this.pendingAuth) {
 					this.pendingAuth.server = server
 				}
 			})
-
-			// Clear timeout when server closes
-			server.on("close", () => {
-				clearTimeout(timeout)
-			})
 		})
 	}
 
-	/**
-	 * Cancel any pending authorization flow
-	 */
 	cancelAuthorizationFlow(): void {
-		if (this.pendingAuth?.server) {
-			this.pendingAuth.server.close()
-		}
+		this.pendingAuth?.server?.close()
 		this.pendingAuth = null
 	}
 
 	/**
-	 * Get the current credentials (for display purposes)
+	 * Revokes the refresh token, then drops the tokens either way, keeping the registration
+	 * for the next sign-in. `revoked: false` means OpenAI did not confirm the revocation.
 	 */
-	getCredentials(): OpenAiCodexCredentials | null {
-		return this.credentials
+	async signOut(): Promise<{ revoked: boolean }> {
+		const registration = await this.loadRegistration()
+		if (!registration?.tokens) {
+			return { revoked: true }
+		}
+		let revoked = false
+		try {
+			const response = await postForm(OPENAI_CODEX_OAUTH_CONFIG.revocationEndpoint, {
+				token: registration.tokens.refresh_token,
+				token_type_hint: "refresh_token",
+				client_id: registration.clientId!,
+			})
+			revoked = response.ok
+		} catch (error) {
+			logger.error(`[openai-codex-oauth] Revocation failed: ${error instanceof Error ? error.message : error}`)
+		}
+		await this.dropTokens(registration)
+		return { revoked }
 	}
 }
 
-// Singleton instance
 export const openAiCodexOAuthManager = new OpenAiCodexOAuthManager()

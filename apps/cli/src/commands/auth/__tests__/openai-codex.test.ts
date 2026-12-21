@@ -3,23 +3,15 @@ import {
 	loginToOpenAiCodex,
 	logoutFromOpenAiCodex,
 	type OpenAiCodexOAuthManager,
-	type OpenAiCodexCredentials,
 } from "../openai-codex.js"
 
 function createManager(overrides: Partial<OpenAiCodexOAuthManager> = {}) {
-	const credentials: OpenAiCodexCredentials = {
-		type: "openai-codex",
-		access_token: "access",
-		refresh_token: "refresh",
-		expires: Date.now() + 60_000,
-		email: "plus@example.com",
-		accountId: "account-id",
-	}
+	const credentials = { email: "plus@example.com" }
 	const manager: OpenAiCodexOAuthManager = {
-		startAuthorizationFlow: vi.fn(() => "https://auth.openai.test/authorize"),
+		startAuthorizationFlow: vi.fn(async () => "https://auth.openai.test/authorize"),
 		waitForCallback: vi.fn(async () => credentials),
 		cancelAuthorizationFlow: vi.fn(),
-		clearCredentials: vi.fn(async () => {}),
+		signOut: vi.fn(async () => ({ revoked: true })),
 		isAuthenticated: vi.fn(async () => true),
 		getEmail: vi.fn(async () => credentials.email ?? null),
 		...overrides,
@@ -79,9 +71,16 @@ describe("OpenAI Codex CLI authentication", () => {
 		})
 	})
 
-	it("clears stored credentials on logout", async () => {
-		const { manager } = createManager()
+	it.each([
+		[true, false],
+		[false, true],
+	])("signs out (revoked %s) and warns only when the revocation is unconfirmed", async (revoked, warns) => {
+		const { manager } = createManager({ signOut: vi.fn(async () => ({ revoked })) })
 		await expect(logoutFromOpenAiCodex({ createManager: async () => manager })).resolves.toEqual({ success: true })
-		expect(manager.clearCredentials).toHaveBeenCalledOnce()
+		expect(manager.signOut).toHaveBeenCalledOnce()
+		const warned = vi
+			.mocked(console.log)
+			.mock.calls.some(([line]) => String(line).includes("did not confirm that the session was revoked"))
+		expect(warned).toBe(warns)
 	})
 })

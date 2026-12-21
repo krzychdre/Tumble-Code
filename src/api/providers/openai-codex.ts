@@ -1,4 +1,3 @@
-import { v7 as uuidv7 } from "uuid"
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 
@@ -19,7 +18,11 @@ import { BaseProvider } from "./base-provider"
 import { handleProviderError } from "./utils/error-handler"
 import { getApiErrorStatus } from "../apiErrors"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
-import { openAiCodexOAuthManager } from "../../integrations/openai-codex/oauth"
+import {
+	CHATGPT_PLAN_API_BASE_URL,
+	CHATGPT_USAGE_SETTINGS_URL,
+	openAiCodexOAuthManager,
+} from "../../integrations/openai-codex/oauth"
 import { t } from "../../i18n"
 import { REFUSAL_TEXT_PREFIX, ResponsesApiCore, type ResponsesApiErrorTexts } from "./responses-api/core"
 import {
@@ -33,10 +36,40 @@ import { wireCaptureFetch } from "./utils/wire-capture"
 export type OpenAiCodexModel = ReturnType<OpenAiCodexHandler["getModel"]>
 
 /**
- * OpenAI Codex base URL for API requests
- * Per the implementation guide: requests are routed to chatgpt.com/backend-api/codex
+ * The documented ChatGPT plan usage error codes and the key of their text under
+ * `common:errors.openAiCodex.plan` (siwc/token-sharing-open-source/errors-and-recovery).
  */
-const CODEX_API_BASE_URL = "https://chatgpt.com/backend-api/codex"
+const PLAN_ERROR_TEXT_KEYS: Record<string, string> = {
+	subscription_sharing_user_not_eligible: "userNotEligible",
+	subscription_sharing_usage_limit_exceeded: "usageLimitExceeded",
+	subscription_sharing_usage_unavailable: "usageUnavailable",
+	subscription_sharing_unsupported_capability: "unsupportedCapability",
+	subscription_sharing_route_not_supported: "routeNotSupported",
+	subscription_sharing_invalid_user: "invalidUser",
+	chatpass_v2_scope_not_authorized: "scopeNotAuthorized",
+	chatpass_v2_invalid_authorization_context: "scopeNotAuthorized",
+	subscription_sharing_user_unavailable: "userUnavailable",
+}
+
+/**
+ * An error with a documented plan usage code gets its recovery text, followed by the code and
+ * the request id; the HTTP status stays on it for the retry logic. Other errors pass unchanged.
+ */
+function withPlanErrorText(error: unknown): unknown {
+	const { code, param, status, requestID } = error as {
+		code?: unknown
+		param?: unknown
+		status?: number
+		requestID?: string | null
+	}
+	const key = typeof code === "string" ? PLAN_ERROR_TEXT_KEYS[code] : undefined
+	if (!key) {
+		return error
+	}
+	const text = t(`common:errors.openAiCodex.plan.${key}`, { param, url: CHATGPT_USAGE_SETTINGS_URL })
+	const reference = requestID ? `${code}, request ${requestID}` : code
+	return Object.assign(new Error(`${text} (${reference})`), { status })
+}
 
 const CODEX_ERROR_TEXTS: ResponsesApiErrorTexts = {
 	httpError: (status) => {
@@ -76,21 +109,15 @@ const CODEX_ERROR_TEXTS: ResponsesApiErrorTexts = {
 }
 
 /**
- * OpenAiCodexHandler - Uses OpenAI Responses API with OAuth authentication
- *
- * Key differences from OpenAiNativeHandler:
- * - Uses OAuth Bearer tokens instead of API keys
- * - Routes requests to Codex backend (chatgpt.com/backend-api/codex)
- * - Subscription-based pricing (no per-token costs)
- * - Limited model subset
- * - Custom headers for Codex backend
+ * The Responses API on the user's ChatGPT plan: the OAuth access token of Sign in with ChatGPT
+ * as the Bearer, no per-token cost, and the preview's request limits (siwc/token-sharing-open-source):
+ * `store: false`, `stream: true`, and none of `max_output_tokens`, `temperature`, `metadata` or
+ * `prompt_cache_retention`.
  */
 export class OpenAiCodexHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
 	private readonly providerName = "OpenAI Codex"
 	private client?: OpenAI
-	// Session ID for the Codex API (persists for the lifetime of the handler)
-	private readonly sessionId: string
 	// Responses API plumbing shared with OpenAI Native. Subscription: no per-token cost.
 	private readonly core = new ResponsesApiCore({
 		providerName: this.providerName,
@@ -101,8 +128,6 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 	constructor(options: ApiHandlerOptions) {
 		super()
 		this.options = options
-		// Generate a new session ID for standalone handler usage (fallback)
-		this.sessionId = uuidv7()
 	}
 
 	override async *createMessage(
@@ -125,16 +150,10 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		// Get access token from OAuth manager
 		let accessToken = await openAiCodexOAuthManager.getAccessToken()
 		if (!accessToken) {
-			throw new Error(
-				t("common:errors.openAiCodex.notAuthenticated", {
-					defaultValue:
-						"Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
-				}),
-			)
+			throw new Error(t("common:errors.openAiCodex.notAuthenticated"))
 		}
 
-		// Per the implementation guide: the Codex backend may reject max_output_tokens, so it is
-		// not sent; the reasoning summary always is.
+		// The preview rejects max_output_tokens, so it is not sent; the reasoning summary always is.
 		const requestBody = buildResponsesApiRequestBody({
 			modelId: model.id,
 			info: model.info,
@@ -166,17 +185,13 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 					if (!refreshed) {
 						// Keeps the 401 of the failed request as `status`.
 						throw handleProviderError(error, this.providerName, {
-							messageTransformer: () =>
-								t("common:errors.openAiCodex.notAuthenticated", {
-									defaultValue:
-										"Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
-								}),
+							messageTransformer: () => t("common:errors.openAiCodex.notAuthenticated"),
 						})
 					}
 					accessToken = refreshed
 					continue
 				}
-				throw error
+				throw withPlanErrorText(error)
 			}
 		}
 	}
@@ -187,16 +202,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		accessToken: string,
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const codexHeaders = async (): Promise<Record<string, string>> => {
-			// ChatGPT account ID, needed for organization subscriptions
-			const accountId = await openAiCodexOAuthManager.getAccountId()
-			return {
-				originator: "roo-code",
-				session_id: metadata?.taskId || this.sessionId,
-				"User-Agent": responsesApiUserAgent(),
-				...(accountId ? { "ChatGPT-Account-Id": accountId } : {}),
-			}
-		}
+		const headers = { "User-Agent": responsesApiUserAgent() }
 
 		return this.core.streamRequest({
 			body: requestBody,
@@ -204,25 +210,25 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 			info: model.info,
 			signal: metadata?.signal,
 			openSdkStream: async (body, signal) => {
-				const headers = await codexHeaders()
 				// Tests inject a client; otherwise one is created per request. Authorization
 				// is the SDK apiKey.
 				const client =
 					this.client ??
 					new OpenAI({
 						apiKey: accessToken,
-						baseURL: CODEX_API_BASE_URL,
+						baseURL: CHATGPT_PLAN_API_BASE_URL,
 						defaultHeaders: headers,
 						timeout: this.timeoutMs,
+						// The documented plan usage errors say when to retry; the SDK must not on its own.
+						maxRetries: 0,
 						fetch: wireCaptureFetch,
 					})
 				// The body is a plain record (fields the SDK overloads do not know), so the call is untyped on purpose.
-				return (client as any).responses.create(body, { signal, headers })
+				return (client as any).responses.create(body, { signal })
 			},
-			// Per the implementation guide: the Codex backend with a Bearer token.
 			fallbackRequest: async () => ({
-				url: `${CODEX_API_BASE_URL}/responses`,
-				headers: { Authorization: `Bearer ${accessToken}`, ...(await codexHeaders()) },
+				url: `${CHATGPT_PLAN_API_BASE_URL}/responses`,
+				headers: { Authorization: `Bearer ${accessToken}`, ...headers },
 				body: requestBody,
 			}),
 		})
@@ -269,8 +275,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 	}
 
 	/**
-	 * The Codex endpoint only accepts streaming requests (a body with `stream: false` is rejected
-	 * with HTTP 400 "Stream must be set to true"), so a one-shot completion is the streaming
+	 * The preview accepts only streaming requests, so a one-shot completion is the streaming
 	 * request with its text chunks joined. Reusing `handleResponsesApiMessage` also reuses the
 	 * OAuth refresh-and-retry and the SDK-then-SSE fallback.
 	 */

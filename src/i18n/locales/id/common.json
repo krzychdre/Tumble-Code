@@ -76,7 +76,7 @@
 		"manual_url_auth_failed": "Autentikasi URL manual gagal",
 		"manual_url_auth_error": "Autentikasi gagal",
 		"openAiCodex": {
-			"notAuthenticated": "Not authenticated with OpenAI Codex. Please sign in using the OpenAI Codex OAuth flow.",
+			"notAuthenticated": "Belum masuk dengan ChatGPT. Gunakan \"Lanjutkan dengan ChatGPT\" di pengaturan penyedia, atau jalankan `tumble auth codex login` di CLI. Jika Anda pernah memakai penyedia ini, masuk sekali lagi: sekarang penyedia ini memakai cara masuk OpenAI untuk aplikasi sumber terbuka.",
 			"invalidRequest": "Invalid request to Codex API. Please check your input parameters.",
 			"authenticationFailed": "Authentication failed. Please re-authenticate with OpenAI Codex.",
 			"accessDenied": "Access denied. Your ChatGPT subscription may not include Codex access.",
@@ -91,12 +91,23 @@
 			"responseFailed": "Response failed: {{message}}",
 			"streamProcessingError": "Error processing response stream: {{message}}",
 			"unexpectedStreamError": "Unexpected error processing response stream",
-			"completionError": "OpenAI Codex completion error: {{message}}"
+			"completionError": "OpenAI Codex completion error: {{message}}",
+			"plan": {
+				"userNotEligible": "Penggunaan paket ChatGPT tidak tersedia untuk akun, ruang kerja, atau kebijakan ini. Gunakan penyedia lain, misalnya OpenAI dengan kunci API.",
+				"usageLimitExceeded": "Batas penggunaan paket ChatGPT untuk Tumble Code telah tercapai. Tinjau batas paket atau aplikasi di pengaturan ChatGPT: {{url}}",
+				"usageUnavailable": "ChatGPT tidak dapat memeriksa penggunaan paket Anda saat ini. Coba lagi nanti.",
+				"unsupportedCapability": "Penggunaan paket ChatGPT tidak mendukung sebagian dari permintaan ini: {{param}}.",
+				"routeNotSupported": "Penggunaan paket ChatGPT tidak menerima rute permintaan ini.",
+				"invalidUser": "ChatGPT tidak dapat memvalidasi akun Anda. Keluar lalu masuk lagi dengan ChatGPT.",
+				"scopeNotAuthorized": "Proses masuk ChatGPT tidak mengizinkan permintaan ini. Keluar lalu masuk lagi dengan ChatGPT.",
+				"userUnavailable": "Informasi akun ChatGPT untuk sementara tidak tersedia. Coba lagi nanti."
+			}
 		}
 	},
 	"warnings": {
 		"no_terminal_content": "Tidak ada konten terminal yang dipilih",
-		"auto_import_failed": "Gagal mengimpor pengaturan Tumble Code secara otomatis: {{error}}"
+		"auto_import_failed": "Gagal mengimpor pengaturan Tumble Code secara otomatis: {{error}}",
+		"chatGptPlanRevocationUnconfirmed": "Sudah keluar, tetapi OpenAI tidak mengonfirmasi pencabutan sesi. Anda dapat memutuskan Tumble Code di pengaturan ChatGPT."
 	},
 	"info": {
 		"clipboard_copy": "System prompt berhasil disalin ke clipboard",
@@ -111,7 +122,8 @@
 		"mode_exported": "Mode '{{mode}}' berhasil diekspor",
 		"mode_imported": "Mode berhasil diimpor",
 		"memory_saved": "Memori: {{count}} ingatan baru disimpan",
-		"memory_consolidated": "Memori: {{count}} ingatan dikonsolidasikan"
+		"memory_consolidated": "Memori: {{count}} ingatan dikonsolidasikan",
+		"chatGptPlanSignedIn": "Anda menggunakan paket ChatGPT Anda. Permintaan yang memenuhi syarat di Tumble Code memakainya; kelola penggunaan di pengaturan ChatGPT: https://chatgpt.com/settings/usage"
 	},
 	"answers": {
 		"yes": "Ya"
