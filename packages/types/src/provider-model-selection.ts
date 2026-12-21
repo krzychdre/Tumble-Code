@@ -12,13 +12,7 @@ import {
 	vertexUnknownClaudeModelInfo,
 	vertexUnknownGeminiModelStandInId,
 } from "./providers/vertex.js"
-import {
-	internationalZAiDefaultModelId,
-	internationalZAiModels,
-	mainlandZAiDefaultModelId,
-	mainlandZAiModels,
-	isZaiChinaLine,
-} from "./providers/zai.js"
+import { getZaiApiLineConfig } from "./providers/zai.js"
 
 /**
  * The settings a model selection reads. The extension's handlers pass their
@@ -208,15 +202,11 @@ export function selectVertexModel(settings: ModelSelectionSettings): SelectedMod
 const resolveVertexGeminiModel = (settings: ModelSelectionSettings, emptyModelId: EmptyModelIdPolicy) =>
 	resolveFromCatalog(settings.apiModelId, vertexModelCatalog(vertexModelFamily(settings)), emptyModelId)
 
-/** The Z.ai model list of the profile's API line: the mainland line has its own list and default. */
-export function zaiModelCatalog(settings: ModelSelectionSettings) {
-	const isChina = isZaiChinaLine(settings.zaiApiLine)
+/** The model list and default model of the profile's Z.ai API line (`zaiApiLineConfigs`). */
+export function zaiModelCatalog(settings: ModelSelectionSettings): ModelCatalog {
+	const { models, defaultModelId } = getZaiApiLineConfig(settings.zaiApiLine)
 
-	return {
-		models: (isChina ? mainlandZAiModels : internationalZAiModels) as unknown as Record<string, ModelInfo>,
-		defaultModelId: (isChina ? mainlandZAiDefaultModelId : internationalZAiDefaultModelId) as string,
-		unknownModelPolicy: providerModelDefinitions.zai.unknownModelPolicy,
-	}
+	return { models, defaultModelId, unknownModelPolicy: providerModelDefinitions.zai.unknownModelPolicy }
 }
 
 /**

@@ -445,35 +445,60 @@ export const mainlandZAiModels = Object.fromEntries(
 
 export const ZAI_DEFAULT_TEMPERATURE = 0.6
 
+// The Coding Plan lines serve only GLM-5.4, GLM-5.3 and GLM-5.3-Flash
+// (https://docs.z.ai/devpack/faq, https://docs.bigmodel.cn/cn/coding-plan/faq).
+const codingPlanModelIds = ["glm-5.4", "glm-5.3", "glm-5.3-flash"] as const
+type CodingPlanModelId = (typeof codingPlanModelIds)[number]
+
+const codingPlanModels = <M extends Record<CodingPlanModelId, ModelInfo>>(models: M) =>
+	Object.fromEntries(codingPlanModelIds.map((id) => [id, models[id]])) as Pick<M, CodingPlanModelId>
+
+type ZaiApiLineConfig = {
+	name: string
+	baseUrl: string
+	isChina: boolean
+	models: Readonly<Record<string, ModelInfo>>
+	defaultModelId: string
+}
+
+/** An API line whose default model is one of its models. */
+const zaiApiLine = <M extends Readonly<Record<string, ModelInfo>>>(
+	line: ZaiApiLineConfig & { models: M; defaultModelId: keyof M & string },
+) => line
+
 export const zaiApiLineConfigs = {
-	international_coding: {
+	international_coding: zaiApiLine({
 		name: "International Coding",
 		baseUrl: "https://api.z.ai/api/coding/paas/v4",
 		isChina: false,
-	},
-	china_coding: {
+		models: codingPlanModels(internationalZAiModels),
+		defaultModelId: "glm-5.4",
+	}),
+	china_coding: zaiApiLine({
 		name: "China Coding",
 		baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
 		isChina: true,
-	},
-	international_api: {
+		models: codingPlanModels(mainlandZAiModels),
+		defaultModelId: "glm-5.4",
+	}),
+	international_api: zaiApiLine({
 		name: "International API",
 		baseUrl: "https://api.z.ai/api/paas/v4",
 		isChina: false,
-	},
-	china_api: {
+		models: internationalZAiModels,
+		defaultModelId: internationalZAiDefaultModelId,
+	}),
+	china_api: zaiApiLine({
 		name: "China API",
 		baseUrl: "https://open.bigmodel.cn/api/paas/v4",
 		isChina: true,
-	},
-} satisfies Record<ZaiApiLine, { name: string; baseUrl: string; isChina: boolean }>
+		models: mainlandZAiModels,
+		defaultModelId: mainlandZAiDefaultModelId,
+	}),
+} satisfies Record<ZaiApiLine, ZaiApiLineConfig>
 
 /** The API line a Z.ai profile uses: the configured one, or International Coding when unset. */
 export const getZaiApiLineConfig = (line: ZaiApiLine | undefined) => zaiApiLineConfigs[line ?? "international_coding"]
 
-/**
- * Whether a Z.ai API line is a mainland China endpoint, which bills with the mainland model
- * list (its own ids, prices and context windows). The one rule both the request and the
- * settings UI use to pick the list; do not compare line ids directly.
- */
+/** Whether a Z.ai API line is a mainland China endpoint (its own API key page). */
 export const isZaiChinaLine = (line: ZaiApiLine | undefined): boolean => getZaiApiLineConfig(line).isChina

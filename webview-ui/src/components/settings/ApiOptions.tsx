@@ -10,7 +10,6 @@ import {
 	getProviderDefinition,
 	getProviderModelDefinition,
 	isRetiredProvider,
-	isZaiChinaLine,
 	DEFAULT_CONSECUTIVE_MISTAKE_LIMIT,
 } from "@tumble-code/types"
 
@@ -209,7 +208,7 @@ const ApiOptions = ({
 					value,
 					apiConfiguration[modelIdField],
 					modelIdField,
-					getProviderDefaultModelId(value, { isChina: isZaiChinaLine(apiConfiguration.zaiApiLine) }),
+					getProviderDefaultModelId(value, apiConfiguration),
 				)
 			}
 		},
@@ -306,6 +305,7 @@ const ApiOptions = ({
 								defaultModelId={getDefaultModelIdForProvider(activeSelectedProvider, apiConfiguration)}
 								models={getStaticModelsForProvider(
 									activeSelectedProvider,
+									apiConfiguration,
 									t("settings:labels.useCustomArn"),
 								)}
 								modelIdKey="apiModelId"

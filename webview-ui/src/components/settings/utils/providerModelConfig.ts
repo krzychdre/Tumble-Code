@@ -40,8 +40,14 @@ export const getDefaultModelIdForProvider = (provider: ProviderName, apiConfigur
 
 export const getStaticModelsForProvider = (
 	provider: ProviderName,
+	apiConfiguration: ProviderSettings,
 	customArnLabel?: string,
 ): Record<string, ModelInfo> => {
+	// Z.ai lists the models of its API line (the request's rule, see `zaiModelCatalog`).
+	if (provider === "zai") {
+		return zaiModelCatalog(apiConfiguration).models
+	}
+
 	const models = MODELS_BY_PROVIDER[provider] ?? {}
 
 	// Add custom-arn option for Bedrock

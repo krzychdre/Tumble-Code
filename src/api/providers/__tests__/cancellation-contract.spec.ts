@@ -222,7 +222,7 @@ const cases: HandlerCase[] = [
 			const handler = new ZAiHandler({
 				apiModelId: "glm-4.6",
 				zaiApiKey: "k",
-				zaiApiLine: "international_coding",
+				zaiApiLine: "international_api",
 			})
 			Reflect.set(handler, "client", chatClient(sdk))
 			return handler

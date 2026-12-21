@@ -145,28 +145,23 @@ describe("useSelectedModel", () => {
 		})
 	})
 
-	// Regression (Z.ai China API): the settings must check the model list the request uses; the
-	// hook used to treat only `china_coding` as China, so `china_api` showed the international list.
+	// Regressions: the settings must check the model list the request uses. The hook used to treat
+	// only `china_coding` as China, and the Coding Plan lines used to list every model.
 	describe("Z.ai API lines use the request's model list", () => {
 		const lines = [
-			[undefined, internationalZAiModels],
-			["international_coding", internationalZAiModels],
-			["international_api", internationalZAiModels],
-			["china_coding", mainlandZAiModels],
-			["china_api", mainlandZAiModels],
+			[undefined, internationalZAiModels, false],
+			["international_coding", internationalZAiModels, false],
+			["international_api", internationalZAiModels, true],
+			["china_coding", mainlandZAiModels, false],
+			["china_api", mainlandZAiModels, true],
 		] as const
 
 		it.each(lines)("%s: a model priced per line has that line's prices", (zaiApiLine, models) => {
-			expect(select({ apiProvider: "zai", zaiApiLine, apiModelId: "glm-4.5" }).info).toEqual(models["glm-4.5"])
+			expect(select({ apiProvider: "zai", zaiApiLine, apiModelId: "glm-5.3" }).info).toEqual(models["glm-5.3"])
 		})
 
-		it.each(lines)(
-			"%s: a model only the international list has is unknown on China lines",
-			(zaiApiLine, models) => {
-				const selected = select({ apiProvider: "zai", zaiApiLine, apiModelId: "glm-4-32b-0414-128k" })
-
-				expect(selected.isUnknownModel).toBe(!("glm-4-32b-0414-128k" in models))
-			},
-		)
+		it.each(lines)("%s: GLM-4.6 is listed only on the API lines", (zaiApiLine, _models, listed) => {
+			expect(select({ apiProvider: "zai", zaiApiLine, apiModelId: "glm-4.6" }).isUnknownModel).toBe(!listed)
+		})
 	})
 })

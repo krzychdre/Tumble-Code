@@ -19,11 +19,12 @@ export * from "./zai.js"
 export * from "./minimax.js"
 
 import { anthropicDefaultModelId } from "./anthropic.js"
-import { mainlandZAiDefaultModelId } from "./zai.js"
+import { getZaiApiLineConfig } from "./zai.js"
 
 import { getProviderModelDefinition } from "../provider-models.js"
 // Import the ProviderName type from provider-settings to avoid duplication
 import type { ProviderName } from "../provider-settings.js"
+import type { ZaiApiLine } from "../provider-config/configs.js"
 
 /**
  * Get the default model ID for a given provider.
@@ -33,14 +34,11 @@ import type { ProviderName } from "../provider-settings.js"
  * The ids come from `providerModelDefinitions`; "" means the user picks the
  * model (OpenAI Compatible, Ollama, LM Studio). Providers without a default
  * there (and unknown ids) get the Anthropic default, as the runtime falls back
- * to the Anthropic handler.
+ * to the Anthropic handler. Z.ai's default is the one of its API line.
  */
-export function getProviderDefaultModelId(
-	provider: ProviderName,
-	options: { isChina?: boolean } = { isChina: false },
-): string {
-	if (provider === "zai" && options?.isChina) {
-		return mainlandZAiDefaultModelId
+export function getProviderDefaultModelId(provider: ProviderName, options: { zaiApiLine?: ZaiApiLine } = {}): string {
+	if (provider === "zai") {
+		return getZaiApiLineConfig(options.zaiApiLine).defaultModelId
 	}
 
 	return getProviderModelDefinition(provider)?.defaultModelId ?? anthropicDefaultModelId

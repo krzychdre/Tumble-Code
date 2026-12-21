@@ -25,8 +25,9 @@ import {
 import { ZAiHandler, resolveZAiModel } from "../zai"
 import { defaultOpenAiCreate } from "./provider-test-helpers"
 
+// The International API line serves every international model; the line tests set their own.
 function handlerFor(options: Partial<ApiHandlerOptions> = {}) {
-	return new ZAiHandler({ zaiApiKey: "test-zai-api-key", zaiApiLine: "international_coding", ...options })
+	return new ZAiHandler({ zaiApiKey: "test-zai-api-key", zaiApiLine: "international_api", ...options })
 }
 
 async function requestOf(options: Partial<ApiHandlerOptions>, messages: Anthropic.Messages.MessageParam[] = []) {
@@ -54,11 +55,25 @@ describe("API line", () => {
 		["china_api", "https://open.bigmodel.cn/api/paas/v4", mainlandZAiModels, mainlandZAiDefaultModelId],
 		[undefined, "https://api.z.ai/api/coding/paas/v4", internationalZAiModels, internationalZAiDefaultModelId],
 	] as const)("%s uses its base URL and model table", (zaiApiLine, baseURL, models, defaultId) => {
-		const handler = handlerFor({ zaiApiLine, apiModelId: "glm-4.6" })
+		const handler = handlerFor({ zaiApiLine, apiModelId: "glm-5.3" })
 		expect(vi.mocked(OpenAI).mock.calls.at(-1)![0]).toMatchObject({ baseURL, apiKey: "test-zai-api-key" })
-		expect(handler.getModel().info).toEqual(models["glm-4.6"])
+		expect(handler.getModel().info).toEqual(models["glm-5.3"])
 		expect(handlerFor({ zaiApiLine }).getModel().id).toBe(defaultId)
 	})
+
+	// A profile saved before the Coding Plan lines listed only the plan's models keeps its id; the
+	// request sizes it like the line's default model and Z.ai answers with its own error.
+	it.each(["international_coding", "china_coding"] as const)(
+		"%s keeps a model the Coding Plan does not serve, with the default model's info",
+		async (zaiApiLine) => {
+			const defaultInfo = handlerFor({ zaiApiLine }).getModel().info
+			expect(handlerFor({ zaiApiLine, apiModelId: "glm-4.6" }).getModel()).toMatchObject({
+				id: "glm-4.6",
+				info: defaultInfo,
+			})
+			expect((await requestOf({ zaiApiLine, apiModelId: "glm-4.6" })).model).toBe("glm-4.6")
+		},
+	)
 
 	it("sends a placeholder key when none is set", () => {
 		new ZAiHandler({})
@@ -66,7 +81,7 @@ describe("API line", () => {
 	})
 
 	it("reports the same model without building a handler", () => {
-		const options = { zaiApiLine: "china_coding" as const, apiModelId: "glm-4.7" }
+		const options = { zaiApiLine: "china_coding" as const, apiModelId: "glm-5.3-flash" }
 		expect(resolveZAiModel(options)).toEqual(handlerFor(options).getModel())
 	})
 })

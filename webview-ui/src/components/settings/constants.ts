@@ -7,8 +7,9 @@ import {
 
 /**
  * The static model list of every provider that has one, from
- * `providerModelDefinitions` (Z.ai shows its international list). Providers
- * without an entry fetch their models or let the user configure them.
+ * `providerModelDefinitions` (for Z.ai the International API list; the model
+ * picker shows the API line's list, see `getStaticModelsForProvider`).
+ * Providers without an entry fetch their models or let the user configure them.
  */
 export const MODELS_BY_PROVIDER: Partial<Record<ProviderName, Record<string, ModelInfo>>> = Object.fromEntries(
 	Object.entries(providerModelDefinitions).flatMap(([provider, definition]) =>
