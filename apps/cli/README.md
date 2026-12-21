@@ -233,7 +233,7 @@ The interactive TUI uses a **print-and-forget transcript** model inspired by Cla
 ✻ Welcome to Tumble Code v0.1.17                ← welcome banner (brand orange ✻)
 
   cwd: ~/Projekty/QUB-IT/Roo-Code                 dim, indent 2
-  openai · gpt-5 [medium] · mode: code            dim, indent 2
+  openai · gpt-6.2-sol [medium] · mode: code      dim, indent 2
 
 ❯ fix the failing test in foo.ts                ← user turn: subtle bg band + pointer
 
@@ -249,7 +249,7 @@ The interactive TUI uses a **print-and-forget transcript** model inspired by Cla
 ────────────────────────────────────────────────  ← input frame top border
  ❯ type your message…                             ← prompt char + input
 ────────────────────────────────────────────────  ← input frame bottom border
-  ? for shortcuts   code · permissions: allow · gpt-5 · 38%   ← footer: hints left, status right
+  ? for shortcuts   code · permissions: allow · gpt-6.2-sol · 38%   ← footer: hints left, status right
 ```
 
 | Glyph | Meaning                                                                                                |
@@ -344,7 +344,7 @@ ChatGPT subscription access is separate from usage billed through an
 
 ```bash
 tumble auth codex login
-tumble --provider openai-codex --model gpt-5.6-sol
+tumble --provider openai-codex --model gpt-6.2-sol
 ```
 
 The browser flow supports eligible ChatGPT Plus, Pro, Team, and Enterprise

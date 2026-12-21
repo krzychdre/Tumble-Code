@@ -29,6 +29,7 @@ export const vertexUnknownGeminiModelStandInId: VertexModelId = "gemini-3.1-pro-
 export const vertexModels = {
 	"gemini-4-carbon": { ...geminiModels["gemini-4-carbon"] },
 	"gemini-4-neon": { ...geminiModels["gemini-4-neon"] },
+	"gemini-helium": { ...geminiModels["gemini-helium"] },
 	"gemini-4-hydrogen": { ...geminiModels["gemini-4-hydrogen"] },
 	"gemini-4-argon": {
 		...geminiModels["gemini-4-argon"],

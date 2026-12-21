@@ -12,7 +12,7 @@ const QWEN3_EMBEDDING_QUERY_PREFIX =
 const NOMIC_EMBED_CODE_QUERY_PREFIX = "Represent this query for searching relevant code: "
 
 // The "Code Retrieval" query and the untitled document of Gemini Embedding 2
-// (ai.google.dev/gemini-api/docs/embeddings) and EmbeddingGemma (its model card).
+// (ai.google.dev/gemini-api/docs/embeddings) and EmbeddingGemma 1 and 2 (their model cards).
 const GEMINI_CODE_RETRIEVAL_PREFIXES = {
 	queryPrefix: "task: code retrieval | query: ",
 	documentPrefix: "title: none | text: ",
@@ -43,6 +43,13 @@ export const EMBEDDING_MODEL_PROFILES: EmbeddingModelProfiles = {
 		// embeddinggemma:latest is the 300m model.
 		embeddinggemma: { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
 		"embeddinggemma:300m": { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
+		// Every size runs the same 270m text model; the larger ones add image and audio encoders.
+		// embeddinggemma-2:latest is the 740m model.
+		"embeddinggemma-2": { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
+		"embeddinggemma-2:270m": { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
+		"embeddinggemma-2:440m": { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
+		"embeddinggemma-2:570m": { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
+		"embeddinggemma-2:740m": { dimension: 768, scoreThreshold: 0.4, ...GEMINI_CODE_RETRIEVAL_PREFIXES },
 	},
 	"openai-compatible": {
 		"text-embedding-3-small": { dimension: 1536, scoreThreshold: 0.4 },

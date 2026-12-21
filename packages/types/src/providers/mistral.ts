@@ -15,16 +15,17 @@ export const mistralDefaultModelId: MistralModelId = "mistral-small-latest"
 // `-latest` aliases silently roll onto newer versions along with their pricing,
 // so the dated IDs are listed alongside them for anyone who needs to pin.
 //
-// Output: the model cards give no output limit for Mistral's own models
-// (`maxOutputTokens: null`); the API only requires that "the token count of your
-// prompt plus `max_tokens` cannot exceed the model's context length". Their
+// Output: the model cards give no output limit for Mistral's own models before
+// Mistral 5 (`maxOutputTokens: null`); the API only requires that "the token count
+// of your prompt plus `max_tokens` cannot exceed the model's context length". Their
 // maxTokens is therefore the context window, and getModelMaxOutputTokens clamps
-// what is requested and reserved to 20% of it. The third-party models carry the
-// 128K their cards state.
+// what is requested and reserved to 20% of it. Mistral 5 and the third-party models
+// carry the limit their cards state.
 //
-// Caching is automatic; "cached prompt tokens are billed at 10% of the standard
-// input token price" (prompt caching page), which is the cacheReadsPrice of every
-// entry and the cached price the pricing page lists where it lists one.
+// Caching is automatic; "cached prompt tokens are billed at 10% of the model's
+// standard input token price, unless the pricing page lists a different cached
+// input price for that model" (prompt caching page). cacheReadsPrice is the
+// pricing page's cached price where it lists one, 10% of input otherwise.
 // https://docs.mistral.ai/inference/conversations/advanced/prompt-caching
 //
 // Reasoning models get their thinking back in later turns (preserveReasoning):
@@ -64,6 +65,14 @@ const noneOrHighReasoning = {
 	defaultTemperature: 0.7,
 } as const satisfies Partial<ModelInfo>
 
+// Mistral 5 Flash and Nano take low, high or max, default high (Hugging Face model
+// cards mistralai/NemoChonk-Flash-422B-A24B-Preview and NemoChonk-Nano-95B-A7B-Preview).
+const mistral5Reasoning = {
+	supportsReasoningEffort: ["low", "high", "max"],
+	reasoningEffort: "high",
+	preserveReasoning: true,
+} as const satisfies Partial<ModelInfo>
+
 // GLM 5.3 always reasons and takes low, high or max; Z.ai's default is max.
 // https://docs.z.ai/guides/llm/glm-5.3
 const glm53Reasoning = {
@@ -85,7 +94,7 @@ export const mistralModels = {
 		outputPrice: 7.5,
 		cacheReadsPrice: 0.15,
 		description:
-			"Mistral Medium 3.5 (v26.04), Mistral's multimodal mid-tier model. Deprecated on 2026-10-31, retiring on 2027-04-30.",
+			"Mistral Medium 3.5 (v26.04), Mistral's multimodal mid-tier model. Deprecated on 2026-10-31, retiring on 2027-04-30; use mistral-large-latest.",
 		deprecated: true,
 	},
 	"mistral-large-4": mistralLarge4Info,
@@ -103,6 +112,32 @@ export const mistralModels = {
 			"Mistral Small 4 (v26.03), a hybrid model combining instruct, reasoning and coding, and the successor to the retired Devstral and Magistral families.",
 	},
 	"mistral-large-latest": mistralLarge4Info,
+	"mistral-5-flash": {
+		maxTokens: 256_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		...MISTRAL_IMAGES,
+		supportsPromptCache: true,
+		...mistral5Reasoning,
+		inputPrice: 0.21,
+		outputPrice: 0.6,
+		cacheReadsPrice: 0.025,
+		description:
+			"Mistral 5 Flash (v5.0), an open-weight mixture-of-experts model for agentic and coding work with a 1M context window, in public preview.",
+	},
+	"mistral-5-nano": {
+		maxTokens: 256_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		...MISTRAL_IMAGES,
+		supportsPromptCache: true,
+		...mistral5Reasoning,
+		inputPrice: 0.105,
+		outputPrice: 0.3,
+		cacheReadsPrice: 0.0125,
+		description:
+			"Mistral 5 Nano (v5.0), a compact open-weight mixture-of-experts model for high-volume, cost-sensitive work with a 1M context window, in public preview.",
+	},
 	"ministral-14b-latest": {
 		maxTokens: 256_000,
 		contextWindow: 256_000,
@@ -169,7 +204,7 @@ export const mistralModels = {
 		preserveReasoning: true,
 		inputPrice: 1.4,
 		outputPrice: 4.4,
-		cacheReadsPrice: 0.14,
+		cacheReadsPrice: 0.18,
 		description: "Z.ai GLM 5.4, a text-only third-party model served through Mistral's platform.",
 	},
 	"zai-glm-5-3-flash": {

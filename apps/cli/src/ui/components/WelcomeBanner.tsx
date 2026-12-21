@@ -9,7 +9,7 @@ export interface WelcomeBannerProps {
 	workspacePath: string
 	/** Provider id (e.g. "openai") */
 	provider?: string
-	/** Model id (e.g. "gpt-5") */
+	/** Model id (e.g. "gpt-6.2-sol") */
 	model?: string
 	/** Active mode slug (e.g. "code") */
 	mode: string
@@ -40,7 +40,7 @@ function shortenPath(p: string): string {
  *   ✻ Welcome to Tumble Code v0.1.17
  *
  *     cwd: ~/Projekty/QUB-IT/Roo-Code
- *     openai · gpt-5 [high] · mode: code (YOLO)
+ *     openai · gpt-6.2-sol [high] · mode: code (YOLO)
  *
  * No giant ASCII mascot — the welcome prints once as the first `<Static>`
  * item and scrolls away naturally as the conversation grows.

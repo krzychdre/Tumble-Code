@@ -212,21 +212,10 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 	): AsyncGenerator<ApiStreamChunk> {
 		const model = await this.fetchModel()
 
-		const { id: modelId, maxTokens, temperature, topP } = model
-		let { reasoning } = model
+		const { id: modelId, maxTokens, temperature, topP, reasoning } = model
 
 		// Reset reasoning_details accumulator for this request
 		this.currentReasoningDetails = []
-
-		// OpenRouter sends reasoning tokens by default for Gemini 2.5 Pro Preview
-		// even if you don't request them. This is not the default for
-		// other providers (including Gemini), so we need to explicitly disable
-		// them unless the user has explicitly configured reasoning.
-		// Note: Gemini 3 models use reasoning_details format with thought signatures,
-		// but we handle this via skip_thought_signature_validator injection below.
-		if (modelId === "google/gemini-2.5-pro-preview" && typeof reasoning === "undefined") {
-			reasoning = { exclude: true }
-		}
 
 		// Convert Anthropic messages to OpenAI format.
 		// Pass normalization function for Mistral compatibility (requires 9-char alphanumeric IDs)
@@ -240,7 +229,7 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 		]
 
 		// DeepSeek highly recommends using user instead of system role.
-		if (modelId.startsWith("deepseek/deepseek-r1") || modelId === "perplexity/sonar-reasoning") {
+		if (modelId.startsWith("deepseek/deepseek-r1")) {
 			openAiMessages = convertToR1Format([{ role: "user", content: systemPrompt }, ...messages])
 		}
 
@@ -382,7 +371,7 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 	override getModel() {
 		const { id, info } = resolveOpenRouterModel(this.options, this.models, this.endpoints)
 
-		const isDeepSeekR1 = id.startsWith("deepseek/deepseek-r1") || id === "perplexity/sonar-reasoning"
+		const isDeepSeekR1 = id.startsWith("deepseek/deepseek-r1")
 
 		const params = getModelParams({
 			format: "openrouter",

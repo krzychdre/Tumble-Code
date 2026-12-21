@@ -23,6 +23,7 @@ export type QwenCodeModelId =
 	| "qwen3.6-plus"
 	| "qwen3.6-flash"
 	| "deepseek-v4.1-flash"
+	| "deepseek-v4.1-flash-1214"
 	| "deepseek-v4.1-flash-1017"
 	| "deepseek-v4-pro"
 	| "deepseek-v4-pro-0813"
@@ -128,6 +129,13 @@ export const qwenCodeModels = {
 		supportsReasoningEffort: ["disable", "low", "high", "max"],
 		reasoningEffort: "high",
 		description: "DeepSeek V4.1 Flash, image input",
+	},
+	"deepseek-v4.1-flash-1214": {
+		...millionContext,
+		maxTokens: 65_536,
+		supportsImages: true,
+		supportsReasoningBinary: true,
+		description: "DeepSeek V4.1 Flash 1214, hybrid thinking, image input",
 	},
 	"deepseek-v4.1-flash-1017": {
 		...millionContext,

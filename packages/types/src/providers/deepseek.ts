@@ -36,7 +36,7 @@ const deepSeekFlashInfo = {
 	outputPrice: 1.2, // $1.20 per million tokens (peak rate) - Updated Sep 25, 2026
 	cacheWritesPrice: 0.3, // $0.30 per million tokens (cache miss, peak rate) - Updated Sep 25, 2026
 	cacheReadsPrice: 0.006, // $0.006 per million tokens (cache hit, peak rate) - Updated Sep 25, 2026
-	description: `DeepSeek-V4.1-Flash is DeepSeek's fast, cost-efficient model with native image input. It supports thinking and non-thinking modes, JSON output, tool calls, chat prefix completion (beta), and FIM completion (beta) in non-thinking mode. Prices shown are peak rates; off-peak (outside 01:00-04:00 and 06:00-10:00 UTC on weekdays) is half.`,
+	description: `DeepSeek-V4.1-Flash (1214) is DeepSeek's fast, cost-efficient model with native image input. It supports thinking and non-thinking modes, JSON output, tool calls, chat prefix completion (beta), and FIM completion (beta) in non-thinking mode. Prices shown are peak rates; off-peak (outside 01:00-04:00 and 06:00-10:00 UTC on weekdays) is half.`,
 } as const satisfies ModelInfo
 
 export const deepSeekModels = {

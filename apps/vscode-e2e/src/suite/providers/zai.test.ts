@@ -175,7 +175,7 @@ suite("Z.ai GLM provider", function () {
 		await globalThis.api.setConfiguration({
 			apiProvider: "openrouter" as const,
 			openRouterApiKey: aimockUrl && !isRecord ? "mock-key" : process.env.OPENROUTER_API_KEY!,
-			openRouterModelId: "openai/gpt-4.1",
+			openRouterModelId: "openai/gpt-6-luna",
 			...(aimockUrl && { openRouterBaseUrl: `${aimockUrl}/v1` }),
 		})
 	})

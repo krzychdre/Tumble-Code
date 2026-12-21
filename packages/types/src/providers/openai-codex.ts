@@ -28,7 +28,7 @@ export const openAiCodexDefaultModelId: OpenAiCodexModelId = "gpt-6.2-sol"
  *
  * Windows, reasoning levels, the default reasoning level (`default_reasoning_level`) and verbosity
  * (support and default) follow the Codex model catalog (openai/codex
- * `codex-rs/models-manager/models.json`, checked 2026-12-05). The system prompt goes in as a
+ * `codex-rs/models-manager/models.json`, checked 2026-12-21). The system prompt goes in as a
  * `developer` message for every model, as the Codex CLI sends its base instructions
  * (openai/codex `build_responses_request` in `codex-rs/core/src/client.rs`, since #51156).
  */
@@ -60,11 +60,18 @@ export const openAiCodexModels = {
 		description:
 			"GPT-6.2 Sol: Recommended model for everyday coding, writing, and work across several sources via ChatGPT subscription",
 	},
+	"gpt-6.3-astra": {
+		...commonSubscriptionModelInfo,
+		...SUBSCRIPTION_272K_WINDOW,
+		reasoningEffort: "low",
+		description: "GPT-6.3 Astra: Most capable model for the hardest end-to-end work via ChatGPT subscription",
+	},
 	"gpt-6.2-astra": {
 		...commonSubscriptionModelInfo,
 		...SUBSCRIPTION_272K_WINDOW,
 		reasoningEffort: "low",
-		description: "GPT-6.2 Astra: Most capable model for the hardest end-to-end work via ChatGPT subscription",
+		description:
+			"GPT-6.2 Astra: Previous generation model for complex coding and professional work via ChatGPT subscription",
 	},
 	"gpt-6.1-sol": {
 		...commonSubscriptionModelInfo,

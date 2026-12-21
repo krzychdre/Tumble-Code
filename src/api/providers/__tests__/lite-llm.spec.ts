@@ -241,6 +241,7 @@ describe("createMessage request", () => {
 			["gemini-10-ultra", true],
 			["vertex_ai/gemini-4-argon", true],
 			["openrouter/google/gemini-3.1-pro-preview", true],
+			["gemini/gemini-helium", true],
 			["Gemini 3 Pro", true],
 			["google/gemini 2.5 pro", true],
 			["gemini-2.0-flash", false],

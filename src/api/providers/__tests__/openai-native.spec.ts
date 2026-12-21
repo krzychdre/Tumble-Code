@@ -128,13 +128,13 @@ describe.each(["createMessage", "completePrompt"] as const)("%s request settings
 		[
 			"the chosen effort and verbosity, without a summary",
 			{
-				apiModelId: "gpt-5",
-				reasoningEffort: "minimal",
+				apiModelId: "gpt-5.2",
+				reasoningEffort: "xhigh",
 				verbosity: "high",
 				enableResponsesReasoningSummary: false,
 			},
 			{
-				reasoning: { effort: "minimal" },
+				reasoning: { effort: "xhigh" },
 				text: { verbosity: "high" },
 				max_output_tokens: expect.any(Number),
 			},

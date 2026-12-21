@@ -331,7 +331,7 @@ suite("DeepSeek V4 provider", function () {
 					? (process.env.OPENROUTER_API_KEY ?? "mock-key")
 					: "mock-key"
 				: process.env.OPENROUTER_API_KEY!,
-			openRouterModelId: "openai/gpt-4.1",
+			openRouterModelId: "openai/gpt-6-luna",
 			...(aimockUrl && { openRouterBaseUrl: `${aimockUrl}/v1` }),
 		})
 	})

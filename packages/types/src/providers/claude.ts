@@ -111,8 +111,7 @@ export const claudeModels = {
 		supportsReasoningBinary: true,
 		thinkingOff: { type: "disabled" },
 		supportsTemperature: false,
-		description:
-			"Claude Sonnet 5 offers the best combination of speed and intelligence in the Sonnet tier, reaching near-Opus quality on coding and agentic work.",
+		description: "Claude Sonnet 5, succeeded by Sonnet 5.5, reaches near-Opus quality on coding and agentic work.",
 	},
 	"sonnet-4-6": {
 		maxTokens: 128_000,
@@ -220,8 +219,7 @@ export const claudeModels = {
 		supportsReasoningBinary: true,
 		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
-		description:
-			"Claude Fable 5.1 is Anthropic's most capable widely released model, succeeding Fable 5 with stronger long-running agentic coding and research.",
+		description: "Claude Fable 5.1, succeeded by Fable 5.2, for long-running agentic coding and research.",
 	},
 	"mythos-5-2": {
 		maxTokens: 128_000,
@@ -301,7 +299,7 @@ export const claudeModels = {
 		thinkingOff: { type: "unavailable" },
 		supportsTemperature: false,
 		description:
-			"Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
+			"Claude Fable 5, succeeded by Fable 5.1 and Fable 5.2, for demanding reasoning and long-horizon agentic work.",
 	},
 	"opus-4-5": {
 		maxTokens: 64_000,

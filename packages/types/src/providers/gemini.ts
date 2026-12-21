@@ -106,6 +106,21 @@ export const geminiModels = {
 		description:
 			"Google's Gemini 4 Neon model, frontier-level intelligence with fast end-to-end task completion for software engineering and agentic work.",
 	},
+	"gemini-helium": {
+		maxTokens: 65_536,
+		contextWindow: 1_048_576,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsTemperature: false,
+		supportsReasoningEffort: ["minimal", "low", "medium", "high", "xhigh"],
+		reasoningEffort: "high",
+		inputPrice: 1.5,
+		outputPrice: 7.5,
+		cacheReadsPrice: 0.075,
+		supportsReasoningBudget: false,
+		description:
+			"Google's Gemini Helium model in the Gemini 4 line, built for speed and efficiency in high-volume workloads, parallel subagents and everyday tasks.",
+	},
 	"gemini-4-hydrogen": {
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,

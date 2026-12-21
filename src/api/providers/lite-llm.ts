@@ -61,8 +61,12 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 	 * Whether the model is a Gemini 2.5 or later, which validates thought signatures on tool calls.
 	 * Matches the version after a whole word `gemini` (`gemini-4-argon`, `vertex_ai/gemini-3-pro`,
 	 * a LiteLLM model group such as `Gemini 3 Pro`), so `gemini-2.0-flash` and `gemini-flash-latest` do not match.
+	 * Gemini Helium is a Gemini 4 model without a version number in its id.
 	 */
 	private isGeminiModel(modelId: string): boolean {
+		if (/\bgemini[-\s]helium\b/i.test(modelId)) {
+			return true
+		}
 		const match = /\bgemini[-\s](\d+)(?:\.(\d+))?/i.exec(modelId)
 		if (!match) {
 			return false
