@@ -63,7 +63,8 @@ describe.each([false, true])("extension build options (production: %s)", (produc
 })
 
 // Decoding images on the extension host's thread freezes every extension in the window.
-it("the extension leaves the image decoders to the fitImage worker", async () => {
+// Bundles the whole extension: about 2 s locally, over 5 s on CI runners.
+it("the extension leaves the image decoders to the fitImage worker", { timeout: 60_000 }, async () => {
 	const { extension } = createReleaseBuildOptions({ production: false })
 	const result = await esbuild.build({ ...extension, write: false, metafile: true, sourcemap: false })
 	const modules = Object.keys(result.metafile.inputs).map((input) => input.split("node_modules/").at(-1))
