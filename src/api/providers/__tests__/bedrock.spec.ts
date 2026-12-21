@@ -709,12 +709,12 @@ describe("completePrompt", () => {
 			},
 		],
 		[
-			"GLM 5.4's top level under its AWS name",
-			{ apiModelId: "zai.glm-5.4", reasoningEffort: "max" },
+			"Grok 4.7's chosen effort",
+			{ apiModelId: "xai.grok-4.7", reasoningEffort: "xhigh" },
 			{
-				modelId: "us.zai.glm-5.4",
+				modelId: "us.xai.grok-4.7",
 				inferenceConfig: { maxTokens: expect.any(Number), temperature: 0.3 },
-				additionalModelRequestFields: { reasoning_effort: "highest" },
+				additionalModelRequestFields: { reasoning_effort: "xhigh" },
 			},
 		],
 	])("sends the prompt as one user message with %s", async (_label, settings, expected) => {
