@@ -7,7 +7,7 @@ export function setDefaultSuiteTimeout(context: Mocha.Suite) {
 /**
  * Skips the suite when OPENROUTER_API_KEY is not set. Its tests need a real
  * model: they run on the OpenRouter profile that suite/index.ts configures
- * (openai/gpt-4.1), and without a key every request fails with 401 and the
+ * (openai/gpt-6-luna), and without a key every request fails with 401 and the
  * test runs into its timeout instead of reporting anything useful.
  */
 export function requireOpenRouterKey(context: Mocha.Suite) {

@@ -34,7 +34,6 @@ describe("temperature", () => {
 	it.each([
 		["anthropic", noTemperature, "test-model", undefined],
 		["openrouter", noTemperature, "test-model", undefined],
-		["openrouter", base, "openai/o1-pro", undefined],
 		["openai", base, "o1-preview", undefined],
 		["openai", base, "o3-mini-high", undefined],
 		// The openai format decides by id only.

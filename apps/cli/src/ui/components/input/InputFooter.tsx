@@ -23,7 +23,7 @@ interface InputFooterProps {
 	mode?: string
 	/** The /permissions mode: "allow" runs actions without approval */
 	permissionMode?: PermissionMode
-	/** Active model id (e.g. "gpt-5") */
+	/** Active model id (e.g. "gpt-6.2-sol") */
 	model?: string
 	/** Context window usage percent 0-100; null = unknown */
 	contextPercent?: number | null

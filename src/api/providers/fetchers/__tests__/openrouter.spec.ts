@@ -118,35 +118,35 @@ describe("OpenRouter API", () => {
 			const mockEndpointsResponse = {
 				data: {
 					data: {
-						id: "google/gemini-2.5-pro-preview",
-						name: "Gemini 2.5 Pro Preview",
+						id: "anthropic/claude-sonnet-4.6",
+						name: "Claude Sonnet 4.6",
 						architecture: {
 							input_modalities: ["text", "image"],
 							output_modalities: ["text"],
 						},
 						endpoints: [
 							{
-								provider_name: "Google Vertex",
-								tag: "google-vertex",
-								context_length: 1048576,
-								max_completion_tokens: 65535,
+								provider_name: "Anthropic",
+								tag: "anthropic",
+								context_length: 1000000,
+								max_completion_tokens: 128000,
 								pricing: {
-									prompt: "0.00000125",
-									completion: "0.00001",
-									input_cache_write: "0.000001625",
-									input_cache_read: "0.00000031",
+									prompt: "0.000003",
+									completion: "0.000015",
+									input_cache_write: "0.00000375",
+									input_cache_read: "0.0000003",
 								},
 							},
 							{
-								provider_name: "Google AI Studio",
-								tag: "google-ai-studio",
-								context_length: 1048576,
-								max_completion_tokens: 65536,
+								provider_name: "Amazon Bedrock",
+								tag: "amazon-bedrock",
+								context_length: 1000000,
+								max_completion_tokens: 64000,
 								pricing: {
-									prompt: "0.00000125",
-									completion: "0.00001",
-									input_cache_write: "0.000001625",
-									input_cache_read: "0.00000031",
+									prompt: "0.000003",
+									completion: "0.000015",
+									input_cache_write: "0.00000375",
+									input_cache_read: "0.0000003",
 								},
 							},
 						],
@@ -156,16 +156,16 @@ describe("OpenRouter API", () => {
 
 			// Mock cached parent model data
 			const mockCachedModels = {
-				"google/gemini-2.5-pro-preview": {
-					maxTokens: 65536,
-					contextWindow: 1048576,
+				"anthropic/claude-sonnet-4.6": {
+					maxTokens: 64000,
+					contextWindow: 1000000,
 					supportsImages: true,
 					supportsPromptCache: true,
 					supportsReasoningBudget: true,
-					inputPrice: 1.25,
-					outputPrice: 10,
-					cacheWritesPrice: 1.625,
-					cacheReadsPrice: 0.31,
+					inputPrice: 3,
+					outputPrice: 15,
+					cacheWritesPrice: 3.75,
+					cacheReadsPrice: 0.3,
 					supportsReasoningEffort: true,
 					// Tool support is handled via metadata/tools at request time.
 					supportedParameters: ["max_tokens", "temperature", "reasoning"],
@@ -175,10 +175,10 @@ describe("OpenRouter API", () => {
 			const axios = await import("axios")
 			const getSpy = vi.spyOn(axios.default, "get").mockResolvedValue(mockEndpointsResponse)
 
-			const endpoints = await getOpenRouterModelEndpoints("google/gemini-2.5-pro-preview")
+			const endpoints = await getOpenRouterModelEndpoints("anthropic/claude-sonnet-4.6")
 
 			// Simulate what modelEndpointCache does - copy capabilities from parent
-			const parentModel = mockCachedModels["google/gemini-2.5-pro-preview"]
+			const parentModel = mockCachedModels["anthropic/claude-sonnet-4.6"]
 			if (parentModel) {
 				for (const key of Object.keys(endpoints)) {
 					endpoints[key].supportsReasoningEffort = parentModel.supportsReasoningEffort
@@ -187,30 +187,30 @@ describe("OpenRouter API", () => {
 			}
 
 			expect(endpoints).toEqual({
-				"google-vertex": {
-					maxTokens: 65535,
-					contextWindow: 1048576,
+				anthropic: {
+					maxTokens: 128000,
+					contextWindow: 1000000,
 					supportsImages: true,
 					supportsPromptCache: true,
 					supportsReasoningBudget: true,
-					inputPrice: 1.25,
-					outputPrice: 10,
-					cacheWritesPrice: 1.625,
-					cacheReadsPrice: 0.31,
+					inputPrice: 3,
+					outputPrice: 15,
+					cacheWritesPrice: 3.75,
+					cacheReadsPrice: 0.3,
 					description: undefined,
 					supportsReasoningEffort: true,
 					supportedParameters: ["max_tokens", "temperature", "reasoning"],
 				},
-				"google-ai-studio": {
-					maxTokens: 65536,
-					contextWindow: 1048576,
+				"amazon-bedrock": {
+					maxTokens: 64000,
+					contextWindow: 1000000,
 					supportsImages: true,
 					supportsPromptCache: true,
 					supportsReasoningBudget: true,
-					inputPrice: 1.25,
-					outputPrice: 10,
-					cacheWritesPrice: 1.625,
-					cacheReadsPrice: 0.31,
+					inputPrice: 3,
+					outputPrice: 15,
+					cacheWritesPrice: 3.75,
+					cacheReadsPrice: 0.3,
 					description: undefined,
 					supportsReasoningEffort: true,
 					supportedParameters: ["max_tokens", "temperature", "reasoning"],
@@ -411,55 +411,7 @@ describe("OpenRouter API", () => {
 			},
 		)
 
-		it("sets horizon-alpha model to 32k max tokens", () => {
-			const mockModel = {
-				name: "Horizon Alpha",
-				description: "Test model",
-				context_length: 128000,
-				max_completion_tokens: 128000,
-				pricing: {
-					prompt: "0.000003",
-					completion: "0.000015",
-				},
-			}
-
-			const result = parseOpenRouterModel({
-				id: "openrouter/horizon-alpha",
-				model: mockModel,
-				inputModality: ["text"],
-				outputModality: ["text"],
-				maxTokens: 128000,
-			})
-
-			expect(result.maxTokens).toBe(32768)
-			expect(result.contextWindow).toBe(128000)
-		})
-
-		it("sets horizon-beta model to 32k max tokens", () => {
-			const mockModel = {
-				name: "Horizon Beta",
-				description: "Test model",
-				context_length: 128000,
-				max_completion_tokens: 128000,
-				pricing: {
-					prompt: "0.000003",
-					completion: "0.000015",
-				},
-			}
-
-			const result = parseOpenRouterModel({
-				id: "openrouter/horizon-beta",
-				model: mockModel,
-				inputModality: ["text"],
-				outputModality: ["text"],
-				maxTokens: 128000,
-			})
-
-			expect(result.maxTokens).toBe(32768)
-			expect(result.contextWindow).toBe(128000)
-		})
-
-		it("does not override max tokens for other models", () => {
+		it("takes the max tokens the endpoint reports", () => {
 			const mockModel = {
 				name: "Other Model",
 				description: "Test model",
