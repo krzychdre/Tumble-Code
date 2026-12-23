@@ -555,6 +555,7 @@
 		"ignore": "catalog:",
 		"isbinaryfile": "^5.0.7",
 		"jimp": "^1.7.0",
+		"jszip": "^3.10.1",
 		"lodash.debounce": "^4.0.8",
 		"mammoth": "^1.13.0",
 		"node-cache": "^5.1.2",
