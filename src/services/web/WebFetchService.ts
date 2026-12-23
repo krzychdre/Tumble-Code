@@ -1,5 +1,6 @@
 import { promises as dns } from "dns"
 import { isIP, type LookupFunction } from "net"
+import { extname } from "path"
 
 import TurndownService from "turndown"
 import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici"
@@ -134,7 +135,6 @@ const DIRECT_BODY_CAP_LABEL = `${MAX_DIRECT_BODY_BYTES / (1024 * 1024)} MB`
 /** Ends the markdown of a page whose download stopped at the cap. */
 const DOWNLOAD_CAP_NOTICE = `\n\n[Truncated: the page is larger than the ${DIRECT_BODY_CAP_LABEL} web_fetch downloads, so this is only its beginning. Fetch a more specific URL if you need the rest.]`
 
-
 const isAbort = (error: unknown): boolean =>
 	error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")
 
@@ -166,6 +166,28 @@ export function webFetchConfigError(config: ResolvedWebToolsConfig): string | un
 	}
 	return undefined
 }
+
+/**
+ * File types crawl4ai's page reader (`/md`) refuses to open, with the `/crawl`
+ * options that read them. A PDF is parsed without the browser; XML opens in a
+ * browser without `text_mode`, which blocks it by extension.
+ */
+const CRAWL4AI_FILE_OPTIONS: Record<string, object | undefined> = {
+	".pdf": {
+		crawler_config: {
+			type: "CrawlerRunConfig",
+			params: { scraping_strategy: { type: "PDFContentScrapingStrategy", params: {} } },
+		},
+	},
+	".xml": { browser_config: { type: "BrowserConfig", params: { text_mode: false } } },
+}
+
+/** One entry of a crawl4ai `/crawl` reply, reduced to what a file read needs. */
+type Crawl4aiFileResult =
+	{ success: true; markdown: { raw_markdown: string } } | { success: false; error_message: string }
+
+/** The `Error: ...` line of a crawl4ai traceback, or the first line of a plain message. */
+const crawlErrorReason = (message: string): string => /^Error: (.*)$/m.exec(message)?.[1] ?? message.split("\n")[0]
 
 /** The first line of a FastAPI `{"detail": "..."}` error body, or "" when there is none. */
 function firstDetailLine(body: string): string {
@@ -262,21 +284,58 @@ export class WebFetchService {
 	}
 
 	/**
-	 * Asks the crawl4ai server for the page's main content as markdown. The
-	 * target passes the same guard as a direct read; redirects are the server's
-	 * job, because `/md` does not report where the browser ended up. The server
-	 * URL (usually on the LAN) is not subject to the guard.
+	 * Reads the URL through the crawl4ai server. The target passes the same
+	 * guard as a direct read; redirects are the server's job, because `/md` does
+	 * not report where the browser ended up. The server URL (usually on the LAN)
+	 * is not subject to the guard.
 	 */
 	private async fetchWithCrawl4ai(url: string, signal: AbortSignal): Promise<WebFetchResult> {
-		await this.assertAllowedTarget(new URL(url))
+		const target = new URL(url)
+		await this.assertAllowedTarget(target)
 
-		const base = this.config.crawl4aiBaseUrl.replace(/\/+$/, "")
+		const fileOptions = CRAWL4AI_FILE_OPTIONS[extname(target.pathname).toLowerCase()]
+		const markdown = fileOptions
+			? await this.readFileWithCrawl4ai(url, fileOptions, signal)
+			: await this.readPageWithCrawl4ai(url, signal)
+		return { url, markdown }
+	}
+
+	/** The main content of a page rendered in the server's browser. */
+	private async readPageWithCrawl4ai(url: string, signal: AbortSignal): Promise<string> {
+		const reply = (await this.postToCrawl4ai("/md", { url, f: "fit" }, url, signal)) as { markdown?: unknown }
+		if (typeof reply.markdown !== "string") {
+			throw this.notCrawl4aiError()
+		}
+		return reply.markdown
+	}
+
+	/** The text of a file `/md` cannot open. A failed read still answers HTTP 200, with `success: false`. */
+	private async readFileWithCrawl4ai(url: string, options: object, signal: AbortSignal): Promise<string> {
+		const reply = (await this.postToCrawl4ai("/crawl", { urls: [url], ...options }, url, signal)) as {
+			results?: Crawl4aiFileResult[]
+		}
+		const result = reply.results?.[0]
+		if (!result) {
+			throw this.notCrawl4aiError()
+		}
+		if (!result.success) {
+			throw new WebFetchError(
+				`web_fetch could not read the file at ${url} (${crawlErrorReason(result.error_message)}); check that the URL is a direct link to the file and not a page that shows it, or continue without it`,
+			)
+		}
+		// `/crawl` leaves `fit_markdown` empty.
+		return result.markdown.raw_markdown
+	}
+
+	/** Posts to the crawl4ai server and returns the parsed JSON reply; `url` is the target named in errors. */
+	private async postToCrawl4ai(path: string, body: object, url: string, signal: AbortSignal): Promise<unknown> {
+		const base = this.crawl4aiBase()
 		const token = this.config.crawl4aiApiToken
 
 		let response: Response
 		let reply: BodyReadResult
 		try {
-			response = await fetch(`${base}/md`, {
+			response = await fetch(`${base}${path}`, {
 				method: "POST",
 				signal,
 				headers: {
@@ -284,7 +343,7 @@ export class WebFetchService {
 					Accept: "application/json",
 					...(token ? { Authorization: `Bearer ${token}` } : {}),
 				},
-				body: JSON.stringify({ url, f: "fit" }),
+				body: JSON.stringify(body),
 			})
 			reply = await readBodyCapped(response, MAX_CRAWL4AI_REPLY_BYTES)
 		} catch (error) {
@@ -312,19 +371,21 @@ export class WebFetchService {
 			)
 		}
 
-		let markdown: unknown
 		try {
-			markdown = (JSON.parse(reply.text) as { markdown?: unknown }).markdown
+			return JSON.parse(reply.text)
 		} catch {
-			// Reported below together with a JSON reply of the wrong shape.
+			throw this.notCrawl4aiError()
 		}
-		if (typeof markdown !== "string") {
-			throw new WebFetchError(
-				`web_fetch failed: ${base} did not answer like a crawl4ai server (no page markdown in the reply); ask the user to check the crawl4ai server URL in Settings > Web tools, or continue without the page contents`,
-			)
-		}
+	}
 
-		return { url, markdown }
+	private crawl4aiBase(): string {
+		return this.config.crawl4aiBaseUrl.replace(/\/+$/, "")
+	}
+
+	private notCrawl4aiError(): WebFetchError {
+		return new WebFetchError(
+			`web_fetch failed: ${this.crawl4aiBase()} did not answer like a crawl4ai server (no page markdown in the reply); ask the user to check the crawl4ai server URL in Settings > Web tools, or continue without the page contents`,
+		)
 	}
 
 	/** Downloads the page itself and converts the HTML to markdown. */

@@ -626,7 +626,7 @@ Code, write those keys there yourself:
 
 `webFetchBackend` is `direct` (Tumble downloads the HTML itself, without
 JavaScript) or `crawl4ai` (a crawl4ai server renders the page in a headless
-browser first). Leave `crawl4aiApiToken` empty when the server runs without
+browser first, and also reads links to `.pdf` files). Leave `crawl4aiApiToken` empty when the server runs without
 authentication. When the server fails, `web_fetch` reports the error. With
 VS Code installed, its next settings change replaces the section.
 
