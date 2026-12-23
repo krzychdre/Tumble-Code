@@ -87,3 +87,10 @@ export async function extractTextFromXLSX(filePathOrWorkbook: string | ExcelJS.W
 
 	return excelText.trim()
 }
+
+/** The text of an .xlsx file held in memory. */
+export async function extractTextFromXLSXData(data: Buffer): Promise<string> {
+	const workbook = new ExcelJS.Workbook()
+	await workbook.xlsx.load(data as unknown as ExcelJS.Buffer)
+	return extractTextFromXLSX(workbook)
+}

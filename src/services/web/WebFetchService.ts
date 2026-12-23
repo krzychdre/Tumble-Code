@@ -7,8 +7,10 @@ import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } fr
 
 import { readCliRuntimeEnv, WEB_TOOLS_DEFAULTS, type ResolvedWebToolsConfig } from "@tumble-code/types"
 
+import { getDocumentTextExtractor } from "../../integrations/misc/extract-text"
+
 import { assertPublicHttpUrl, blockedAddressReason, isIpLiteral } from "./addressGuard"
-import { declaredCharset, readBodyCapped, type BodyReadResult } from "./boundedBody"
+import { declaredCharset, readBodyCapped, readBytesCapped, type BodyReadResult } from "./boundedBody"
 
 /**
  * Raised when the fetch cannot produce readable text (bad URL, blocked target,
@@ -21,6 +23,9 @@ export class WebFetchError extends Error {
 		this.name = "WebFetchError"
 	}
 }
+
+/** crawl4ai answered that it could not read the target. */
+class Crawl4aiReadError extends WebFetchError {}
 
 /** Result of a successful fetch. */
 export interface WebFetchResult {
@@ -53,9 +58,9 @@ const BROWSER_USER_AGENT =
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 /**
- * Content types that can be turned into readable text. Anything else (PDF,
- * images, archives, octet-stream) is rejected with a clear error rather than
- * dumped into the conversation as mojibake.
+ * Content types that can be turned into readable text, next to the documents
+ * below. Anything else (images, archives) is rejected with a clear error rather
+ * than dumped into the conversation as mojibake.
  */
 const HTML_CONTENT_TYPES = ["text/html", "application/xhtml+xml", "application/xhtml"]
 
@@ -66,6 +71,31 @@ const isTextContentType = (contentType: string): boolean =>
 	contentType.startsWith("text/") ||
 	contentType.startsWith("application/json") ||
 	contentType.startsWith("application/xml")
+
+/** The file extension that names the text extractor of each document type. */
+const DOCUMENT_EXTENSIONS: Record<string, string | undefined> = {
+	"application/pdf": ".pdf",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+}
+
+const urlExtension = (url: string): string => extname(new URL(url).pathname).toLowerCase()
+
+/** The response's content type without parameters, or "" when the header is missing. */
+const mediaType = (response: Response): string =>
+	(response.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim()
+
+/**
+ * The text extractor for a PDF, Word or Excel response, or undefined for
+ * anything else. File hosts (GitHub raw, S3) often serve documents as a generic
+ * octet-stream; then the URL's extension decides.
+ */
+function documentExtractorFor(response: Response, url: string) {
+	const contentType = mediaType(response)
+	return getDocumentTextExtractor(
+		contentType.endsWith("/octet-stream") ? urlExtension(url) : (DOCUMENT_EXTENSIONS[contentType] ?? ""),
+	)
+}
 
 /**
  * Cheap sniff for a response that arrived without a `content-type` header.
@@ -130,10 +160,16 @@ export function htmlToMarkdown(html: string): string {
  */
 const MAX_DIRECT_BODY_BYTES = 10 * 1024 * 1024
 
-const DIRECT_BODY_CAP_LABEL = `${MAX_DIRECT_BODY_BYTES / (1024 * 1024)} MB`
+/**
+ * Hard cap on a downloaded document. Higher than the page cap: most of a PDF is
+ * images and fonts, and only its text is kept.
+ */
+const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
+
+const megabytes = (bytes: number): string => `${bytes / (1024 * 1024)} MB`
 
 /** Ends the markdown of a page whose download stopped at the cap. */
-const DOWNLOAD_CAP_NOTICE = `\n\n[Truncated: the page is larger than the ${DIRECT_BODY_CAP_LABEL} web_fetch downloads, so this is only its beginning. Fetch a more specific URL if you need the rest.]`
+const DOWNLOAD_CAP_NOTICE = `\n\n[Truncated: the page is larger than the ${megabytes(MAX_DIRECT_BODY_BYTES)} web_fetch downloads, so this is only its beginning. Fetch a more specific URL if you need the rest.]`
 
 const isAbort = (error: unknown): boolean =>
 	error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")
@@ -253,8 +289,9 @@ export const sendPinned: SendRequest = async (url, init, addresses) => {
  * Guards, in order: URL must be absolute http(s) pointing at a public address;
  * every redirect hop is re-validated; one abort signal covers the request AND
  * the body read, so a slow-drip server cannot hang the tool; the content type
- * must be text-like (sniffed when the header is missing); the body read stops
- * at `MAX_DIRECT_BODY_BYTES` and the markdown then ends with a notice.
+ * must be text-like (sniffed when the header is missing) or a PDF, Word or
+ * Excel document; a page body read stops at `MAX_DIRECT_BODY_BYTES` and the
+ * markdown then ends with a notice.
  */
 export class WebFetchService {
 	constructor(
@@ -290,14 +327,43 @@ export class WebFetchService {
 	 * is not subject to the guard.
 	 */
 	private async fetchWithCrawl4ai(url: string, signal: AbortSignal): Promise<WebFetchResult> {
-		const target = new URL(url)
-		await this.assertAllowedTarget(target)
+		await this.assertAllowedTarget(new URL(url))
 
-		const fileOptions = CRAWL4AI_FILE_OPTIONS[extname(target.pathname).toLowerCase()]
-		const markdown = fileOptions
-			? await this.readFileWithCrawl4ai(url, fileOptions, signal)
-			: await this.readPageWithCrawl4ai(url, signal)
-		return { url, markdown }
+		const fileOptions = CRAWL4AI_FILE_OPTIONS[urlExtension(url)]
+		if (fileOptions) {
+			return { url, markdown: await this.readFileWithCrawl4ai(url, fileOptions, signal) }
+		}
+
+		try {
+			return { url, markdown: await this.readPageWithCrawl4ai(url, signal) }
+		} catch (error) {
+			if (error instanceof Crawl4aiReadError) {
+				return await this.fetchDocumentAfter(error, url, signal)
+			}
+			throw error
+		}
+	}
+
+	/**
+	 * crawl4ai's browser cannot open a document (Word, Excel, a PDF whose URL
+	 * does not say so) and reports it like any failed page. Asks the target
+	 * itself what it is, reads a document here, and rethrows `pageError` for
+	 * anything else.
+	 */
+	private async fetchDocumentAfter(
+		pageError: Crawl4aiReadError,
+		url: string,
+		signal: AbortSignal,
+	): Promise<WebFetchResult> {
+		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal).catch(() => {
+			throw pageError
+		})
+		const extractText = response.ok ? documentExtractorFor(response, finalUrl) : undefined
+		if (!extractText) {
+			await response.body?.cancel()
+			throw pageError
+		}
+		return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, extractText) }
 	}
 
 	/** The main content of a page rendered in the server's browser. */
@@ -360,7 +426,7 @@ export class WebFetchService {
 
 		if (!response.ok) {
 			const detail = firstDetailLine(reply.text)
-			throw new WebFetchError(
+			throw new Crawl4aiReadError(
 				`web_fetch failed: the crawl4ai server at ${base} answered HTTP ${response.status} for ${url}${detail ? ` (${detail})` : ""}; tell the user or continue without the page contents`,
 			)
 		}
@@ -388,7 +454,7 @@ export class WebFetchService {
 		)
 	}
 
-	/** Downloads the page itself and converts the HTML to markdown. */
+	/** Downloads the target itself and converts the HTML or the document to text. */
 	private async fetchDirect(url: string, signal: AbortSignal): Promise<WebFetchResult> {
 		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal)
 
@@ -398,11 +464,16 @@ export class WebFetchService {
 			)
 		}
 
-		const contentType = (response.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim()
+		const extractText = documentExtractorFor(response, finalUrl)
+		if (extractText) {
+			return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, extractText) }
+		}
+
+		const contentType = mediaType(response)
 
 		if (contentType && !isHtmlContentType(contentType) && !isTextContentType(contentType)) {
 			throw new WebFetchError(
-				`web_fetch cannot read "${contentType}" content at ${finalUrl}: only HTML and text responses are supported. Find an HTML version of this resource or continue without it.`,
+				`web_fetch cannot read "${contentType}" content at ${finalUrl}: only HTML, text, PDF, .docx and .xlsx responses are supported. Find an HTML version of this resource or continue without it.`,
 			)
 		}
 
@@ -416,7 +487,7 @@ export class WebFetchService {
 			const kind = sniffBodyKind(body)
 			if (kind === "binary") {
 				throw new WebFetchError(
-					`web_fetch got binary data with no content-type at ${finalUrl}: only HTML and text responses are supported. Find an HTML version of this resource or continue without it.`,
+					`web_fetch got binary data with no content-type at ${finalUrl}: only HTML, text, PDF, .docx and .xlsx responses are supported. Find an HTML version of this resource or continue without it.`,
 				)
 			}
 			treatAsHtml = kind === "html"
@@ -554,15 +625,39 @@ export class WebFetchService {
 		)
 	}
 
-	/** Reads the page body up to the download cap, refusing a page that declares more. */
-	private async readBody(response: Response, url: string): Promise<BodyReadResult> {
+	/** Refuses a response that declares more bytes than web_fetch downloads. */
+	private assertDeclaredSize(response: Response, url: string, cap: number): void {
 		const declaredLength = Number(response.headers.get("content-length") ?? "")
 
-		if (Number.isFinite(declaredLength) && declaredLength > MAX_DIRECT_BODY_BYTES) {
-			throw new WebFetchError(
-				`web_fetch refused ${url}: the page is ${declaredLength} bytes, more than the ${DIRECT_BODY_CAP_LABEL} web_fetch downloads. Fetch a more specific URL or continue without it.`,
-			)
+		if (Number.isFinite(declaredLength) && declaredLength > cap) {
+			throw this.tooLargeError(url, `${declaredLength} bytes, more than`, cap)
 		}
+	}
+
+	private tooLargeError(url: string, size: string, cap: number): WebFetchError {
+		return new WebFetchError(
+			`web_fetch refused ${url}: the page is ${size} the ${megabytes(cap)} web_fetch downloads. Fetch a more specific URL or continue without it.`,
+		)
+	}
+
+	/** Downloads a document whole, because a cut one cannot be parsed, and extracts its text. */
+	private async readDocument(
+		response: Response,
+		url: string,
+		extractText: (data: Buffer) => Promise<string>,
+	): Promise<string> {
+		this.assertDeclaredSize(response, url, MAX_DOCUMENT_BYTES)
+
+		const { bytes, stoppedEarly } = await readBytesCapped(response, MAX_DOCUMENT_BYTES)
+		if (stoppedEarly) {
+			throw this.tooLargeError(url, "larger than", MAX_DOCUMENT_BYTES)
+		}
+		return (await extractText(bytes)).trim()
+	}
+
+	/** Reads the page body up to the download cap, refusing a page that declares more. */
+	private async readBody(response: Response, url: string): Promise<BodyReadResult> {
+		this.assertDeclaredSize(response, url, MAX_DIRECT_BODY_BYTES)
 
 		// A page's declared charset is honoured: a Polish page served as
 		// iso-8859-2 would otherwise reach the model as replacement characters.
