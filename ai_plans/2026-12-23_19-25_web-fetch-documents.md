@@ -25,6 +25,9 @@
 
 ## Caveats
 
-- `.docx` and `.xlsx` are ZIP archives. The 50 MB cap covers the download, not the unpacked size.
+- `.docx` and `.xlsx` are ZIP archives, so a small hostile file could unpack to gigabytes. `unpacksToMoreThan` counts
+  the bytes while unpacking (declared sizes can be false) and refuses a document above 200 MB, the owner's choice.
+  Measured with exceljs: 105 MB unpacked peaks at 1.5 GB of memory in 11 s, 199 MB at 2.9 GB in 20 s. Files read from
+  disk with `read_file` have no such limit.
 - A scanned PDF has no text layer and returns empty text.
 - The old binary formats `.doc`, `.xls` and `.ppt`, and `.pptx`, are not supported by the extractors.

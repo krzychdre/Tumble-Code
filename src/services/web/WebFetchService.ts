@@ -11,6 +11,7 @@ import { getDocumentTextExtractor } from "../../integrations/misc/extract-text"
 
 import { assertPublicHttpUrl, blockedAddressReason, isIpLiteral } from "./addressGuard"
 import { declaredCharset, readBodyCapped, readBytesCapped, type BodyReadResult } from "./boundedBody"
+import { unpacksToMoreThan } from "./unpackedSize"
 
 /**
  * Raised when the fetch cannot produce readable text (bad URL, blocked target,
@@ -85,16 +86,25 @@ const urlExtension = (url: string): string => extname(new URL(url).pathname).toL
 const mediaType = (response: Response): string =>
 	(response.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim()
 
+/** How to read a document response. */
+interface DocumentType {
+	extractText: (data: Buffer) => Promise<string>
+	/** Word and Excel files are ZIP archives. */
+	isArchive: boolean
+}
+
 /**
- * The text extractor for a PDF, Word or Excel response, or undefined for
+ * The document type of a PDF, Word or Excel response, or undefined for
  * anything else. File hosts (GitHub raw, S3) often serve documents as a generic
  * octet-stream; then the URL's extension decides.
  */
-function documentExtractorFor(response: Response, url: string) {
+function documentTypeOf(response: Response, url: string): DocumentType | undefined {
 	const contentType = mediaType(response)
-	return getDocumentTextExtractor(
-		contentType.endsWith("/octet-stream") ? urlExtension(url) : (DOCUMENT_EXTENSIONS[contentType] ?? ""),
-	)
+	const extension = contentType.endsWith("/octet-stream")
+		? urlExtension(url)
+		: (DOCUMENT_EXTENSIONS[contentType] ?? "")
+	const extractText = getDocumentTextExtractor(extension)
+	return extractText && { extractText, isArchive: extension !== ".pdf" }
 }
 
 /**
@@ -165,6 +175,12 @@ const MAX_DIRECT_BODY_BYTES = 10 * 1024 * 1024
  * images and fonts, and only its text is kept.
  */
 const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
+
+/**
+ * Hard cap on what a Word or Excel file unpacks to, so a small hostile archive
+ * cannot exhaust memory. Reading a 200 MB workbook peaks near 3 GB.
+ */
+const MAX_UNPACKED_DOCUMENT_BYTES = 200 * 1024 * 1024
 
 const megabytes = (bytes: number): string => `${bytes / (1024 * 1024)} MB`
 
@@ -358,12 +374,12 @@ export class WebFetchService {
 		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal).catch(() => {
 			throw pageError
 		})
-		const extractText = response.ok ? documentExtractorFor(response, finalUrl) : undefined
-		if (!extractText) {
+		const documentType = response.ok ? documentTypeOf(response, finalUrl) : undefined
+		if (!documentType) {
 			await response.body?.cancel()
 			throw pageError
 		}
-		return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, extractText) }
+		return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, documentType) }
 	}
 
 	/** The main content of a page rendered in the server's browser. */
@@ -464,9 +480,9 @@ export class WebFetchService {
 			)
 		}
 
-		const extractText = documentExtractorFor(response, finalUrl)
-		if (extractText) {
-			return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, extractText) }
+		const documentType = documentTypeOf(response, finalUrl)
+		if (documentType) {
+			return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, documentType) }
 		}
 
 		const contentType = mediaType(response)
@@ -641,18 +657,19 @@ export class WebFetchService {
 	}
 
 	/** Downloads a document whole, because a cut one cannot be parsed, and extracts its text. */
-	private async readDocument(
-		response: Response,
-		url: string,
-		extractText: (data: Buffer) => Promise<string>,
-	): Promise<string> {
+	private async readDocument(response: Response, url: string, type: DocumentType): Promise<string> {
 		this.assertDeclaredSize(response, url, MAX_DOCUMENT_BYTES)
 
 		const { bytes, stoppedEarly } = await readBytesCapped(response, MAX_DOCUMENT_BYTES)
 		if (stoppedEarly) {
 			throw this.tooLargeError(url, "larger than", MAX_DOCUMENT_BYTES)
 		}
-		return (await extractText(bytes)).trim()
+		if (type.isArchive && (await unpacksToMoreThan(bytes, MAX_UNPACKED_DOCUMENT_BYTES))) {
+			throw new WebFetchError(
+				`web_fetch refused ${url}: the document unpacks to more than the ${megabytes(MAX_UNPACKED_DOCUMENT_BYTES)} web_fetch reads. Continue without it.`,
+			)
+		}
+		return (await type.extractText(bytes)).trim()
 	}
 
 	/** Reads the page body up to the download cap, refusing a page that declares more. */
