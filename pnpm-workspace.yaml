@@ -25,6 +25,9 @@ overrides:
     "ws@^8": "^8.23.4"
     "dompurify@^3": "^3.5.2"
     "@azure/identity": "^4.14.1"
+    "es-toolkit@^1": "^1.53.1"
+    "hast-util-from-html@^2": "^2.1.0"
+    "parse5@^8": "^8.1.1"
 
 catalog:
     "@modelcontextprotocol/sdk": "1.32.2"
