@@ -22,7 +22,7 @@ export const allowlist = [
 		id: "GHSA-2756-j7rr-9464",
 		module: "unzipper",
 		via: "exceljs",
-		reason: "The Zip Slip is in unzipper's Extract, which writes archive entries to disk. exceljs requires unzipper only for Parse in its streaming WorkbookReader; our xlsx text extraction (src/integrations/misc/extract-text-from-xlsx.ts) uses workbook.xlsx.readFile, and nothing calls Extract. exceljs 4.4.0 pins unzipper ^0.10.11, and the patched 0.12.5 does not bundle (it requires @aws-sdk/client-s3).",
+		reason: "The Zip Slip is in unzipper's Extract, which writes archive entries to disk. exceljs requires unzipper only for Parse in its streaming WorkbookReader; our xlsx text extraction (src/integrations/misc/extract-text-from-xlsx.ts) uses workbook.xlsx.readFile and workbook.xlsx.load, and nothing calls Extract. exceljs 4.4.0 pins unzipper ^0.10.11, and the patched 0.12.5 does not bundle (it requires @aws-sdk/client-s3).",
 		removedBy: "an exceljs release that accepts unzipper 0.12.5+, or replacing exceljs",
 		expires: "2027-03-31",
 	},

@@ -7,6 +7,13 @@ export interface BodyReadResult {
 	stoppedEarly: boolean
 }
 
+/** The bytes `readBytesCapped` managed to read, and whether it gave up early. */
+export interface BytesReadResult {
+	bytes: Buffer
+	/** True when the read budget was hit before the server said "done". */
+	stoppedEarly: boolean
+}
+
 /** The charset a `content-type` header declares, or undefined when it declares none. */
 export function declaredCharset(contentType: string | null): string | undefined {
 	return /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(contentType ?? "")?.[1]
@@ -31,20 +38,13 @@ function decodeBody(bytes: Buffer, charset: string | undefined): string {
  * `response.arrayBuffer()` when the body is not a readable stream (some fetch
  * mocks and polyfills).
  */
-export async function readBodyCapped(response: Response, budget: number, charset?: string): Promise<BodyReadResult> {
+export async function readBytesCapped(response: Response, budget: number): Promise<BytesReadResult> {
 	const body = response.body
 
 	if (!body || typeof body.getReader !== "function") {
 		const buffer = Buffer.from(await response.arrayBuffer())
 
-		if (buffer.byteLength <= budget) {
-			return { text: decodeBody(buffer, charset), stoppedEarly: false }
-		}
-
-		return {
-			text: decodeBody(buffer.subarray(0, budget), charset).replace(/\uFFFD$/, ""),
-			stoppedEarly: true,
-		}
+		return { bytes: buffer.subarray(0, budget), stoppedEarly: buffer.byteLength > budget }
 	}
 
 	const reader = body.getReader()
@@ -88,9 +88,13 @@ export async function readBodyCapped(response: Response, budget: number, charset
 		}
 	}
 
-	// Cutting the stream at the budget can split a multi-byte character.
-	return {
-		text: decodeBody(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))), charset).replace(/\uFFFD$/, ""),
-		stoppedEarly,
-	}
+	return { bytes: Buffer.concat(chunks), stoppedEarly }
+}
+
+/** `readBytesCapped`, decoded with the body's declared charset. */
+export async function readBodyCapped(response: Response, budget: number, charset?: string): Promise<BodyReadResult> {
+	const { bytes, stoppedEarly } = await readBytesCapped(response, budget)
+	const text = decodeBody(bytes, charset)
+	// Cutting the body at the budget can split a multi-byte character.
+	return { text: stoppedEarly ? text.replace(/\uFFFD$/, "") : text, stoppedEarly }
 }

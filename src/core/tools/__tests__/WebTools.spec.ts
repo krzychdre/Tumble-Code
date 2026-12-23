@@ -214,16 +214,16 @@ describe("WebFetchTool", () => {
 	})
 
 	it("rejects a binary content type without throwing", async () => {
-		vi.stubGlobal("fetch", async () => htmlResponse("%PDF", "application/pdf"))
+		vi.stubGlobal("fetch", async () => htmlResponse("%PDF", "application/zip"))
 
 		const task = makeTask(enabledState)
 		const callbacks = makeCallbacks()
 
 		await expect(
-			new WebFetchTool().execute({ url: "https://example.com/a.pdf" }, task, callbacks),
+			new WebFetchTool().execute({ url: "https://example.com/a.zip" }, task, callbacks),
 		).resolves.toBeUndefined()
 
-		expect(resultText(callbacks)).toContain("only HTML and text responses are supported")
+		expect(resultText(callbacks)).toContain("only HTML, text, PDF, .docx and .xlsx responses are supported")
 	})
 
 	it("never asks for approval when the tool is disabled", async () => {

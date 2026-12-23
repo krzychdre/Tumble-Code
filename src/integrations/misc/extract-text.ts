@@ -4,7 +4,7 @@ import fs from "fs/promises"
 import { existsSync } from "fs"
 import { pathToFileURL } from "url"
 import { isBinaryFile } from "isbinaryfile"
-import { extractTextFromXLSX } from "./extract-text-from-xlsx"
+import { extractTextFromXLSX, extractTextFromXLSXData } from "./extract-text-from-xlsx"
 import { readWithSlice } from "./indentation-reader"
 import { DEFAULT_LINE_LIMIT } from "../../core/prompts/tools/native-tools/read_file"
 
@@ -47,18 +47,26 @@ function loadPdfParse(): Promise<typeof import("pdf-parse")> {
 	return pdfParse
 }
 
-async function extractTextFromPDF(filePath: string): Promise<string> {
+async function extractTextFromPDFData(data: Buffer): Promise<string> {
 	const { PDFParse } = await loadPdfParse()
-	const parser = new PDFParse({ data: await fs.readFile(filePath) })
+	const parser = new PDFParse({ data })
 	try {
 		// No tab between items on one row, as pdf-parse 1.x.
 		const { pages } = await parser.getText({ cellSeparator: "" })
 		// pdf-parse 1.x started every page with a blank line pair and had no
 		// page markers; keep that text (and so the line numbers) unchanged.
-		return addLineNumbers(pages.map((page) => `\n\n${page.text}`).join(""))
+		return pages.map((page) => `\n\n${page.text}`).join("")
 	} finally {
 		await parser.destroy()
 	}
+}
+
+async function extractTextFromPDF(filePath: string): Promise<string> {
+	return addLineNumbers(await extractTextFromPDFData(await fs.readFile(filePath)))
+}
+
+async function extractTextFromDOCXData(data: Buffer): Promise<string> {
+	return (await mammoth.extractRawText({ buffer: data })).value
 }
 
 async function extractTextFromDOCX(filePath: string): Promise<string> {
@@ -95,6 +103,20 @@ const SUPPORTED_BINARY_FORMATS = {
  */
 export function getSupportedBinaryFormats(): string[] {
 	return Object.keys(SUPPORTED_BINARY_FORMATS)
+}
+
+const DOCUMENT_DATA_EXTRACTORS: Record<string, ((data: Buffer) => Promise<string>) | undefined> = {
+	".pdf": extractTextFromPDFData,
+	".docx": extractTextFromDOCXData,
+	".xlsx": extractTextFromXLSXData,
+}
+
+/**
+ * The function that turns the bytes of a document with this extension into
+ * plain text without line numbers, or undefined for any other file type.
+ */
+export function getDocumentTextExtractor(extension: string): ((data: Buffer) => Promise<string>) | undefined {
+	return DOCUMENT_DATA_EXTRACTORS[extension]
 }
 
 /**

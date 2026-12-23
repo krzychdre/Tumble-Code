@@ -41,6 +41,5 @@ name, lower-casing, the `success` check and the `Error:` pattern each turn a tes
 
 ## Not covered
 
-- PDF links without the `.pdf` extension.
-- Office files, archives and images.
-- PDFs with the `direct` reader, which accepts only HTML and text.
+Archives and images. Office files and PDF links without the extension: see
+`2026-12-23_19-25_web-fetch-documents.md`.
