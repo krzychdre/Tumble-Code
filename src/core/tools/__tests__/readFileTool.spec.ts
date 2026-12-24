@@ -50,6 +50,7 @@ function makeTask(options: TaskOptions = {}) {
 			}),
 		},
 		consecutiveMistakeCount: 0,
+		lastToolErrorName: undefined as string | undefined,
 		didToolFailInCurrentTurn: false,
 		didRejectTool: false,
 		ask: vi.fn().mockResolvedValue(options.answer ?? { response: "yesButtonClicked" }),
@@ -659,6 +660,35 @@ describe("read_file legacy files format", () => {
 		expect(result).toBe(
 			`File: short.txt\nError: ${formatResponse.rooIgnoreError("short.txt")}\n\n---\n\nFile: empty.txt\nNote: File is empty`,
 		)
+	})
+})
+
+describe("read_file and the consecutive mistake count", () => {
+	async function mistakesAfter(params: Record<string, unknown>, lastToolErrorName?: string, options?: TaskOptions) {
+		const task = { ...makeTask(options), consecutiveMistakeCount: 2, lastToolErrorName }
+		await read(params, task)
+		return task.consecutiveMistakeCount
+	}
+
+	it.each([
+		{ last: undefined, compact: false, count: 0 },
+		{ last: "web_fetch", compact: false, count: 0 },
+		{ last: "web_fetch", compact: true, count: 0 },
+		{ last: "apply_diff", compact: false, count: 2 },
+		{ last: "apply_diff", compact: true, count: 2 },
+		{ last: "edit_file", compact: false, count: 2 },
+	])("a read after a failure of $last leaves $count of 2 (compact: $compact)", async ({ last, compact, count }) => {
+		expect(await mistakesAfter({ path: "short.txt" }, last, { compact })).toBe(count)
+	})
+
+	const both = { files: [{ path: "short.txt" }, { path: "long.txt" }] }
+	it.each<[string, Record<string, unknown>, TaskOptions, number]>([
+		["every file of a legacy call is read", both, {}, 0],
+		["one file of a legacy call is blocked", both, { allowed: (p) => p !== "short.txt" }, 2],
+		["one file of a legacy call is missing", { files: [{ path: "short.txt" }, { path: "nope.txt" }] }, {}, 2],
+		["the user denies the read", { path: "short.txt" }, { answer: { response: "noButtonClicked" } }, 2],
+	])("when %s", async (_, params, options, count) => {
+		expect(await mistakesAfter(params, "web_fetch", options)).toBe(count)
 	})
 })
 
