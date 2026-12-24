@@ -4,6 +4,7 @@ import type { GroupEntry } from "@tumble-code/types"
 
 import { getModeBySlug } from "../../../../shared/modes"
 import { getModeToolLimitsSection } from "../mode-tool-limits"
+import { RETURN_FILES_TO_PARENT } from "../subtask"
 
 const codeMode = getModeBySlug("code")!
 
@@ -68,6 +69,34 @@ This mode cannot run shell commands (there is no execute_command tool), cannot r
 		expect(result).not.toContain("new_task")
 		expect(result).not.toContain("switch_mode")
 		expect(result).toContain("say in your result that this mode cannot do it.")
+	})
+
+	describe("in a subtask", () => {
+		const limits = (groups: readonly GroupEntry[]) =>
+			getModeToolLimitsSection(groups, {
+				removedTools: ["switch_mode"],
+				exampleMode: codeMode,
+				isSubtask: true,
+			})
+
+		it("returns files to the parent from ask and still delegates commands", () => {
+			expect(limits(getModeBySlug("ask")!.groups)).toContain(
+				`When the work needs commands, delegate it with new_task to a mode that has those tools (for example code). ${RETURN_FILES_TO_PARENT}`,
+			)
+		})
+
+		it("offers no delegation to a mode that lacks only edit", () => {
+			const result = limits(["read", "command"])
+
+			expect(result).toContain(`you get no result. ${RETURN_FILES_TO_PARENT}`)
+			expect(result).not.toContain("new_task")
+		})
+
+		it("lets the orchestrator delegate edits, and a mode that edits save its own files", () => {
+			expect(limits([])).toContain("When the work needs commands or files, delegate it with new_task")
+			expect(limits([])).not.toContain(RETURN_FILES_TO_PARENT)
+			expect(limits(["read", ["edit", { fileRegex: "\\.md$" }]])).not.toContain(RETURN_FILES_TO_PARENT)
+		})
 	})
 
 	it("names no example mode when the example lacks a missing group", () => {

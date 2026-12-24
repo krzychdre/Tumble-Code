@@ -3,6 +3,8 @@ import { ALWAYS_AVAILABLE_TOOLS, type CustomModePrompts, type GroupEntry, type M
 import { getGroupName } from "../../../../shared/modes"
 import { getAllModesWithPrompts } from "../../modeDetails"
 import { resolveToolAlias } from "../../tools/filter-tools-for-mode"
+import { returnsFilesToParent } from "../mode-tool-limits"
+import { RETURN_FILES_TO_PARENT } from "../subtask"
 
 /**
  * The variable tail of the compact prompt, before MODE and USER'S CUSTOM
@@ -50,6 +52,8 @@ export interface CompactModeToolLimitsOptions {
 	removedTools?: readonly string[]
 	/** The mode named as the example target (normally `code`), named only when it has every missing group. */
 	exampleMode?: { slug: string; groups: readonly GroupEntry[] }
+	/** The task was delegated (see `ModeToolLimitsOptions.isSubtask`). */
+	isSubtask?: boolean
 }
 
 /**
@@ -80,9 +84,17 @@ export function getCompactModeToolLimitsSection(
 	const exampleHint =
 		example && missing.every((group) => exampleGroups.has(group)) ? `, for example ${example.slug}` : ""
 
-	const wayOut = canSwitch
-		? `If the task needs that, call switch_mode to a mode that can${exampleHint}.`
-		: "If the task needs that, say in attempt_completion that this mode cannot do it."
+	let wayOut: string
+	if (returnsFilesToParent(present, options.isSubtask)) {
+		const commandsNote = present.has("command")
+			? ""
+			: "If the task needs commands, say in attempt_completion that this mode cannot run them. "
+		wayOut = `${commandsNote}${RETURN_FILES_TO_PARENT}`
+	} else if (canSwitch) {
+		wayOut = `If the task needs that, call switch_mode to a mode that can${exampleHint}.`
+	} else {
+		wayOut = "If the task needs that, say in attempt_completion that this mode cannot do it."
+	}
 
 	return `====
 

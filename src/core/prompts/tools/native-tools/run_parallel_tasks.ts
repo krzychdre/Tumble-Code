@@ -1,5 +1,7 @@
 import type OpenAI from "openai"
 
+import { SUBTASK_MODE_ABILITIES } from "./new_task"
+
 const RUN_PARALLEL_TASKS_DESCRIPTION = `Start subagents that work CONCURRENTLY in the background, each a headless agent in its own isolated git worktree (separate branch + working directory). The call returns when the first subagent finishes (or when the user sends you a message); the others keep running.
 
 USE SUBAGENTS OFTEN. Whenever a job can run on its own while you or other subagents do something else, hand it to a subagent instead of doing everything step by step yourself. The user's settings decide how many run at once; extra subtasks wait in a queue, so you never need to hold back.
@@ -26,6 +28,7 @@ Results arrive one by one, as each subagent finishes:
 - Do not call attempt_completion before every subagent has reported.
 
 Guidance:
+- ${SUBTASK_MODE_ABILITIES}
 - "architect" and "orchestrator" modes are REJECTED for subtasks; planning and orchestration happen in YOUR task.
 - The user can watch each subagent live, answer its clarifying question, or cancel it.
 - Worktrees and branches with changes are left intact; nothing is auto-merged. Merge or copy a subagent's changes into your workspace yourself when you need them.

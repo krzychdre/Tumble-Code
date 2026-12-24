@@ -350,7 +350,7 @@ describe("compact profile off: golden bytes", () => {
 		const prompt = await buildLiveSystemPrompt({}, "code")
 
 		expect(prompt).toContain("====\n\nMODES")
-		expect(prompt).toContain(" mode (orchestrator) - ")
+		expect(prompt).toContain(" mode (orchestrator; cannot edit files or run commands) - ")
 		expect(prompt).toContain("====\n\nAVAILABLE SKILLS")
 		expect(prompt).toContain("====\n\nMCP SERVERS")
 		expect(prompt).toContain("Golden note 40")

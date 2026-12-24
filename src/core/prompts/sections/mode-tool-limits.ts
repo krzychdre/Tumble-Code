@@ -2,6 +2,7 @@ import { ALWAYS_AVAILABLE_TOOLS, type GroupEntry, type ToolGroup } from "@tumble
 
 import { getGroupName } from "../../../shared/modes"
 import { resolveToolAlias } from "../tools/filter-tools-for-mode"
+import { RETURN_FILES_TO_PARENT } from "./subtask"
 
 /** The groups whose absence the section reports, in the order it reports them. */
 const REPORTED_GROUPS = ["command", "read", "edit"] as const satisfies readonly ToolGroup[]
@@ -36,11 +37,48 @@ export interface ModeToolLimitsOptions {
 	 * mode lacks; otherwise the section names no mode at all.
 	 */
 	exampleMode?: { slug: string; groups: readonly GroupEntry[] }
+	/** The task was delegated: a mode that reads but does not edit returns files to its parent. */
+	isSubtask?: boolean
+}
+
+/**
+ * Whether files the assignment asks for go back to the parent as text. Not for
+ * a mode without `read` (the orchestrator): delegating the edits is its job.
+ */
+export function returnsFilesToParent(present: ReadonlySet<ToolGroup>, isSubtask: boolean | undefined): boolean {
+	return isSubtask === true && present.has("read") && !present.has("edit")
 }
 
 /** "a", "a and b", "a, b and c". */
 function joinWithAnd(items: string[]): string {
 	return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
+}
+
+/** How to get work done that needs the `needed` groups, with the tools this request has. */
+function getWayOut(needed: readonly ReportedGroup[], options: ModeToolLimitsOptions): string {
+	const removed = new Set((options.removedTools ?? []).map((tool) => resolveToolAlias(tool)))
+	const isAvailable = (tool: "new_task" | "switch_mode") =>
+		ALWAYS_AVAILABLE_TOOLS.includes(tool) && !removed.has(tool)
+	const canDelegate = isAvailable("new_task")
+	const canSwitch = isAvailable("switch_mode")
+
+	const example = options.exampleMode
+	const exampleGroups = new Set(example?.groups.map((group) => getGroupName(group)) ?? [])
+	const exampleHint =
+		example && needed.every((group) => exampleGroups.has(group)) ? ` (for example ${example.slug})` : ""
+
+	const work = [...new Set(needed.map((group) => WORK_KIND[group]))].join(" or ")
+
+	if (canDelegate && canSwitch) {
+		return `When the work needs ${work}, delegate it with new_task to a mode that has those tools${exampleHint}, or switch with switch_mode.`
+	}
+	if (canDelegate) {
+		return `When the work needs ${work}, delegate it with new_task to a mode that has those tools${exampleHint}.`
+	}
+	if (canSwitch) {
+		return `When the work needs ${work}, switch with switch_mode to a mode that has those tools${exampleHint}.`
+	}
+	return `When the work needs ${work}, say in your result that this mode cannot do it.`
 }
 
 /**
@@ -67,34 +105,21 @@ export function getModeToolLimitsSection(groups: readonly GroupEntry[], options:
 		return ""
 	}
 
-	const removed = new Set((options.removedTools ?? []).map((tool) => resolveToolAlias(tool)))
-	const isAvailable = (tool: "new_task" | "switch_mode") =>
-		ALWAYS_AVAILABLE_TOOLS.includes(tool) && !removed.has(tool)
-	const canDelegate = isAvailable("new_task")
-	const canSwitch = isAvailable("switch_mode")
-
-	const example = options.exampleMode
-	const exampleGroups = new Set(example?.groups.map((group) => getGroupName(group)) ?? [])
-	const exampleHint =
-		example && missing.every((group) => exampleGroups.has(group)) ? ` (for example ${example.slug})` : ""
-
 	const abilities = joinWithAnd(missing.map((group) => `cannot ${MISSING_ABILITY[group]}`))
-	const work = [...new Set(missing.map((group) => WORK_KIND[group]))].join(" or ")
+	const returnsFiles = returnsFilesToParent(present, options.isSubtask)
+	const needed = returnsFiles ? missing.filter((group) => group !== "edit") : missing
 
-	let wayOut: string
-	if (canDelegate && canSwitch) {
-		wayOut = `When the work needs ${work}, delegate it with new_task to a mode that has those tools${exampleHint}, or switch with switch_mode.`
-	} else if (canDelegate) {
-		wayOut = `When the work needs ${work}, delegate it with new_task to a mode that has those tools${exampleHint}.`
-	} else if (canSwitch) {
-		wayOut = `When the work needs ${work}, switch with switch_mode to a mode that has those tools${exampleHint}.`
-	} else {
-		wayOut = `When the work needs ${work}, say in your result that this mode cannot do it.`
+	const advice: string[] = []
+	if (needed.length > 0) {
+		advice.push(getWayOut(needed, options))
+	}
+	if (returnsFiles) {
+		advice.push(RETURN_FILES_TO_PARENT)
 	}
 
 	return `====
 
 TOOLS IN THIS MODE
 
-This mode ${abilities}. Do not call those tools: a call to a tool that is not in your tool list is rejected and you get no result. ${wayOut}`
+This mode ${abilities}. Do not call those tools: a call to a tool that is not in your tool list is rejected and you get no result. ${advice.join(" ")}`
 }

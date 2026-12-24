@@ -272,6 +272,7 @@ async function generatePrompt(
 		getModeToolLimitsSection(modeConfig.groups, {
 			removedTools: settings?.removedTools,
 			exampleMode: getModeBySlug("code", customModeConfigs),
+			isSubtask: settings?.isSubtask,
 		}),
 		// Per-settings: the list of installed modes.
 		modesSection,
@@ -389,6 +390,7 @@ async function generateCompactPrompt(
 		getCompactModeToolLimitsSection(modeConfig.groups, {
 			removedTools: settings?.removedTools,
 			exampleMode: getModeBySlug("code", customModeConfigs),
+			isSubtask: settings?.isSubtask,
 		}),
 		getCompactVendorConfidentialitySection(settings?.isStealthModel),
 		settings?.isSubtask ? getSubtaskSection() : "",
