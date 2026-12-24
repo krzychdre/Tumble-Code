@@ -43,6 +43,13 @@ function refusal(url: URL, reason: string): WebFetchError {
 	)
 }
 
+/** The tool error for a target that answered with an error status. */
+function httpStatusError(status: number, url: string): WebFetchError {
+	return new WebFetchError(
+		`web_fetch got HTTP ${status} for ${url}; check the URL or continue without the page contents`,
+	)
+}
+
 /** Maximum redirect hops followed manually before giving up. */
 const MAX_REDIRECT_HOPS = 5
 
@@ -72,6 +79,12 @@ const isTextContentType = (contentType: string): boolean =>
 	contentType.startsWith("text/") ||
 	contentType.startsWith("application/json") ||
 	contentType.startsWith("application/xml")
+
+const isNonHtmlText = (contentType: string): boolean =>
+	isTextContentType(contentType) && !isHtmlContentType(contentType)
+
+/** Statuses that say the page does not exist, whoever asks for it. */
+const MISSING_PAGE_STATUSES = new Set([404, 410])
 
 /** The file extension that names the text extractor of each document type. */
 const DOCUMENT_EXTENSIONS: Record<string, string | undefined> = {
@@ -234,9 +247,13 @@ const CRAWL4AI_FILE_OPTIONS: Record<string, object | undefined> = {
 	".xml": { browser_config: { type: "BrowserConfig", params: { text_mode: false } } },
 }
 
-/** One entry of a crawl4ai `/crawl` reply, reduced to what a file read needs. */
+/**
+ * One entry of a crawl4ai `/crawl` reply, reduced to what a file read needs.
+ * `status_code` is the target's own; it is null for a failed PDF download.
+ */
 type Crawl4aiFileResult =
-	{ success: true; markdown: { raw_markdown: string } } | { success: false; error_message: string }
+	| { success: true; markdown: { raw_markdown: string } }
+	| { success: false; error_message: string; status_code: number | null }
 
 /** The `Error: ...` line of a crawl4ai traceback, or the first line of a plain message. */
 const crawlErrorReason = (message: string): string => /^Error: (.*)$/m.exec(message)?.[1] ?? message.split("\n")[0]
@@ -354,19 +371,20 @@ export class WebFetchService {
 			return { url, markdown: await this.readPageWithCrawl4ai(url, signal) }
 		} catch (error) {
 			if (error instanceof Crawl4aiReadError) {
-				return await this.fetchDocumentAfter(error, url, signal)
+				return await this.fetchDirectAfter(error, url, signal)
 			}
 			throw error
 		}
 	}
 
 	/**
-	 * crawl4ai's browser cannot open a document (Word, Excel, a PDF whose URL
-	 * does not say so) and reports it like any failed page. Asks the target
-	 * itself what it is, reads a document here, and rethrows `pageError` for
-	 * anything else.
+	 * crawl4ai reports several readable or missing targets like any failed page:
+	 * its browser cannot open a document (Word, Excel, a PDF whose URL does not
+	 * say so), and it takes a very short text, also the body of a 404, for a
+	 * block page. Asks the target itself: reads a document or plain text here,
+	 * reports a missing page as such, and rethrows `pageError` for anything else.
 	 */
-	private async fetchDocumentAfter(
+	private async fetchDirectAfter(
 		pageError: Crawl4aiReadError,
 		url: string,
 		signal: AbortSignal,
@@ -374,12 +392,11 @@ export class WebFetchService {
 		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal).catch(() => {
 			throw pageError
 		})
-		const documentType = response.ok ? documentTypeOf(response, finalUrl) : undefined
-		if (!documentType) {
-			await response.body?.cancel()
-			throw pageError
+		if (response.ok && (documentTypeOf(response, finalUrl) || isNonHtmlText(mediaType(response)))) {
+			return this.readResponse(response, finalUrl)
 		}
-		return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, documentType) }
+		await response.body?.cancel()
+		throw MISSING_PAGE_STATUSES.has(response.status) ? httpStatusError(response.status, finalUrl) : pageError
 	}
 
 	/** The main content of a page rendered in the server's browser. */
@@ -401,6 +418,9 @@ export class WebFetchService {
 			throw this.notCrawl4aiError()
 		}
 		if (!result.success) {
+			if (result.status_code && MISSING_PAGE_STATUSES.has(result.status_code)) {
+				throw httpStatusError(result.status_code, url)
+			}
 			throw new WebFetchError(
 				`web_fetch could not read the file at ${url} (${crawlErrorReason(result.error_message)}); check that the URL is a direct link to the file and not a page that shows it, or continue without it`,
 			)
@@ -475,11 +495,14 @@ export class WebFetchService {
 		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal)
 
 		if (!response.ok) {
-			throw new WebFetchError(
-				`web_fetch got HTTP ${response.status} for ${finalUrl}; check the URL or continue without the page contents`,
-			)
+			throw httpStatusError(response.status, finalUrl)
 		}
 
+		return this.readResponse(response, finalUrl)
+	}
+
+	/** Converts the body of a successful response to text, by its content type. */
+	private async readResponse(response: Response, finalUrl: string): Promise<WebFetchResult> {
 		const documentType = documentTypeOf(response, finalUrl)
 		if (documentType) {
 			return { url: finalUrl, markdown: await this.readDocument(response, finalUrl, documentType) }
