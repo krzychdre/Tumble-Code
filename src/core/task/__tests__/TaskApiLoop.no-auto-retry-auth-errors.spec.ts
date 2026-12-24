@@ -839,6 +839,7 @@ describe("TaskApiLoop: no automatic retry for 401, 403 and 404", () => {
 			const { loop, access, createMessage } = failingLoop([invalidPng()])
 			Object.assign(access, {
 				cachedStreamingModel: { id: "test-model", info: {} },
+				toolRepetitionDetector: { startTurn: vi.fn() },
 				streamProcessor: {
 					resetStreamingState: vi.fn(),
 					createUpdateApiReqMsgFn: vi.fn(),
