@@ -15,11 +15,12 @@
  * `TaskApiLoop.handleStreamError`) uses the lightest
  * policy, {@linkcode isAutoRetryableApiError}: apart from the context-window
  * case, with auto-approval on it retries every failed request except the
- * statuses that never fix themselves (401, 403, 404), for which it asks the
- * user, like it always does with auto-approval off. A background task (memory
- * writer, parallel subagent) has nobody to ask: it always backs off for
- * retryable errors, ends at once for those three statuses, and ends after
- * a retry cap otherwise, with the text of
+ * statuses that never fix themselves (401, 403, 404) and a 400 that came back
+ * the same after one retry ({@linkcode isRepeatedBadRequest}). For those it
+ * asks the user, like it always does with auto-approval off. A background task
+ * (memory writer, parallel subagent) has nobody to ask: it always backs off for
+ * retryable errors, ends at once for those three statuses and for the repeated
+ * 400, and ends after a retry cap otherwise, with the text of
  * {@linkcode describeBackgroundApiFailure} for whoever awaits it.
  */
 
@@ -99,7 +100,8 @@ export function isRetryableApiError(error: unknown): boolean {
  * HTTP statuses that retrying the same request can never fix: 401 (invalid or
  * missing key), 403 (forbidden) and 404 (unknown model or endpoint). 400 is
  * deliberately NOT here: some providers and proxies (Z.ai among them) answer
- * 400 for transient trouble, so it stays auto-retried.
+ * 400 for transient trouble, so it gets one automatic retry
+ * ({@linkcode isRepeatedBadRequest} stops the next).
  */
 const NEVER_AUTO_RETRIED_STATUSES = new Set([401, 403, 404])
 
@@ -114,6 +116,21 @@ export function isAutoRetryableApiError(error: unknown): boolean {
 	return status === undefined || !NEVER_AUTO_RETRIED_STATUSES.has(status)
 }
 
+/** The id Anthropic writes into the text of an error, new for every request. */
+const REQUEST_ID = /\breq_\w+/g
+
+/**
+ * Whether a retried request got the same HTTP 400 as `previousError`, the
+ * failure of the attempt before it: same message, request ids aside. The server
+ * refuses the request itself, so another retry cannot help.
+ */
+export function isRepeatedBadRequest(error: unknown, previousError: unknown): boolean {
+	const refusal = (e: unknown) =>
+		getApiErrorStatus(e) === 400 ? String((e as { message?: unknown }).message).replace(REQUEST_ID, "") : undefined
+	const text = refusal(error)
+	return text !== undefined && text === refusal(previousError)
+}
+
 /** What each never-auto-retried status means, in words a weak model can act on. */
 const NON_RETRYABLE_STATUS_REASONS: Record<number, string> = {
 	401: "invalid or missing API key",
@@ -126,7 +143,7 @@ const MAX_PROVIDER_MESSAGE_LENGTH = 300
 
 /**
  * One short, factual line about the API error that ended a background task
- * (a 401, 403 or 404, or a retryable error after the background retry cap),
+ * (a 401, 403 or 404, a repeated 400, or a retryable error after the background retry cap),
  * for the task that waits on it (a parallel subagent's parent) and for the
  * output channel (memory writers). Examples:
  * `API error 401 (invalid or missing API key) from provider "openai", model

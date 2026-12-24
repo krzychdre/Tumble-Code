@@ -81,7 +81,7 @@ describe("RetryHandler.handleApiRequestError api_req_failed text", () => {
 	async function askedText(error: unknown) {
 		const { handler, ask } = makeHandler()
 		const retryRequest = vi.fn()
-		const it = handler.handleApiRequestError(error, 0, false, {} as AsyncIterator<unknown>, 0, retryRequest)
+		const it = handler.handleApiRequestError(error, 0, false, {} as AsyncIterator<unknown>, 0, undefined, retryRequest)
 		await expect(it.next()).rejects.toThrow()
 		expect(retryRequest).not.toHaveBeenCalled()
 		return ask.mock.calls[0][1]

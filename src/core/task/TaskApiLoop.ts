@@ -19,7 +19,7 @@ import {
 import { TelemetryService } from "@tumble-code/telemetry"
 import { type ApiHandler } from "../../api"
 import { type ApiStream, type ApiStreamChunk } from "../../api/transform/stream"
-import { isAutoRetryableApiError } from "../../api/apiErrors"
+import { isAutoRetryableApiError, isRepeatedBadRequest } from "../../api/apiErrors"
 import { getEffectiveApiHistory } from "../condense"
 import { processUserContentMentions } from "../mentions/processUserContentMentions"
 import { getCurrentProfileId } from "./currentProfileId"
@@ -202,6 +202,8 @@ interface StackItem {
 	// How many of the retryAttempt retries were for HTTP 429, which a
 	// background task does not count toward UNATTENDED_MAX_API_RETRIES.
 	rateLimitRetries?: number
+	// The failure this item automatically retries (see isRepeatedBadRequest).
+	previousError?: unknown
 	userMessageWasRemoved?: boolean
 }
 
@@ -816,6 +818,7 @@ export class TaskApiLoop {
 			// Create API stream
 			const stream = this.attemptApiRequest(currentItem.retryAttempt ?? 0, {
 				skipProviderRateLimit: true,
+				previousError: currentItem.previousError,
 				cycleState,
 			})
 			this.access.isStreaming = true
@@ -1483,6 +1486,7 @@ export class TaskApiLoop {
 					error,
 					midStreamAttempt,
 					midStreamRateLimitRetries,
+					currentItem.previousError,
 				)
 				if (terminal === "ended") {
 					return "return_true"
@@ -1492,10 +1496,10 @@ export class TaskApiLoop {
 					`[Task#${this.access.taskId}.${this.access.instanceId}] Stream failed, will retry: ${streamingFailedMessage}`,
 				)
 
-				// 401, 403 and 404 never fix themselves: ask the user instead of
-				// retrying, with or without auto-approval (same ask as the
-				// first-chunk path in RetryHandler.handleApiRequestError).
-				if (!isAutoRetryableApiError(error)) {
+				// 401, 403, 404 and a repeated 400 never fix themselves: ask the
+				// user instead of retrying, with or without auto-approval (same ask as
+				// the first-chunk path in RetryHandler.handleApiRequestError).
+				if (!isAutoRetryableApiError(error) || isRepeatedBadRequest(error, currentItem.previousError)) {
 					const { response } = await this.access.askSay.ask("api_req_failed", rawErrorMessage)
 
 					if (response !== "yesButtonClicked") {
@@ -1534,6 +1538,7 @@ export class TaskApiLoop {
 					includeFileDetails: false,
 					retryAttempt: midStreamAttempt + 1,
 					rateLimitRetries: midStreamRateLimitRetries + (isRateLimitError(error) ? 1 : 0),
+					previousError: error,
 				})
 
 				return "continue"
@@ -1568,6 +1573,8 @@ export class TaskApiLoop {
 			contextAlreadyManaged?: boolean
 			// How many of the retryAttempt retries were for HTTP 429 (not capped).
 			rateLimitRetries?: number
+			// The failure this request automatically retries (see isRepeatedBadRequest).
+			previousError?: unknown
 			/** Retries after an image refusal that taught a limit (learnFromImageRefusal); not in retryAttempt. */
 			imageRetries?: number
 			/** The cycle's stable-state snapshot; omit for a live read. */
@@ -1801,6 +1808,7 @@ export class TaskApiLoop {
 				autoApprovalEnabled,
 				iterator,
 				options.rateLimitRetries ?? 0,
+				options.previousError,
 				(nextAttempt, nextOptions) => this.attemptApiRequest(nextAttempt, { ...nextOptions, imageRetries }),
 			)
 			return

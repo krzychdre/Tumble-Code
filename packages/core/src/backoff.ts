@@ -18,7 +18,7 @@
 
 /**
  * Retries an unattended task gets for a retryable API error (400, 5xx, no
- * status) before it ends: 6 backoffs of 5, 10, 20, 40, 80 and 160 s at the
+ * status; the same 400 twice ends it sooner) before it ends: 6 backoffs of 5, 10, 20, 40, 80 and 160 s at the
  * default 5 s base (315 s in total), so 7 requests. Nobody watches the
  * countdown to cancel it, so without the cap such a task would retry forever.
  * Two callers: `RetryHandler` ends a background task (memory writer, parallel

@@ -93,12 +93,15 @@ sequenceDiagram
 flowchart TD
   E[request failed] --> CW{context window exceeded?}
   CW -- yes --> TR[TaskContextManager truncates or condenses, retry]
-  CW -- no --> BG{background task and auth error?}
-  BG -- yes --> FF[fail fast, end the background task]
-  BG -- no --> AR{auto-retry on and under the cap?}
+  CW -- no --> BG{background task and auth error<br/>or the same 400 twice?}
+  BG -- yes --> FF[end the background task]
+  BG -- no --> AR{auto-retry on, under the cap, not an auth error<br/>or the same 400 twice?}
   AR -- yes --> BO[RetryHandler.backoffAndAnnounce<br/>exponential, capped at 600 s,<br/>honours Retry-After on 429] --> RT[retry the request]
   AR -- no --> ASK[ask api_req_failed: user retries or cancels]
 ```
+
+A 400 gets one automatic retry, because some providers answer 400 for transient trouble. When the retry gets a 400
+with the same message (request ids aside), the server refuses the request itself, so the retries stop.
 
 A failure after the first chunk goes through `handleStreamError` instead, with the same outcomes: fail fast for a
 background task, back off and retry when auto-retry is on, otherwise ask the user.
