@@ -14,13 +14,13 @@ vi.mock("../../task/Task")
 const toolUseBlock = (path = "a.ts") =>
 	({ type: "tool_use", name: "read_file", params: { path }, partial: false }) as ToolUse
 
-const mcpToolUseBlock = () =>
+const mcpToolUseBlock = (args: Record<string, unknown> = {}) =>
 	({
 		type: "mcp_tool_use",
 		name: "mcp_server_tool",
 		serverName: "server",
 		toolName: "tool",
-		arguments: {},
+		arguments: args,
 		partial: false,
 	}) as McpToolUse
 
@@ -132,6 +132,25 @@ describe("createToolCallbacks", () => {
 		}
 
 		expect(allowed).toEqual([true, true, true, true])
+	})
+
+	it("reports the result of an mcp_tool_use block to the repetition detector", () => {
+		const detector = task.toolRepetitionDetector as ToolRepetitionDetector
+		const blocks = [mcpToolUseBlock({ page: 1 }), mcpToolUseBlock({ page: 2 })]
+
+		// The same two calls in four turns, every result new.
+		const allowed: boolean[] = []
+		for (let turn = 0; turn < 4; turn++) {
+			detector.startTurn()
+			for (const block of blocks) {
+				allowed.push(detector.check(block).allowExecution)
+				createToolCallbacks(task, { block, toolCallId: "call", toolName: "use_mcp_tool" }).pushToolResult(
+					`out ${turn}`,
+				)
+			}
+		}
+
+		expect(allowed).not.toContain(false)
 	})
 
 	describe("the error a tool reports reaches the model without its stack trace", () => {

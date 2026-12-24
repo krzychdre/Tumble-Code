@@ -13,6 +13,8 @@ import { TelemetryService } from "@tumble-code/telemetry"
 import { presentAssistantMessage } from "../presentAssistantMessage"
 import { makePresentTask } from "./presentTask"
 import { getToolHandler } from "../toolHandlers"
+import { useMcpToolTool } from "../../tools/UseMcpToolTool"
+import { ToolRepetitionDetector } from "../../tools/ToolRepetitionDetector"
 import { isValidToolName, validateToolUse } from "../../tools/validateToolUse"
 import { tryAutoMaterializeDirectCall } from "../../task/deferred-tools-resolver"
 
@@ -287,6 +289,69 @@ describe("tool_use steps", () => {
 			"It kept calling write_to_file with the same arguments, even after a hint to try something else.",
 		)
 		expect(handle).not.toHaveBeenCalled()
+	})
+
+	describe("a turn of several calls made again and again", () => {
+		const turn = [
+			block({ id: "call-1", name: "read_file", nativeArgs: { path: "a.ts" } }),
+			block({ id: "call-2", name: "search_files", nativeArgs: { regex: "x" } }),
+			{ type: "mcp_tool_use", id: "call-3", name: "mcp_srv_t", serverName: "srv", toolName: "t", arguments: {} },
+		]
+
+		/** Presents the turn `count` times, each call returning "same"; the results of each turn. */
+		const presentTurns = async (count: number) => {
+			const run = vi.fn(async (_task: any, _block: any, { pushToolResult }: any) => pushToolResult("same"))
+			vi.mocked(getToolHandler).mockReturnValue({ handle: run } as any)
+			vi.spyOn(useMcpToolTool, "handle").mockImplementation(run as any)
+			const results: string[][] = []
+			for (let i = 0; i < count; i++) {
+				task.toolRepetitionDetector.startTurn()
+				task.userMessageContent = []
+				task.userMessageContentReady = false
+				task.currentStreamingContentIndex = 0
+				task.assistantMessageContent = turn
+				await presentAssistantMessage(task)
+				await vi.waitFor(() => expect(task.userMessageContentReady).toBe(true))
+				results.push(task.userMessageContent.map((b: any) => `${b.tool_use_id}: ${b.content}`))
+			}
+			return results
+		}
+
+		const same = ["call-1: same", "call-2: same", "call-3: same"]
+		const stopped = [
+			"call-1: same",
+			"call-2: same",
+			expect.stringMatching(/^call-3: .*not run.*read_file, search_files, mcp_srv_t.*attempt_completion/),
+		]
+
+		beforeEach(() => {
+			task.toolRepetitionDetector = new ToolRepetitionDetector(3)
+			task.stopBackgroundTask = vi.fn()
+		})
+
+		it("is stopped with one question to the user and a result for every call", async () => {
+			expect(await presentTurns(4)).toEqual([same, same, same, stopped])
+			expect(task.askSay.ask).toHaveBeenCalledOnce()
+		})
+
+		it("in a background subagent: gets a hint first, then the task is stopped", async () => {
+			task.isBackground = true
+
+			const results = await presentTurns(7)
+			expect(results[3]).toEqual([
+				"call-1: same",
+				"call-2: same",
+				expect.stringContaining("Repeating these calls again will stop this task."),
+			])
+			expect(task.stopBackgroundTask).not.toHaveBeenCalled()
+
+			await presentTurns(1)
+			expect(task.stopBackgroundTask).toHaveBeenCalledExactlyOnceWith(
+				"stuck",
+				"It kept calling read_file, search_files, mcp_srv_t with the same arguments, even after a hint to try something else.",
+			)
+			expect(task.askSay.ask).not.toHaveBeenCalled()
+		})
 	})
 
 	it("tells the model a deferred tool it called directly is available next turn", async () => {

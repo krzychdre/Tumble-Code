@@ -229,24 +229,10 @@ describe("an mcp_tool_use block without an id", () => {
 		useMcpToolHandle.mockImplementation(async (_task: any, _block: any, callbacks: any) => {
 			callbacks.pushToolResult("result nobody can pair")
 		})
-		const mockTask: any = {
-			taskId: "t",
-			instanceId: "i",
-			abort: false,
-			presentAssistantMessageLocked: false,
-			presentAssistantMessageHasPendingUpdates: false,
-			currentStreamingContentIndex: 0,
+		const mockTask = makePresentTask({
 			assistantMessageContent: [makeBlock("mcp_tool_use", undefined)],
-			userMessageContent: [],
-			didCompleteReadingStream: false,
-			didRejectTool: false,
-			didAlreadyUseTool: false,
-			consecutiveMistakeCount: 0,
-			recordToolUsage: vi.fn(),
-			providerRef: { deref: () => ({ getState: vi.fn().mockResolvedValue({}), getMcpHub: () => undefined }) },
-			askSay: { ask: vi.fn(), say: vi.fn() },
 			pushToolResultToUserContent: vi.fn(),
-		}
+		})
 
 		await presentAssistantMessage(mockTask)
 

@@ -262,6 +262,10 @@ async function presentMcpToolUse(task: Task, mcpBlock: McpToolUse): Promise<void
 			blockName: mcpBlock.name,
 			nativeArgs: mcpBlock.arguments,
 		})
+
+		if (await stopRepeatedToolCall(task, mcpBlock, pushToolResult)) {
+			return
+		}
 	}
 
 	// Resolve sanitized server name back to original server name
@@ -385,7 +389,7 @@ async function presentToolUse(task: Task, block: ToolUse): Promise<void> {
 		return
 	}
 
-	// Check for identical consecutive tool calls.
+	// Check for identical consecutive tool calls and turns.
 	if (!block.partial && (await stopRepeatedToolCall(task, block, pushToolResult))) {
 		return
 	}

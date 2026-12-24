@@ -101,8 +101,8 @@ function messageOf(value: unknown): string | undefined {
 
 export interface ToolCallbackOptions {
 	/**
-	 * The block being executed. Its kind labels the duplicate-result warning, and a
-	 * `tool_use` block reports its result to the repetition detector.
+	 * The block being executed. Its kind labels the duplicate-result warning, and its
+	 * result is reported to the repetition detector.
 	 */
 	block: ToolUse | McpToolUse
 	/**
@@ -145,9 +145,7 @@ export function createToolCallbacks(task: Task, { block, toolCallId, toolName }:
 			return
 		}
 
-		if (block.type === "tool_use") {
-			task.toolRepetitionDetector.recordResult(block, content)
-		}
+		task.toolRepetitionDetector.recordResult(block, content)
 
 		let resultContent: string
 		let imageBlocks: Anthropic.ImageBlockParam[] = []
