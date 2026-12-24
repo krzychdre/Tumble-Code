@@ -102,16 +102,15 @@ describe("read_file input", () => {
 		expect(task.recordToolError).toHaveBeenCalledWith("read_file")
 	})
 
-	it.each([
-		[{ path: "short.txt", offset: 0 }, "offset must be a 1-indexed line number (got 0)"],
-		[
-			{ path: "short.txt", mode: "indentation", indentation: { anchor_line: -1 } },
-			"anchor_line must be a 1-indexed line number (got -1)",
-		],
-	])("refuses %j", async (params, error) => {
-		const { task, result } = await read(params)
+	it("refuses an anchor line below 1 in indentation mode and names the call to make", async () => {
+		const { task, result } = await read({
+			path: "short.txt",
+			mode: "indentation",
+			indentation: { anchor_line: 0 },
+		})
 
-		expect(result).toContain(error)
+		expect(result).toContain("anchor_line must be 1 or higher (got 0)")
+		expect(result).toContain('call read_file with {"path":"short.txt"}')
 		expect(task.ask).not.toHaveBeenCalled()
 	})
 })
@@ -132,6 +131,29 @@ describe("read_file text", () => {
 		expect(result).toContain(expected)
 	})
 
+	// Models under a strict schema fill every parameter, with 0 for what they do not need.
+	it.each([
+		["slice mode", { mode: "slice", offset: 0, limit: 0 }],
+		["no mode", { offset: -5, limit: -1 }],
+	])("reads the whole file with %s and line parameters below 1", async (_, params) => {
+		const { task, result } = await read({
+			path: "short.txt",
+			...params,
+			indentation: { anchor_line: 0, max_levels: 0, max_lines: 0, include_siblings: false, include_header: true },
+		})
+
+		expect(result).toBe("File: short.txt\n1 | alpha\n2 | beta\n3 | gamma")
+		expect(approvalCard(task).reason).toBe("(up to 2000 lines)")
+		expect(approvalCard(task).startLine).toBeUndefined()
+	})
+
+	it("numbers a truncated read with offset 0 from line 1", async () => {
+		const { result } = await read({ path: "long.txt", offset: 0, limit: 3 })
+
+		expect(result).toContain("Showing lines 1-3 of 30 total lines.")
+		expect(result).toContain("offset=4 and limit=3")
+	})
+
 	it("puts the truncation notice with the next offset first", async () => {
 		const { result } = await read({ path: "long.txt", offset: 5, limit: 3 })
 
@@ -143,10 +165,11 @@ describe("read_file text", () => {
 	it.each([
 		["the anchor line", { anchor_line: 3 }, undefined],
 		["the offset when no anchor is given", {}, 3],
-	])("reads the indentation block around %s", async (_, indentation, offset) => {
+		["the anchor line, with zeros in the rest", { anchor_line: 3, max_levels: 0, max_lines: 0 }, 0, 0],
+	])("reads the indentation block around %s", async (_, indentation, offset, limit?: number) => {
 		await fs.writeFile(path.join(cwd, "code.py"), "def a():\n    x = 1\n    y = 2\n\ndef b():\n    pass\n")
 
-		const { task, result } = await read({ path: "code.py", mode: "indentation", offset, indentation })
+		const { task, result } = await read({ path: "code.py", mode: "indentation", offset, limit, indentation })
 
 		expect(result).toContain("2 |     x = 1\n3 |     y = 2")
 		expect(result).toMatch(/\n\nIncluded ranges: 1-6 \(total: 7 lines\)$/)
