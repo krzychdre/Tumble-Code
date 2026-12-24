@@ -103,6 +103,7 @@ import type { SkillsManager } from "../../../services/skills/SkillsManager"
 import { modes } from "../../../shared/modes"
 import { initMemoryPaths, resetMemoryPaths } from "../../memory/paths"
 import { compactMemoryIndex } from "../../memory/memoryPrompt"
+import { RETURN_FILES_TO_PARENT } from "../sections/subtask"
 import { SYSTEM_PROMPT } from "../system"
 import type { SystemPromptSettings } from "../types"
 
@@ -336,7 +337,9 @@ describe("compact system prompt: what it teaches", () => {
 		const long = await build("code", { customModes: [reviewer], settings: { ...COMPACT, compactProfile: false } })
 
 		expect(compact).toContain("\n- reviewer-x: Reviewer X")
-		expect(long).toContain(`* "Reviewer X" mode (reviewer-x) - Review a diff.`)
+		expect(long).toContain(`* "Reviewer X" mode (reviewer-x; cannot edit files or run commands) - Review a diff.`)
+		expect(long).toContain(" mode (architect; cannot run commands) - ")
+		expect(long).toContain(" mode (code) - ")
 	})
 
 	it("states the missing tools of ask and orchestrator and none for code", async () => {
@@ -356,6 +359,18 @@ describe("compact system prompt: what it teaches", () => {
 
 		expect(prompt).toContain("say in attempt_completion that this mode cannot do it")
 		expect(prompt).not.toContain("call switch_mode to a mode that can")
+	})
+
+	it.each([
+		["compact", true, "If the task needs commands, say in attempt_completion that this mode cannot run them."],
+		["long", false, "When the work needs commands, say in your result that this mode cannot do it."],
+	])("tells a read-only subtask to return files to its parent (%s)", async (_label, compactProfile, commandsNote) => {
+		const settings = { ...COMPACT, compactProfile, removedTools: ["switch_mode", "new_task"] }
+		const subtask = await build("ask", { settings: { ...settings, isSubtask: true } })
+		const main = await build("ask", { settings })
+
+		expect(subtask).toContain(`${commandsNote} ${RETURN_FILES_TO_PARENT}`)
+		expect(main).not.toContain(RETURN_FILES_TO_PARENT)
 	})
 
 	it("adds the vendor confidentiality rule for a stealth model only", async () => {
