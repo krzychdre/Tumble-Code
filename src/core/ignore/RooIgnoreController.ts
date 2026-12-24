@@ -291,62 +291,27 @@ function resolveWithDirectoryCache(absolutePath: string, realDirectories: Map<st
 	return path.join(realDirectory, path.basename(absolutePath))
 }
 
-/**
- * Controls LLM access to files by enforcing ignore patterns.
- * Designed to be instantiated once in Cline.ts and passed to file manipulation services.
- * Uses the 'ignore' library to support standard .gitignore syntax in .rooignore files.
- */
-export class RooIgnoreController {
-	private cwd: string
-	private ignoreInstance: Ignore
+/** The .rooignore of one directory, reloaded when it changes. */
+class RooIgnoreFile {
+	content: string | undefined
+	private matcher: Ignore = ignore()
 	private disposables: vscode.Disposable[] = []
-	rooIgnoreContent: string | undefined
 
-	constructor(cwd: string) {
-		this.cwd = cwd
-		this.ignoreInstance = ignore()
-		this.rooIgnoreContent = undefined
-		// Set up file watcher for .rooignore
-		this.setupFileWatcher()
-	}
-
-	/**
-	 * Initialize the controller by loading custom patterns
-	 * Must be called after construction and before using the controller
-	 */
-	async initialize(): Promise<void> {
-		await this.loadRooIgnore()
-	}
-
-	/**
-	 * Set up the file watcher for .rooignore changes
-	 */
-	private setupFileWatcher(): void {
-		const rooignorePattern = new vscode.RelativePattern(this.cwd, ".rooignore")
-		const fileWatcher = vscode.workspace.createFileSystemWatcher(rooignorePattern)
-
-		// Watch for changes and updates
+	constructor(private readonly directory: string) {
+		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(directory, ".rooignore"))
+		const reload = () => {
+			this.load()
+		}
 		this.disposables.push(
-			fileWatcher.onDidChange(() => {
-				this.loadRooIgnore()
-			}),
-			fileWatcher.onDidCreate(() => {
-				this.loadRooIgnore()
-			}),
-			fileWatcher.onDidDelete(() => {
-				this.loadRooIgnore()
-			}),
+			watcher.onDidChange(reload),
+			watcher.onDidCreate(reload),
+			watcher.onDidDelete(reload),
+			watcher,
 		)
-
-		// Add fileWatcher itself to disposables
-		this.disposables.push(fileWatcher)
 	}
 
-	/**
-	 * Load custom patterns from .rooignore if it exists
-	 */
-	private async loadRooIgnore(): Promise<void> {
-		const ignorePath = path.join(this.cwd, ".rooignore")
+	async load(): Promise<void> {
+		const ignorePath = path.join(this.directory, ".rooignore")
 		let content: string | undefined
 
 		try {
@@ -358,12 +323,81 @@ export class RooIgnoreController {
 		}
 
 		// Matcher and content are assigned together, so the two never disagree.
-		this.rooIgnoreContent = content
-		this.ignoreInstance = ignore()
+		this.content = content
+		this.matcher = ignore()
 		if (content !== undefined) {
-			this.ignoreInstance.add(content)
-			this.ignoreInstance.add(".rooignore")
+			this.matcher.add(content)
+			this.matcher.add(".rooignore")
 		}
+	}
+
+	ignores(relativePath: string): boolean {
+		return !!this.content && this.matcher.ignores(relativePath)
+	}
+
+	dispose(): void {
+		this.disposables.forEach((d) => d.dispose())
+		this.disposables = []
+	}
+}
+
+/** A directory and the .rooignore files whose patterns apply to the paths in it. */
+interface CoveredDirectory {
+	root: string
+	files: RooIgnoreFile[]
+}
+
+/** The directory as given and, when a symlink leads to it, its real path. */
+function rootsOf(directory: string): string[] {
+	return [...new Set([directory, resolveRealPath(directory)])]
+}
+
+/**
+ * Controls LLM access to files by enforcing ignore patterns.
+ * Designed to be instantiated once in Cline.ts and passed to file manipulation services.
+ * Uses the 'ignore' library to support standard .gitignore syntax in .rooignore files.
+ */
+export class RooIgnoreController {
+	private readonly files: RooIgnoreFile[]
+	/** The first one that holds a path decides about it. */
+	private readonly covered: CoveredDirectory[]
+
+	/**
+	 * @param cwd - The task's directory
+	 * @param mainDirectory - For a parallel subagent, its parent's directory. The
+	 * parent's .rooignore decides about the paths in it, and applies to the cwd
+	 * too: a git worktree lacks a .rooignore that is not committed.
+	 */
+	constructor(
+		private readonly cwd: string,
+		mainDirectory?: string,
+	) {
+		const own = new RooIgnoreFile(cwd)
+		if (mainDirectory === undefined) {
+			this.files = [own]
+			this.covered = [{ root: cwd, files: this.files }]
+			return
+		}
+		const main = new RooIgnoreFile(mainDirectory)
+		this.files = [own, main]
+		this.covered = [
+			...rootsOf(cwd).map((root) => ({ root, files: this.files })),
+			...rootsOf(mainDirectory).map((root) => ({ root, files: [main] })),
+		]
+	}
+
+	/**
+	 * Initialize the controller by loading custom patterns
+	 * Must be called after construction and before using the controller
+	 */
+	async initialize(): Promise<void> {
+		await Promise.all(this.files.map((file) => file.load()))
+	}
+
+	/** The patterns in force, as written; undefined when there are none. */
+	get rooIgnoreContent(): string | undefined {
+		const contents = new Set(this.files.map((file) => file.content).filter(Boolean))
+		return contents.size > 0 ? [...contents].join("\n") : undefined
 	}
 
 	/**
@@ -386,20 +420,15 @@ export class RooIgnoreController {
 				? resolveWithDirectoryCache(absolutePath, realDirectories)
 				: resolveRealPath(absolutePath)
 
-			// Convert real path to relative for .rooignore checking
-			const relativePath = path.relative(this.cwd, realPath).toPosix()
-			// The cwd itself and paths outside it are not covered by .rooignore.
-			if (
-				!relativePath ||
-				relativePath.startsWith("../") ||
-				relativePath === ".." ||
-				path.isAbsolute(relativePath)
-			) {
+			const directory = this.covered.find(({ root }) => isPathWithin(realPath, root))
+			const relativePath = directory && path.relative(directory.root, realPath).toPosix()
+			// A covered directory itself and paths outside all of them are not covered by .rooignore.
+			if (!relativePath) {
 				return true
 			}
 
 			// Check if the real path is ignored
-			return !this.ignoreInstance.ignores(relativePath)
+			return !directory.files.some((file) => file.ignores(relativePath))
 		} catch (error) {
 			logger.error(`Error checking .rooignore access for ${filePath}:`, error)
 			return false
@@ -444,7 +473,12 @@ export class RooIgnoreController {
 			return false
 		}
 		const reads = this.commandReads(command, workingDirectory)
-		return reads.unknown || reads.directories.some((directory) => this.holdsIgnoredPath(directory))
+		return (
+			reads.unknown ||
+			reads.directories.some((directory) =>
+				this.covered.some((covered) => this.holdsIgnoredPath(directory, covered)),
+			)
+		)
 	}
 
 	private commandReads(command: string, workingDirectory?: string): CommandReads {
@@ -516,13 +550,14 @@ export class RooIgnoreController {
 	}
 
 	/**
-	 * Whether `directory` holds a file or folder .rooignore excludes. The
-	 * .rooignore itself does not count: its text is in the prompt already.
+	 * Whether `directory` holds a file or folder excluded in the covered
+	 * directory `root`. The .rooignore itself does not count: its text is in the
+	 * prompt already.
 	 */
-	private holdsIgnoredPath(directory: string): boolean {
-		// A directory above the cwd holds the cwd.
-		const start = isPathWithin(this.cwd, directory) ? this.cwd : directory
-		if (!isPathWithin(start, this.cwd)) {
+	private holdsIgnoredPath(directory: string, { root, files }: CoveredDirectory): boolean {
+		// A directory above the root holds the root.
+		const start = isPathWithin(root, directory) ? root : directory
+		if (!isPathWithin(start, root)) {
 			return false
 		}
 		const queue = [start]
@@ -534,11 +569,12 @@ export class RooIgnoreController {
 					return true
 				}
 				const absolute = path.join(current, entry.name)
-				const relative = path.relative(this.cwd, absolute).toPosix()
+				const relative = path.relative(root, absolute).toPosix()
 				if (relative === ".rooignore") {
 					continue
 				}
-				if (this.ignoreInstance.ignores(entry.isDirectory() ? `${relative}/` : relative)) {
+				const name = entry.isDirectory() ? `${relative}/` : relative
+				if (files.some((file) => file.ignores(name))) {
 					return true
 				}
 				if (entry.isDirectory()) {
@@ -575,8 +611,7 @@ export class RooIgnoreController {
 	 * Clean up resources when the controller is no longer needed
 	 */
 	dispose(): void {
-		this.disposables.forEach((d) => d.dispose())
-		this.disposables = []
+		this.files.forEach((file) => file.dispose())
 	}
 
 	/**

@@ -1023,7 +1023,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		this.instanceId = crypto.randomUUID().slice(0, 8)
 		this.taskNumber = -1
 
-		this.rooIgnoreController = new RooIgnoreController(this.cwd)
+		this.rooIgnoreController = new RooIgnoreController(this.cwd, historyLineage?.workspace)
 		this.rooProtectedController = new RooProtectedController(this.cwd, protectionScope(provider))
 		this.fileContextTracker = new FileContextTracker(provider, this.taskId)
 
