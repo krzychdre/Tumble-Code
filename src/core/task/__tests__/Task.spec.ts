@@ -381,6 +381,73 @@ describe("Task constructor", () => {
 	})
 })
 
+describe("consecutive mistakes per turn", () => {
+	/**
+	 * Runs one request per script through the real loop. In a script every "f" is a call that fails,
+	 * every "s" one that succeeds, and a leading "r" marks a retry of the request before it.
+	 */
+	async function runTurns(task: Task, ...scripts: string[]) {
+		const loop = (task as any).apiLoop
+		let next = 0
+		vi.spyOn(loop, "executeApiRequestCycle").mockImplementation(async (_item, _content, _details, stack: any) => {
+			for (const call of scripts[next++]) {
+				if (call === "f") {
+					task.consecutiveMistakeCount++
+				} else if (call === "s") {
+					task.consecutiveMistakeCount = 0
+				}
+			}
+			if (next < scripts.length) {
+				stack.push({ userContent: [], retryAttempt: scripts[next].startsWith("r") ? 1 : 0 })
+			}
+			return "continue"
+		})
+		await loop.recursivelyMakeClineRequests([])
+		return next
+	}
+
+	let provider: any
+	beforeEach(() => {
+		provider = makeProvider()
+	})
+
+	it.each([
+		{ name: "one turn with many failures", turns: ["ffffffff"], count: 1 },
+		{ name: "a second failing turn", turns: ["f", "ff"], count: 2 },
+		{ name: "failures before a success", turns: ["f", "f", "ffs"], count: 0 },
+		{ name: "failures around a success", turns: ["f", "f", "ffsfff"], count: 1 },
+		{ name: "a failed request and its retry", turns: ["f", "ff", "rff"], count: 2 },
+	])("$name: count $count", async ({ turns, count }) => {
+		const task = newTask(provider, { consecutiveMistakeLimit: 0 })
+
+		await runTurns(task, ...turns)
+
+		expect(task.consecutiveMistakeCount).toBe(count)
+	})
+
+	it("asks the user after three failing turns, then starts over", async () => {
+		const task = newTask(provider, { consecutiveMistakeLimit: 3 })
+		const ask = vi.spyOn(task.askSay, "ask").mockResolvedValue({ response: "yesButtonClicked" })
+
+		await runTurns(task, "ffff", "ff", "f")
+		expect(ask).not.toHaveBeenCalled()
+
+		await runTurns(task, "ff")
+		expect(ask).toHaveBeenCalledExactlyOnceWith("mistake_limit_reached", expect.any(String))
+		expect(task.consecutiveMistakeCount).toBe(1)
+	})
+
+	it("stops a background task after twice the limit in failing turns", async () => {
+		const task = newTask(provider, { consecutiveMistakeLimit: 3, isBackground: true })
+		const stop = vi.spyOn(task, "stopBackgroundTask").mockResolvedValue(undefined)
+
+		const requests = await runTurns(task, ...Array(10).fill("ffff"))
+
+		expect(requests).toBe(6)
+		expect(stop).toHaveBeenCalledExactlyOnceWith("stuck", expect.stringContaining("6 mistakes in a row"))
+	})
+})
+
 describe("Task request cycle", () => {
 	let provider: any
 	beforeEach(() => {

@@ -440,7 +440,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	autoApprovalTimeoutRef?: NodeJS.Timeout
 
 	// Tool Use
-	consecutiveMistakeCount: number = 0
+	private mistakeCount = 0
+	/** `consecutiveMistakeCount` when the current turn began; the API loop sets it. */
+	mistakesBeforeTurn = 0
 	consecutiveMistakeLimit: number
 	/**
 	 * The mistake limit the repetition detector and the background mistake
@@ -1707,6 +1709,21 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 	public async checkpointDiff(options: CheckpointDiffOptions) {
 		return checkpointDiff(this, options)
+	}
+
+	/**
+	 * Turns in a row with a mistake. Every failing call does `++` and a success sets 0, but the
+	 * model reads the errors of a turn only after it, so one turn adds at most one.
+	 */
+	public get consecutiveMistakeCount(): number {
+		return this.mistakeCount
+	}
+
+	public set consecutiveMistakeCount(count: number) {
+		if (count === 0) {
+			this.mistakesBeforeTurn = 0
+		}
+		this.mistakeCount = Math.min(count, this.mistakesBeforeTurn + 1)
 	}
 
 	// Metrics (delegate to TokenTracking module)
