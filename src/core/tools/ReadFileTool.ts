@@ -113,6 +113,11 @@ function imageRegionHint(relPath: string, image: Exclude<ImageFileForModel, { re
 	)
 }
 
+/** Models under a strict schema fill every parameter, often with 0: a value below 1 means the default. */
+function positiveOrUnset(value: number | undefined): number | undefined {
+	return value !== undefined && value >= 1 ? value : undefined
+}
+
 // ─── Tool Implementation ──────────────────────────────────────────────────────
 
 export class ReadFileTool extends BaseTool<"read_file"> {
@@ -146,28 +151,25 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			return
 		}
 
-		// Validate line number parameters (must be 1-indexed positive integers)
-		if (params.offset !== undefined && params.offset < 1) {
-			const errorMsg = `offset must be a 1-indexed line number (got ${params.offset}). Line numbers start at 1.`
-			pushToolResult(`Error: ${errorMsg}`)
-			return
-		}
-		if (params.indentation?.anchor_line !== undefined && params.indentation.anchor_line < 1) {
-			const errorMsg = `anchor_line must be a 1-indexed line number (got ${params.indentation.anchor_line}). Line numbers start at 1.`
-			pushToolResult(`Error: ${errorMsg}`)
+		// Only indentation mode uses the anchor, and there it is the point of the call.
+		const anchorLine = params.indentation?.anchor_line
+		if (params.mode === "indentation" && anchorLine !== undefined && anchorLine < 1) {
+			pushToolResult(
+				`Error: anchor_line must be 1 or higher (got ${anchorLine}). Set it to the number of a line inside the block you want. To read the file from the start instead, call read_file with ${JSON.stringify({ path: filePath })}.`,
+			)
 			return
 		}
 
 		const fileEntry: InternalFileEntry = {
 			path: filePath,
 			mode: params.mode,
-			offset: params.offset,
-			limit: params.limit,
-			anchor_line: params.indentation?.anchor_line,
+			offset: positiveOrUnset(params.offset),
+			limit: positiveOrUnset(params.limit),
+			anchor_line: anchorLine,
 			max_levels: params.indentation?.max_levels,
 			include_siblings: params.indentation?.include_siblings,
 			include_header: params.indentation?.include_header,
-			max_lines: params.indentation?.max_lines,
+			max_lines: positiveOrUnset(params.indentation?.max_lines),
 			image_region: params.image_region,
 		}
 

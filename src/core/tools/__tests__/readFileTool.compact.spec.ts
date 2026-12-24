@@ -193,11 +193,6 @@ describe("read_file without the compact profile (unchanged)", () => {
 			)
 		})
 
-		it(`compactProfile ${String(flag)}: offset 0 is still an error`, async () => {
-			const { result } = await read({ path: "diary.md", offset: 0 }, DIARY, { compactProfile: flag })
-			expect(result).toBe("Error: offset must be a 1-indexed line number (got 0). Line numbers start at 1.")
-		})
-
 		it(`compactProfile ${String(flag)}: missing path keeps the long text`, async () => {
 			const { result } = await read({}, DIARY, { compactProfile: flag })
 			expect(result).toBe("Error: LONG MISSING PARAMETER TEXT")
