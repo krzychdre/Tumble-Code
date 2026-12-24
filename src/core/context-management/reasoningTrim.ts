@@ -1,7 +1,7 @@
 import type { ModelInfo, ProviderSettings } from "@tumble-code/types"
 
 import { ApiMessage } from "../task-persistence/apiMessages"
-import { getEffectiveApiHistory } from "../condense"
+import { getEffectiveApiHistory } from "../condense/historyView"
 
 /**
  * Old-reasoning trimming ("Shorten old reasoning when the context fills up",

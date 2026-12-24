@@ -133,6 +133,7 @@ describe("summarizeConversation with the files the task read", () => {
 	const summaryTexts = async (options: { filesReadByRoo?: string[]; cwd?: string }) => {
 		const result = await summarizeConversation({
 			messages,
+			clearedIds: new Set(),
 			apiHandler: handler,
 			systemPrompt: "sys",
 			taskId: "t",

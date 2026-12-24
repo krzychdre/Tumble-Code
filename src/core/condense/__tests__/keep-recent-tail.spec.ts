@@ -94,7 +94,13 @@ describe("summarizeConversation with a recent raw tail", () => {
 		}) as unknown as ApiHandler
 
 	const summarize = (messages: ApiMessage[]) =>
-		summarizeConversation({ messages, apiHandler: handler(), systemPrompt: "sys", taskId: "tail-task" })
+		summarizeConversation({
+			messages,
+			clearedIds: new Set(),
+			apiHandler: handler(),
+			systemPrompt: "sys",
+			taskId: "tail-task",
+		})
 
 	it("tags the prefix, places the summary before the untouched tail, and counts the tail tokens", async () => {
 		const messages = conversation(20)

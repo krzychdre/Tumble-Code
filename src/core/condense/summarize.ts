@@ -12,6 +12,9 @@ import { maxImagesForModel } from "../images/imageLimits"
 import { supportPrompt } from "../../shared/support-prompt"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import type { ContextLedger } from "../context-management/ledger/types"
+import { applyMicrocompactCleared } from "../context-management/microcompact"
+import { applyReasoningTrims } from "../context-management/reasoningTrim"
+import { fitSummaryRequest } from "./fitSummaryRequest"
 import { generateFoldedFileContext } from "./foldedFileContext"
 import { validateSummaryFacts } from "./factValidation"
 import { transformMessagesForCondensing } from "./toolBlocksToText"
@@ -133,6 +136,11 @@ export type SummarizeResponse = {
 
 export type SummarizeConversationOptions = {
 	messages: ApiMessage[]
+	/**
+	 * What regular requests strip at send time (`Task.microcompactedIds`): cleared tool results and
+	 * trimmed reasoning. Applied to the summary request only, never to the returned messages.
+	 */
+	clearedIds: ReadonlySet<string>
 	apiHandler: ApiHandler
 	systemPrompt: string
 	taskId: string
@@ -294,6 +302,7 @@ async function streamSummary(
 export async function summarizeConversation(options: SummarizeConversationOptions): Promise<SummarizeResponse> {
 	const {
 		messages,
+		clearedIds,
 		apiHandler,
 		systemPrompt,
 		taskId,
@@ -350,22 +359,30 @@ export async function summarizeConversation(options: SummarizeConversationOption
 	// (e.g., when user triggers condense after receiving attempt_completion but before responding)
 	const messagesWithToolResults = injectSyntheticToolResults(messagesToSummarize)
 
+	// Note: this doesn't need to be a stream, consider using something like apiHandler.completePrompt
+	const promptToUse = SUMMARY_PROMPT
+
+	const fittedMessages = await fitSummaryRequest(
+		// The condense handler may run another profile, whose learned limits are not known here.
+		maybeRemoveImageBlocks(
+			[
+				...applyReasoningTrims(applyMicrocompactCleared(messagesWithToolResults, clearedIds), clearedIds),
+				finalRequestMessage,
+			],
+			maxImagesForModel(apiHandler.getModel().info, undefined),
+		),
+		apiHandler,
+		`${promptToUse}\n${JSON.stringify(metadata?.tools ?? [])}`,
+	)
+
 	// Transform tool_use and tool_result blocks to text representations.
 	// This is necessary because some providers (like Bedrock via LiteLLM) require the `tools` parameter
 	// when tool blocks are present. By converting them to text, we can send the conversation for
 	// summarization without needing to pass the tools parameter.
-	const messagesWithTextToolBlocks = transformMessagesForCondensing(
-		// The condense handler may run another profile, whose learned limits are not known here.
-		maybeRemoveImageBlocks(
-			[...messagesWithToolResults, finalRequestMessage],
-			maxImagesForModel(apiHandler.getModel().info, undefined),
-		),
-	)
-
-	const requestMessages = messagesWithTextToolBlocks.map(({ role, content }) => ({ role, content }))
-
-	// Note: this doesn't need to be a stream, consider using something like apiHandler.completePrompt
-	const promptToUse = SUMMARY_PROMPT
+	const requestMessages = transformMessagesForCondensing(fittedMessages).map(({ role, content }) => ({
+		role,
+		content,
+	}))
 
 	let summary = ""
 	let cost = 0

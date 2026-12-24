@@ -14,7 +14,7 @@ import {
 import { pruneToolResults } from "../condense/toolResultPruner"
 import type { ArtifactStore } from "../artifacts/ArtifactStore"
 import { ApiMessage } from "../task-persistence/apiMessages"
-import { ANTHROPIC_DEFAULT_MAX_TOKENS, PRUNE_CONDENSE_DEFAULTS, TelemetryEventName } from "@tumble-code/types"
+import { PRUNE_CONDENSE_DEFAULTS, TelemetryEventName } from "@tumble-code/types"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import {
 	microcompactToolResults,
@@ -23,6 +23,7 @@ import {
 	MICROCOMPACT_PLACEHOLDER_TOKENS,
 } from "./microcompact"
 import { selectReasoningTrims } from "./reasoningTrim"
+import { allowedContextTokens, TOKEN_BUFFER_PERCENTAGE } from "./contextAllowance"
 import { buildContextLedger, type ContextLedger } from "./ledger"
 import { logger } from "../../utils/logging"
 
@@ -36,11 +37,7 @@ import { logger } from "../../utils/logging"
  * Behavior and exports are preserved exactly from the previous sliding-window implementation.
  */
 
-/**
- * Default percentage of the context window to use as a buffer when deciding when to truncate.
- * Used by Context Management to determine when to trigger condensation or (fallback) sliding window truncation.
- */
-export const TOKEN_BUFFER_PERCENTAGE = 0.1
+export { TOKEN_BUFFER_PERCENTAGE }
 
 /**
  * Counts tokens for user content using the provider's token counting implementation.
@@ -215,15 +212,11 @@ export function willManageContext({
 }: WillManageContextOptions): boolean {
 	if (!autoCondenseContext) {
 		// When auto-condense is disabled, only truncation can occur
-		const reservedTokens = maxTokens || ANTHROPIC_DEFAULT_MAX_TOKENS
-		const prevContextTokens = totalTokens + lastMessageTokens
-		const allowedTokens = contextWindow * (1 - TOKEN_BUFFER_PERCENTAGE) - reservedTokens
-		return prevContextTokens > allowedTokens
+		return totalTokens + lastMessageTokens > allowedContextTokens(contextWindow, maxTokens)
 	}
 
-	const reservedTokens = maxTokens || ANTHROPIC_DEFAULT_MAX_TOKENS
 	const prevContextTokens = totalTokens + lastMessageTokens
-	const allowedTokens = contextWindow * (1 - TOKEN_BUFFER_PERCENTAGE) - reservedTokens
+	const allowedTokens = allowedContextTokens(contextWindow, maxTokens)
 
 	const effectiveThreshold = resolveCondenseThreshold(profileThresholds, currentProfileId, autoCondenseContextPercent)
 
@@ -373,9 +366,6 @@ export async function manageContext({
 	let error: string | undefined
 	let errorDetails: string | undefined
 	let cost = 0
-	// Calculate the maximum tokens reserved for response
-	const reservedTokens = maxTokens || ANTHROPIC_DEFAULT_MAX_TOKENS
-
 	// Estimate tokens for the last message (which is always a user message),
 	// unless the caller already counted them with the same handler.
 	const lastMessage = messages[messages.length - 1]
@@ -391,7 +381,7 @@ export async function manageContext({
 
 	// Calculate available tokens for conversation history
 	// Truncate if we're within TOKEN_BUFFER_PERCENTAGE of the context window
-	const allowedTokens = contextWindow * (1 - TOKEN_BUFFER_PERCENTAGE) - reservedTokens
+	const allowedTokens = allowedContextTokens(contextWindow, maxTokens)
 
 	const effectiveThreshold = resolveCondenseThreshold(
 		profileThresholds,
@@ -669,11 +659,14 @@ export async function manageContext({
 		if (contextPercent >= effectiveThreshold || prevContextTokens > allowedTokens) {
 			// Condense the history as the prune pass left it (identical to the
 			// pristine array when nothing was pruned). Microcompaction's clearing
-			// is NOT applied here: that one is a send-time strip, so the kept raw
-			// tail and the stored transcript stay pristine apart from the pruned
-			// previews, which are themselves a persisted rewrite.
+			// is a send-time strip: summarizeConversation applies `clearedIds` to
+			// the summary request only, so the kept raw tail and the stored
+			// transcript stay pristine apart from the pruned previews, which are
+			// themselves a persisted rewrite.
 			const result = await summarizeConversation({
 				messages: historyMessages,
+				// Already holds the ids carried over from earlier requests.
+				clearedIds: new Set(microcompactClearedIds),
 				apiHandler,
 				systemPrompt,
 				taskId,

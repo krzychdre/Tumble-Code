@@ -206,7 +206,7 @@ export function getEffectiveApiHistory(messages: ApiMessage[]): ApiMessage[] {
 }
 
 /** Drops the messages whose sliding-window truncation marker is still in `messages`. */
-function withoutTruncated(messages: ApiMessage[]): ApiMessage[] {
+export function withoutTruncated(messages: ApiMessage[]): ApiMessage[] {
 	const markerIds = new Set<string>()
 	for (const msg of messages) {
 		if (msg.isTruncationMarker && msg.truncationId) {

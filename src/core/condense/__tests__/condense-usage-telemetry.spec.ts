@@ -72,6 +72,7 @@ describe("condense usage telemetry", () => {
 	it("reports every figure the stream reported, not only cost and output", async () => {
 		await summarizeConversation({
 			messages: conversation(),
+			clearedIds: new Set(),
 			apiHandler: handler({
 				usage: {
 					inputTokens: 48_000,
@@ -112,6 +113,7 @@ describe("condense usage telemetry", () => {
 
 		const result = await summarizeConversation({
 			messages: conversation(),
+			clearedIds: new Set(),
 			apiHandler,
 			systemPrompt: "system",
 			taskId,
@@ -126,6 +128,7 @@ describe("condense usage telemetry", () => {
 	it("names the model that condensed, which is not necessarily the task's", async () => {
 		await summarizeConversation({
 			messages: conversation(),
+			clearedIds: new Set(),
 			apiHandler: handler({ usage: { inputTokens: 10, outputTokens: 1 }, modelId: "a-cheap-background-model" }),
 			systemPrompt: "system",
 			taskId,
@@ -139,6 +142,7 @@ describe("condense usage telemetry", () => {
 	it("says so when the provider reported no usage, instead of claiming zero", async () => {
 		await summarizeConversation({
 			messages: conversation(),
+			clearedIds: new Set(),
 			apiHandler: handler({ usage: null }),
 			systemPrompt: "system",
 			taskId,
@@ -153,6 +157,7 @@ describe("condense usage telemetry", () => {
 	it("still records the condense event itself, as before", async () => {
 		await summarizeConversation({
 			messages: conversation(),
+			clearedIds: new Set(),
 			apiHandler: handler({ usage: { inputTokens: 10, outputTokens: 1 } }),
 			systemPrompt: "system",
 			taskId,

@@ -35,6 +35,7 @@ function failingHandler(thrown: unknown): ApiHandler {
 const condenseWith = (thrown: unknown) =>
 	summarizeConversation({
 		messages,
+		clearedIds: new Set(),
 		apiHandler: failingHandler(thrown),
 		systemPrompt: "system",
 		taskId: "task-1",
