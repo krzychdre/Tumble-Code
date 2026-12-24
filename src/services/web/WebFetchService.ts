@@ -252,7 +252,7 @@ const CRAWL4AI_FILE_OPTIONS: Record<string, object | undefined> = {
  * `status_code` is the target's own; it is null for a failed PDF download.
  * `success` says only that text was read, also when it is the text of a 404 page.
  */
-type Crawl4aiFileResult = { status_code: number | null } & (
+type Crawl4aiFileResult = { status_code: number | null; redirected_status_code?: number | null } & (
 	{ success: true; markdown: { raw_markdown: string } } | { success: false; error_message: string }
 )
 
@@ -418,8 +418,10 @@ export class WebFetchService {
 		if (!result) {
 			throw this.notCrawl4aiError()
 		}
-		if (result.status_code && MISSING_PAGE_STATUSES.has(result.status_code)) {
-			throw httpStatusError(result.status_code, url)
+		// After a redirect `status_code` is the first answer's (307); servers before 0.8.5 send nothing else.
+		const status = result.redirected_status_code ?? result.status_code
+		if (status && MISSING_PAGE_STATUSES.has(status)) {
+			throw httpStatusError(status, url)
 		}
 		if (!result.success) {
 			throw new WebFetchError(
