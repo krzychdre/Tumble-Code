@@ -181,6 +181,8 @@ and `SubagentRegistry` shows their progress in the panel. The parent is not bloc
   the provider by `parallelTasksMaxConcurrency`, first in, first out. A subagent's API profile is resolved
   (`BackgroundTaskRunner.resolveSubagentProfile`) before it waits for a slot, and it takes the slot before its
   worktree and task are created.
+- The worktree holds committed files only. The subagent's prompt names the parent's directory, and a `read_file` or
+  `list_files` error names a path missing in the worktree that exists there (`tools/helpers/mainDirectoryHint.ts`).
 - `run_parallel_tasks` asks for approval, starts the subagents in the background and then waits like
   `wait_for_subagents`. The wait (`waitForSubagents` in `src/core/tools/WaitForSubagentsTool.ts`) returns on the
   first finished result (all unread results, the ones still running, the next step), on a user message taken from

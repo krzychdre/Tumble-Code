@@ -37,6 +37,8 @@ export interface SystemPromptSettings {
 	 * instructions, which are about learning from a conversation with the user.
 	 */
 	isSubtask?: boolean
+	/** Set for a parallel subagent: its parent's directory, which the subagent's git worktree is a copy of. */
+	mainDirectory?: string
 	/**
 	 * Tool names the request removes on top of the mode's groups (the user's
 	 * `disabledTools`, the model's `excludedTools`, the removals of a

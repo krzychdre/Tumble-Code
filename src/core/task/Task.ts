@@ -185,9 +185,9 @@ export interface TaskOptions extends CreateTaskOptions {
 	isBackground?: boolean
 	/**
 	 * Where a parallel subagent sits in the task history, see
-	 * {@link TaskHistoryLineage}. History only: the live task keeps no
-	 * `parentTaskId` (that would route attempt_completion into new_task
-	 * delegation) and runs in its own `workspacePath`.
+	 * {@link TaskHistoryLineage}. The live task keeps no `parentTaskId` (that
+	 * would route attempt_completion into new_task delegation) and runs in its
+	 * own `workspacePath`, a git worktree of the lineage's `workspace`.
 	 */
 	historyLineage?: TaskHistoryLineage
 	/**
@@ -204,7 +204,8 @@ export interface TaskOptions extends CreateTaskOptions {
  * a subtask of the fan-out parent (`isSubagent: true`) with the parent's
  * workspace, so the history list nests it and counts its cost. `workspace` is
  * the parent's, not the subagent's git worktree: the history list filters by
- * workspace and the worktree may be gone.
+ * workspace and the worktree may be gone. The subagent's prompt and its
+ * missing-file errors name it as the main project directory.
  */
 export interface TaskHistoryLineage {
 	parentTaskId: string

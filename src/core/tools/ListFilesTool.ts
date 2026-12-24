@@ -11,6 +11,7 @@ import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import type { ToolUse } from "../../shared/tools"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
+import { mainDirectoryHint } from "./helpers/mainDirectoryHint"
 
 interface ListFilesParams {
 	path: string
@@ -67,7 +68,8 @@ export class ListFilesTool extends BaseTool<"list_files"> {
 
 			pushToolResult(result)
 		} catch (error) {
-			await handleError("listing files", error, this.name)
+			const hint = await mainDirectoryHint(task, relDirPath)
+			await handleError("listing files", hint ? new Error(error.message + hint) : error, this.name)
 		}
 	}
 

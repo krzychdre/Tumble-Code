@@ -48,6 +48,7 @@ import { imageLimitsForModel, modelSeesImages } from "../images/imageLimits"
 import type { ImageLimits } from "../images/imageFitRules"
 import { describeReadFile } from "./toolDescriptors"
 import { compactReadLimit, compactReadOffset, formatCompactRead } from "./helpers/compactRead"
+import { mainDirectoryHint } from "./helpers/mainDirectoryHint"
 import { hasLineNumberPrefixes, stripLineNumberPrefixes } from "./helpers/compactEdit"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -359,7 +360,8 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 				nativeContent,
 			})
 		} catch (error) {
-			const errorMsg = error instanceof Error ? error.message : String(error)
+			const errorMsg =
+				(error instanceof Error ? error.message : String(error)) + (await mainDirectoryHint(task, relPath))
 			updateFileResult(relPath, {
 				status: "error",
 				error: `Error reading file: ${errorMsg}`,

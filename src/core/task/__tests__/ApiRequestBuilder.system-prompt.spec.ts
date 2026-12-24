@@ -10,7 +10,7 @@ import { ApiRequestBuilder, type ApiRequestBuilderAccess } from "../ApiRequestBu
 const systemPromptMock = vi.hoisted(() => vi.fn().mockResolvedValue("system prompt"))
 vi.mock("../../prompts/system", () => ({ SYSTEM_PROMPT: systemPromptMock }))
 
-function makeBuilder(cwd = "/workspace", taskMode = "architect"): ApiRequestBuilder {
+function makeBuilder(cwd = "/workspace", task: Partial<ApiRequestBuilderAccess> = {}): ApiRequestBuilder {
 	const provider = {
 		getState: vi.fn().mockResolvedValue({ mode: "code", mcpEnabled: false }),
 		context: {},
@@ -22,7 +22,8 @@ function makeBuilder(cwd = "/workspace", taskMode = "architect"): ApiRequestBuil
 		api: { getModel: () => ({ id: "m", info: {} }) },
 		cwd,
 		materializedDeferredTools: new Set<string>(),
-		getTaskMode: vi.fn().mockResolvedValue(taskMode),
+		getTaskMode: vi.fn().mockResolvedValue("architect"),
+		...task,
 	} as unknown as ApiRequestBuilderAccess
 	return new ApiRequestBuilder(access)
 }
@@ -45,6 +46,15 @@ describe("ApiRequestBuilder system prompt mode", () => {
 
 		expect(systemPromptMock).toHaveBeenCalledTimes(1)
 		expect(inputOf(0).mode).toBe("architect")
+	})
+})
+
+describe("ApiRequestBuilder main directory", () => {
+	it("names the parent's workspace for a subagent that runs in a worktree", async () => {
+		const historyLineage = { parentTaskId: "p", rootTaskId: "r", workspace: "/project" }
+		await makeBuilder("/worktree", { isBackground: true, historyLineage }).buildSystemPrompt()
+
+		expect(inputOf(0).settings.mainDirectory).toBe("/project")
 	})
 })
 

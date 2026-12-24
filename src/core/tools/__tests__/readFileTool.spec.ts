@@ -272,6 +272,18 @@ describe("read_file approval", () => {
 		expect(task.didToolFailInCurrentTurn).toBe(true)
 	})
 
+	it("names the parent's copy of a file missing in a subagent's worktree", async () => {
+		const main = path.join(cwd, "main")
+		await fs.mkdir(main)
+		await fs.writeFile(path.join(main, "note.md"), "note")
+		const task = { ...makeTask(), historyLineage: { parentTaskId: "p", rootTaskId: "r", workspace: main } }
+
+		const { result } = await read({ path: "note.md" }, task)
+
+		expect(result).toContain("ENOENT")
+		expect(result).toContain(`call read_file with path "${path.join(main, "note.md").toPosix()}"`)
+	})
+
 	it("reports an ask that fails", async () => {
 		const task = makeTask()
 		task.ask.mockRejectedValue(new Error("aborted"))

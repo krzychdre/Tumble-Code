@@ -281,7 +281,7 @@ async function generatePrompt(
 		// Per-workspace and per-profile (shell, cwd, stealth-model flag).
 		getRulesSection(cwd, settings),
 		// Per-origin: the contract of a delegated task, before the role it qualifies.
-		settings?.isSubtask ? getSubtaskSection() : "",
+		settings?.isSubtask ? getSubtaskSection(settings.mainDirectory) : "",
 		// Per-mode: the role the opener points at.
 		getModeSection(roleDefinition),
 		// Per-mode and per-user: language, global and mode instructions, rules files.
@@ -393,7 +393,7 @@ async function generateCompactPrompt(
 			isSubtask: settings?.isSubtask,
 		}),
 		getCompactVendorConfidentialitySection(settings?.isStealthModel),
-		settings?.isSubtask ? getSubtaskSection() : "",
+		settings?.isSubtask ? getSubtaskSection(settings.mainDirectory) : "",
 		getModeSection(roleDefinition),
 		customInstructionsSection,
 	]
