@@ -20,7 +20,10 @@ crawl4ai's message for every answer that was not a PDF, Word or Excel file, so t
 Checked against a crawl4ai server on 2026-12-24 with small public files:
 
 - plain text files that exist (12 and 19 visible characters) get the same 502, so the text was lost too;
-- small JSON (18 bytes, `application/json`) is read normally.
+- small JSON (18 bytes, `application/json`) is read normally;
+- a missing `.xml` file goes through `/crawl`, which answers HTTP 200 with `success: false`, the same anti-bot reason
+  and the target's `status_code: 404`, which `readFileWithCrawl4ai` ignored;
+- a missing `.pdf` file has `status_code: null`, but its reason already says `404 Client Error: Not Found`.
 
 ## Fix
 
@@ -30,12 +33,15 @@ The method is now `fetchDirectAfter` and uses the answer it already has, without
 - OK with a text type other than HTML, or a document: read here, through the direct backend's `readResponse`;
 - anything else (HTML, 401, 403, 429, 5xx, network error): crawl4ai's message, as before.
 
+`readFileWithCrawl4ai` reports a failed result whose `status_code` is 404 or 410 with the same message.
+
 ## Tests
 
 404 and 410 report the real status with exactly two requests; a short plain text file is read; a 403 answer, an
-ordinary HTML page and an unreachable target keep crawl4ai's message.
+ordinary HTML page and an unreachable target keep crawl4ai's message. A failed `/crawl` result with status 404 or 410
+reports it with one request; with 403 or no status it keeps crawl4ai's reason.
 
 ## Not covered
 
-A missing `.xml` file goes through `/crawl`, not `/md`, and still shows the anti-bot reason. That reply carries the
-target's `status_code` (404), so it could be reported without another request.
+- A missing `.pdf` file keeps crawl4ai's reason, because the reply has no status field to read.
+- A missing page with a longer body (an HTML error page) is a successful read for crawl4ai, so its text is returned.
