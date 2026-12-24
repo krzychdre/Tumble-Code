@@ -17,7 +17,12 @@ import { backoffDelayMsNoJitter, countdown, UNATTENDED_MAX_API_RETRIES } from "@
 import { SETTINGS_DEFAULTS, type ProviderSettings, type ClineApiReqCancelReason } from "@tumble-code/types"
 import { serializeThrown } from "../../utils/errors"
 import { type ApiHandler } from "../../api"
-import { describeBackgroundApiFailure, getApiErrorStatus, isAutoRetryableApiError } from "../../api/apiErrors"
+import {
+	describeBackgroundApiFailure,
+	getApiErrorStatus,
+	isAutoRetryableApiError,
+	isRepeatedBadRequest,
+} from "../../api/apiErrors"
 import { checkContextWindowExceededError } from "../context/context-management/context-error-handling"
 import { type TaskAskSay } from "./TaskAskSay"
 import { type TaskContextManager, MAX_CONTEXT_WINDOW_RETRIES } from "./TaskContextManager"
@@ -112,7 +117,7 @@ export function isRateLimitError(error: unknown): boolean {
 
 /**
  * Thrown out of the first-chunk error dispatch when a background task used
- * up UNATTENDED_MAX_API_RETRIES. TaskApiLoop's handleStreamError recognises
+ * up its retries (isCappedRetry). TaskApiLoop's handleStreamError recognises
  * it and ends the task with the original error and the number of requests
  * made.
  */
@@ -159,7 +164,7 @@ export function setLastGlobalApiRequestTime(time: number): void {
 /** Re-enters the caller's request generator for an automatic retry. */
 export type RetryRequestFn = (
 	retryAttempt: number,
-	options: { contextAlreadyManaged?: boolean; rateLimitRetries?: number },
+	options: { contextAlreadyManaged?: boolean; rateLimitRetries?: number; previousError?: unknown },
 ) => ApiStream
 
 /**
@@ -340,6 +345,7 @@ export class RetryHandler {
 		autoApprovalEnabled: boolean | undefined,
 		iterator: AsyncIterator<any>,
 		rateLimitRetries: number = 0,
+		previousError: unknown,
 		retryRequest: RetryRequestFn,
 	): ApiStream {
 		const isContextWindowExceededError = checkContextWindowExceededError(error)
@@ -362,15 +368,19 @@ export class RetryHandler {
 		if (this.mustFailFast(error)) {
 			throw error
 		}
-		if (this.isCappedRetry(error, retryAttempt, rateLimitRetries)) {
+		if (this.isCappedRetry(error, retryAttempt, rateLimitRetries, previousError)) {
 			throw new BackgroundRetriesExhaustedError(error, retryAttempt + 1)
 		}
 
-		// 401, 403 and 404 never fix themselves: even with auto-approval on they
-		// go to the user (the api_req_failed ask below) instead of looping.
+		// 401, 403, 404 and a repeated 400 never fix themselves: even with auto-approval
+		// on they go to the user (the api_req_failed ask below) instead of looping.
 		// A background task never reaches that ask (its approval policy would
 		// approve it at once, a retry with no delay): it always backs off.
-		if ((autoApprovalEnabled || this.access.isBackground) && isAutoRetryableApiError(error)) {
+		if (
+			(autoApprovalEnabled || this.access.isBackground) &&
+			isAutoRetryableApiError(error) &&
+			!isRepeatedBadRequest(error, previousError)
+		) {
 			await this.backoffAndAnnounce(retryAttempt, error)
 
 			if (this.access.abort) {
@@ -381,6 +391,7 @@ export class RetryHandler {
 
 			yield* retryRequest(retryAttempt + 1, {
 				rateLimitRetries: rateLimitRetries + (isRateLimitError(error) ? 1 : 0),
+				previousError: error,
 			})
 			return
 		} else {
@@ -411,6 +422,7 @@ export class RetryHandler {
 		error: unknown,
 		retryAttempt: number,
 		rateLimitRetries: number,
+		previousError?: unknown,
 	): Promise<"ended" | undefined> {
 		// The user declined the retry in the first-chunk api_req_failed ask
 		// (handleApiRequestError): end the loop, do not send the request again.
@@ -432,7 +444,7 @@ export class RetryHandler {
 			await this.endBackgroundTaskOnApiError(error.apiError, error.attempts)
 			return "ended"
 		}
-		if (this.isCappedRetry(error, retryAttempt, rateLimitRetries)) {
+		if (this.isCappedRetry(error, retryAttempt, rateLimitRetries, previousError)) {
 			await this.endBackgroundTaskOnApiError(error, retryAttempt + 1)
 			return "ended"
 		}
@@ -451,22 +463,30 @@ export class RetryHandler {
 	}
 
 	/**
-	 * Whether a background task has used up UNATTENDED_MAX_API_RETRIES and must
-	 * end on this failure instead of retrying. `retryAttempt` is the number of
+	 * Whether a background task has used up its retries and must end on this
+	 * failure instead of retrying: the same 400 came back (isRepeatedBadRequest),
+	 * or UNATTENDED_MAX_API_RETRIES were made. `retryAttempt` is the number of
 	 * retries already made, `rateLimitRetries` how many of them were for a 429.
 	 * A 429 never ends the task, and earlier 429 retries do not count: only the
 	 * other retryable failures (400, 5xx, no status) use up the cap.
 	 */
-	private isCappedRetry(error: unknown, retryAttempt: number, rateLimitRetries: number): boolean {
+	private isCappedRetry(
+		error: unknown,
+		retryAttempt: number,
+		rateLimitRetries: number,
+		previousError: unknown,
+	): boolean {
 		if (!this.access.isBackground || isRateLimitError(error)) {
 			return false
 		}
-		return retryAttempt - rateLimitRetries >= UNATTENDED_MAX_API_RETRIES
+		return (
+			isRepeatedBadRequest(error, previousError) || retryAttempt - rateLimitRetries >= UNATTENDED_MAX_API_RETRIES
+		)
 	}
 
 	/**
 	 * End a background task after a non-retryable API error, or a retryable
-	 * one after UNATTENDED_MAX_API_RETRIES (`attempts` requests): record one line
+	 * one that used up its retries (`attempts` requests): record one line
 	 * for whoever awaits it (BackgroundTaskRunner.awaitTaskCompletion hands it
 	 * to the parallel-subagent parent and the memory-writer log) and abort as
 	 * `streaming_failed`, so the memory runner keeps its one fallback run on

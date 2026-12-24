@@ -4,8 +4,9 @@
 // retry EVERY failed API request with backoff. 401 (bad key), 403 (forbidden)
 // and 404 (unknown model or endpoint) never fix themselves, so the task looped
 // forever. Those three now surface the failure (the `api_req_failed` ask the
-// user answers with Retry), everything else (400 included: Z.ai and some
-// proxies return it for transient trouble) keeps the automatic retry.
+// user answers with Retry), everything else keeps the automatic retry. A 400
+// gets one (Z.ai and some proxies return it for transient trouble): the same
+// 400 again is treated like those three.
 
 import { TaskApiLoop } from "../TaskApiLoop"
 import { logger } from "../../../utils/logging"
@@ -699,6 +700,162 @@ describe("TaskApiLoop: no automatic retry for 401, 403 and 404", () => {
 			expect(access.askSay.ask).not.toHaveBeenCalled()
 			expect(stack).toHaveLength(1)
 			expect(result).toBe("continue")
+		})
+	})
+
+	describe("the same 400 twice stops the automatic retries", () => {
+		const badRequest = (message: string) => Object.assign(new Error(message), { status: 400 })
+		const INVALID_PNG = "OpenAI completion error: 400 invalid PNG"
+		const invalidPng = () => badRequest(INVALID_PNG)
+
+		/** A loop that fails with `failures` in turn, then answers. */
+		function failingLoop(failures: Error[], isBackground = false) {
+			const made = makeLoop(failures[0])
+			made.access.isBackground = isBackground
+			let calls = 0
+			made.createMessage.mockImplementation(async function* () {
+				const failure = failures[calls++]
+				if (failure) throw failure
+				yield { type: "text" as const, text: "recovered" }
+			})
+			return made
+		}
+
+		/** Hands `error` over as processStream does; `item` is the stack item of the failed request. */
+		async function streamFails(loop: TaskApiLoop, error: unknown, item: object = { retryAttempt: 0 }) {
+			const stack: any[] = []
+			const result = await (loop as any).handleStreamError(error, vi.fn(), item, [], stack)
+			return { result, stack }
+		}
+
+		it.each([
+			["the same text", INVALID_PNG, INVALID_PNG],
+			[
+				"the same text with a new request id",
+				'400 {"message":"bad image"},"request_id":"req_011ChKnG8P3z"}',
+				'400 {"message":"bad image"},"request_id":"req_011ChKnGcYSz"}',
+			],
+		])("first chunk, %s: one retry, then asks the user", async (_label, first, second) => {
+			const { loop, access, createMessage, backoff } = failingLoop([badRequest(first), badRequest(second)])
+
+			const { thrown } = await drain(loop.attemptApiRequest())
+
+			expect(createMessage).toHaveBeenCalledTimes(2)
+			expect(backoff).toHaveBeenCalledTimes(1)
+			expect(access.askSay.ask).toHaveBeenCalledTimes(1)
+			expect(access.askSay.ask).toHaveBeenCalledWith("api_req_failed", second)
+			expect((thrown as Error).message).toBe("API request failed")
+		})
+
+		it("first chunk: Retry in the ask gives the request one automatic retry again", async () => {
+			const { loop, access, createMessage, backoff } = failingLoop([invalidPng(), invalidPng(), invalidPng()])
+			access.askSay.ask.mockResolvedValueOnce({ response: "yesButtonClicked" })
+
+			const { chunks } = await drain(loop.attemptApiRequest())
+
+			expect(chunks).toEqual([{ type: "text", text: "recovered" }])
+			expect(createMessage).toHaveBeenCalledTimes(4)
+			expect(backoff).toHaveBeenCalledTimes(2)
+			expect(access.askSay.ask).toHaveBeenCalledTimes(1)
+		})
+
+		it.each([
+			["a different message", [invalidPng(), badRequest("animated GIF is not supported"), invalidPng()]],
+			["another status in between", [invalidPng(), apiError(500), invalidPng()]],
+			["the same 500 twice", [apiError(500), apiError(500)]],
+		])("first chunk, %s: keeps retrying", async (_label, failures) => {
+			const { loop, access, createMessage } = failingLoop(failures)
+
+			const { chunks } = await drain(loop.attemptApiRequest())
+
+			expect(chunks).toEqual([{ type: "text", text: "recovered" }])
+			expect(createMessage).toHaveBeenCalledTimes(failures.length + 1)
+			expect(access.askSay.ask).not.toHaveBeenCalled()
+		})
+
+		it("a repeated context-window 400 is still truncated and retried without an ask", async () => {
+			const tooLong = () => badRequest("maximum context length is 1000 tokens")
+			const { loop, access, backoff } = failingLoop([tooLong(), tooLong(), tooLong()])
+			const truncate = vi.fn().mockResolvedValue(undefined)
+			;(loop as any).retryHandler.access.contextManager = { handleContextWindowExceededError: truncate }
+
+			const { chunks } = await drain(loop.attemptApiRequest())
+
+			expect(chunks).toEqual([{ type: "text", text: "recovered" }])
+			expect(truncate).toHaveBeenCalledTimes(3)
+			expect(backoff).not.toHaveBeenCalled()
+			expect(access.askSay.ask).not.toHaveBeenCalled()
+		})
+
+		it("first chunk, background: the second failure ends the task with the provider's message", async () => {
+			const { loop, access, createMessage } = failingLoop([invalidPng(), invalidPng()], true)
+
+			const { thrown } = await drain(loop.attemptApiRequest())
+			const { result, stack } = await streamFails(loop, thrown)
+
+			expect(createMessage).toHaveBeenCalledTimes(2)
+			expect(result).toBe("return_true")
+			expect(stack).toEqual([])
+			expect(access.askSay.ask).not.toHaveBeenCalled()
+			expect(access.abortReason).toBe("streaming_failed")
+			expect(access.abortTask).toHaveBeenCalledTimes(1)
+			expect(access.apiFailureMessage).toContain("API error 400")
+			expect(access.apiFailureMessage).toContain("after 2 attempts")
+			expect(access.apiFailureMessage).toContain(INVALID_PNG)
+		})
+
+		it("mid-stream: one retry, then asks; Retry gives the request one automatic retry again", async () => {
+			const { loop, access, backoff } = failingLoop([])
+			access.askSay.ask.mockResolvedValue({ response: "yesButtonClicked" })
+
+			const first = await streamFails(loop, invalidPng())
+			expect(first.result).toBe("continue")
+			expect(access.askSay.ask).not.toHaveBeenCalled()
+
+			const second = await streamFails(loop, invalidPng(), first.stack[0])
+			expect(second.result).toBe("continue")
+			expect(access.askSay.ask).toHaveBeenCalledWith("api_req_failed", INVALID_PNG)
+			expect(backoff).toHaveBeenCalledTimes(1)
+
+			await streamFails(loop, invalidPng(), second.stack[0])
+			expect(access.askSay.ask).toHaveBeenCalledTimes(1)
+			expect(backoff).toHaveBeenCalledTimes(2)
+		})
+
+		it("mid-stream, background: the second failure ends the task", async () => {
+			const { loop, access } = failingLoop([], true)
+
+			const first = await streamFails(loop, invalidPng())
+			const second = await streamFails(loop, invalidPng(), first.stack[0])
+
+			expect(second.result).toBe("return_true")
+			expect(second.stack).toEqual([])
+			expect(access.askSay.ask).not.toHaveBeenCalled()
+			expect(access.abortTask).toHaveBeenCalledTimes(1)
+			expect(access.apiFailureMessage).toContain(INVALID_PNG)
+		})
+
+		it("a mid-stream 400 counts for the first chunk of its retry", async () => {
+			const { loop, access, createMessage } = failingLoop([invalidPng()])
+			Object.assign(access, {
+				cachedStreamingModel: { id: "test-model", info: {} },
+				streamProcessor: {
+					resetStreamingState: vi.fn(),
+					createUpdateApiReqMsgFn: vi.fn(),
+					createAbortStreamFn: () => vi.fn(),
+				},
+			})
+			vi.spyOn(loop as any, "prepareUserContent").mockResolvedValue({
+				finalUserContent: [],
+				shouldAddUserMessage: false,
+			})
+			const first = await streamFails(loop, invalidPng())
+
+			const result = await (loop as any).executeApiRequestCycle(first.stack[0], [], false, [])
+
+			expect(result).toBe("return_true")
+			expect(createMessage).toHaveBeenCalledTimes(1)
+			expect(access.askSay.ask).toHaveBeenCalledWith("api_req_failed", INVALID_PNG)
 		})
 	})
 
