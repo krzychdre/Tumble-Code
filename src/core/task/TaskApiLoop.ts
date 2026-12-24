@@ -807,6 +807,7 @@ export class TaskApiLoop {
 		try {
 			// Reset streaming state
 			await this.access.streamProcessor.resetStreamingState()
+			this.access.toolRepetitionDetector.startTurn()
 
 			const streamModelInfo = this.access.cachedStreamingModel!.info
 			const updateApiReqMsg = this.access.streamProcessor.createUpdateApiReqMsgFn(

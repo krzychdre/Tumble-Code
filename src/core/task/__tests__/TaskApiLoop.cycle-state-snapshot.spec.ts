@@ -135,6 +135,7 @@ function makeAccess(providerStateOverrides: () => Record<string, unknown> = () =
 			flushPendingToolResultsToHistory: vi.fn().mockResolvedValue(undefined),
 		},
 		emit: vi.fn(),
+		toolRepetitionDetector: { startTurn: vi.fn() },
 		streamProcessor: {
 			resetStreamingState: vi.fn().mockResolvedValue(undefined),
 			createUpdateApiReqMsgFn: vi.fn().mockReturnValue(vi.fn()),
@@ -311,5 +312,18 @@ describe("TaskApiLoop request cycle: subtask context limit", () => {
 
 		expect(access.handOverAtContextLimit).toHaveBeenCalledOnce()
 		expect(createMessage).not.toHaveBeenCalled()
+	})
+})
+
+describe("TaskApiLoop request cycle: repetition detector", () => {
+	it("starts a turn of the detector before the answer streams", async () => {
+		const { access } = makeAccess()
+		const steps: string[] = []
+		access.toolRepetitionDetector.startTurn.mockImplementation(() => steps.push("startTurn"))
+		access.streamProcessor.processChunk.mockImplementation(() => steps.push("chunk"))
+
+		await runOneCycle(makeLoop(access))
+
+		expect(steps).toEqual(["startTurn", "chunk"])
 	})
 })

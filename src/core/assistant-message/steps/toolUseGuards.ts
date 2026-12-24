@@ -2,7 +2,7 @@ import type { ToolName, ClineAsk, ModeConfig } from "@tumble-code/types"
 import { ConsecutiveMistakeError, TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
-import type { PushToolResult, ToolUse } from "../../../shared/tools"
+import type { McpToolUse, PushToolResult, ToolUse } from "../../../shared/tools"
 
 import type { Task } from "../../task/Task"
 import { isValidToolName, validateToolUse } from "../../tools/validateToolUse"
@@ -226,10 +226,13 @@ export async function rejectInvalidToolUse(
 	return false
 }
 
-/** Stop a complete tool call that repeats the previous identical calls too often. */
+/**
+ * Stop a complete tool call that repeats the previous identical calls too often,
+ * or that completes a turn repeating the previous identical turns too often.
+ */
 export async function stopRepeatedToolCall(
 	task: Task,
-	block: ToolUse,
+	block: ToolUse | McpToolUse,
 	pushToolResult: PushToolResult,
 ): Promise<boolean> {
 	// Use the detector to check for repetition, passing the ToolUse
@@ -241,31 +244,42 @@ export async function stopRepeatedToolCall(
 		return false
 	}
 
+	const { turnToolNames } = repetitionCheck
+	const toolNames = turnToolNames ?? block.name
+	// A stopped turn gets no example call: the calls were valid, one would invite another repeat.
+	const repetitionError = turnToolNames
+		? formatResponse.toolError(
+				`Tool call repetition limit reached. This call was not run: your last turns all made the same tool calls (${turnToolNames}) ` +
+					"with the same arguments and got the same results. Do not make these calls again. Use the results " +
+					"you already have. Your next call must be different: another tool, other arguments, or " +
+					"attempt_completion if the work is done or you cannot go on." +
+					(task.isBackground ? " Repeating these calls again will stop this task." : ""),
+			)
+		: formatResponse.toolError(
+				`Tool call repetition limit reached for ${block.name}. Please try a different approach.` +
+					(task.isBackground ? " Repeating this call again will stop this task." : ""),
+				block.name,
+			)
+
 	// A background task (parallel subagent) has nobody to ask. The first stop
 	// is a hint (the error below); stopping the same call again ends the task.
 	if (task.isBackground) {
 		if (repetitionCheck.repeatedTrip) {
 			await task.stopBackgroundTask(
 				"stuck",
-				`It kept calling ${block.name} with the same arguments, even after a hint to try something else.`,
+				`It kept calling ${toolNames} with the same arguments, even after a hint to try something else.`,
 			)
 			return true
 		}
 		noteToolCallKind(task, "mistake_limit")
-		pushToolResult(
-			formatResponse.toolError(
-				`Tool call repetition limit reached for ${block.name}. Please try a different approach. ` +
-					"Repeating this call again will stop this task.",
-				block.name,
-			),
-		)
+		pushToolResult(repetitionError)
 		return true
 	}
 
 	// Handle repetition similar to mistake_limit_reached pattern.
 	const { response, text, images } = await task.askSay.ask(
 		repetitionCheck.askUser.messageKey as ClineAsk,
-		repetitionCheck.askUser.messageDetail.replace("{toolName}", block.name),
+		repetitionCheck.askUser.messageDetail.replace("{toolName}", toolNames),
 	)
 
 	if (response === "messageResponse") {
@@ -291,7 +305,7 @@ export async function stopRepeatedToolCall(
 	})
 	TelemetryService.instance.captureException(
 		new ConsecutiveMistakeError(
-			`Tool repetition limit reached for ${block.name}`,
+			`Tool repetition limit reached for ${toolNames}`,
 			task.taskId,
 			task.consecutiveMistakeCount,
 			task.consecutiveMistakeLimit,
@@ -302,11 +316,6 @@ export async function stopRepeatedToolCall(
 	)
 
 	// Return tool result message about the repetition
-	pushToolResult(
-		formatResponse.toolError(
-			`Tool call repetition limit reached for ${block.name}. Please try a different approach.`,
-			block.name,
-		),
-	)
+	pushToolResult(repetitionError)
 	return true
 }

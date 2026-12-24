@@ -1,6 +1,6 @@
 import type { ToolName } from "@tumble-code/types"
 
-import type { ToolResponse, ToolUse } from "../../../shared/tools"
+import type { McpToolUse, ToolResponse, ToolUse } from "../../../shared/tools"
 
 import { ToolRepetitionDetector } from "../ToolRepetitionDetector"
 
@@ -196,6 +196,174 @@ describe("ToolRepetitionDetector", () => {
 			poll("a")
 
 			expect(flags).toEqual([true, true, true, false])
+		})
+	})
+
+	describe("a repeated turn of several calls", () => {
+		type Call = ToolUse | McpToolUse
+		const a = createToolUse("read_file", { path: "a.ts" })
+		const b = createToolUse("read_file", { path: "b.ts" })
+		const c = createToolUse("search_files", { regex: "x" })
+		const d = createToolUse("read_file", { path: "d.ts" })
+		const wait = createToolUse("wait_for_subagents")
+		const mcp = (query: string): McpToolUse => ({
+			type: "mcp_tool_use",
+			name: "mcp_srv_find",
+			serverName: "srv",
+			toolName: "find",
+			arguments: { query },
+			partial: false,
+		})
+
+		/** Runs the turns; a call returns "same" unless the turn gives it another result. */
+		const runTurns = (detector: ToolRepetitionDetector, turns: (Call | [Call, string])[][]) =>
+			turns.map((turn) => {
+				detector.startTurn()
+				return turn.map((entry) => {
+					const [call, result] = Array.isArray(entry) ? entry : [entry, "same"]
+					const { allowExecution } = detector.check(call)
+					detector.recordResult(call, allowExecution ? result : "stopped")
+					return allowExecution
+				})
+			})
+
+		/** `turn:call` (from 1) of every stopped call. */
+		const stops = (limit: number, turns: (Call | [Call, string])[][]) =>
+			runTurns(new ToolRepetitionDetector(limit), turns).flatMap((flags, turn) =>
+				flags.flatMap((allowed, call) => (allowed ? [] : [`${turn + 1}:${call + 1}`])),
+			)
+
+		const times = <T>(count: number, turn: T[]) => Array.from({ length: count }, () => turn)
+
+		it.each<[string, number, (Call | [Call, string])[][], string[]]>([
+			["stops the call that completes the repeat, then counts again", 3, times(8, [a, b, c]), ["4:3", "8:3"]],
+			[
+				"ignores the order of the calls",
+				3,
+				[
+					[a, b, c],
+					[b, c, a],
+					[c, a, b],
+					[b, a, c],
+				],
+				["4:3"],
+			],
+			[
+				"ignores a call made twice in a turn",
+				2,
+				[
+					[a, b],
+					[a, a, b],
+					[a, b, b, a],
+				],
+				["3:2"],
+			],
+			["ignores requests without calls", 2, [[a, b], [], [a, b], [], [a, b]], ["5:2"]],
+			["never stops with limit 0", 0, times(8, [a, b]), []],
+			[
+				"starts over after a turn with one more call",
+				2,
+				[
+					[a, b],
+					[a, b, c],
+					[a, b],
+					[a, b],
+				],
+				[],
+			],
+			[
+				"starts over after a turn with one call less",
+				2,
+				[
+					[a, b, c],
+					[a, b],
+					[a, b, c],
+					[a, b, c],
+				],
+				[],
+			],
+			[
+				"starts over after a turn with another call",
+				2,
+				[
+					[a, b],
+					[a, b],
+					[a, d],
+					[a, b],
+					[a, b],
+				],
+				[],
+			],
+			[
+				"starts over when one result changes",
+				3,
+				[
+					[a, b],
+					[a, b],
+					[a, [b, "new"]],
+					[a, [b, "new"]],
+					[a, [b, "new"]],
+					[a, [b, "new"]],
+				],
+				["6:2"],
+			],
+			[
+				"lets the turn go on when a result already changed in it",
+				2,
+				[
+					[a, b],
+					[a, b],
+					[[a, "new"], b],
+				],
+				[],
+			],
+			["leaves out turns that wait for subagents", 2, times(4, [a, wait, b]), []],
+			["counts an MCP call as part of the turn", 2, times(3, [a, b, mcp("x")]), ["3:3"]],
+			[
+				"sees a different MCP call as a different turn",
+				2,
+				[
+					[a, b, mcp("1")],
+					[a, b, mcp("2")],
+					[a, b, mcp("3")],
+				],
+				[],
+			],
+			["does not count a repeated MCP call alone", 2, times(4, [mcp("x")]), []],
+		])("%s", (_, limit, turns, expected) => {
+			expect(stops(limit, turns)).toEqual(expected)
+		})
+
+		const stopTurn = (detector: ToolRepetitionDetector) => {
+			runTurns(detector, times(2, [a, b, c]))
+			detector.startTurn()
+			detector.check(a)
+			detector.check(b)
+			return detector.check(c)
+		}
+
+		it("names each tool of the turn once", () => {
+			expect(stopTurn(new ToolRepetitionDetector(2))).toEqual({
+				allowExecution: false,
+				askUser: {
+					messageKey: "mistake_limit_reached",
+					messageDetail: "tools:toolRepetitionLimitReached (read_file, search_files)",
+				},
+				repeatedTrip: false,
+				turnToolNames: "read_file, search_files",
+			})
+		})
+
+		it.each<[string, Call[], boolean]>([
+			["nothing else", [], true],
+			["one of the stopped calls", [a], true],
+			["another call", [d], false],
+		])("with %s between two stops", (_, between, repeatedTrip) => {
+			const detector = new ToolRepetitionDetector(2)
+			stopTurn(detector)
+			runTurns(detector, [between])
+
+			expect(stopTurn(detector).repeatedTrip).toBe(repeatedTrip)
 		})
 	})
 })
