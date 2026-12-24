@@ -250,10 +250,11 @@ const CRAWL4AI_FILE_OPTIONS: Record<string, object | undefined> = {
 /**
  * One entry of a crawl4ai `/crawl` reply, reduced to what a file read needs.
  * `status_code` is the target's own; it is null for a failed PDF download.
+ * `success` says only that text was read, also when it is the text of a 404 page.
  */
-type Crawl4aiFileResult =
-	| { success: true; markdown: { raw_markdown: string } }
-	| { success: false; error_message: string; status_code: number | null }
+type Crawl4aiFileResult = { status_code: number | null } & (
+	{ success: true; markdown: { raw_markdown: string } } | { success: false; error_message: string }
+)
 
 /** The `Error: ...` line of a crawl4ai traceback, or the first line of a plain message. */
 const crawlErrorReason = (message: string): string => /^Error: (.*)$/m.exec(message)?.[1] ?? message.split("\n")[0]
@@ -417,10 +418,10 @@ export class WebFetchService {
 		if (!result) {
 			throw this.notCrawl4aiError()
 		}
+		if (result.status_code && MISSING_PAGE_STATUSES.has(result.status_code)) {
+			throw httpStatusError(result.status_code, url)
+		}
 		if (!result.success) {
-			if (result.status_code && MISSING_PAGE_STATUSES.has(result.status_code)) {
-				throw httpStatusError(result.status_code, url)
-			}
 			throw new WebFetchError(
 				`web_fetch could not read the file at ${url} (${crawlErrorReason(result.error_message)}); check that the URL is a direct link to the file and not a page that shows it, or continue without it`,
 			)
