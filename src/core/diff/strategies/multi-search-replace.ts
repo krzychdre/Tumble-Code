@@ -3,10 +3,11 @@ import { distance } from "fastest-levenshtein"
 import { ToolProgressStatus } from "@tumble-code/types"
 
 import { addLineNumbers, everyLineHasLineNumbers, stripLineNumbers } from "../../../integrations/misc/extract-text"
-import { ToolUse, DiffStrategy, DiffResult } from "../../../shared/tools"
+import { ToolUse, DiffStrategy, DiffResult, DiffLineFragment } from "../../../shared/tools"
 import { normalizeString } from "../../../utils/text-normalization"
 
 const BUFFER_LINES = 40 // Number of extra context lines to show before and after matches
+const MAX_LISTED_LINES = 10 // Line numbers listed when a SEARCH text occurs in many places
 
 function getSimilarity(original: string, search: string): number {
 	// Empty searches are no longer supported
@@ -100,6 +101,40 @@ function findExactMatches(lines: string[], searchChunk: string): number[] {
 		}
 	}
 	return matches
+}
+
+/** Whether the characters on both sides of `offset` belong to one word. Slices of 2 hold a surrogate pair. */
+function isInsideWord(text: string, offset: number): boolean {
+	return (
+		/[\p{L}\p{M}\p{N}_]$/u.test(text.slice(Math.max(0, offset - 2), offset)) &&
+		/^[\p{L}\p{M}\p{N}_]/u.test(text.slice(offset, offset + 2))
+	)
+}
+
+/** Offsets where `fragment` occurs verbatim in `text` without cutting a word at either end. */
+function findFragmentOffsets(text: string, fragment: string): number[] {
+	const offsets: number[] = []
+	for (let offset = text.indexOf(fragment); offset !== -1; offset = text.indexOf(fragment, offset + 1)) {
+		if (!isInsideWord(text, offset) && !isInsideWord(text, offset + fragment.length)) {
+			offsets.push(offset)
+		}
+	}
+	return offsets
+}
+
+/** 1-based number of the line that holds `offset`. */
+function lineAt(text: string, offset: number): number {
+	return text.slice(0, offset).split("\n").length
+}
+
+function ambiguousFragmentError(text: string, offsets: number[]): string {
+	const lines = [...new Set(offsets.map((offset) => lineAt(text, offset)))]
+	const listed = lines.slice(0, MAX_LISTED_LINES).join(", ")
+	const more = lines.length > MAX_LISTED_LINES ? ` and ${lines.length - MAX_LISTED_LINES} more` : ""
+	return (
+		`The SEARCH text is only part of a line and occurs ${offsets.length} times in the file (at lines ${listed}${more}), so it is not clear which one to change. ` +
+		"Send this block again with a longer SEARCH text that occurs only once. Best: copy the whole line from the file into SEARCH and write the whole new line in REPLACE."
+	)
 }
 
 export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
@@ -549,8 +584,10 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 		// A :start_line: hint (original file numbering) is shifted only by the edits at or above it:
 		// a block placed by the whole-file fallback can sit below the hints of later blocks.
 		const appliedEdits: { index: number; lineDelta: number }[] = []
-		const shiftHint = (hint: number) =>
-			appliedEdits.reduce((line, edit) => (line - 1 >= edit.index ? line + edit.lineDelta : line), hint)
+		const shiftLine = (originalLine: number, edits: typeof appliedEdits) =>
+			edits.reduce((line, edit) => (line - 1 >= edit.index ? line + edit.lineDelta : line), originalLine)
+		// `editCount` is the number of edits applied up to and including this one.
+		const fragmentEdits: { blockIndex: number; line: number; lineCount: number; editCount: number }[] = []
 		const diffResults: DiffResult[] = []
 		let appliedCount = 0
 		const replacements = matches
@@ -566,7 +603,7 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 
 		for (const replacement of replacements) {
 			let { searchContent, replaceContent } = replacement
-			let startLine = replacement.startLine === 0 ? 0 : shiftHint(replacement.startLine)
+			let startLine = replacement.startLine === 0 ? 0 : shiftLine(replacement.startLine, appliedEdits)
 
 			// First unescape any escaped markers in the content
 			searchContent = this.unescapeMarkers(searchContent)
@@ -688,10 +725,39 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 					// Scan the whole file, but accept only an exact match at exactly one place, whatever
 					// fuzzyThreshold says: a fuzzy match far from the hint would be a guess.
 					const wholeFileMatches = startLine ? findExactMatches(resultLines, searchChunk) : []
+					// Last resort: the SEARCH text starts or ends inside a line. Exact and unique only.
+					const fileText = resultLines.join("\n")
+					const fragmentOffsets =
+						wholeFileMatches.length === 0 ? findFragmentOffsets(fileText, searchChunk) : []
 					if (wholeFileMatches.length === 1) {
 						matchIndex = wholeFileMatches[0]
 						bestMatchScore = 1
 						bestMatchContent = resultLines.slice(matchIndex, matchIndex + searchLines.length).join("\n")
+					} else if (fragmentOffsets.length === 1) {
+						const [offset] = fragmentOffsets
+						const line = lineAt(fileText, offset)
+						const newLines = (
+							fileText.slice(0, offset) +
+							replaceLines.join("\n") +
+							fileText.slice(offset + searchChunk.length)
+						).split("\n")
+						appliedEdits.push({ index: line - 1, lineDelta: newLines.length - resultLines.length })
+						resultLines = newLines
+						fragmentEdits.push({
+							blockIndex: replacement.block.blockIndex,
+							line,
+							lineCount: Math.max(1, replaceLines.length),
+							editCount: appliedEdits.length,
+						})
+						appliedCount++
+						continue
+					} else if (fragmentOffsets.length > 1) {
+						diffResults.push({
+							success: false,
+							...replacement.block,
+							error: ambiguousFragmentError(fileText, fragmentOffsets),
+						})
+						continue
 					} else {
 						// No match found with either method
 						const originalContentSection =
@@ -782,11 +848,16 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 				blockCount: matches.length,
 			}
 		}
+		const lineFragments = fragmentEdits.map(({ blockIndex, line, lineCount, editCount }): DiffLineFragment => {
+			const startLine = shiftLine(line, appliedEdits.slice(editCount))
+			return { blockIndex, startLine, endLine: startLine + lineCount - 1 }
+		})
 		return {
 			success: true,
 			content: finalContent,
 			failParts: diffResults,
 			blockCount: matches.length,
+			lineFragments,
 		}
 	}
 

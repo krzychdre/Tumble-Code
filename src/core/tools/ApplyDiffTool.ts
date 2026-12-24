@@ -9,7 +9,7 @@ import { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 import { fileExistsAtPath } from "../../utils/fs"
-import type { DiffResult, ToolUse } from "../../shared/tools"
+import type { DiffLineFragment, DiffResult, ToolUse } from "../../shared/tools"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { applyComputedEdit } from "./helpers/applyComputedEdit"
@@ -118,6 +118,23 @@ function partialApplyReport(
 			`Failed: ${failed}. These changes are NOT in the file.\n${next}\n\n` +
 			details,
 	}
+}
+
+/**
+ * One note per block that replaced only part of a line. A model that quoted a
+ * shortened line and took it for the whole one must learn that the rest is still there.
+ */
+function lineFragmentNotes(fragments: DiffLineFragment[]): string {
+	return fragments
+		.map(({ blockIndex, startLine, endLine }) => {
+			const where = startLine === endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}`
+			return (
+				`\n\nNote: the SEARCH text of block ${blockIndex} matched only part of a line, not the whole line. ` +
+				`Only that part was replaced (now at ${where}). The rest of the line is unchanged and still in the file. ` +
+				`If you wanted to replace the whole line, use read_file on ${where}, then send a new apply_diff with the whole line in SEARCH.`
+			)
+		})
+		.join("")
 }
 
 export class ApplyDiffTool extends BaseTool<"apply_diff"> {
@@ -235,7 +252,8 @@ export class ApplyDiffTool extends BaseTool<"apply_diff"> {
 				cardDiff: diffContent,
 				progressStatus: task.diffStrategy.getProgressStatus(block, diffResult),
 				resultPrefix: partial?.prefix ?? "",
-				resultSuffix: (partial?.suffix ?? "") + singleBlockNotice,
+				resultSuffix:
+					lineFragmentNotes(diffResult.lineFragments ?? []) + (partial?.suffix ?? "") + singleBlockNotice,
 			})
 
 			if (outcome !== "rejected") {

@@ -123,8 +123,23 @@ export interface McpToolUse {
 	partial: boolean
 }
 
+/** An applied block whose SEARCH text started or ended inside a line, so the rest of that line stayed. */
+export interface DiffLineFragment {
+	/** Position of the block in the model's diff, 1-based. */
+	blockIndex: number
+	/** First and last line of the new text in the resulting file, 1-based. */
+	startLine: number
+	endLine: number
+}
+
 export type DiffResult =
-	| { success: true; content: string; failParts?: DiffResult[]; blockCount?: number }
+	| {
+			success: true
+			content: string
+			failParts?: DiffResult[]
+			blockCount?: number
+			lineFragments?: DiffLineFragment[]
+	  }
 	| ({
 			success: false
 			error?: string
