@@ -8,6 +8,9 @@ export const DEFAULT_LINE_LIMIT = 2000
 /** Maximum characters per line before truncation */
 export const MAX_LINE_LENGTH = 2000
 
+/** Maximum characters of file text one result holds */
+export const READ_MAX_CHARS = 100_000
+
 /** Default indentation levels to include above anchor (0 = unlimited) */
 export const DEFAULT_MAX_LEVELS = 0
 
@@ -45,7 +48,8 @@ export interface ReadFileToolOptions {
  *
  * 1. **Slice Mode** (default): Simple offset/limit reading
  *    - Reads contiguous lines starting from `offset` (1-based, default: 1)
- *    - Limited to `limit` lines (default: 2000)
+ *    - Limited to `limit` lines (default: 2000) and `READ_MAX_CHARS` characters
+ *    - `char_offset` starts inside the first line, to read a line that was cut
  *    - Predictable and efficient for agent planning
  *
  * 2. **Indentation Mode**: Semantic code block extraction
@@ -80,7 +84,7 @@ export function createReadFileTool(options: ReadFileToolOptions = {}): OpenAI.Ch
 		` One whole-file read costs far less than several windowed reads of the same file, because every extra call is another round trip that also re-sends the entire conversation.` +
 		` Pass limit only for files you already know are larger than ${DEFAULT_LINE_LIMIT} lines.` +
 		` Never re-read a file, or a part of a file, that is already in this conversation - scroll back instead.` +
-		` Lines longer than ${MAX_LINE_LENGTH} characters are truncated.`
+		` Lines longer than ${MAX_LINE_LENGTH} characters are cut, and one result holds at most ${READ_MAX_CHARS} characters. Where text is cut, the result gives the exact read_file call (with offset and char_offset) that reads on.`
 
 	const description =
 		descriptionIntro +
@@ -133,6 +137,11 @@ export function createReadFileTool(options: ReadFileToolOptions = {}): OpenAI.Ch
 			type: "integer",
 			description:
 				"1-based line offset to start reading from (slice mode, default: 1). Omit it. Only set it when you have already read the first part of a file above the line limit and need the next chunk.",
+		},
+		char_offset: {
+			type: "integer",
+			description:
+				"1-based character in line `offset` to start reading from (slice mode, default: 1, the start of the line). Omit it. Only set it when a read_file result gives you a call with char_offset, to read the rest of a line that was cut.",
 		},
 		limit: {
 			type: "integer",

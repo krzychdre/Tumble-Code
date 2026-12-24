@@ -8,16 +8,16 @@
  *
  *     File: notes.md (lines 1-400 of 950)
  *     <raw lines>
- *     [Truncated: showing lines 1-400 of 950. Call read_file with offset=401 to read more.]
+ *     [Truncated: showing lines 1-400 of 950. To read more, call read_file with {"path":"notes.md","offset":401,...}]
  *
  * Pure functions, no file system: `ReadFileTool` reads the file and calls them.
  */
-import { MAX_LINE_LENGTH } from "../../prompts/tools/native-tools/read_file"
+import { charOffsetPastEndNote, takeReadWindow, type ReadRequest } from "../../../integrations/misc/read-window"
 
 /** Most lines one compact read returns; a larger `limit` is capped to it. */
 export const COMPACT_READ_MAX_LINES = 400
 
-/** Most characters of file content one compact read returns, cut at a line boundary. */
+/** Most characters of file content one compact read returns. */
 export const COMPACT_READ_MAX_CHARS = 16_000
 
 /**
@@ -64,47 +64,29 @@ export function compactReadOffset(offset: unknown): number {
 /**
  * One file (or one slice of it) in the compact format, header line included.
  *
- * @param relPath Path as the model wrote it, shown in the header.
  * @param content The whole file content.
- * @param offset 1-based first line (see `compactReadOffset`).
- * @param limit Line limit (see `compactReadLimit`).
+ * @param request The path as the model wrote it, `offset` from `compactReadOffset` and `limit` from `compactReadLimit`.
+ * @param maxChars Most characters of file content to show.
  */
-export function formatCompactRead(relPath: string, content: string, offset: number, limit: number): string {
+export function formatCompactRead(content: string, request: ReadRequest, maxChars: number): string {
 	const lines = splitFileLines(content)
-	const total = lines.length
+	const { path, offset } = request
 
-	if (total === 0) {
-		return `File: ${relPath} (empty file)`
+	if (lines.length === 0) {
+		return `File: ${path} (empty file)`
 	}
 
-	const start = Math.max(1, Math.floor(offset))
-	if (start > total) {
-		return `File: ${relPath} (${total} lines)\nNote: offset ${start} is past the end of the file. Use an offset from 1 to ${total}.`
+	if (offset > lines.length) {
+		return `File: ${path} (${lines.length} lines)\nNote: offset ${offset} is past the end of the file. Use an offset from 1 to ${lines.length}.`
 	}
 
-	const maxLines = Math.max(1, Math.min(Math.floor(limit), COMPACT_READ_MAX_LINES))
-	const shown: string[] = []
-	let chars = 0
-	for (let index = start - 1; index < total && shown.length < maxLines; index++) {
-		let line = lines[index]
-		if (line.length > MAX_LINE_LENGTH) {
-			line = line.substring(0, MAX_LINE_LENGTH - 3) + "..."
-		}
-		const cost = line.length + 1
-		// Always show at least one line, so a read never comes back without progress.
-		if (shown.length > 0 && chars + cost > COMPACT_READ_MAX_CHARS) {
-			break
-		}
-		shown.push(line)
-		chars += cost
+	const pastEnd = charOffsetPastEndNote(lines, request)
+	if (pastEnd) {
+		return `File: ${path} (${lines.length} lines)\n${pastEnd}`
 	}
 
-	const end = start + shown.length - 1
-	const header = `File: ${relPath} (lines ${start}-${end} of ${total})`
-	const truncation =
-		end < total
-			? `\n[Truncated: showing lines ${start}-${end} of ${total}. Call read_file with offset=${end + 1} to read more.]`
-			: ""
+	const { texts, shown, nextCall } = takeReadWindow(lines, request, maxChars)
+	const truncation = nextCall ? `\n[Truncated: showing ${shown}. To read more, call ${nextCall}]` : ""
 
-	return `${header}\n${shown.join("\n")}${truncation}`
+	return `File: ${path} (${shown})\n${texts.join("\n")}${truncation}`
 }

@@ -29,9 +29,10 @@ import { compactResponses, formatResponse } from "../prompts/responses"
 import { RecordSource } from "../context-tracking/FileContextTrackerTypes"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import { getReadablePath } from "../../utils/path"
-import { extractTextFromFile, addLineNumbers, getSupportedBinaryFormats } from "../../integrations/misc/extract-text"
+import { extractTextFromFile, getSupportedBinaryFormats } from "../../integrations/misc/extract-text"
 import { readWithIndentation, readWithSlice } from "../../integrations/misc/indentation-reader"
-import { DEFAULT_LINE_LIMIT } from "../prompts/tools/native-tools/read_file"
+import { charOffsetPastEndNote, type ReadRequest } from "../../integrations/misc/read-window"
+import { DEFAULT_LINE_LIMIT, READ_MAX_CHARS } from "../prompts/tools/native-tools/read_file"
 import type { ToolUse, PushToolResult } from "../../shared/tools"
 
 import {
@@ -47,11 +48,17 @@ import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { imageLimitsForModel, modelSeesImages } from "../images/imageLimits"
 import type { ImageLimits } from "../images/imageFitRules"
 import { describeReadFile } from "./toolDescriptors"
-import { compactReadLimit, compactReadOffset, formatCompactRead } from "./helpers/compactRead"
+import { COMPACT_READ_MAX_CHARS, compactReadLimit, compactReadOffset, formatCompactRead } from "./helpers/compactRead"
 import { mainDirectoryHint } from "./helpers/mainDirectoryHint"
 import { hasLineNumberPrefixes, stripLineNumberPrefixes } from "./helpers/compactEdit"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+/** One legacy line range as 1-based offset and limit. */
+interface LineSlice {
+	offset: number
+	limit: number
+}
 
 /**
  * Internal entry structure for tracking file read parameters.
@@ -60,6 +67,7 @@ interface InternalFileEntry {
 	path: string
 	mode?: ReadFileMode
 	offset?: number
+	char_offset?: number
 	limit?: number
 	anchor_line?: number
 	max_levels?: number
@@ -69,7 +77,7 @@ interface InternalFileEntry {
 	/** For an image: the rectangle to read, in the original image's pixels. */
 	image_region?: ImageRegionParams
 	/** Legacy `lineRanges`, converted to 1-based offset/limit pairs and read one after another in slice mode. */
-	slices?: Array<{ offset: number; limit: number }>
+	slices?: LineSlice[]
 }
 
 /** What reading images in one read_file call keeps to. */
@@ -91,6 +99,8 @@ interface FileResult {
 	feedbackImages?: string[]
 	// Store the original entry for mode processing
 	entry?: InternalFileEntry
+	/** Characters of text left for this file: all files of one call share one cap. */
+	maxChars: number
 }
 
 /**
@@ -116,7 +126,7 @@ function imageRegionHint(relPath: string, image: Exclude<ImageFileForModel, { re
 
 /** Models under a strict schema fill every parameter, often with 0: a value below 1 means the default. */
 function positiveOrUnset(value: number | undefined): number | undefined {
-	return value !== undefined && value >= 1 ? value : undefined
+	return value !== undefined && value >= 1 ? Math.floor(value) : undefined
 }
 
 // ─── Tool Implementation ──────────────────────────────────────────────────────
@@ -152,9 +162,12 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			return
 		}
 
+		// A char_offset continues a slice: a model that copies `mode` along must not get the same block again.
+		const mode = startsInsideLine(params.char_offset) ? "slice" : params.mode
+
 		// Only indentation mode uses the anchor, and there it is the point of the call.
 		const anchorLine = params.indentation?.anchor_line
-		if (params.mode === "indentation" && anchorLine !== undefined && anchorLine < 1) {
+		if (mode === "indentation" && anchorLine !== undefined && anchorLine < 1) {
 			pushToolResult(
 				`Error: anchor_line must be 1 or higher (got ${anchorLine}). Set it to the number of a line inside the block you want. To read the file from the start instead, call read_file with ${JSON.stringify({ path: filePath })}.`,
 			)
@@ -163,8 +176,9 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 
 		const fileEntry: InternalFileEntry = {
 			path: filePath,
-			mode: params.mode,
+			mode,
 			offset: positiveOrUnset(params.offset),
+			char_offset: positiveOrUnset(params.char_offset),
 			limit: positiveOrUnset(params.limit),
 			anchor_line: anchorLine,
 			max_levels: params.indentation?.max_levels,
@@ -197,6 +211,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		const fileEntry: InternalFileEntry = {
 			path: params.path,
 			offset: compactReadOffset(params.offset),
+			char_offset: positiveOrUnset(params.char_offset),
 			limit: compactReadLimit(params.limit),
 		}
 
@@ -218,10 +233,11 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		const fileResults: FileResult[] = []
 		const imageMemoryTracker = new ImageMemoryTracker()
 		let imageSettings: ImageSettings | undefined
+		let charsLeft = isCompactProfile(task.apiConfiguration) ? COMPACT_READ_MAX_CHARS : READ_MAX_CHARS
 
 		try {
 			for (const entry of entries) {
-				const fileResult: FileResult = { path: entry.path, status: "pending", entry }
+				const fileResult: FileResult = { path: entry.path, status: "pending", entry, maxChars: charsLeft }
 				fileResults.push(fileResult)
 				// Update this entry in place, so two entries for the same path never overwrite each other.
 				const updateFileResult = (_path: string, updates: Partial<FileResult>) => {
@@ -266,6 +282,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 					imageMemoryTracker,
 					updateFileResult,
 				)
+				charsLeft -= fileResult.nativeContent?.length ?? 0
 			}
 
 			const hasErrors = fileResults.some((r) => r.status === "error" || r.status === "blocked")
@@ -341,6 +358,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 					imageMemoryTracker,
 					updateFileResult,
 					entry,
+					fileResult.maxChars,
 				)
 				return
 			}
@@ -351,8 +369,8 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			const buffer = await fs.readFile(fullPath)
 			const fileContent = buffer.toString("utf-8")
 			const nativeContent = isCompactProfile(task.apiConfiguration)
-				? this.processCompactTextFile(relPath, fileContent, entry)
-				: `File: ${relPath}\n${this.processTextFile(fileContent, entry)}`
+				? this.processCompactTextFile(relPath, fileContent, entry, fileResult.maxChars)
+				: `File: ${relPath}\n${this.processTextFile(fileContent, entry, fileResult.maxChars)}`
 
 			await task.fileContextTracker.trackFileContext(relPath, "read_tool" as RecordSource)
 
@@ -373,22 +391,33 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 
 	/**
 	 * A text file in the compact format, header included: raw lines, at most
-	 * `COMPACT_READ_MAX_LINES` lines and `COMPACT_READ_MAX_CHARS` characters per
-	 * slice. Legacy line ranges become one block per range.
+	 * `COMPACT_READ_MAX_LINES` lines per slice and `maxChars` characters in all.
+	 * Legacy line ranges become one block per range.
 	 */
-	private processCompactTextFile(relPath: string, content: string, entry: InternalFileEntry): string {
+	private processCompactTextFile(
+		relPath: string,
+		content: string,
+		entry: InternalFileEntry,
+		maxChars: number,
+	): string {
 		if (entry.slices && entry.slices.length > 0) {
-			return entry.slices
-				.map((slice) => formatCompactRead(relPath, content, slice.offset, compactReadLimit(slice.limit)))
-				.join("\n\n")
+			return readSlicesWithin(maxChars, entry.slices, ({ offset, limit }, charsLeft) =>
+				formatCompactRead(content, { path: relPath, offset, limit: compactReadLimit(limit) }, charsLeft),
+			)
 		}
-		return formatCompactRead(relPath, content, compactReadOffset(entry.offset), compactReadLimit(entry.limit))
+		const request = {
+			path: relPath,
+			offset: compactReadOffset(entry.offset),
+			charOffset: entry.char_offset,
+			limit: compactReadLimit(entry.limit),
+		}
+		return formatCompactRead(content, request, maxChars)
 	}
 
 	/**
-	 * Process a text file according to the requested mode.
+	 * Process a text file according to the requested mode, up to `maxChars` characters of text.
 	 */
-	private processTextFile(content: string, entry: InternalFileEntry): string {
+	private processTextFile(content: string, entry: InternalFileEntry, maxChars: number): string {
 		const mode = entry.mode || "slice"
 
 		if (mode === "indentation") {
@@ -396,6 +425,8 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			// When anchor_line is not provided, default to offset (which defaults to 1)
 			const anchorLine = entry.anchor_line ?? entry.offset ?? 1
 			const result = readWithIndentation(content, {
+				path: entry.path,
+				maxChars,
 				anchorLine,
 				maxLevels: entry.max_levels,
 				includeSiblings: entry.include_siblings,
@@ -404,65 +435,54 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 				maxLines: entry.max_lines,
 			})
 
-			let output = result.content
-
-			if (result.wasTruncated && result.includedRanges.length > 0) {
-				const [start, end] = result.includedRanges[0]
-				const nextOffset = end + 1
-				const effectiveLimit = entry.limit ?? DEFAULT_LINE_LIMIT
-				// Put truncation warning at TOP (before content) to match @ mention format
-				output = `IMPORTANT: File content truncated.
-	Status: Showing lines ${start}-${end} of ${result.totalLines} total lines.
-	To read more: Use the read_file tool with offset=${nextOffset} and limit=${effectiveLimit}.
-	
-	${result.content}`
-			} else if (result.includedRanges.length > 0) {
-				const rangeStr = result.includedRanges.map(([s, e]) => `${s}-${e}`).join(", ")
-				output += `\n\nIncluded ranges: ${rangeStr} (total: ${result.totalLines} lines)`
+			if (result.notice) {
+				return `${result.notice}\n\n${result.content}`
 			}
-
-			return output
+			if (result.includedRanges.length === 0) {
+				return result.content
+			}
+			const rangeStr = result.includedRanges.map(([s, e]) => `${s}-${e}`).join(", ")
+			return `${result.content}\n\nIncluded ranges: ${rangeStr} (total: ${result.totalLines} lines)`
 		}
 
 		if (entry.slices && entry.slices.length > 0) {
-			return entry.slices.map((slice) => this.readSlice(content, slice.offset, slice.limit)).join("\n\n")
+			return readSlicesWithin(maxChars, entry.slices, (slice, charsLeft) =>
+				this.readSlice(content, { path: entry.path, ...slice }, charsLeft),
+			)
 		}
 
-		return this.readSlice(content, entry.offset ?? 1, entry.limit ?? DEFAULT_LINE_LIMIT)
+		const request = {
+			path: entry.path,
+			offset: entry.offset ?? 1,
+			charOffset: entry.char_offset,
+			limit: entry.limit ?? DEFAULT_LINE_LIMIT,
+		}
+		return this.readSlice(content, request, maxChars)
 	}
 
 	/**
 	 * Slice mode (default): simple offset/limit reading.
 	 */
-	private readSlice(content: string, offset1: number, limit: number): string {
-		// readWithSlice counts an empty file as one empty line.
+	private readSlice(content: string, request: ReadRequest, maxChars: number): string {
+		// Splitting an empty file gives one empty line.
 		if (content.length === 0) {
 			return "Note: File is empty"
 		}
 
-		// NOTE: read_file offset is 1-based externally; convert to 0-based for readWithSlice.
-		const offset0 = Math.max(0, offset1 - 1)
-
-		const result = readWithSlice(content, offset0, limit)
-
-		let output = result.content
-
-		if (result.wasTruncated) {
-			const startLine = offset1
-			const endLine = offset1 + result.returnedLines - 1
-			const nextOffset = endLine + 1
-			// Put truncation warning at TOP (before content) to match @ mention format
-			output = `IMPORTANT: File content truncated.
-	Status: Showing lines ${startLine}-${endLine} of ${result.totalLines} total lines.
-	To read more: Use the read_file tool with offset=${nextOffset} and limit=${limit}.
-	
-	${result.content}`
-		} else if (result.returnedLines === 0) {
+		const lines = content.split("\n")
+		if (request.offset > lines.length) {
 			// The model needs to know the offset was past the end, or it takes a long file for an empty one.
-			output = `Note: offset ${offset1} is past the end of the file, which has ${result.totalLines} lines. Use an offset from 1 to ${result.totalLines}.`
+			return `Note: offset ${request.offset} is past the end of the file, which has ${lines.length} lines. Use an offset from 1 to ${lines.length}.`
 		}
 
-		return output
+		const pastEnd = charOffsetPastEndNote(lines, request)
+		if (pastEnd) {
+			return pastEnd
+		}
+
+		const result = readWithSlice(content, request, maxChars)
+		// The notice goes on top, to match the @ mention format.
+		return result.notice ? `${result.notice}\n\n${result.content}` : result.content
 	}
 
 	/**
@@ -480,8 +500,8 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 	}
 
 	/**
-	 * Handle binary file processing (images, PDF, DOCX, etc.). `entry` is read only under the
-	 * compact profile, which slices extracted document text like a text file.
+	 * Handle binary file processing (images, PDF, DOCX, etc.). The text of a document is sliced
+	 * by the entry like a text file, up to `maxChars` characters.
 	 */
 	private async handleBinaryFile(
 		task: Task,
@@ -492,6 +512,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		imageMemoryTracker: ImageMemoryTracker,
 		updateFileResult: (path: string, updates: Partial<FileResult>) => void,
 		entry: InternalFileEntry,
+		maxChars: number,
 	): Promise<void> {
 		const fileExtension = path.extname(relPath).toLowerCase()
 		const supportedBinaryFormats = getSupportedBinaryFormats()
@@ -547,27 +568,13 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			try {
 				const content = await extractTextFromFile(fullPath)
 
-				if (isCompactProfile(task.apiConfiguration)) {
-					// The extractors number their lines; the compact format shows raw text, sliced by the
-					// entry's offset and limit like a text file, so the truncation line's offset reads on.
-					const raw = hasLineNumberPrefixes(content) ? stripLineNumberPrefixes(content) : content
-					await task.fileContextTracker.trackFileContext(relPath, "read_tool" as RecordSource)
-					updateFileResult(relPath, {
-						nativeContent: this.processCompactTextFile(relPath, raw, entry),
-					})
-					return
-				}
-
-				const numberedContent = addLineNumbers(content)
-				const lineCount = content.split("\n").length
-
+				// The extractors number their lines; the readers slice raw text and number what they show.
+				const raw = hasLineNumberPrefixes(content) ? stripLineNumberPrefixes(content) : content
 				await task.fileContextTracker.trackFileContext(relPath, "read_tool" as RecordSource)
-
 				updateFileResult(relPath, {
-					nativeContent:
-						lineCount > 0
-							? `File: ${relPath}\nLines 1-${lineCount}:\n${numberedContent}`
-							: `File: ${relPath}\nNote: File is empty`,
+					nativeContent: isCompactProfile(task.apiConfiguration)
+						? this.processCompactTextFile(relPath, raw, entry, maxChars)
+						: `File: ${relPath}\n${this.processTextFile(raw, entry, maxChars)}`,
 				})
 				return
 			} catch (error) {
@@ -655,6 +662,10 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			// Always show indentation mode with the effective anchor line
 			const effectiveAnchor = entry.anchor_line ?? entry.offset ?? 1
 			return `(indentation mode at line ${effectiveAnchor})`
+		}
+
+		if (startsInsideLine(entry.char_offset)) {
+			return `(from line ${entry.offset ?? 1}, character ${entry.char_offset})`
 		}
 
 		const limit = entry.limit ?? DEFAULT_LINE_LIMIT
@@ -786,6 +797,27 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		// must not be taken for duplicates of each other.
 		await this.readEntries(task, readEntries, pushToolResult)
 	}
+}
+
+/** Whether a char_offset asks for more than the start of a line; missing, null and 0 do not. */
+function startsInsideLine(charOffset: number | undefined): boolean {
+	return (charOffset ?? 1) > 1
+}
+
+/** Read the slices of one file one after another; together they hold at most about `maxChars` characters. */
+function readSlicesWithin(
+	maxChars: number,
+	slices: LineSlice[],
+	read: (slice: LineSlice, charsLeft: number) => string,
+): string {
+	const blocks: string[] = []
+	let charsLeft = maxChars
+	for (const slice of slices) {
+		const block = read(slice, charsLeft)
+		blocks.push(block)
+		charsLeft -= block.length
+	}
+	return blocks.join("\n\n")
 }
 
 /**

@@ -47,10 +47,11 @@ const pathParam = () => ({ type: "string", description: "Path relative to the wo
 const compactReadFile = tool(
 	"read_file",
 	"Read one file. Returns a header line, then the file's lines without line numbers, as stored except that a line over 2000 characters is cut short. " +
-		"Omit offset and limit to read from the start; use them only to continue a long file.",
+		"Give only path to read from the start. Where text is cut, the result gives the read_file call that reads on.",
 	{
 		path: pathParam(),
 		offset: { type: "integer", description: "1-based line to start at" },
+		char_offset: { type: "integer", description: "1-based character in that line to start at" },
 		limit: { type: "integer", description: "Maximum number of lines" },
 	},
 	["path"],

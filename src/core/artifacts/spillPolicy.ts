@@ -50,8 +50,8 @@ const SPILL_NOTICE_BYTES = 200
  *    never-clear set so the two policies cannot drift apart.
  * 2. `read_file`: its schema promises whole-file reads (up to its own line cap)
  *    and tells the model not to re-read what it already has. Cutting a file to a
- *    120-line preview would break that contract, and read_file already caps
- *    itself, so there is nothing to protect the context from.
+ *    120-line preview would break that contract, and read_file caps
+ *    itself (`READ_MAX_CHARS`) with a notice that gives the call to read on.
  * 3. Tools that already window or resolve their own output: `read_artifact`
  *    (offset/limit/search - spilling a window into a new artifact would make the
  *    model chase its own tail) and `access_mcp_resource` (a resource the model

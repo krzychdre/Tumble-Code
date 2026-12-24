@@ -40,6 +40,7 @@ const CASES: Record<ToolName | "write_file", Case[]> = {
 				},
 			},
 		},
+		{ label: "null char_offset (strict schema)", args: { path: "a.ts", offset: 3, char_offset: null } },
 		{ label: "indentation not an object", args: { path: "a.ts", indentation: "yes", offset: Infinity } },
 		{ label: "numbers that are not finite", args: { path: "a.ts", offset: "NaN", limit: "" } },
 		{

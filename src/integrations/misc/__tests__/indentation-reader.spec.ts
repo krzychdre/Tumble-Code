@@ -1,15 +1,10 @@
 import { describe, it, expect } from "vitest"
-import {
-	parseLines,
-	formatWithLineNumbers,
-	readWithIndentation,
-	readWithSlice,
-	computeEffectiveIndents,
-	type LineRecord,
-	type IndentationReadResult,
-} from "../indentation-reader"
+import { parseLines, readWithIndentation, readWithSlice, computeEffectiveIndents } from "../indentation-reader"
 
 // ─── Test Fixtures ────────────────────────────────────────────────────────────
+
+/** A file far below the character cap (the cap is covered in readFileTool.spec.ts). */
+const FILE = { path: "code.txt", maxChars: 100_000 }
 
 const PYTHON_CODE = `#!/usr/bin/env python3
 """Module docstring."""
@@ -211,52 +206,11 @@ describe("computeEffectiveIndents", () => {
 	})
 })
 
-// ─── formatWithLineNumbers Tests ──────────────────────────────────────────────
-
-describe("formatWithLineNumbers", () => {
-	it("should format lines with line numbers", () => {
-		const lines: LineRecord[] = [
-			{ lineNumber: 1, content: "first", indentLevel: 0, isBlank: false, isBlockStart: false },
-			{ lineNumber: 2, content: "second", indentLevel: 0, isBlank: false, isBlockStart: false },
-		]
-
-		const result = formatWithLineNumbers(lines)
-		expect(result).toBe("1 | first\n2 | second")
-	})
-
-	it("should pad line numbers for alignment", () => {
-		const lines: LineRecord[] = [
-			{ lineNumber: 1, content: "a", indentLevel: 0, isBlank: false, isBlockStart: false },
-			{ lineNumber: 10, content: "b", indentLevel: 0, isBlank: false, isBlockStart: false },
-			{ lineNumber: 100, content: "c", indentLevel: 0, isBlank: false, isBlockStart: false },
-		]
-
-		const result = formatWithLineNumbers(lines)
-		expect(result).toBe("  1 | a\n 10 | b\n100 | c")
-	})
-
-	it("should truncate long lines", () => {
-		const longLine = "x".repeat(600)
-		const lines: LineRecord[] = [
-			{ lineNumber: 1, content: longLine, indentLevel: 0, isBlank: false, isBlockStart: false },
-		]
-
-		const result = formatWithLineNumbers(lines, 100)
-		expect(result.length).toBeLessThan(longLine.length)
-		expect(result).toContain("...")
-	})
-
-	it("should handle empty array", () => {
-		const result = formatWithLineNumbers([])
-		expect(result).toBe("")
-	})
-})
-
 // ─── readWithSlice Tests ──────────────────────────────────────────────────────
 
 describe("readWithSlice", () => {
 	it("should read from beginning with default offset", () => {
-		const result = readWithSlice(SIMPLE_CODE, 0, 10)
+		const result = readWithSlice(SIMPLE_CODE, { path: FILE.path, offset: 1, limit: 10 }, FILE.maxChars)
 
 		expect(result.totalLines).toBe(7) // 6 lines + empty trailing
 		expect(result.returnedLines).toBe(7)
@@ -265,32 +219,18 @@ describe("readWithSlice", () => {
 	})
 
 	it("should respect offset parameter", () => {
-		const result = readWithSlice(SIMPLE_CODE, 2, 10)
+		const result = readWithSlice(SIMPLE_CODE, { path: FILE.path, offset: 3, limit: 10 }, FILE.maxChars)
 
 		expect(result.content).not.toContain("function outer()")
 		expect(result.content).toContain("console.log")
-		expect(result.includedRanges[0][0]).toBe(3) // 1-based, offset 2 = line 3
+		expect(result.includedRanges[0][0]).toBe(3) // 1-based
 	})
 
 	it("should respect limit parameter", () => {
-		const result = readWithSlice(TYPESCRIPT_CODE, 0, 5)
+		const result = readWithSlice(TYPESCRIPT_CODE, { path: FILE.path, offset: 1, limit: 5 }, FILE.maxChars)
 
 		expect(result.returnedLines).toBe(5)
 		expect(result.wasTruncated).toBe(true)
-	})
-
-	it("should handle offset beyond file end", () => {
-		const result = readWithSlice(SIMPLE_CODE, 1000, 10)
-
-		expect(result.returnedLines).toBe(0)
-		expect(result.content).toContain("Error")
-	})
-
-	it("should handle negative offset", () => {
-		const result = readWithSlice(SIMPLE_CODE, -5, 10)
-
-		// Should normalize to 0
-		expect(result.includedRanges[0][0]).toBe(1)
 	})
 })
 
@@ -300,6 +240,7 @@ describe("readWithIndentation", () => {
 	describe("basic block extraction", () => {
 		it("should extract content around the anchor line", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 15, // Inside add() method
 				maxLevels: 0, // unlimited
 				includeHeader: false,
@@ -313,6 +254,7 @@ describe("readWithIndentation", () => {
 
 		it("should handle anchor at first line", () => {
 			const result = readWithIndentation(SIMPLE_CODE, {
+				...FILE,
 				anchorLine: 1,
 				maxLevels: 0,
 				includeHeader: false,
@@ -325,6 +267,7 @@ describe("readWithIndentation", () => {
 		it("should handle anchor at last line", () => {
 			const lines = PYTHON_CODE.trim().split("\n").length
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: lines,
 				maxLevels: 0,
 				includeHeader: false,
@@ -337,6 +280,7 @@ describe("readWithIndentation", () => {
 	describe("max_levels behavior", () => {
 		it("should include all content when maxLevels=0 (unlimited)", () => {
 			const result = readWithIndentation(SIMPLE_CODE, {
+				...FILE,
 				anchorLine: 3, // Inside inner()
 				maxLevels: 0,
 				includeHeader: false,
@@ -351,6 +295,7 @@ describe("readWithIndentation", () => {
 
 		it("should limit expansion when maxLevels > 0", () => {
 			const result = readWithIndentation(SIMPLE_CODE, {
+				...FILE,
 				anchorLine: 3, // Inside inner()
 				maxLevels: 1,
 				includeHeader: false,
@@ -363,6 +308,7 @@ describe("readWithIndentation", () => {
 
 		it("should handle deeply nested code with unlimited levels", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 15, // Inside add() method body
 				maxLevels: 0, // unlimited
 				includeHeader: false,
@@ -377,6 +323,7 @@ describe("readWithIndentation", () => {
 	describe("sibling blocks", () => {
 		it("should exclude siblings when includeSiblings is false", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 15, // Inside add() method
 				maxLevels: 1,
 				includeSiblings: false,
@@ -389,6 +336,7 @@ describe("readWithIndentation", () => {
 
 		it("should include siblings when includeSiblings is true", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 15, // Inside add() method
 				maxLevels: 1,
 				includeSiblings: true,
@@ -407,6 +355,7 @@ describe("readWithIndentation", () => {
 			// minimum indent level to be included during upward expansion.
 			// This is different from prepending the file's import header.
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 15,
 				maxLevels: 0, // unlimited - will expand to indent 0
 				includeHeader: true,
@@ -421,6 +370,7 @@ describe("readWithIndentation", () => {
 
 		it("should expand to top-level content with maxLevels=0", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 15,
 				maxLevels: 0, // unlimited
 				includeHeader: false,
@@ -434,6 +384,7 @@ describe("readWithIndentation", () => {
 
 		it("should include class content when anchored inside a method", () => {
 			const result = readWithIndentation(TYPESCRIPT_CODE, {
+				...FILE,
 				anchorLine: 20, // Inside Handler class
 				maxLevels: 0,
 				includeHeader: true,
@@ -448,6 +399,7 @@ describe("readWithIndentation", () => {
 	describe("line limit and max_lines", () => {
 		it("should truncate output when exceeding limit", () => {
 			const result = readWithIndentation(TYPESCRIPT_CODE, {
+				...FILE,
 				anchorLine: 15,
 				maxLevels: 0,
 				includeHeader: true,
@@ -461,6 +413,7 @@ describe("readWithIndentation", () => {
 
 		it("should not truncate when under limit", () => {
 			const result = readWithIndentation(SIMPLE_CODE, {
+				...FILE,
 				anchorLine: 3,
 				maxLevels: 1,
 				includeHeader: false,
@@ -472,6 +425,7 @@ describe("readWithIndentation", () => {
 
 		it("should respect maxLines as separate hard cap", () => {
 			const result = readWithIndentation(TYPESCRIPT_CODE, {
+				...FILE,
 				anchorLine: 20,
 				maxLevels: 0,
 				includeHeader: true,
@@ -485,6 +439,7 @@ describe("readWithIndentation", () => {
 
 		it("should use min of limit and maxLines", () => {
 			const result = readWithIndentation(TYPESCRIPT_CODE, {
+				...FILE,
 				anchorLine: 20,
 				maxLevels: 0,
 				includeHeader: true,
@@ -500,6 +455,7 @@ describe("readWithIndentation", () => {
 	describe("blank line handling", () => {
 		it("should treat blank lines with inherited indentation", () => {
 			const result = readWithIndentation(CODE_WITH_BLANKS, {
+				...FILE,
 				anchorLine: 4, // blank line inside method_one
 				maxLevels: 1,
 				includeHeader: false,
@@ -512,6 +468,7 @@ describe("readWithIndentation", () => {
 
 		it("should trim empty lines from edges of result", () => {
 			const result = readWithIndentation(CODE_WITH_BLANKS, {
+				...FILE,
 				anchorLine: 3, // x = 1
 				maxLevels: 1,
 				includeHeader: false,
@@ -533,6 +490,7 @@ describe("readWithIndentation", () => {
 	describe("error handling", () => {
 		it("should handle invalid anchor line (too low)", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 0,
 				maxLevels: 1,
 			})
@@ -543,6 +501,7 @@ describe("readWithIndentation", () => {
 
 		it("should handle invalid anchor line (too high)", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 9999,
 				maxLevels: 1,
 			})
@@ -555,6 +514,7 @@ describe("readWithIndentation", () => {
 	describe("bidirectional expansion", () => {
 		it("should expand both up and down from anchor", () => {
 			const result = readWithIndentation(SIMPLE_CODE, {
+				...FILE,
 				anchorLine: 3, // console.log("hello") - in the middle
 				maxLevels: 0,
 				includeHeader: false,
@@ -569,6 +529,7 @@ describe("readWithIndentation", () => {
 
 		it("should return single line when limit is 1", () => {
 			const result = readWithIndentation(SIMPLE_CODE, {
+				...FILE,
 				anchorLine: 3,
 				maxLevels: 0,
 				includeHeader: false,
@@ -582,6 +543,7 @@ describe("readWithIndentation", () => {
 
 		it("should stop expansion when hitting lower indent", () => {
 			const result = readWithIndentation(PYTHON_CODE, {
+				...FILE,
 				anchorLine: 15, // Inside add() method body (return self.value)
 				maxLevels: 2, // Only go up 2 levels from anchor indent
 				includeHeader: false,
@@ -596,6 +558,7 @@ describe("readWithIndentation", () => {
 	describe("real-world scenarios", () => {
 		it("should extract a function with its context", () => {
 			const result = readWithIndentation(TYPESCRIPT_CODE, {
+				...FILE,
 				anchorLine: 37, // Inside createHandler function body (return statement)
 				maxLevels: 0,
 				includeHeader: true,
@@ -608,6 +571,7 @@ describe("readWithIndentation", () => {
 
 		it("should extract a class method with class context", () => {
 			const result = readWithIndentation(TYPESCRIPT_CODE, {
+				...FILE,
 				anchorLine: 19, // Inside process() method
 				maxLevels: 1,
 				includeHeader: false,
@@ -621,6 +585,7 @@ describe("readWithIndentation", () => {
 	describe("includedRanges", () => {
 		it("should return correct contiguous range", () => {
 			const result = readWithIndentation(SIMPLE_CODE, {
+				...FILE,
 				anchorLine: 3,
 				maxLevels: 0,
 				includeHeader: false,

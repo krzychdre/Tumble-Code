@@ -1,39 +1,39 @@
 {
   "architect": {
     "todayTools": 17,
-    "todayNativeChars": 32767,
-    "todaySentChars": 32812,
+    "todayNativeChars": 33191,
+    "todaySentChars": 33236,
     "compactTools": 8,
-    "compactNativeChars": 3905,
-    "compactSentChars": 4025,
-    "compactWithWebToolsSentChars": 4665
+    "compactNativeChars": 4021,
+    "compactSentChars": 4141,
+    "compactWithWebToolsSentChars": 4781
   },
   "code": {
     "todayTools": 19,
-    "todayNativeChars": 38548,
-    "todaySentChars": 38609,
+    "todayNativeChars": 38972,
+    "todaySentChars": 39033,
     "compactTools": 9,
-    "compactNativeChars": 4321,
-    "compactSentChars": 4456,
-    "compactWithWebToolsSentChars": 5096
+    "compactNativeChars": 4437,
+    "compactSentChars": 4572,
+    "compactWithWebToolsSentChars": 5212
   },
   "ask": {
     "todayTools": 15,
-    "todayNativeChars": 29053,
-    "todaySentChars": 29082,
+    "todayNativeChars": 29477,
+    "todaySentChars": 29506,
     "compactTools": 6,
-    "compactNativeChars": 2726,
-    "compactSentChars": 2816,
-    "compactWithWebToolsSentChars": 3456
+    "compactNativeChars": 2842,
+    "compactSentChars": 2932,
+    "compactWithWebToolsSentChars": 3572
   },
   "debug": {
     "todayTools": 19,
-    "todayNativeChars": 38548,
-    "todaySentChars": 38609,
+    "todayNativeChars": 38972,
+    "todaySentChars": 39033,
     "compactTools": 9,
-    "compactNativeChars": 4321,
-    "compactSentChars": 4456,
-    "compactWithWebToolsSentChars": 5096
+    "compactNativeChars": 4437,
+    "compactSentChars": 4572,
+    "compactWithWebToolsSentChars": 5212
   },
   "orchestrator": {
     "todayTools": 8,
@@ -46,11 +46,11 @@
   },
   "vision": {
     "todayTools": 15,
-    "todayNativeChars": 32324,
-    "todaySentChars": 32367,
+    "todayNativeChars": 32748,
+    "todaySentChars": 32791,
     "compactTools": 7,
-    "compactNativeChars": 3142,
-    "compactSentChars": 3247,
-    "compactWithWebToolsSentChars": 3247
+    "compactNativeChars": 3258,
+    "compactSentChars": 3363,
+    "compactWithWebToolsSentChars": 3363
   }
 }

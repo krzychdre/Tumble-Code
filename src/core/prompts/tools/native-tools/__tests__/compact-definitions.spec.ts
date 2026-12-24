@@ -84,9 +84,9 @@ describe.each(compactTools.map((tool) => [tool.function.name, tool] as const))("
 })
 
 describe("compact read_file and edit", () => {
-	it("offers read_file only path, offset and limit, and parses a bare path", () => {
+	it("offers read_file only path and where to read on, and parses a bare path", () => {
 		const readFile = compactTools.find((tool) => tool.function.name === "read_file")!
-		expect(Object.keys(schemaOf(readFile).properties)).toEqual(["path", "offset", "limit"])
+		expect(Object.keys(schemaOf(readFile).properties)).toEqual(["path", "offset", "char_offset", "limit"])
 		expect(schemaOf(readFile).required).toEqual(["path"])
 
 		const parsed = getToolDescriptor("read_file")!.parseArgs({ path: "notes.md" }, { partial: false })

@@ -13,7 +13,7 @@ TOOLS
 
 EDITING FILES
 
-1. Read a file with read_file before you change it. read_file shows the lines without line numbers. If it says the output was truncated, read on with the offset it gives.
+1. Read a file with read_file before you change it. read_file shows the lines without line numbers. If it says the output was truncated, make the read_file call it gives to read on.
 2. Change a file with edit. Copy old_string exactly from the read_file output, with enough lines to match one place only. new_string replaces it.
 3. Use write_to_file only for a new file or to rewrite a whole file.
 4. Check every tool result. If an edit failed or you are unsure, read the changed lines again and fix them before you finish.

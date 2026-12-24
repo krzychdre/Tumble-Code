@@ -4605,6 +4605,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4624,6 +4625,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4643,6 +4645,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4662,6 +4665,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4786,6 +4790,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
     "complete": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": undefined,
@@ -4811,6 +4816,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
       "finalized": {
         "name": "read_file",
         "nativeArgs": {
+          "char_offset": undefined,
           "image_region": undefined,
           "indentation": undefined,
           "limit": undefined,
@@ -4850,6 +4856,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4869,6 +4876,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4888,6 +4896,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4907,6 +4916,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4926,6 +4936,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -4945,6 +4956,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
           "result": {
             "name": "read_file",
             "nativeArgs": {
+              "char_offset": undefined,
               "image_region": undefined,
               "indentation": undefined,
               "limit": undefined,
@@ -6828,6 +6840,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "result": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": 50,
@@ -6852,6 +6865,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "result": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": {
           "anchor_line": 42,
@@ -6879,10 +6893,35 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
   },
   {
     "errors": [],
+    "label": "null char_offset (strict schema)",
+    "result": {
+      "name": "read_file",
+      "nativeArgs": {
+        "char_offset": undefined,
+        "image_region": undefined,
+        "indentation": undefined,
+        "limit": undefined,
+        "mode": undefined,
+        "offset": 3,
+        "path": "a.ts",
+      },
+      "params": {
+        "char_offset": "null",
+        "offset": "3",
+        "path": "a.ts",
+      },
+      "partial": false,
+      "type": "tool_use",
+    },
+    "warnings": [],
+  },
+  {
+    "errors": [],
     "label": "indentation not an object",
     "result": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": undefined,
@@ -6906,6 +6945,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "result": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": 0,
@@ -7013,6 +7053,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "result": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": undefined,
@@ -7048,6 +7089,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "result": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": undefined,
@@ -7109,6 +7151,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "finalized": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": 50,
@@ -7142,6 +7185,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7161,6 +7205,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7180,6 +7225,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7200,6 +7246,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7220,6 +7267,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7240,6 +7288,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7261,6 +7310,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": 50,
@@ -7284,6 +7334,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "finalized": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": {
           "anchor_line": 42,
@@ -7314,6 +7365,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7333,6 +7385,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7353,6 +7406,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": 25,
@@ -7375,6 +7429,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": {
               "anchor_line": undefined,
@@ -7404,6 +7459,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": {
               "anchor_line": 42,
@@ -7433,6 +7489,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": {
               "anchor_line": 42,
@@ -7462,6 +7519,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": {
               "anchor_line": 42,
@@ -7491,6 +7549,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": {
               "anchor_line": 42,
@@ -7521,6 +7580,186 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "finalized": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
+        "image_region": undefined,
+        "indentation": undefined,
+        "limit": undefined,
+        "mode": undefined,
+        "offset": 3,
+        "path": "a.ts",
+      },
+      "params": {
+        "char_offset": "null",
+        "offset": "3",
+        "path": "a.ts",
+      },
+      "partial": false,
+      "type": "tool_use",
+    },
+    "label": "null char_offset (strict schema)",
+    "partials": [
+      {
+        "received": "{"path",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"path":"a.t",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": {
+            "char_offset": undefined,
+            "image_region": undefined,
+            "indentation": undefined,
+            "limit": undefined,
+            "mode": undefined,
+            "offset": undefined,
+            "path": "a.t",
+          },
+          "params": {
+            "path": "a.t",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"path":"a.ts","o",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": {
+            "char_offset": undefined,
+            "image_region": undefined,
+            "indentation": undefined,
+            "limit": undefined,
+            "mode": undefined,
+            "offset": undefined,
+            "path": "a.ts",
+          },
+          "params": {
+            "path": "a.ts",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"path":"a.ts","offset"",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": {
+            "char_offset": undefined,
+            "image_region": undefined,
+            "indentation": undefined,
+            "limit": undefined,
+            "mode": undefined,
+            "offset": undefined,
+            "path": "a.ts",
+          },
+          "params": {
+            "path": "a.ts",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"path":"a.ts","offset":3,"ch",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": {
+            "char_offset": undefined,
+            "image_region": undefined,
+            "indentation": undefined,
+            "limit": undefined,
+            "mode": undefined,
+            "offset": 3,
+            "path": "a.ts",
+          },
+          "params": {
+            "offset": "3",
+            "path": "a.ts",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"path":"a.ts","offset":3,"char_of",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": {
+            "char_offset": undefined,
+            "image_region": undefined,
+            "indentation": undefined,
+            "limit": undefined,
+            "mode": undefined,
+            "offset": 3,
+            "path": "a.ts",
+          },
+          "params": {
+            "offset": "3",
+            "path": "a.ts",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"path":"a.ts","offset":3,"char_offset":",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": {
+            "char_offset": undefined,
+            "image_region": undefined,
+            "indentation": undefined,
+            "limit": undefined,
+            "mode": undefined,
+            "offset": 3,
+            "path": "a.ts",
+          },
+          "params": {
+            "offset": "3",
+            "path": "a.ts",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"path":"a.ts","offset":3,"char_offset":null}",
+        "result": {
+          "name": "read_file",
+          "nativeArgs": {
+            "char_offset": undefined,
+            "image_region": undefined,
+            "indentation": undefined,
+            "limit": undefined,
+            "mode": undefined,
+            "offset": 3,
+            "path": "a.ts",
+          },
+          "params": {
+            "char_offset": "null",
+            "offset": "3",
+            "path": "a.ts",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+    ],
+  },
+  {
+    "finalized": {
+      "name": "read_file",
+      "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": undefined,
@@ -7553,6 +7792,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7572,6 +7812,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7591,6 +7832,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7610,6 +7852,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7630,6 +7873,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7650,6 +7894,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7670,6 +7915,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7692,6 +7938,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "finalized": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": 0,
@@ -7724,6 +7971,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7743,6 +7991,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7762,6 +8011,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7781,6 +8031,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7801,6 +8052,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7821,6 +8073,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -7841,6 +8094,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": 0,
@@ -8372,6 +8626,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "finalized": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": undefined,
@@ -8461,6 +8716,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -8481,6 +8737,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -8600,6 +8857,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
     "finalized": {
       "name": "read_file",
       "nativeArgs": {
+        "char_offset": undefined,
         "image_region": undefined,
         "indentation": undefined,
         "limit": undefined,
@@ -8677,6 +8935,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -8697,6 +8956,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
@@ -8717,6 +8977,7 @@ exports[`NativeToolCallParser argument parsing (characterization) > read_file > 
         "result": {
           "name": "read_file",
           "nativeArgs": {
+            "char_offset": undefined,
             "image_region": undefined,
             "indentation": undefined,
             "limit": undefined,
