@@ -17,6 +17,7 @@ import { ApiStreamChunk } from "../../../api/transform/stream"
 import { ContextProxy } from "../../config/ContextProxy"
 import type { ApiMessage } from "../../task-persistence/apiMessages"
 import { summarizeConversation } from "../../condense"
+import { readFileTool } from "../../tools/ReadFileTool"
 
 // Mock delay before any imports that might use it
 vi.mock("delay", () => ({
@@ -385,7 +386,8 @@ describe("Task constructor", () => {
 describe("consecutive mistakes per turn", () => {
 	/**
 	 * Runs one request per script through the real loop. In a script every "f" is a call that fails,
-	 * every "s" one that succeeds, and a leading "r" marks a retry of the request before it.
+	 * every "s" one that succeeds, "e" a failed apply_diff, "R" a successful read_file, and a
+	 * leading "r" marks a retry of the request before it.
 	 */
 	async function runTurns(task: Task, ...scripts: string[]) {
 		const loop = (task as any).apiLoop
@@ -396,6 +398,11 @@ describe("consecutive mistakes per turn", () => {
 					task.consecutiveMistakeCount++
 				} else if (call === "s") {
 					task.consecutiveMistakeCount = 0
+				} else if (call === "e") {
+					task.consecutiveMistakeCount++
+					task.recordToolError("apply_diff")
+				} else if (call === "R") {
+					await readThisFile(task)
 				}
 			}
 			if (next < scripts.length) {
@@ -405,6 +412,17 @@ describe("consecutive mistakes per turn", () => {
 		})
 		await loop.recursivelyMakeClineRequests([])
 		return next
+	}
+
+	/** The real tool; only the file system calls mocked above need an answer. */
+	async function readThisFile(task: Task) {
+		vi.mocked(fsPromises.stat).mockResolvedValueOnce({ isDirectory: () => false } as any)
+		vi.spyOn(task, "ask").mockResolvedValue({ response: "yesButtonClicked" })
+		vi.spyOn(task.rooIgnoreController!, "validateAccess").mockReturnValue(true)
+		vi.spyOn(task.fileContextTracker, "trackFileContext").mockResolvedValue(undefined)
+		const pushToolResult = vi.fn()
+		await readFileTool.execute({ path: __filename }, task, { pushToolResult } as any)
+		expect(pushToolResult).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("1 | []"))
 	}
 
 	let provider: any
@@ -418,6 +436,8 @@ describe("consecutive mistakes per turn", () => {
 		{ name: "failures before a success", turns: ["f", "f", "ffs"], count: 0 },
 		{ name: "failures around a success", turns: ["f", "f", "ffsfff"], count: 1 },
 		{ name: "a failed request and its retry", turns: ["f", "ff", "rff"], count: 2 },
+		{ name: "failures with a read between them", turns: ["f", "R", "f", "R", "f"], count: 1 },
+		{ name: "failed edits with a read between them", turns: ["e", "R", "eR", "R", "e"], count: 3 },
 	])("$name: count $count", async ({ turns, count }) => {
 		const task = newTask(provider, { consecutiveMistakeLimit: 0 })
 
@@ -436,6 +456,16 @@ describe("consecutive mistakes per turn", () => {
 		await runTurns(task, "ff")
 		expect(ask).toHaveBeenCalledExactlyOnceWith("mistake_limit_reached", expect.any(String))
 		expect(task.consecutiveMistakeCount).toBe(1)
+	})
+
+	it("stops a background task that keeps failing an edit and reading the file again", async () => {
+		const task = newTask(provider, { consecutiveMistakeLimit: 3, isBackground: true })
+		const stop = vi.spyOn(task, "stopBackgroundTask").mockResolvedValue(undefined)
+
+		const requests = await runTurns(task, ...Array(10).fill(["e", "R"]).flat())
+
+		expect(requests).toBe(11)
+		expect(stop).toHaveBeenCalledExactlyOnceWith("stuck", expect.stringContaining("last failing tool: apply_diff"))
 	})
 
 	it("stops a background task after twice the limit in failing turns", async () => {

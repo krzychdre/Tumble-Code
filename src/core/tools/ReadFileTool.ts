@@ -21,7 +21,13 @@ import type {
 	ImageRegionParams,
 	LineRange,
 } from "@tumble-code/types"
-import { SETTINGS_DEFAULTS, isCompactProfile, isLegacyReadFileParams, type ClineSayTool } from "@tumble-code/types"
+import {
+	SETTINGS_DEFAULTS,
+	TOOL_GROUPS,
+	isCompactProfile,
+	isLegacyReadFileParams,
+	type ClineSayTool,
+} from "@tumble-code/types"
 
 import { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
@@ -51,6 +57,8 @@ import { describeReadFile } from "./toolDescriptors"
 import { COMPACT_READ_MAX_CHARS, compactReadLimit, compactReadOffset, formatCompactRead } from "./helpers/compactRead"
 import { mainDirectoryHint } from "./helpers/mainDirectoryHint"
 import { hasLineNumberPrefixes, stripLineNumberPrefixes } from "./helpers/compactEdit"
+
+const EDIT_TOOLS = new Set<string | undefined>([...TOOL_GROUPS.edit.tools, ...(TOOL_GROUPS.edit.customTools ?? [])])
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -288,6 +296,13 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 			const hasErrors = fileResults.some((r) => r.status === "error" || r.status === "blocked")
 			if (hasErrors) {
 				task.didToolFailInCurrentTurn = true
+			} else if (
+				fileResults.every((r) => r.status === "approved") &&
+				// The error of a failed edit says to read the file again: a reset here would hide
+				// the loop "edit fails, read, edit fails, read" from the mistake limit.
+				!EDIT_TOOLS.has(task.lastToolErrorName)
+			) {
+				task.consecutiveMistakeCount = 0
 			}
 
 			this.buildAndPushResult(task, fileResults, pushToolResult)

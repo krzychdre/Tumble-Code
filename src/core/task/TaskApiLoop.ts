@@ -538,7 +538,8 @@ export class TaskApiLoop {
 	 * The mistake limit of a background task (parallel subagent), which has
 	 * nobody to ask. At the limit the model gets one hint to change course; at
 	 * twice the limit, with no successful tool call in between (a success
-	 * resets the count), the task is stopped as stuck. The limit is
+	 * resets the count, except a read_file after a failed edit), the task is
+	 * stopped as stuck. The limit is
 	 * Task#effectiveMistakeLimit, never 0 here. Returns true when the task was stopped.
 	 */
 	private async handleBackgroundMistakeLimit(
