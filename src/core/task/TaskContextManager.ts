@@ -326,6 +326,7 @@ export class TaskContextManager {
 			condenseId,
 		} = await summarizeConversation({
 			messages: this.access.apiConversationHistory,
+			clearedIds: this.access.microcompactedIds,
 			apiHandler: condenseApiHandler,
 			systemPrompt,
 			taskId: this.access.taskId,

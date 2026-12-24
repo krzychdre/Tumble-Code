@@ -190,6 +190,7 @@ describe("manageContext with auto-condense", () => {
 		if (condenses) {
 			expect(summarize).toHaveBeenCalledWith({
 				messages: MESSAGES,
+				clearedIds: new Set(),
 				apiHandler,
 				systemPrompt: "System prompt",
 				taskId,
@@ -207,6 +208,21 @@ describe("manageContext with auto-condense", () => {
 			expect(summarize).not.toHaveBeenCalled()
 			expect(result).toEqual(kept(totalTokens))
 		}
+	})
+
+	it("hands the summary the results cleared by earlier passes and by this one", async () => {
+		const messages: ApiMessage[] = [
+			{ role: "user", content: "First message" },
+			...["r1", "r2", "r3", "r4", "r5"].flatMap((id): ApiMessage[] => [
+				{ role: "assistant", content: [{ type: "tool_use", id, name: "read_file", input: {} }] },
+				{ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "line\n".repeat(1_000) }] },
+			]),
+		]
+
+		// r1 was cleared before; r2 is the only other result outside the newest three.
+		await run({ messages, totalTokens: 95_000, autoCondenseContext: true, previouslyClearedIds: new Set(["r1"]) })
+
+		expect(summarize).toHaveBeenCalledWith(expect.objectContaining({ messages, clearedIds: new Set(["r1", "r2"]) }))
 	})
 
 	it("hands the files read, the cwd and the ignore controller to the summary", async () => {

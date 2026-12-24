@@ -57,6 +57,7 @@ describe("condense telemetry: prune fields", () => {
 	it("carries prunedCount, bytesSaved and summarySkipped when a prune preceded the summary", async () => {
 		await summarizeConversation({
 			messages: conversation(),
+			clearedIds: new Set(),
 			apiHandler: handler(),
 			systemPrompt: "system",
 			taskId,
@@ -78,6 +79,7 @@ describe("condense telemetry: prune fields", () => {
 	it("keeps the historical event shape when no prune ran", async () => {
 		await summarizeConversation({
 			messages: conversation(),
+			clearedIds: new Set(),
 			apiHandler: handler(),
 			systemPrompt: "system",
 			taskId,

@@ -16,6 +16,7 @@ import { ClineProvider } from "../../webview/ClineProvider"
 import { ApiStreamChunk } from "../../../api/transform/stream"
 import { ContextProxy } from "../../config/ContextProxy"
 import type { ApiMessage } from "../../task-persistence/apiMessages"
+import { summarizeConversation } from "../../condense"
 
 // Mock delay before any imports that might use it
 vi.mock("delay", () => ({
@@ -946,6 +947,18 @@ describe("abortTask and dispose", () => {
 		expect(controller.signal.aborted).toBe(true)
 		expect(task.currentRequestAbortController).toBeUndefined()
 	})
+})
+
+it("a manual condense hands over what regular requests strip", async () => {
+	const task = newTask(makeProvider())
+	vi.spyOn(task as any, "getSystemPrompt").mockResolvedValue("system")
+	task.microcompactedIds.add("cleared-earlier")
+
+	await task.condenseContext()
+
+	expect(summarizeConversation).toHaveBeenLastCalledWith(
+		expect.objectContaining({ clearedIds: new Set(["cleared-earlier"]) }),
+	)
 })
 
 describe("queued messages after a condense", () => {

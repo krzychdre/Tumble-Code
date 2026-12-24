@@ -89,7 +89,13 @@ describe("the condense request fits the compact window", () => {
 			{ role: "user", content: "Go on", ts: 3 },
 		]
 
-		await summarizeConversation({ messages: history, apiHandler: handler, systemPrompt: "unused", taskId: "t" })
+		await summarizeConversation({
+			messages: history,
+			clearedIds: new Set(),
+			apiHandler: handler,
+			systemPrompt: "unused",
+			taskId: "t",
+		})
 
 		const { systemPrompt, messages } = sent[0]
 		const instructions = messages[messages.length - 1].content as string

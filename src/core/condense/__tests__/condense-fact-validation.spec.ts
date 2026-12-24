@@ -117,6 +117,7 @@ describe("summarizeConversation + critical-fact validation", () => {
 		// that cannot be re-derived.
 		const result = await summarizeConversation({
 			messages,
+			clearedIds: new Set(),
 			apiHandler: handlerReturning("The user and the assistant discussed several steps of the work."),
 			systemPrompt: "sys",
 			taskId,
@@ -144,6 +145,7 @@ describe("summarizeConversation + critical-fact validation", () => {
 
 		const result = await summarizeConversation({
 			messages,
+			clearedIds: new Set(),
 			apiHandler: handlerReturning(
 				`Goal: add exponential backoff to the openrouter provider.
 				 Changes: openrouter.ts was rewritten with the backoff loop.
@@ -164,6 +166,7 @@ describe("summarizeConversation + critical-fact validation", () => {
 
 		const result = await summarizeConversation({
 			messages,
+			clearedIds: new Set(),
 			apiHandler: handlerReturning("A summary that mentions nothing in particular."),
 			systemPrompt: "sys",
 			taskId,
@@ -208,6 +211,7 @@ describe("summarizeConversation + critical-fact validation", () => {
 
 		const result = await summarizeConversation({
 			messages,
+			clearedIds: new Set(),
 			apiHandler: handlerReturning("Some work happened."),
 			systemPrompt: "sys",
 			taskId,

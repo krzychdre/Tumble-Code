@@ -2,7 +2,7 @@ import { Anthropic } from "@anthropic-ai/sdk"
 
 import { extractArtifactNotice } from "../artifacts/spillPolicy"
 import { ApiMessage } from "../task-persistence/apiMessages"
-import { getEffectiveApiHistory } from "../condense"
+import { getEffectiveApiHistory } from "../condense/historyView"
 import { toolNamesWhere } from "../tools/toolDescriptors"
 
 /**

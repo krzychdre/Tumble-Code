@@ -79,7 +79,7 @@ function handler(summary = "This is a summary", options: { cost?: number; tokens
 }
 
 const summarize = (options: Partial<SummarizeConversationOptions> & { messages: ApiMessage[] }) =>
-	summarizeConversation({ apiHandler: handler(), systemPrompt: "sys", taskId, ...options })
+	summarizeConversation({ clearedIds: new Set(), apiHandler: handler(), systemPrompt: "sys", taskId, ...options })
 
 const summaryBlocks = (messages: ApiMessage[]) =>
 	(messages.find((m) => m.isSummary)!.content as Anthropic.Messages.TextBlockParam[]).map((b) => b.text)
