@@ -50,15 +50,17 @@ describe("getRequestDisabledTools", () => {
 })
 
 describe("buildSystemPromptInput", () => {
-	it("carries the origin's removals and the subtask flag", () => {
+	it("carries the origin's removals, the subtask flag and the main directory", () => {
 		const input = buildSystemPromptInput({
 			...source,
 			state: { parallelTasksMaxConcurrency: 4 },
 			origin: "subagent",
+			mainDirectory: "/project",
 		})
 
 		expect(input.settings?.removedTools).toContain("new_task")
 		expect(input.settings?.isSubtask).toBe(true)
+		expect(input.settings?.mainDirectory).toBe("/project")
 	})
 
 	it("carries the user's disabledTools and the model's excludedTools", () => {

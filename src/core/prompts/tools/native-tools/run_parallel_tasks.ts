@@ -14,7 +14,7 @@ Good subtasks:
 - checking one hypothesis while you check another.
 
 A subtask must be:
-- SELF-CONTAINED: its \`message\` gives all the context and a concrete, checkable outcome. A subagent starts fresh and shares no memory with you or the other subagents.
+- SELF-CONTAINED: its \`message\` gives all the context and a concrete, checkable outcome. A subagent starts fresh and shares no memory with you or the other subagents. Its worktree has only committed files: for a git-ignored file or an uncommitted change, give the absolute path or paste the content into the \`message\`.
 - INDEPENDENT of the subtasks running at the same time. Start a dependent step only after the result it needs has arrived.
 - DONE IN ONE GO: a subagent cannot delegate further (new_task and run_parallel_tasks do not exist inside it). Do the splitting yourself, here.
 

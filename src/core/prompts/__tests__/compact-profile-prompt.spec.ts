@@ -325,6 +325,23 @@ describe("compact system prompt: what it teaches", () => {
 		},
 	)
 
+	it.each([
+		["compact", true],
+		["long", false],
+	])(
+		"tells only a subagent in a worktree where the main project directory is (%s)",
+		async (_label, compactProfile) => {
+			const settings = { ...COMPACT, compactProfile, isSubtask: true }
+			const child = await build("code", { settings })
+			const subagent = await build("code", { settings: { ...settings, mainDirectory: "/home/user/project" } })
+
+			const added = subagent.split("\n").filter((line) => !child.split("\n").includes(line))
+			expect(added).toHaveLength(1)
+			expect(added[0]).toContain("The main project directory is /home/user/project.")
+			expect(subagent.replace(`${added[0]}\n`, "")).toBe(child)
+		},
+	)
+
 	it("lists the custom modes it is given in both prompts", async () => {
 		const reviewer: ModeConfig = {
 			slug: "reviewer-x",

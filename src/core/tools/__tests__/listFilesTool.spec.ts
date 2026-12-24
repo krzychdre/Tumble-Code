@@ -1,6 +1,8 @@
 // ListFilesTool with the real response formatting and path helpers; only the file listing (the
 // file system boundary) and the task are replaced.
 
+import * as fs from "fs/promises"
+import * as os from "os"
 import * as path from "path"
 import * as vscode from "vscode"
 
@@ -122,6 +124,23 @@ describe("ListFilesTool.execute", () => {
 
 		expect(callbacks.handleError).toHaveBeenCalledWith("listing files", failure, "list_files")
 		expect(callbacks.pushToolResult).not.toHaveBeenCalled()
+	})
+
+	it("names the parent's copy of a directory missing in a subagent's worktree", async () => {
+		const main = await fs.mkdtemp(path.join(os.tmpdir(), "list-files-spec-"))
+		await fs.mkdir(path.join(main, "notes"))
+		vi.mocked(listFiles).mockRejectedValue(new Error("directory does not exist"))
+		const callbacks = makeCallbacks()
+		const task = Object.assign(makeTask(), {
+			historyLineage: { parentTaskId: "p", rootTaskId: "r", workspace: main },
+		})
+
+		await new ListFilesTool().execute({ path: "notes" }, task, callbacks)
+		await fs.rm(main, { recursive: true })
+
+		const { message } = callbacks.handleError.mock.calls[0][1] as Error
+		expect(message).toContain("directory does not exist\n")
+		expect(message).toContain(`call list_files with path "${path.join(main, "notes").toPosix()}"`)
 	})
 })
 

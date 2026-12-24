@@ -43,6 +43,7 @@ import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
 import { mergeConsecutiveApiMessages } from "./mergeConsecutiveApiMessages"
 import { resolveParallelToolCalls } from "./parallelToolCalls"
 import { type RequestPrefix, thinkingHistoryFor } from "./thinkingHistory"
+import type { TaskHistoryLineage } from "./Task"
 import { type TaskContextManager, MAX_CONTEXT_WINDOW_RETRIES } from "./TaskContextManager"
 import { getModelMaxOutputTokens } from "@tumble-code/core/browser"
 import { type ClineProvider } from "../webview/ClineProvider"
@@ -87,6 +88,9 @@ export interface ApiRequestBuilderAccess
 
 	// Set on a `new_task` child; with `isBackground` it decides the task's origin (taskOrigin).
 	readonly parentTaskId?: string
+
+	// Set on a parallel subagent; its `workspace` is the directory the subagent's worktree is a copy of.
+	readonly historyLineage?: TaskHistoryLineage
 
 	// Non-destructive microcompaction: transient set of tool_use_ids whose results
 	// are cleared, and `reasoning:<ts>` keys (reasoningTrimKey) whose reasoning is
@@ -214,6 +218,7 @@ export class ApiRequestBuilder {
 				rooIgnoreController: this.access.rooIgnoreController,
 				materializedDeferredTools: this.access.materializedDeferredTools,
 				origin: taskOrigin(this.access),
+				mainDirectory: this.access.historyLineage?.workspace,
 				modelInfo: this.access.api.getModel().info,
 				// The task's own profile, the one `this.access.api` was built
 				// from, not `state.apiConfiguration` (the panel's active profile,

@@ -57,6 +57,8 @@ export interface SystemPromptSource {
 	materializedDeferredTools?: ReadonlySet<string>
 	/** Task-scoped: who started the task; a delegated one gets the subtask prompt and fewer tools. */
 	origin: TaskOrigin
+	/** Task-scoped: the parent's directory of a parallel subagent, which runs in a git worktree of it. */
+	mainDirectory?: string
 	/** Facts about the model the request goes to. */
 	modelInfo?: { isStealthModel?: boolean; excludedTools?: string[] }
 	/**
@@ -150,6 +152,7 @@ export function buildSystemPromptInput(source: SystemPromptSource): SystemPrompt
 			slimHidesMcp: state?.apiConfiguration?.slimHidesMcp,
 			compactProfile: source.compactProfile,
 			isSubtask: source.origin !== "user",
+			mainDirectory: source.mainDirectory,
 			cliDisplay: readCliRuntimeEnv(process.env).display,
 			reasoningCollapsed: state?.reasoningBlockCollapsed ?? SETTINGS_DEFAULTS.reasoningBlockCollapsed,
 			removedTools: [
