@@ -315,6 +315,26 @@ describe("applyDiffTool", () => {
 		})
 	})
 
+	it("tells the model which blocks replaced only part of a line, before the failed blocks", async () => {
+		vi.mocked(fs.readFile).mockResolvedValueOnce("- first item, and a long rest\nbeta: b\n" as any)
+		mockCline.diffStrategy = new MultiSearchReplaceDiffStrategy()
+		const block = (line: number, search: string, replace: string) =>
+			`<<<<<<< SEARCH\n:start_line:${line}\n-------\n${search}\n=======\n${replace}\n>>>>>>> REPLACE`
+		const diff = [block(1, "- first item", "- 1st item"), block(2, "beta", "x\ny"), block(2, "gone", "z")].join(
+			"\n",
+		)
+
+		const result = (await executeApplyDiffTool({ diff })) as string
+
+		const note = (index: number, where: string) =>
+			`\n\nNote: the SEARCH text of block ${index} matched only part of a line, not the whole line. ` +
+			`Only that part was replaced (now at ${where}). The rest of the line is unchanged and still in the file. ` +
+			`If you wanted to replace the whole line, use read_file on ${where}, then send a new apply_diff with the whole line in SEARCH.`
+		expect(result).toContain(
+			`Tool result message${note(1, "line 1")}${note(2, "lines 2-3")}\n\nApplied: blocks 1 and 2.`,
+		)
+	})
+
 	describe("weak-model param handling", () => {
 		it("passes undefined (not NaN) as startLine when diff has no :start_line: marker", async () => {
 			const diffWithoutStartLine = "<<<<<<< SEARCH\nold\n=======\nnew\n>>>>>>> REPLACE"
