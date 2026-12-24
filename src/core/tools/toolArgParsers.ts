@@ -197,7 +197,7 @@ export const parseReadFileArgs: ToolArgParser = (raw) => {
 		}
 	}
 
-	// New format: { path, mode, offset, limit, indentation }.
+	// New format: { path, mode, offset, char_offset, limit, indentation }.
 	if (raw.path === undefined) {
 		return undefined
 	}
@@ -207,6 +207,7 @@ export const parseReadFileArgs: ToolArgParser = (raw) => {
 			path: raw.path,
 			mode: raw.mode,
 			offset: coerceOptionalNumber(raw.offset),
+			char_offset: coerceOptionalNumber(raw.char_offset),
 			limit: coerceOptionalNumber(raw.limit),
 			indentation:
 				raw.indentation && typeof raw.indentation === "object"

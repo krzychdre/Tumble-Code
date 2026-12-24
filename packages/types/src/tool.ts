@@ -129,6 +129,7 @@ export const toolParamNames = [
 	"search", // read_artifact parameter for grep-like search
 	"offset", // read_artifact and read_file parameter
 	"limit", // read_artifact and read_file parameter
+	"char_offset", // read_file parameter
 	// read_file indentation mode parameters
 	"indentation",
 	"anchor_line",

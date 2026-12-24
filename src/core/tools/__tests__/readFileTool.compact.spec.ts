@@ -97,7 +97,7 @@ describe("read_file under the compact profile", () => {
 		expect(firstLines[0]).toBe("File: big.md (lines 1-400 of 1000)")
 		expect(firstLines).toHaveLength(402)
 		expect(firstLines.at(-1)).toBe(
-			"[Truncated: showing lines 1-400 of 1000. Call read_file with offset=401 to read more.]",
+			'[Truncated: showing lines 1-400 of 1000. To read more, call read_file with {"path":"big.md","offset":401,"char_offset":1,"limit":400}]',
 		)
 
 		const second = await read({ path: "big.md", offset: 401 }, content)
@@ -111,7 +111,7 @@ describe("read_file under the compact profile", () => {
 		const { result } = await read({ path: "wide.txt" }, content)
 		expect(result.split("\n")[0]).toBe("File: wide.txt (lines 1-80 of 400)")
 		expect(result.split("\n").at(-1)).toBe(
-			"[Truncated: showing lines 1-80 of 400. Call read_file with offset=81 to read more.]",
+			'[Truncated: showing lines 1-80 of 400. To read more, call read_file with {"path":"wide.txt","offset":81,"char_offset":1,"limit":400}]',
 		)
 	})
 
@@ -151,7 +151,7 @@ describe("read_file under the compact profile", () => {
 		const first = await read({ path: "report.pdf" }, "")
 		expect(first.result.split("\n")[0]).toBe("File: report.pdf (lines 1-400 of 1000)")
 		expect(first.result.split("\n").at(-1)).toBe(
-			"[Truncated: showing lines 1-400 of 1000. Call read_file with offset=401 to read more.]",
+			'[Truncated: showing lines 1-400 of 1000. To read more, call read_file with {"path":"report.pdf","offset":401,"char_offset":1,"limit":400}]',
 		)
 
 		const second = await read({ path: "report.pdf", offset: 401 }, "")
@@ -161,7 +161,7 @@ describe("read_file under the compact profile", () => {
 
 		const limited = await read({ path: "report.pdf", offset: 998, limit: 2 }, "")
 		expect(limited.result).toBe(
-			"File: report.pdf (lines 998-999 of 1000)\npage line 998\npage line 999\n[Truncated: showing lines 998-999 of 1000. Call read_file with offset=1000 to read more.]",
+			'File: report.pdf (lines 998-999 of 1000)\npage line 998\npage line 999\n[Truncated: showing lines 998-999 of 1000. To read more, call read_file with {"path":"report.pdf","offset":1000,"char_offset":1,"limit":2}]',
 		)
 	})
 
@@ -169,7 +169,7 @@ describe("read_file under the compact profile", () => {
 		const content = Array.from({ length: 20 }, (_, i) => `l${i + 1}`).join("\n")
 		const { result } = await read({ files: [{ path: "a.txt", lineRanges: [{ start: 2, end: 3 }] }] }, content)
 		expect(result).toBe(
-			"File: a.txt (lines 2-3 of 20)\nl2\nl3\n[Truncated: showing lines 2-3 of 20. Call read_file with offset=4 to read more.]",
+			'File: a.txt (lines 2-3 of 20)\nl2\nl3\n[Truncated: showing lines 2-3 of 20. To read more, call read_file with {"path":"a.txt","offset":4,"char_offset":1,"limit":2}]',
 		)
 	})
 })

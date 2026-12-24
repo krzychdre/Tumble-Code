@@ -6,7 +6,7 @@ import { pathToFileURL } from "url"
 import { isBinaryFile } from "isbinaryfile"
 import { extractTextFromXLSX, extractTextFromXLSXData } from "./extract-text-from-xlsx"
 import { readWithSlice } from "./indentation-reader"
-import { DEFAULT_LINE_LIMIT } from "../../core/prompts/tools/native-tools/read_file"
+import { DEFAULT_LINE_LIMIT, READ_MAX_CHARS } from "../../core/prompts/tools/native-tools/read_file"
 
 let pdfParse: Promise<typeof import("pdf-parse")> | undefined
 
@@ -133,6 +133,8 @@ export interface ExtractTextResult {
 	wasTruncated: boolean
 	/** Line range shown [start, end] (1-based) */
 	linesShown?: [number, number]
+	/** What the content leaves out and how to read on */
+	notice?: string
 }
 
 /**
@@ -140,13 +142,13 @@ export interface ExtractTextResult {
  * Returns structured result with metadata about truncation.
  *
  * @param filePath - Path to the file to extract text from
- * @param limit - Maximum lines to return (default: 2000)
+ * @param modelPath - The path as the model writes it, for the calls that read on
  * @returns Promise resolving to extracted text with metadata
  * @throws {Error} If file not found or unsupported binary format
  */
 export async function extractTextFromFileWithMetadata(
 	filePath: string,
-	limit: number = DEFAULT_LINE_LIMIT,
+	modelPath: string = filePath,
 ): Promise<ExtractTextResult> {
 	try {
 		await fs.access(filePath)
@@ -175,14 +177,19 @@ export async function extractTextFromFileWithMetadata(
 
 	if (!isBinary) {
 		const rawContent = await fs.readFile(filePath, "utf8")
-		const result = readWithSlice(rawContent, 0, limit)
+		const result = readWithSlice(
+			rawContent,
+			{ path: modelPath, offset: 1, limit: DEFAULT_LINE_LIMIT },
+			READ_MAX_CHARS,
+		)
 
 		return {
 			content: result.content,
 			totalLines: result.totalLines,
 			returnedLines: result.returnedLines,
 			wasTruncated: result.wasTruncated,
-			linesShown: result.includedRanges.length > 0 ? result.includedRanges[0] : undefined,
+			linesShown: result.includedRanges[0],
+			notice: result.notice,
 		}
 	} else {
 		throw new Error(`Cannot read text for file type: ${fileExtension}`)
@@ -191,7 +198,7 @@ export async function extractTextFromFileWithMetadata(
 
 /**
  * Extracts text content from a file, with support for various formats including PDF, DOCX, XLSX, and plain text.
- * Now uses truncation to limit large files to DEFAULT_LINE_LIMIT lines.
+ * Now uses truncation to limit large files to DEFAULT_LINE_LIMIT lines and READ_MAX_CHARS characters.
  *
  * @param filePath - Path to the file to extract text from
  * @returns Promise resolving to the extracted text content with line numbers

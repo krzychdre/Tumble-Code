@@ -684,6 +684,9 @@ exports[`strict tool schema characterization (API-3) > native tools > BaseProvid
           "offset": {
             "type": "integer"
           },
+          "char_offset": {
+            "type": "integer"
+          },
           "limit": {
             "type": "integer"
           },
@@ -720,6 +723,7 @@ exports[`strict tool schema characterization (API-3) > native tools > BaseProvid
           "path",
           "mode",
           "offset",
+          "char_offset",
           "limit",
           "indentation"
         ],
@@ -1411,6 +1415,9 @@ exports[`strict tool schema characterization (API-3) > native tools > OpenAiNati
         "offset": {
           "type": "integer"
         },
+        "char_offset": {
+          "type": "integer"
+        },
         "limit": {
           "type": "integer"
         },
@@ -1447,6 +1454,7 @@ exports[`strict tool schema characterization (API-3) > native tools > OpenAiNati
         "path",
         "mode",
         "offset",
+        "char_offset",
         "limit",
         "indentation"
       ],
@@ -2125,6 +2133,9 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
           "offset": {
             "type": "integer"
           },
+          "char_offset": {
+            "type": "integer"
+          },
           "limit": {
             "type": "integer"
           },
@@ -2185,6 +2196,7 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
           "path",
           "mode",
           "offset",
+          "char_offset",
           "limit",
           "indentation",
           "image_region"
@@ -2877,6 +2889,9 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
         "offset": {
           "type": "integer"
         },
+        "char_offset": {
+          "type": "integer"
+        },
         "limit": {
           "type": "integer"
         },
@@ -2937,6 +2952,7 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
         "path",
         "mode",
         "offset",
+        "char_offset",
         "limit",
         "indentation",
         "image_region"

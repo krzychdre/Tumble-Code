@@ -13,11 +13,8 @@
  * 6. Apply line limit
  */
 
-import {
-	DEFAULT_LINE_LIMIT,
-	DEFAULT_MAX_LEVELS,
-	MAX_LINE_LENGTH,
-} from "../../core/prompts/tools/native-tools/read_file"
+import { DEFAULT_LINE_LIMIT, DEFAULT_MAX_LEVELS } from "../../core/prompts/tools/native-tools/read_file"
+import { numberLines, readWindowNotice, takeReadWindow, type ReadRequest } from "./read-window"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -35,6 +32,8 @@ export interface LineRecord {
 }
 
 export interface IndentationReadOptions {
+	/** The path as the model writes it; it goes into the follow-up calls */
+	path: string
 	/** 1-based anchor line number */
 	anchorLine: number
 	/** Maximum indentation levels to include above anchor (0 = unlimited, default: 0) */
@@ -47,6 +46,8 @@ export interface IndentationReadOptions {
 	limit?: number
 	/** Hard cap on lines returned, separate from limit (optional) */
 	maxLines?: number
+	/** Most characters of text to return */
+	maxChars: number
 }
 
 export interface IndentationReadResult {
@@ -60,6 +61,8 @@ export interface IndentationReadResult {
 	returnedLines: number
 	/** Whether output was truncated due to limit */
 	wasTruncated: boolean
+	/** What the content leaves out and how to read on, to show above it */
+	notice?: string
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -225,28 +228,6 @@ function findHeaderEnd(lines: LineRecord[]): number {
 }
 
 /**
- * Format lines with line numbers, applying truncation to long lines.
- */
-export function formatWithLineNumbers(lines: LineRecord[], maxLineLength: number = MAX_LINE_LENGTH): string {
-	if (lines.length === 0) return ""
-	const maxLineNumWidth = String(lines[lines.length - 1]?.lineNumber || 1).length
-
-	return lines
-		.map((line) => {
-			const lineNum = String(line.lineNumber).padStart(maxLineNumWidth, " ")
-			let content = line.content
-
-			// Truncate long lines
-			if (content.length > maxLineLength) {
-				content = content.substring(0, maxLineLength - 3) + "..."
-			}
-
-			return `${lineNum} | ${content}`
-		})
-		.join("\n")
-}
-
-/**
  * Convert a contiguous array of LineRecords into merged ranges for output.
  */
 function computeIncludedRanges(lines: LineRecord[]): Array<[number, number]> {
@@ -293,6 +274,8 @@ export function readWithIndentation(content: string, options: IndentationReadOpt
 		includeHeader = true,
 		limit = DEFAULT_LINE_LIMIT,
 		maxLines,
+		path,
+		maxChars,
 	} = options
 
 	const lines = parseLines(content)
@@ -331,14 +314,8 @@ export function readWithIndentation(content: string, options: IndentationReadOpt
 
 	// Edge case: if limit is 1, just return the anchor line
 	if (finalLimit === 1) {
-		const singleLine = [lines[anchorIdx]]
-		return {
-			content: formatWithLineNumbers(singleLine),
-			includedRanges: [[anchorLine, anchorLine]],
-			totalLines,
-			returnedLines: 1,
-			wasTruncated: totalLines > 1,
-		}
+		const request = { path, offset: anchorLine, limit: 1 }
+		return readWithSlice(content, request, maxChars)
 	}
 
 	// Bidirectional expansion from anchor (Codex algorithm)
@@ -408,62 +385,35 @@ export function readWithIndentation(content: string, options: IndentationReadOpt
 	// Check if we were truncated
 	const wasTruncated = result.length >= finalLimit || i >= 0 || j < lines.length
 
-	// Format output
-	const formattedContent = formatWithLineNumbers(result)
-
 	// Compute included ranges
 	const includedRanges = computeIncludedRanges(result)
-
-	return {
-		content: formattedContent,
-		includedRanges,
-		totalLines,
-		returnedLines: result.length,
-		wasTruncated: wasTruncated && result.length < totalLines,
+	if (includedRanges.length === 0) {
+		return { content: "", includedRanges, totalLines, returnedLines: 0, wasTruncated: false }
 	}
+
+	// The expansion takes neighbouring lines only, so the block is one range.
+	const [[start, end]] = includedRanges
+	const block = readWithSlice(content, { path, offset: start, limit: end - start + 1 }, maxChars)
+	const isCutShort = wasTruncated || block.returnedLines < result.length
+
+	// A complete block needs no notice, although the file goes on after it.
+	return isCutShort ? block : { ...block, wasTruncated: false, notice: undefined }
 }
 
 /**
- * Simple slice mode reading - read lines with offset/limit.
- *
- * @param content - The file content to process
- * @param offset - 0-based line offset to start from (default: 0)
- * @param limit - Maximum lines to return (default: 2000)
- * @returns The extracted content with metadata
+ * Simple slice mode reading - read lines with offset/limit, up to `maxChars` characters of text.
  */
-export function readWithSlice(
-	content: string,
-	offset: number = 0,
-	limit: number = DEFAULT_LINE_LIMIT,
-): IndentationReadResult {
-	const lines = parseLines(content)
-	const totalLines = lines.length
-
-	// Validate offset
-	if (offset < 0) offset = 0
-	if (offset >= totalLines) {
-		return {
-			content: `Error: offset ${offset} is beyond file end (${totalLines} lines)`,
-			includedRanges: [],
-			totalLines,
-			returnedLines: 0,
-			wasTruncated: false,
-		}
-	}
-
-	// Slice lines
-	const endIdx = Math.min(offset + limit, totalLines)
-	const selectedLines = lines.slice(offset, endIdx)
-	const wasTruncated = endIdx < totalLines
-
-	// Format output
-	const formattedContent = formatWithLineNumbers(selectedLines)
+export function readWithSlice(content: string, request: ReadRequest, maxChars: number): IndentationReadResult {
+	const lines = content.split("\n")
+	const { offset } = request
+	const window = takeReadWindow(lines, request, maxChars)
 
 	return {
-		content: formattedContent,
-		includedRanges: [[offset + 1, endIdx]], // 1-based
-		totalLines,
-		returnedLines: selectedLines.length,
-		wasTruncated,
+		content: numberLines(window.texts, offset),
+		includedRanges: [[offset, window.lastLine]],
+		totalLines: lines.length,
+		returnedLines: window.texts.length,
+		wasTruncated: window.nextCall !== undefined,
+		notice: readWindowNotice(window),
 	}
 }

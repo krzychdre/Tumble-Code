@@ -37,6 +37,8 @@ export interface ReadFileParams {
 	mode?: ReadFileMode
 	/** 1-based line number to start reading from (slice mode, default: 1) */
 	offset?: number
+	/** 1-based character in line `offset` to start reading from (slice mode, default: 1; 0 means 1) */
+	char_offset?: number
 	/** Maximum number of lines to read (default: 2000) */
 	limit?: number
 	/** Indentation-mode configuration (only used when mode === "indentation") */

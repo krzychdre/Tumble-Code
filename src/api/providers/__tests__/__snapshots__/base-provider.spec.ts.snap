@@ -279,6 +279,9 @@ exports[`BaseProvider > does not mutate its input (DEF-C10) > sends the native t
           "offset": {
             "type": "integer"
           },
+          "char_offset": {
+            "type": "integer"
+          },
           "limit": {
             "type": "integer"
           },
@@ -315,6 +318,7 @@ exports[`BaseProvider > does not mutate its input (DEF-C10) > sends the native t
           "path",
           "mode",
           "offset",
+          "char_offset",
           "limit",
           "indentation"
         ],

@@ -9,6 +9,7 @@ import * as path from "path"
 import * as vscode from "vscode"
 
 import { readFileTool } from "../ReadFileTool"
+import { parseReadFileArgs } from "../toolArgParsers"
 import { formatResponse } from "../../prompts/responses"
 import { extractTextFromFile } from "../../../integrations/misc/extract-text"
 import { hugeSecondFrameGif, threeFrameGif } from "../helpers/__tests__/gifFixture"
@@ -29,6 +30,7 @@ const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`
 let cwd: string
 
 interface TaskOptions {
+	compact?: boolean
 	supportsImages?: boolean
 	maxImageSide?: number
 	allowed?: (p: string) => boolean
@@ -41,7 +43,7 @@ function makeTask(options: TaskOptions = {}) {
 	return {
 		cwd,
 		taskMode: "ask",
-		apiConfiguration: {},
+		apiConfiguration: { compactProfile: options.compact },
 		api: {
 			getModel: () => ({
 				info: { supportsImages: options.supportsImages ?? false, maxImageSide: options.maxImageSide },
@@ -150,15 +152,15 @@ describe("read_file text", () => {
 	it("numbers a truncated read with offset 0 from line 1", async () => {
 		const { result } = await read({ path: "long.txt", offset: 0, limit: 3 })
 
-		expect(result).toContain("Showing lines 1-3 of 30 total lines.")
-		expect(result).toContain("offset=4 and limit=3")
+		expect(result).toContain("Showing lines 1-3 of 30.")
+		expect(result).toContain('{"path":"long.txt","offset":4,"char_offset":1,"limit":3}')
 	})
 
 	it("puts the truncation notice with the next offset first", async () => {
 		const { result } = await read({ path: "long.txt", offset: 5, limit: 3 })
 
 		expect(result).toBe(
-			"File: long.txt\nIMPORTANT: File content truncated.\n\tStatus: Showing lines 5-7 of 30 total lines.\n\tTo read more: Use the read_file tool with offset=8 and limit=3.\n\t\n\t5 | line 5\n6 | line 6\n7 | line 7",
+			'File: long.txt\nIMPORTANT: File content truncated.\nStatus: Showing lines 5-7 of 30.\nTo read more: call read_file with {"path":"long.txt","offset":8,"char_offset":1,"limit":3}\n\n5 | line 5\n6 | line 6\n7 | line 7',
 		)
 	})
 
@@ -187,7 +189,7 @@ describe("read_file text", () => {
 		})
 
 		expect(result).toBe(
-			"File: code.py\nIMPORTANT: File content truncated.\n\tStatus: Showing lines 1-3 of 12 total lines.\n\tTo read more: Use the read_file tool with offset=4 and limit=3.\n\t\n\t1 | def a():\n2 |     line 1\n3 |     line 2",
+			'File: code.py\nIMPORTANT: File content truncated.\nStatus: Showing lines 1-3 of 12.\nTo read more: call read_file with {"path":"code.py","offset":4,"char_offset":1,"limit":3}\n\n1 | def a():\n2 |     line 1\n3 |     line 2',
 		)
 	})
 
@@ -196,7 +198,9 @@ describe("read_file text", () => {
 
 		const { result } = await read({ path: "big.py", mode: "indentation", indentation: { anchor_line: 2 } })
 
-		expect(result).toContain("To read more: Use the read_file tool with offset=2001 and limit=2000.")
+		expect(result).toContain(
+			'To read more: call read_file with {"path":"big.py","offset":2001,"char_offset":1,"limit":2000}',
+		)
 	})
 
 	it.each([
@@ -221,6 +225,145 @@ describe("read_file text", () => {
 		const { task } = await read({ path: "short.txt" })
 
 		expect(task.fileContextTracker.trackFileContext).toHaveBeenCalledWith("short.txt", "read_tool")
+	})
+})
+
+/**
+ * Follow every read_file call the results print, as a model that obeys them does, and put the
+ * shown text back together. Text shown twice or never makes the outcome differ from the file.
+ */
+async function readByInstructions(file: string, compact: boolean) {
+	const calls: Array<Record<string, unknown>> = [{ path: file }]
+	const shown: string[] = []
+	let longestResult = 0
+	for (const call of calls) {
+		expect(calls.length).toBeLessThan(500)
+		const { nativeArgs } = parseReadFileArgs(call, { partial: false })!
+		const { result } = await read(nativeArgs as Record<string, unknown>, makeTask({ compact }))
+		// Half of a surrogate pair does not survive UTF-8.
+		expect(Buffer.from(result).toString()).toBe(result)
+		longestResult = Math.max(longestResult, result.length)
+		calls.push(...[...result.matchAll(/call read_file with (\{.*?\})/g)].map(([, json]) => JSON.parse(json)))
+
+		const rows = compact
+			? result
+					.split("\n")
+					.slice(1)
+					.filter((row: string) => !row.startsWith("[Truncated: "))
+					.map((text: string, index: number) => [Number(result.match(/ \(lines (\d+)-/)[1]) + index, text])
+			: [...result.matchAll(/^ *(\d+) \| (.*)$/gm)].map(([, line, text]) => [Number(line), text])
+		for (const [line, text] of rows) {
+			shown[line - 1] = (shown[line - 1] ?? "") + text.replace(/\.\.\. \[Line \d+ is cut here: .*\]$/, "")
+		}
+	}
+	return { text: shown.join("\n"), longestResult }
+}
+
+describe("read_file size cap", () => {
+	const words = (length: number, seed: number) =>
+		Array.from({ length: Math.ceil(length / 7) }, (_, i) => String(seed * 100_000 + i).padStart(7, " "))
+			.join("")
+			.slice(0, length)
+
+	it.each([
+		// The leading "x" puts every even cut in the middle of an emoji.
+		["one very long line", "x" + "\u{1F600}".repeat(150_000)],
+		["many long lines", Array.from({ length: 120 }, (_, i) => words(1500 + 37 * i, i)).join("\n")],
+		["a very long line between short ones", `${lines(50)}\n${words(250_000, 1)}\n${lines(50)}`],
+		["an ordinary file", lines(4500)],
+	])("gives all of %s to a model that follows the printed calls", async (_, content) => {
+		await fs.writeFile(path.join(cwd, "big.txt"), content)
+
+		for (const [compact, cap] of [
+			[false, 100_000],
+			[true, 16_000],
+		] as const) {
+			const { text, longestResult } = await readByInstructions("big.txt", compact)
+
+			expect(text === content).toBe(true)
+			// Line numbers and notices come on top of the text.
+			expect(longestResult).toBeLessThan(cap + 2000)
+		}
+	})
+
+	describe("on a line that was cut", () => {
+		beforeEach(async () => {
+			await fs.writeFile(path.join(cwd, "wide.txt"), `first\n${"a".repeat(2000)}${"b".repeat(500)}\nlast`)
+		})
+
+		it("says where the line goes on, and the call shows only the rest of it", async () => {
+			const call = '{"path":"wide.txt","offset":2,"char_offset":2001,"limit":1}'
+
+			const { result } = await read({ path: "wide.txt" })
+			const { task, result: rest } = await read(JSON.parse(call))
+
+			expect(result).toBe(
+				`File: wide.txt\n1 | first\n2 | ${"a".repeat(2000)}... [Line 2 is cut here: characters 1-2000 of 2500 are shown. To read the rest of this line, call read_file with ${call}]\n3 | last`,
+			)
+			expect(rest).toBe(
+				`File: wide.txt\nStatus: Showing lines 2-2 of 3, line 2 from character 2001 to 2500 of 2500.\n\n2 | ${"b".repeat(500)}`,
+			)
+			expect(approvalCard(task).reason).toBe("(from line 2, character 2001)")
+		})
+
+		it("goes on with the next lines without a limit, also when the model copies an indentation mode along", async () => {
+			const { result } = await read({
+				path: "wide.txt",
+				offset: 2,
+				char_offset: 2499,
+				mode: "indentation",
+				indentation: { anchor_line: 0 },
+			})
+
+			expect(result).toContain("\n\n2 | bb\n3 | last")
+		})
+
+		it.each([0, 1])("reads from the start of the line with char_offset %i", async (charOffset) => {
+			const { result } = await read({ path: "wide.txt", offset: 3, char_offset: charOffset })
+
+			expect(result).toBe("File: wide.txt\n3 | last")
+		})
+
+		it.each([false, true])("names the length for a char_offset past the end (compact: %s)", async (compact) => {
+			const { result } = await read({ path: "wide.txt", offset: 3, char_offset: 5 }, makeTask({ compact }))
+
+			expect(result).toContain("\nNote: char_offset 5 is past the end of line 3, which has 4 characters.")
+		})
+	})
+
+	it("cuts an indentation block and reads on in slice mode", async () => {
+		await fs.writeFile(path.join(cwd, "big.py"), `def a():\n${`    ${"x".repeat(995)}\n`.repeat(150)}def b():\n`)
+
+		const { result } = await read({ path: "big.py", mode: "indentation", indentation: { anchor_line: 5 } })
+
+		expect(result).toContain(
+			'Status: Showing lines 1-100 of 153.\nTo read more: call read_file with {"path":"big.py","offset":101,"char_offset":1,"limit":',
+		)
+		expect(result).not.toContain("Included ranges")
+	})
+
+	it("shares one cap between the files and ranges of a legacy call", async () => {
+		await fs.writeFile(path.join(cwd, "a.txt"), `${"a".repeat(999)}\n`.repeat(70))
+
+		const range = { start: 1, end: 70 }
+		const { result } = await read({ files: [{ path: "a.txt", lineRanges: [range, range] }, { path: "a.txt" }] })
+
+		const [first, second, third] = result.match(/Showing lines \S+ of 71/g)
+		expect(first).toBe("Showing lines 1-70 of 71")
+		expect(second).toMatch(/lines 1-(28|29) /)
+		expect(third).toBe("Showing lines 1-1 of 71")
+	})
+
+	it("slices the text of a document like a text file", async () => {
+		vi.mocked(extractTextFromFile).mockResolvedValue(
+			Array.from({ length: 300 }, (_, i) => `${i + 1} | ${"p".repeat(999)}`).join("\n"),
+		)
+		await fs.writeFile(path.join(cwd, "doc.pdf"), Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(32)]))
+
+		const { result } = await read({ path: "doc.pdf", offset: 101 })
+
+		expect(result).toContain("Status: Showing lines 101-200 of 300.")
+		expect(result).toContain('call read_file with {"path":"doc.pdf","offset":201,"char_offset":1,"limit":2000}')
 	})
 })
 
@@ -441,9 +584,9 @@ describe("read_file binary files", () => {
 
 	it.each([
 		[
-			"extracts the text of a document",
-			async () => "first\nsecond",
-			"File: doc.pdf\nLines 1-2:\n1 | first\n2 | second\n",
+			"numbers the text of a document once",
+			async () => "1 | first\n2 | second",
+			"File: doc.pdf\n1 | first\n2 | second",
 		],
 		[
 			"reports a failed extraction",
@@ -496,7 +639,7 @@ describe("read_file legacy files format", () => {
 		})
 		expect(JSON.parse(task.ask.mock.calls[1][1]).toolCallId).toBeUndefined()
 		expect(result).toBe(
-			"File: short.txt\n1 | alpha\n2 | beta\n3 | gamma\n\n---\n\nFile: long.txt\nIMPORTANT: File content truncated.\n\tStatus: Showing lines 2-3 of 30 total lines.\n\tTo read more: Use the read_file tool with offset=4 and limit=2.\n\t\n\t2 | line 2\n3 | line 3\n\n29 | line 29\n30 | line 30",
+			'File: short.txt\n1 | alpha\n2 | beta\n3 | gamma\n\n---\n\nFile: long.txt\nIMPORTANT: File content truncated.\nStatus: Showing lines 2-3 of 30.\nTo read more: call read_file with {"path":"long.txt","offset":4,"char_offset":1,"limit":2}\n\n2 | line 2\n3 | line 3\n\n29 | line 29\n30 | line 30',
 		)
 	})
 
@@ -504,7 +647,7 @@ describe("read_file legacy files format", () => {
 		const { task, result } = await read({ files: [{ path: "long.txt", lineRanges: [{ start: "a", end: null }] }] })
 
 		expect(approvalCard(task).reason).toBe("(lines 1-1)")
-		expect(result).toContain("\t1 | line 1")
+		expect(result).toContain("\n1 | line 1")
 	})
 
 	it("blocks one file and reads the other", async () => {

@@ -29,6 +29,7 @@ describe("parseArgs on the tool descriptors", () => {
 		const raw = {
 			path: "a.ts",
 			offset: "10",
+			char_offset: "2001",
 			limit: "5",
 			indentation: { anchor_line: "3", include_siblings: "TRUE", include_header: " false " },
 		}
@@ -37,6 +38,7 @@ describe("parseArgs on the tool descriptors", () => {
 				path: "a.ts",
 				mode: undefined,
 				offset: 10,
+				char_offset: 2001,
 				limit: 5,
 				indentation: {
 					anchor_line: 3,

@@ -15,7 +15,6 @@ import { getCommitInfo, getWorkingState } from "../../utils/git"
 import { openFile } from "../../integrations/misc/open-file"
 import { extractTextFromFileWithMetadata, type ExtractTextResult } from "../../integrations/misc/extract-text"
 import { diagnosticsToProblemsString } from "../../integrations/diagnostics"
-import { DEFAULT_LINE_LIMIT } from "../prompts/tools/native-tools/read_file"
 
 import { FileContextTracker } from "../context-tracking/FileContextTracker"
 
@@ -84,13 +83,9 @@ export interface ParseMentionsResult {
 function formatFileReadResult(filePath: string, result: ExtractTextResult): string {
 	const header = `[read_file for '${filePath}']`
 
-	if (result.wasTruncated && result.linesShown) {
-		const [start, end] = result.linesShown
-		const nextOffset = end + 1
+	if (result.notice) {
 		return `${header}
-IMPORTANT: File content truncated.
-Status: Showing lines ${start}-${end} of ${result.totalLines} total lines.
-To read more: Use the read_file tool with offset=${nextOffset} and limit=${DEFAULT_LINE_LIMIT}.
+${result.notice}
 
 File: ${filePath}
 ${result.content}`
@@ -309,7 +304,7 @@ async function getFileOrFolderContentWithMetadata(
 				}
 			}
 			try {
-				const result = await extractTextFromFileWithMetadata(absPath)
+				const result = await extractTextFromFileWithMetadata(absPath, unescapedPath)
 
 				// Track file context
 				if (fileContextTracker) {
@@ -366,7 +361,10 @@ async function getFileOrFolderContentWithMetadata(
 						try {
 							const isBinary = await isBinaryFile(absoluteFilePath).catch(() => false)
 							if (!isBinary) {
-								const result = await extractTextFromFileWithMetadata(absoluteFilePath)
+								const result = await extractTextFromFileWithMetadata(
+									absoluteFilePath,
+									path.join(unescapedPath, entry.name).toPosix(),
+								)
 								fileReadResults.push(formatFileReadResult(filePath.toPosix(), result))
 							}
 						} catch (error) {
