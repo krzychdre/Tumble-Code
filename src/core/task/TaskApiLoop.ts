@@ -120,6 +120,8 @@ export interface TaskApiLoopAccess
 
 	// Mistake tracking
 	consecutiveMistakeCount: number
+	/** See Task#mistakesBeforeTurn. */
+	mistakesBeforeTurn: number
 	consecutiveMistakeLimit: number
 	/** See Task#effectiveMistakeLimit. */
 	effectiveMistakeLimit: number
@@ -468,6 +470,10 @@ export class TaskApiLoop {
 				}
 			} else {
 				await this.handleConsecutiveMistakeLimit(currentUserContent)
+			}
+			// A retry continues the turn: the model has not seen the errors of the failed request.
+			if (!currentItem.retryAttempt) {
+				this.access.mistakesBeforeTurn = this.access.consecutiveMistakeCount
 			}
 
 			// Prepare and execute the API request. With the debug setting on,
