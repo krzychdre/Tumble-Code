@@ -59,7 +59,7 @@ vi.mock("@tumble-code/telemetry", () => ({
 vi.mock("../../../integrations/terminal/TerminalRegistry", () => ({
 	TerminalRegistry: { releaseTerminalsForTask: vi.fn() },
 }))
-vi.mock("../../ignore/RooIgnoreController")
+vi.mock("../../ignore/RooIgnoreController", { spy: true })
 vi.mock("../../protect/RooProtectedController")
 vi.mock("../../context-tracking/FileContextTracker")
 vi.mock("../../../integrations/editor/DiffViewProvider")
@@ -71,6 +71,7 @@ vi.mock("../../../api", () => ({
 }))
 
 import { Task, type TaskOptions } from "../Task"
+import { RooIgnoreController } from "../../ignore/RooIgnoreController"
 import { ClineProvider } from "../../webview/ClineProvider"
 import { TaskSlot } from "../../webview/TaskSlot"
 import { SubagentRegistry } from "../../webview/SubagentRegistry"
@@ -490,5 +491,7 @@ describe("parallel subagent history lineage", () => {
 		expect(task.rootTaskId).toBeUndefined()
 		expect(task.workspacePath).toBe("/worktrees/child")
 		expect(task.historyLineage).toEqual({ parentTaskId: "parent-1", rootTaskId: "root-1", workspace: "/project" })
+		// The parent's .rooignore applies to the subagent.
+		expect(RooIgnoreController).toHaveBeenLastCalledWith("/worktrees/child", "/project")
 	})
 })

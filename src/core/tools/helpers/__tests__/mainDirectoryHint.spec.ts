@@ -4,17 +4,19 @@ import * as fs from "fs/promises"
 import * as os from "os"
 import * as path from "path"
 
+import { RooIgnoreController } from "../../../ignore/RooIgnoreController"
 import { mainDirectoryHint } from "../mainDirectoryHint"
 
 let base: string
 let main: string
 let worktree: string
 
-const hint = (toolPath: string) =>
-	mainDirectoryHint(
-		{ cwd: worktree, historyLineage: { parentTaskId: "p", rootTaskId: "r", workspace: main } },
-		toolPath,
-	)
+async function hint(toolPath: string): Promise<string> {
+	const rooIgnoreController = new RooIgnoreController(worktree, main)
+	await rooIgnoreController.initialize()
+	const historyLineage = { parentTaskId: "p", rootTaskId: "r", workspace: main }
+	return mainDirectoryHint({ cwd: worktree, historyLineage, rooIgnoreController }, toolPath)
+}
 
 beforeEach(async () => {
 	base = await fs.mkdtemp(path.join(os.tmpdir(), "main-directory-hint-"))

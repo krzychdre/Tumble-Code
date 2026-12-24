@@ -186,6 +186,8 @@ and `SubagentRegistry` shows their progress in the panel. The parent is not bloc
   worktree and task are created.
 - The worktree holds committed files only. The subagent's prompt names the parent's directory, and a `read_file` or
   `list_files` error names a path missing in the worktree that exists there (`tools/helpers/mainDirectoryHint.ts`).
+  The parent's `.rooignore` decides about paths in the parent's directory and also applies in the worktree, which
+  lacks a `.rooignore` that is not committed (`RooIgnoreController`).
 - `run_parallel_tasks` asks for approval, starts the subagents in the background and then waits like
   `wait_for_subagents`. The wait (`waitForSubagents` in `src/core/tools/WaitForSubagentsTool.ts`) returns on the
   first finished result (all unread results, the ones still running, the next step), on a user message taken from
