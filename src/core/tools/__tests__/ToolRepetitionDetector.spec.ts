@@ -199,7 +199,7 @@ describe("ToolRepetitionDetector", () => {
 		})
 	})
 
-	describe("a repeated turn of several calls", () => {
+	describe("a repeated cycle of turns", () => {
 		type Call = ToolUse | McpToolUse
 		const a = createToolUse("read_file", { path: "a.ts" })
 		const b = createToolUse("read_file", { path: "b.ts" })
@@ -234,6 +234,8 @@ describe("ToolRepetitionDetector", () => {
 			)
 
 		const times = <T>(count: number, turn: T[]) => Array.from({ length: count }, () => turn)
+
+		const cycles = <T>(count: number, ...turns: T[][]) => Array.from({ length: count }, () => turns).flat()
 
 		it.each<[string, number, (Call | [Call, string])[][], string[]]>([
 			["stops the call that completes the repeat, then counts again", 3, times(8, [a, b, c]), ["4:3", "8:3"]],
@@ -329,7 +331,33 @@ describe("ToolRepetitionDetector", () => {
 				],
 				[],
 			],
-			["does not count a repeated MCP call alone", 2, times(4, [mcp("x")]), []],
+			["does not count a repeated MCP call alone", 2, times(8, [mcp("x")]), []],
+			["stops a cycle of two single calls, then counts again", 3, cycles(8, [a], [b]), ["8:1", "16:1"]],
+			["stops a cycle of three turns", 3, cycles(5, [a, c], [b], [d]), ["12:1"]],
+			["stops a cycle with two equal turns once a different one comes", 2, cycles(4, [a], [b], [b]), ["10:1"]],
+			["does not know a cycle of four turns", 1, cycles(4, [a], [b], [c], [d]), []],
+			["ignores the order of the calls in a cycle", 1, [[a, b], [c], [b, a], [c]], ["4:1"]],
+			["never stops a cycle with limit 0", 0, cycles(8, [a], [b]), []],
+			["leaves out cycles that wait for subagents", 1, cycles(4, [a], [wait]), []],
+			["counts an MCP call in a cycle", 2, cycles<Call>(3, [mcp("x")], [a]), ["6:1"]],
+			[
+				"starts a cycle over when a result changes in it",
+				2,
+				[[a], [b], ...cycles<Call | [Call, string]>(4, [a], [[b, "new"]])],
+				["8:1"],
+			],
+			[
+				"starts a cycle over after another turn",
+				2,
+				[...cycles(2, [a], [b]), [a], [d], ...cycles(2, [a], [b])],
+				[],
+			],
+			[
+				"does not take one call with alternating results for a cycle",
+				2,
+				cycles<Call | [Call, string]>(6, [[a, "x"]], [[a, "y"]]),
+				[],
+			],
 		])("%s", (_, limit, turns, expected) => {
 			expect(stops(limit, turns)).toEqual(expected)
 		})
@@ -350,7 +378,7 @@ describe("ToolRepetitionDetector", () => {
 					messageDetail: "tools:toolRepetitionLimitReached (read_file, search_files)",
 				},
 				repeatedTrip: false,
-				turnToolNames: "read_file, search_files",
+				cycleToolNames: "read_file, search_files",
 			})
 		})
 
@@ -364,6 +392,17 @@ describe("ToolRepetitionDetector", () => {
 			runTurns(detector, [between])
 
 			expect(stopTurn(detector).repeatedTrip).toBe(repeatedTrip)
+		})
+
+		it("names the tools of the whole cycle and knows it again at another of its turns", () => {
+			const detector = new ToolRepetitionDetector(1)
+			runTurns(detector, [[a], [c], [a]])
+			detector.startTurn()
+			expect(detector.check(c)).toMatchObject({ repeatedTrip: false, cycleToolNames: "search_files, read_file" })
+
+			runTurns(detector, [[c], [a], [c]])
+			detector.startTurn()
+			expect(detector.check(a)).toMatchObject({ allowExecution: false, repeatedTrip: true })
 		})
 	})
 })

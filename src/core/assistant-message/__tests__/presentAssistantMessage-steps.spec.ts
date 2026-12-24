@@ -298,13 +298,13 @@ describe("tool_use steps", () => {
 			{ type: "mcp_tool_use", id: "call-3", name: "mcp_srv_t", serverName: "srv", toolName: "t", arguments: {} },
 		]
 
-		/** Presents the turn `count` times, each call returning "same"; the results of each turn. */
-		const presentTurns = async (count: number) => {
+		/** Presents the turns, each call returning "same"; the results of each turn. */
+		const presentTurns = async (turns: unknown[][]) => {
 			const run = vi.fn(async (_task: any, _block: any, { pushToolResult }: any) => pushToolResult("same"))
 			vi.mocked(getToolHandler).mockReturnValue({ handle: run } as any)
 			vi.spyOn(useMcpToolTool, "handle").mockImplementation(run as any)
 			const results: string[][] = []
-			for (let i = 0; i < count; i++) {
+			for (const turn of turns) {
 				task.toolRepetitionDetector.startTurn()
 				task.userMessageContent = []
 				task.userMessageContentReady = false
@@ -330,14 +330,14 @@ describe("tool_use steps", () => {
 		})
 
 		it("is stopped with one question to the user and a result for every call", async () => {
-			expect(await presentTurns(4)).toEqual([same, same, same, stopped])
+			expect(await presentTurns(Array(4).fill(turn))).toEqual([same, same, same, stopped])
 			expect(task.askSay.ask).toHaveBeenCalledOnce()
 		})
 
 		it("in a background subagent: gets a hint first, then the task is stopped", async () => {
 			task.isBackground = true
 
-			const results = await presentTurns(7)
+			const results = await presentTurns(Array(7).fill(turn))
 			expect(results[3]).toEqual([
 				"call-1: same",
 				"call-2: same",
@@ -345,12 +345,29 @@ describe("tool_use steps", () => {
 			])
 			expect(task.stopBackgroundTask).not.toHaveBeenCalled()
 
-			await presentTurns(1)
+			await presentTurns([turn])
 			expect(task.stopBackgroundTask).toHaveBeenCalledExactlyOnceWith(
 				"stuck",
 				"It kept calling read_file, search_files, mcp_srv_t with the same arguments, even after a hint to try something else.",
 			)
 			expect(task.askSay.ask).not.toHaveBeenCalled()
+		})
+
+		it("also as a cycle of different turns", async () => {
+			const cycles = (count: number) =>
+				Array(count)
+					.fill([[turn[0]], [turn[1]]])
+					.flat()
+
+			const results = await presentTurns(cycles(4))
+			expect(
+				results
+					.slice(0, 7)
+					.flat()
+					.filter((result) => !result.endsWith(": same")),
+			).toEqual([])
+			expect(results[7]).toEqual([expect.stringMatching(/^call-2: .*not run.*search_files, read_file/)])
+			expect(task.askSay.ask).toHaveBeenCalledOnce()
 		})
 	})
 

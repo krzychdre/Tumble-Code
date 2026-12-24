@@ -228,7 +228,7 @@ export async function rejectInvalidToolUse(
 
 /**
  * Stop a complete tool call that repeats the previous identical calls too often,
- * or that completes a turn repeating the previous identical turns too often.
+ * or that completes a cycle of 1 to 3 identical turns too often.
  */
 export async function stopRepeatedToolCall(
 	task: Task,
@@ -244,13 +244,13 @@ export async function stopRepeatedToolCall(
 		return false
 	}
 
-	const { turnToolNames } = repetitionCheck
-	const toolNames = turnToolNames ?? block.name
-	// A stopped turn gets no example call: the calls were valid, one would invite another repeat.
-	const repetitionError = turnToolNames
+	const { cycleToolNames } = repetitionCheck
+	const toolNames = cycleToolNames ?? block.name
+	// A stopped cycle gets no example call: the calls were valid, one would invite another repeat.
+	const repetitionError = cycleToolNames
 		? formatResponse.toolError(
-				`Tool call repetition limit reached. This call was not run: your last turns all made the same tool calls (${turnToolNames}) ` +
-					"with the same arguments and got the same results. Do not make these calls again. Use the results " +
+				`Tool call repetition limit reached. This call was not run: your last turns kept making the same tool calls (${cycleToolNames}) ` +
+					"with the same arguments and getting the same results. Do not make these calls again. Use the results " +
 					"you already have. Your next call must be different: another tool, other arguments, or " +
 					"attempt_completion if the work is done or you cannot go on." +
 					(task.isBackground ? " Repeating these calls again will stop this task." : ""),

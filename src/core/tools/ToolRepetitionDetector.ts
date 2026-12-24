@@ -2,16 +2,19 @@ import stringify from "safe-stable-stringify"
 import { McpToolUse, ToolResponse, ToolUse } from "../../shared/tools"
 import { t } from "../../i18n"
 
-/** The different calls of one turn, serialized, each with its last result. */
+/** The different calls of one turn, serialized, each with its last result (none until it ran). */
 type TurnCalls = Map<string, { name: string; result?: string }>
+
+/** The lengths of the recognised cycles, in turns. */
+const PERIODS = [1, 2, 3]
 
 /**
  * Class for detecting repeated identical tool calls
  * to prevent the AI from getting stuck in a loop.
  *
- * Two things count as a repeat: the same call directly after itself, and a turn
- * of several calls that makes the same set of calls as the turn before it, in
- * any order. A result that changed starts the count over.
+ * Two things count as a repeat: the same call directly after itself, and a cycle
+ * of 1 to 3 turns, each making the same set of calls, in any order, as the turn
+ * one cycle earlier. A result that changed starts the count over.
  */
 export class ToolRepetitionDetector {
 	private previousToolCallJson: string | null = null
@@ -21,9 +24,10 @@ export class ToolRepetitionDetector {
 	private readonly consecutiveIdenticalToolCallLimit: number
 
 	private turnCalls: TurnCalls = new Map()
-	private previousTurnCalls: TurnCalls = new Map()
-	// How many turns before the previous one were identical to it.
-	private identicalTurnCount: number = 0
+	// As many as the longest period, newest first.
+	private previousTurns: TurnCalls[] = []
+	// Per entry of PERIODS: how many turns in a row were identical to the turn one period before them.
+	private identicalTurnCounts: number[] = []
 
 	// The calls stopped by the last trip, kept until a call outside them comes:
 	// a second trip before that means the hint after the first one did not help.
@@ -31,7 +35,7 @@ export class ToolRepetitionDetector {
 
 	/**
 	 * Creates a new ToolRepetitionDetector
-	 * @param limit The maximum number of identical consecutive tool calls (or turns) allowed
+	 * @param limit The maximum number of identical consecutive tool calls (or cycles of turns) allowed
 	 */
 	constructor(limit: number = 3) {
 		this.consecutiveIdenticalToolCallLimit = limit
@@ -43,16 +47,16 @@ export class ToolRepetitionDetector {
 		if (this.turnCalls.size === 0) {
 			return
 		}
-		this.identicalTurnCount = this.repeatsPreviousTurn() ? this.identicalTurnCount + 1 : 0
-		this.previousTurnCalls = this.turnCalls
+		this.identicalTurnCounts = PERIODS.map((period) => this.countIdenticalTurns(period))
+		this.previousTurns = [this.turnCalls, ...this.previousTurns].slice(0, PERIODS.length)
 		this.turnCalls = new Map()
 	}
 
 	/**
 	 * Checks if the current tool call repeats the previous one, or completes a
-	 * repeat of the previous turn, and determines if execution should be allowed.
-	 * Calls run while the answer still streams, so a repeated turn is stopped at
-	 * the call that completes the set.
+	 * repeated cycle of turns, and determines if execution should be allowed.
+	 * Calls run while the answer still streams, so a repeated cycle is stopped at
+	 * the call that completes its last turn.
 	 *
 	 * @param currentToolCallBlock The current tool call. An MCP call counts only as part of its turn.
 	 * @returns Object indicating if execution is allowed and a message to show if not
@@ -63,10 +67,10 @@ export class ToolRepetitionDetector {
 			messageKey: string
 			messageDetail: string
 		}
-		/** The same call (or turn) was already stopped once, with no other call since. */
+		/** The same call (or cycle) was already stopped once, with no other call since. */
 		repeatedTrip?: boolean
-		/** Set when a whole turn was stopped: the names of its tools. */
-		turnToolNames?: string
+		/** Set when a cycle of turns was stopped: the names of its tools. */
+		cycleToolNames?: string
 	} {
 		// wait_for_subagents takes no arguments, so every call looks the same,
 		// yet each returns a different result (the next subagent that
@@ -98,15 +102,12 @@ export class ToolRepetitionDetector {
 			}
 		}
 
-		// The result of the current call is not known yet: assume the one it had in the previous turn.
-		this.turnCalls.set(currentToolCallJson, {
-			name: currentToolCallBlock.name,
-			result: this.previousTurnCalls.get(currentToolCallJson)?.result,
-		})
-		// A turn of one call is counted above.
-		if (this.turnCalls.size > 1 && this.repeatsPreviousTurn() && this.isLimitReached(this.identicalTurnCount + 1)) {
-			const toolNames = [...new Set([...this.turnCalls.values()].map(({ name }) => name))].join(", ")
-			return { ...this.trip(new Set(this.turnCalls.keys()), toolNames), turnToolNames: toolNames }
+		this.turnCalls.set(currentToolCallJson, { name: currentToolCallBlock.name })
+		const period = this.findRepeatedPeriod()
+		if (period) {
+			const cycle = [this.turnCalls, ...this.previousTurns.slice(0, period - 1)].flatMap((turn) => [...turn])
+			const cycleToolNames = [...new Set(cycle.map(([, { name }]) => name))].join(", ")
+			return { ...this.trip(new Set(cycle.map(([json]) => json)), cycleToolNames), cycleToolNames }
 		}
 
 		// Execution is allowed
@@ -136,15 +137,29 @@ export class ToolRepetitionDetector {
 		this.previousResultJson = resultJson
 	}
 
-	/** Whether this turn made the calls of the previous one, with the same results. */
-	private repeatsPreviousTurn(): boolean {
-		return (
-			this.turnCalls.size === this.previousTurnCalls.size &&
+	/** The period of the cycle that the current turn completes once too often, if any. */
+	private findRepeatedPeriod(): number | undefined {
+		return PERIODS.find((period) => {
+			// The same calls as in the turn before can only be period 1; one call made alone is counted by `check`.
+			const canComplete = period === 1 ? this.turnCalls.size > 1 : !this.makesCallsOf(this.previousTurns[0])
+			return canComplete && this.isLimitReached(this.countIdenticalTurns(period) / period)
+		})
+	}
+
+	/** How many turns in a row, up to this one, were identical to the turn `period` turns before them. */
+	private countIdenticalTurns(period: number): number {
+		const earlierTurn: TurnCalls | undefined = this.previousTurns[period - 1]
+		const identical =
+			this.makesCallsOf(earlierTurn) &&
+			// A call without a result has not run yet: assume the result it had.
 			[...this.turnCalls].every(
-				([json, { result }]) =>
-					this.previousTurnCalls.has(json) && this.previousTurnCalls.get(json)?.result === result,
+				([json, { result }]) => result === undefined || result === earlierTurn?.get(json)?.result,
 			)
-		)
+		return identical ? this.identicalTurnCounts[period - 1] + 1 : 0
+	}
+
+	private makesCallsOf(turn: TurnCalls | undefined): boolean {
+		return turn?.size === this.turnCalls.size && [...this.turnCalls.keys()].every((json) => turn.has(json))
 	}
 
 	/** 0 means unlimited. */
@@ -173,8 +188,7 @@ export class ToolRepetitionDetector {
 		this.previousResultJson = null
 		this.consecutiveIdenticalToolCallCount = 0
 		this.turnCalls = new Map()
-		this.previousTurnCalls = new Map()
-		this.identicalTurnCount = 0
+		this.previousTurns = []
 	}
 
 	/**
