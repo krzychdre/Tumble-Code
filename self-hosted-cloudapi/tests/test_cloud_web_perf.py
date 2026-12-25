@@ -128,7 +128,9 @@ def test_the_ancestor_query_is_a_recursive_cte_on_postgres():
 
     from src.services.task_tree import _ancestor_query
 
-    sql = str(_ancestor_query("child", 10).compile(dialect=postgresql.dialect()))
+    sql = str(
+        _ancestor_query("child", 10, "user_test").compile(dialect=postgresql.dialect())
+    )
     assert sql.lstrip().upper().startswith("WITH RECURSIVE")
 
 

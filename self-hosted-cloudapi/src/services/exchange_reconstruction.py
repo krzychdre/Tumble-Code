@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Iterable, Optional
 
+import anyio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -337,4 +338,4 @@ async def load_task(
         )
     )
     blobs = {sha: content for sha, content in blob_rows.all()}
-    return reconstruct(rows, blobs, verify_wire)
+    return await anyio.to_thread.run_sync(reconstruct, rows, blobs, verify_wire)

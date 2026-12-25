@@ -53,6 +53,7 @@ from sqlalchemy.orm import aliased
 from src.database import dialect_insert
 from src.models.relation import TaskRelation
 from src.models.task import Task, TaskMessage
+from src.services.problems.base import chunks
 from src.services.session_quality import KIND_CONDENSE
 
 logger = logging.getLogger(__name__)
@@ -231,11 +232,15 @@ async def refresh_run_totals(db: AsyncSession, task_ids: list[str]) -> None:
     Only the rows whose totals changed are written, and their ``updated_at``
     stays: a subtask's activity is not its parent's.
     """
+    if not task_ids:
+        return
     # The climb is a statement of its own: joined to the walk down, Postgres'
     # row estimate for the two recursions crossed its JIT threshold, and JIT
     # compilation took 20 ms for a query that runs in 1.6 ms.
-    climbed = await db.execute(_RUNS_ABOVE, {"task_ids": task_ids})
-    parent_of = dict(climbed.all())
+    parent_of: dict[str, Optional[str]] = {}
+    for chunk in chunks(task_ids):
+        climbed = await db.execute(_RUNS_ABOVE, {"task_ids": chunk})
+        parent_of.update(climbed.all())
     # Most refreshes change no total and lock nothing.
     if not await _changed_runs(db, parent_of):
         return
@@ -266,19 +271,24 @@ async def _changed_runs(
     db: AsyncSession, parent_of: dict[str, Optional[str]]
 ) -> list[dict]:
     """The new totals of the runs of ``parent_of`` that moved."""
-    result = await db.execute(_RUN_TOTALS, {"run_ids": list(parent_of)})
-    return [
-        {
-            "run_id": row.run_id,
-            "total_cost": row.cost,
-            "total_tokens": row.tokens,
-            "total_duration_ms": row.duration_ms,
-        }
-        for row in result.all()
-        if (row.tokens, row.duration_ms) != (row.run_tokens, row.run_duration_ms)
-        # Float sums differ in the last bits with the order they are added in.
-        or not math.isclose(row.cost, row.run_cost)
-    ]
+    changed: list[dict] = []
+    for chunk in chunks(list(parent_of)):
+        result = await db.execute(_RUN_TOTALS, {"run_ids": chunk})
+        for row in result.all():
+            if (row.tokens, row.duration_ms) != (
+                row.run_tokens,
+                row.run_duration_ms,
+            # Float sums differ in the last bits with the order they are added in.
+            ) or not math.isclose(row.cost, row.run_cost):
+                changed.append(
+                    {
+                        "run_id": row.run_id,
+                        "total_cost": row.cost,
+                        "total_tokens": row.tokens,
+                        "total_duration_ms": row.duration_ms,
+                    }
+                )
+    return changed
 
 
 async def lock_for_delete(db: AsyncSession, task_ids: list[str]) -> None:
@@ -291,15 +301,21 @@ async def lock_for_delete(db: AsyncSession, task_ids: list[str]) -> None:
     before its child, a delete could hold a row a streaming subtask's climb
     waits for while it waits for that subtask's own row.
     """
-    climbed = await db.execute(_RUNS_ABOVE, {"task_ids": task_ids})
-    parent_of = dict(climbed.all())
-    children = await db.execute(
-        select(Task.id, Task.parent_task_id).where(
-            Task.parent_task_id.in_(task_ids), Task.id.not_in(task_ids)
+    if not task_ids:
+        return
+    task_id_set = frozenset(task_ids)
+    parent_of: dict[str, Optional[str]] = {}
+    for chunk in chunks(task_ids):
+        climbed = await db.execute(_RUNS_ABOVE, {"task_ids": chunk})
+        parent_of.update(climbed.all())
+    for chunk in chunks(task_ids):
+        children = await db.execute(
+            select(Task.id, Task.parent_task_id).where(Task.parent_task_id.in_(chunk))
         )
-    )
-    parent_of.update(children.all())
-    await _lock_deepest_first(db, parent_of, exclusive=frozenset(task_ids))
+        for child_id, parent_id in children.all():
+            if child_id not in task_id_set:
+                parent_of[child_id] = parent_id
+    await _lock_deepest_first(db, parent_of, exclusive=task_id_set)
 
 
 async def _lock_deepest_first(
@@ -310,16 +326,25 @@ async def _lock_deepest_first(
     """Lock the rows of ``parent_of``, FOR UPDATE those in ``exclusive`` and
     FOR NO KEY UPDATE (the lock an UPDATE takes) the rest.
 
-    Deepest first: a writer already holds its own task's row, the deepest of
-    its chain, so two writers in one tree take the rows they share in the
-    same order and wait rather than deadlock.
+    Deepest first, in ascending id order within each depth level: a writer
+    already holds its own task's row, the deepest of its chain, so two writers
+    in one tree take the rows they share in the same order and wait rather than
+    deadlock.
     """
-    for task_id in sorted(parent_of, key=lambda t: (-_depth(parent_of, t), t)):
-        await db.execute(
-            select(Task.id)
-            .where(Task.id == task_id)
-            .with_for_update(key_share=task_id not in exclusive)
-        )
+    by_depth: dict[int, list[str]] = {}
+    for task_id in parent_of:
+        by_depth.setdefault(_depth(parent_of, task_id), []).append(task_id)
+
+    for depth in sorted(by_depth, reverse=True):
+        level_ids = sorted(by_depth[depth])
+        for chunk in chunks(level_ids):
+            key_share = not any(task_id in exclusive for task_id in chunk)
+            await db.execute(
+                select(Task.id)
+                .where(Task.id.in_(chunk))
+                .order_by(Task.id)
+                .with_for_update(key_share=key_share)
+            )
 
 
 def _depth(parent_of: dict[str, Optional[str]], task_id: str) -> int:
@@ -644,26 +669,29 @@ def subtree_spend(tree: dict[str, list[Task]], task: Task) -> Spend:
     return total
 
 
-def _ancestor_query(parent_id: str, limit: int):
+def _ancestor_query(parent_id: str, limit: int, user_id: str):
     """Rows of the ancestor chain starting at ``parent_id``, in one statement.
 
     A recursive CTE (``WITH RECURSIVE``, which both SQLite and Postgres run)
-    climbs ``parent_task_id`` from the given parent. ``depth`` stops it after
-    ``limit`` steps, which also bounds it on a cycle in the client-supplied
-    links: a loop just repeats rows until the depth runs out, and the caller
-    walks the result with a seen-set exactly as the per-level walk did.
+    climbs ``parent_task_id`` from the given parent within the same owner.
+    ``depth`` stops it after ``limit`` steps, which also bounds it on a cycle
+    in the client-supplied links: a loop just repeats rows until the depth runs
+    out, and the caller walks the result with a seen-set exactly as the
+    per-level walk did.
     """
     chain = (
         select(Task.id, Task.parent_task_id, literal(1).label("depth"))
-        .where(Task.id == parent_id)
+        .where(Task.id == parent_id, Task.user_id == user_id)
         .cte("ancestor_chain", recursive=True)
     )
     chain = chain.union_all(
         select(Task.id, Task.parent_task_id, (chain.c.depth + 1).label("depth"))
         .join(chain, Task.id == chain.c.parent_task_id)
-        .where(chain.c.depth < limit)
+        .where(Task.user_id == user_id, chain.c.depth < limit)
     )
-    return select(Task).where(Task.id.in_(select(chain.c.id)))
+    return select(Task).where(
+        Task.user_id == user_id, Task.id.in_(select(chain.c.id))
+    )
 
 
 async def ancestors(db: AsyncSession, task: Task, limit: int = 10) -> list[Task]:
@@ -676,7 +704,9 @@ async def ancestors(db: AsyncSession, task: Task, limit: int = 10) -> list[Task]
     """
     if not task.parent_task_id or limit <= 0:
         return []
-    result = await db.execute(_ancestor_query(task.parent_task_id, limit))
+    result = await db.execute(
+        _ancestor_query(task.parent_task_id, limit, task.user_id)
+    )
     by_id = {row.id: row for row in result.scalars().all()}
 
     chain: list[Task] = []

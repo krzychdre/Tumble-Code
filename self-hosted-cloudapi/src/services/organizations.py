@@ -103,16 +103,19 @@ async def organization_list_page(
             .offset(pager["offset"])
         )
     ).all()
-    counts = dict(
-        (
-            await db.execute(
-                select(Membership.organization_id, func.count())
-                .where(Membership.organization_id.in_([o.id for o, _ in rows]))
-                .group_by(Membership.organization_id)
-            )
-        ).all()
-    )
-    return [OrganizationRow(o, role, counts[o.id]) for o, role in rows], pager
+    if rows:
+        counts = dict(
+            (
+                await db.execute(
+                    select(Membership.organization_id, func.count())
+                    .where(Membership.organization_id.in_([o.id for o, _ in rows]))
+                    .group_by(Membership.organization_id)
+                )
+            ).all()
+        )
+    else:
+        counts = {}
+    return [OrganizationRow(o, role, counts.get(o.id, 0)) for o, role in rows], pager
 
 
 async def member_page(

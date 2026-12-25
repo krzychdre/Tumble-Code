@@ -239,22 +239,22 @@ async def get_oauth_state(
 ) -> Optional[AuthentikStateStore]:
     """Retrieve, validate, and consume OAuth state.
 
-    The row is single-use (R10): it is deleted as soon as it is read, so a
-    replayed callback — the state parameter leaked to logs, or a browser
-    retry — finds nothing. On the not-found path nothing is deleted, and
-    expired rows wait for ``purge_expired_auth_rows``.
+    The row is single-use (R10): it is atomically deleted and returned in one
+    statement, so of two concurrent callbacks carrying the same state only one
+    receives it and a replayed callback finds nothing. On the not-found path
+    nothing is deleted, and expired rows wait for ``purge_expired_auth_rows``.
     """
     result = await db.execute(
-        select(AuthentikStateStore).where(
+        delete(AuthentikStateStore)
+        .where(
             AuthentikStateStore.state == state,
             AuthentikStateStore.expires_at > datetime.now(timezone.utc),
         )
+        .execution_options(synchronize_session=False)
+        .returning(AuthentikStateStore)
     )
     state_store = result.scalar_one_or_none()
     if state_store is not None:
-        await db.execute(
-            delete(AuthentikStateStore).where(AuthentikStateStore.state == state)
-        )
         await db.flush()
     return state_store
 

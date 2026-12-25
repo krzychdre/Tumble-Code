@@ -39,7 +39,7 @@ from src.models.task import Task
 from src.services.client_kind import CLIENT_VSCODE
 from src.services.projects import project_id_for_folder, resolve_project
 from src.services.task_access import task_owner
-from src.services.telemetry_service import upsert_task_message
+from src.services.telemetry_service import message_ts, upsert_task_message
 from src.realtime.hub import registry
 from src.realtime.partial_buffer import PartialMessageBuffer
 from src.web.presenters.task_detail import _load_task_messages
@@ -187,11 +187,11 @@ def _cookie_from_environ(environ: dict) -> Optional[str]:
 
 
 async def _owned_task(
-    user_id: str, task_id: str
+    user_id: str, task_id
 ) -> tuple[Optional[dict], Optional[str]]:
     """``(refusal, folder)``: the reply refusing a browser ``task_id``, None
     when ``user_id`` owns it, and the folder the task ran in."""
-    if not task_id:
+    if not isinstance(task_id, str) or not task_id:
         return {"success": False, "error": "forbidden"}, None
     try:
         async with _user_session(user_id) as db:
@@ -425,7 +425,7 @@ async def _persist(
     ownership change itself, see ``_write_held``).
     """
     message = data["message"]
-    ts = message.get("ts")
+    ts = message_ts(message)
     # A full buffer (hold answers False) writes the partial through at once.
     if (
         message.get("partial")
@@ -509,12 +509,19 @@ async def project_windows(db, user_id: str) -> dict[str, OpenWindow]:
     """The user's VS Code windows by the project of their folder, the newest
     window of each project. Only VS Code starts a session: the CLI shows only
     the task it started itself."""
+    # Snapshot metadata before awaiting so a concurrent disconnect cannot drop
+    # registry.meta(sid) between registry.windows() and the lookup.
+    snapshot = [
+        (sid, inst, registry.meta(sid)) for sid, inst in registry.windows(user_id)
+    ]
     found = {}
-    for sid, inst in registry.windows(user_id):
+    for sid, inst, meta in snapshot:
+        if meta is None:
+            continue
         folder = inst.get("workspacePath")
         if inst.get("clientKind") != CLIENT_VSCODE or not folder:
             continue
-        org_id = registry.meta(sid)["org_id"]
+        org_id = meta["org_id"]
         project_id = await project_id_for_folder(db, user_id, org_id, folder)
         if project_id:
             found[project_id] = OpenWindow(sid, folder)
@@ -560,7 +567,9 @@ async def on_task_join(sid, data):
         return {"success": False, "error": "unauthenticated"}
     if meta["role"] == "browser" and not await _browser_session_live(sid):
         return {"success": False, "error": "unauthenticated"}
-    task_id = (data or {}).get("taskId")
+    if not isinstance(data, dict):
+        return {"success": False, "error": "bad payload"}
+    task_id = data.get("taskId")
     refusal, _ = await _owned_task(meta["user_id"], task_id)
     if refusal:
         return refusal
@@ -575,7 +584,7 @@ async def on_task_join(sid, data):
     # What the page missed while it was away (static/live.js sends the ts of
     # the newest request it shows). Read after entering the room, so a message
     # saved meanwhile is either in this read or relayed.
-    since = (data or {}).get("since")
+    since = data.get("since")
     if type(since) is int:
         try:
             async with _user_session(meta["user_id"]) as db:
@@ -587,8 +596,10 @@ async def on_task_join(sid, data):
 
 @sio.on(TASK_LEAVE)
 async def on_task_leave(sid, data):
-    task_id = (data or {}).get("taskId")
-    if task_id:
+    if not isinstance(data, dict):
+        return {"success": False, "error": "bad payload"}
+    task_id = data.get("taskId")
+    if isinstance(task_id, str) and task_id:
         await sio.leave_room(sid, _room(task_id))
     return {"success": True}
 

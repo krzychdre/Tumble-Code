@@ -165,13 +165,19 @@ async def delete_tasks(
 
     # Before the first write, in the order the writers of a run take them.
     await lock_for_delete(db, owned)
+    owned_set = frozenset(owned)
     # The runs that lose these tasks: read before the links are cut.
-    parents = await db.scalars(
-        select(Task.parent_task_id).where(
-            Task.id.in_(owned), Task.parent_task_id.not_in(owned)
+    above_set: set[str] = set()
+    for chunk in chunks(owned):
+        parents = await db.scalars(
+            select(Task.parent_task_id).where(
+                Task.id.in_(chunk), Task.parent_task_id.is_not(None)
+            )
         )
-    )
-    above = list(set(parents.all()))
+        for parent_id in parents.all():
+            if parent_id not in owned_set:
+                above_set.add(parent_id)
+    above = list(above_set)
 
     # Orphan surviving children explicitly rather than leaving it to the
     # ON DELETE SET NULL on tasks.parent_task_id. Postgres honours that
@@ -179,34 +185,37 @@ async def delete_tasks(
     # asks it to, so the two engines would disagree — and a child left pointing
     # at a deleted parent disappears from the list entirely, because the default
     # view selects on `parent_task_id IS NULL`.
-    await db.execute(
-        update(Task).where(Task.parent_task_id.in_(owned)).values(parent_task_id=None)
-    )
+    for chunk in chunks(owned):
+        await db.execute(
+            update(Task)
+            .where(Task.parent_task_id.in_(chunk))
+            .values(parent_task_id=None)
+        )
 
-    await db.execute(delete(TaskMessage).where(TaskMessage.task_id.in_(owned)))
-    # The images the messages pointed to. The foreign key cascades too; done
-    # here like every other child, so the delete does not depend on it.
-    await db.execute(delete(TaskImage).where(TaskImage.task_id.in_(owned)))
-    # Error reports carry the tail of the task's conversation; they go with
-    # it. Not a foreign key (a report can name a task that was never stored),
-    # so it is done here, for this user's reports only.
-    await db.execute(
-        delete(ErrorReport).where(
-            ErrorReport.task_id.in_(owned), ErrorReport.user_id == user_id
+        await db.execute(delete(TaskMessage).where(TaskMessage.task_id.in_(chunk)))
+        # The images the messages pointed to. The foreign key cascades too; done
+        # here like every other child, so the delete does not depend on it.
+        await db.execute(delete(TaskImage).where(TaskImage.task_id.in_(chunk)))
+        # Error reports carry the tail of the task's conversation; they go with
+        # it. Not a foreign key (a report can name a task that was never stored),
+        # so it is done here, for this user's reports only.
+        await db.execute(
+            delete(ErrorReport).where(
+                ErrorReport.task_id.in_(chunk), ErrorReport.user_id == user_id
+            )
         )
-    )
-    # Recorded LLM exchanges and their blobs hold the whole conversation as the
-    # model saw it; they go with the task too (also not foreign keys).
-    await db.execute(
-        delete(LlmExchange).where(
-            LlmExchange.task_id.in_(owned), LlmExchange.user_id == user_id
+        # Recorded LLM exchanges and their blobs hold the whole conversation as the
+        # model saw it; they go with the task too (also not foreign keys).
+        await db.execute(
+            delete(LlmExchange).where(
+                LlmExchange.task_id.in_(chunk), LlmExchange.user_id == user_id
+            )
         )
-    )
-    await db.execute(
-        delete(LlmBlob).where(LlmBlob.task_id.in_(owned), LlmBlob.user_id == user_id)
-    )
-    await db.execute(delete(TaskShare).where(TaskShare.task_id.in_(owned)))
-    await db.execute(delete(Task).where(Task.id.in_(owned)))
+        await db.execute(
+            delete(LlmBlob).where(LlmBlob.task_id.in_(chunk), LlmBlob.user_id == user_id)
+        )
+        await db.execute(delete(TaskShare).where(TaskShare.task_id.in_(chunk)))
+        await db.execute(delete(Task).where(Task.id.in_(chunk)))
     await db.flush()
     await refresh_run_totals(db, above)
     registry.forget_tasks(owned)
@@ -235,10 +244,15 @@ async def _with_descendants(
 ) -> list[str]:
     """Expand a selection to include every subtask beneath it, at any depth.
 
-    One query whatever the depth (``task_tree.descendant_ids``, which also ends
-    on a cycle in the client-supplied parent links).
+    One query per chunk whatever the depth (``task_tree.descendant_ids``, which
+    also ends on a cycle in the client-supplied parent links).
     """
-    result = await db.execute(descendant_ids(task_ids, user_id))
-    requested = set(task_ids)
-    below = [row[0] for row in result.all() if row[0] not in requested]
+    seen = set(task_ids)
+    below: list[str] = []
+    for chunk in chunks(task_ids):
+        result = await db.execute(descendant_ids(chunk, user_id))
+        for (desc_id,) in result.all():
+            if desc_id not in seen:
+                seen.add(desc_id)
+                below.append(desc_id)
     return list(task_ids) + below

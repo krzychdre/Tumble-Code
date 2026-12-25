@@ -12,6 +12,7 @@ from src.models.settings import UserSettings
 from src.services.user_service import (
     get_or_create_org_settings,
     get_or_create_user_settings,
+    is_member_of,
 )
 from src.schemas.settings import (
     OrganizationSettingsResponse,
@@ -54,25 +55,37 @@ async def get_extension_settings(
     # version is content-derived so already-logged-in clients pick up the change.
     org_cloud_settings = OrganizationCloudSettings(
         enable_task_sharing=app_settings.enable_task_sharing,
-        allow_public_task_sharing=app_settings.allow_public_task_sharing,
+        allow_public_task_sharing=(
+            app_settings.enable_task_sharing
+            and app_settings.allow_public_task_sharing
+        ),
     )
     org_settings_response = OrganizationSettingsResponse(
         version=_content_version(org_cloud_settings.model_dump(by_alias=True)),
         cloud_settings=org_cloud_settings,
     )
-    if org_id:
+    if org_id and await is_member_of(db, user_id, org_id):
         org_settings = await get_or_create_org_settings(db, org_id)
         allow_list = (
             json.loads(org_settings.allow_list)
             if org_settings.allow_list
             else {"allowAll": True, "providers": {}}
         )
+        effective_sharing = bool(
+            app_settings.enable_task_sharing
+            and org_settings.enable_task_sharing is not False
+        )
+        effective_public = bool(
+            effective_sharing
+            and app_settings.allow_public_task_sharing
+            and org_settings.allow_public_task_sharing is not False
+        )
         org_settings_response = OrganizationSettingsResponse(
             version=org_settings.version,
             cloud_settings=OrganizationCloudSettings(
                 record_task_messages=org_settings.record_task_messages,
-                enable_task_sharing=org_settings.enable_task_sharing,
-                allow_public_task_sharing=org_settings.allow_public_task_sharing,
+                enable_task_sharing=effective_sharing,
+                allow_public_task_sharing=effective_public,
                 task_share_expiration_days=org_settings.task_share_expiration_days,
                 allow_members_view_all_tasks=org_settings.allow_members_view_all_tasks,
                 workspace_task_visibility=org_settings.workspace_task_visibility,
