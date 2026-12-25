@@ -150,6 +150,16 @@ export async function presentAssistantMessage(task: Task) {
 				await presentToolUse(task, block)
 				break
 		}
+	} catch (error) {
+		// Every caller fires this without awaiting it. A user cancel makes an open ask() or
+		// say() throw, and that abort is intentional: stop presenting rather than reject
+		// into an unowned promise.
+		if (!task.abort) {
+			throw error
+		}
+		task.presentAssistantMessageLocked = false
+		logger.debug(`[Task#presentAssistantMessage] task ${task.taskId}.${task.instanceId} aborted mid-block`)
+		return
 	} finally {
 		finishToolCallProbe(task, probe)
 	}

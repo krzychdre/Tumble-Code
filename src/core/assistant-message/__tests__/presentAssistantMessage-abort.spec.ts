@@ -141,6 +141,38 @@ describe("presentAssistantMessage - abort crash regression (handleError -> say r
 		expect(errorSayCalls).toHaveLength(0)
 	})
 
+	it("stops presenting when the repetition ask rejects after an abort", async () => {
+		// The repetition question is asked before any tool handler runs, so its ask()
+		// rejection has no handleError catch between it and the unawaited caller.
+		mockTask.abort = false
+		mockTask.toolRepetitionDetector = {
+			check: vi.fn().mockReturnValue({
+				allowExecution: false,
+				askUser: { messageKey: "mistake_limit_reached", messageDetail: "Repeated {toolName}" },
+			}),
+			recordResult: vi.fn(),
+		}
+		mockTask.askSay.ask = vi.fn().mockImplementation(async () => {
+			mockTask.abort = true // abort arrives while the repetition ask is open
+			throw new Error(`[TumbleCode#ask] task ${mockTask.taskId}.${mockTask.instanceId} aborted`)
+		})
+		mockTask.assistantMessageContent = [
+			{
+				type: "tool_use",
+				id: "tool_call_repeat_abort",
+				name: "write_to_file",
+				params: { path: "a.ts", content: "x" },
+				nativeArgs: { path: "a.ts", content: "x" },
+				partial: false,
+			},
+		]
+
+		await expect(presentAssistantMessage(mockTask)).resolves.toBeUndefined()
+		expect(mockTask.askSay.ask).toHaveBeenCalledWith("mistake_limit_reached", "Repeated write_to_file")
+		expect(mockTask.presentAssistantMessageLocked).toBe(false)
+		expect(mockTask.pushToolResultToUserContent).not.toHaveBeenCalled()
+	})
+
 	it("still reports non-abort errors via askSay.say('error') when not aborting", async () => {
 		// Guard against over-broad suppression: a genuine (non-abort) ask()
 		// failure must still surface through handleError -> askSay.say("error").
