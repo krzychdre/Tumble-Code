@@ -30,7 +30,7 @@ overrides:
     "parse5@^8": "^8.1.1"
 
 catalog:
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.3"
     "@types/node": "^22.20.5"
     "@types/react": "^19.3.0"
     # src/package.json spells this range out: vsce package checks it against engines.vscode
@@ -48,7 +48,7 @@ catalog:
     i18next: "^26.7.2"
     ignore: "^7.0.13"
     mkdirp: "^3.0.1"
-    openai: "^7.52.0"
+    openai: "^7.80.0"
     p-wait-for: "^7.0.0"
     pretty-bytes: "^7.2.0"
     proper-lockfile: "^4.1.2"
