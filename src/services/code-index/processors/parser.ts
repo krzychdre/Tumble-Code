@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises"
 import { createHash } from "crypto"
 import * as path from "path"
-import { Node, QueryCapture } from "web-tree-sitter"
+import { Node, QueryCapture, Tree } from "web-tree-sitter"
 import { LanguageParser, loadRequiredLanguageParsers } from "../../tree-sitter/languageParser"
 import { parseMarkdown } from "../../tree-sitter/markdownParser"
 import { ICodeParser, CodeBlock } from "../interfaces"
@@ -126,10 +126,14 @@ export class CodeParser implements ICodeParser {
 			return []
 		}
 
-		const tree = language.parser.parse(content)
+		let tree: Tree | null = null
 		try {
+			tree = language.parser.parse(content)
 			const captures = tree ? language.query.captures(tree.rootNode) : []
 			return this._blocksFromCaptures(captures, filePath, content, fileHash, seenSegmentHashes)
+		} catch (error) {
+			logger.warn(`Failed to parse ${filePath} with tree-sitter, falling back to line chunking:`, error)
+			return this._performFallbackChunking(filePath, content, fileHash, seenSegmentHashes)
 		} finally {
 			// The tree lives in WASM memory, which the garbage collector never frees.
 			// The blocks hold plain strings copied out of the nodes, never the nodes.
@@ -163,19 +167,26 @@ export class CodeParser implements ICodeParser {
 
 		// Process captures if not empty
 		const queue: Node[] = Array.from(captures).map((capture) => capture.node)
+		let head = 0
 
-		while (queue.length > 0) {
-			const currentNode = queue.shift()!
+		while (head < queue.length) {
+			const currentNode = queue[head++]
 			// const lineSpan = currentNode.endPosition.row - currentNode.startPosition.row + 1 // Removed as per lint error
 
 			// Check if the node meets the minimum character requirement
 			if (currentNode.text.length >= MIN_BLOCK_CHARS) {
 				// If it also exceeds the maximum character limit, try to break it down
 				if (currentNode.text.length > MAX_BLOCK_CHARS * MAX_CHARS_TOLERANCE_FACTOR) {
-					if (currentNode.children.filter((child) => child !== null).length > 0) {
-						// If it has children, process them instead
-						queue.push(...currentNode.children.filter((child) => child !== null))
-					} else {
+					const children = currentNode.children
+					let pushedChildCount = 0
+					for (let i = 0; i < children.length; i++) {
+						const child = children[i]
+						if (child !== null) {
+							queue.push(child)
+							pushedChildCount++
+						}
+					}
+					if (pushedChildCount === 0) {
 						// If it's a leaf node, chunk it
 						const chunkedBlocks = this._chunkLeafNodeByLines(
 							currentNode,

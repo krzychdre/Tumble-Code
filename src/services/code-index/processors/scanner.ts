@@ -33,6 +33,8 @@ import { embeddingBatchSize } from "../shared/embedding-batch-size"
 import { reportEmbeddingUsage } from "../embedding-usage"
 import { logger } from "../../../utils/logging"
 
+export const MAX_CONSECUTIVE_EMBEDDING_FAILURES = 3
+
 /** The batch accumulators and in-flight batches of one scan, guarded by the scan's mutex. */
 interface BatchState {
 	blocks: CodeBlock[]
@@ -40,6 +42,8 @@ interface BatchState {
 	fileInfos: { filePath: string; fileHash: string; isNew: boolean }[]
 	pendingCount: number
 	active: Set<Promise<void>>
+	consecutiveEmbeddingFailures: number
+	circuitBreakerOpen: boolean
 }
 
 export class DirectoryScanner implements IDirectoryScanner {
@@ -127,6 +131,8 @@ export class DirectoryScanner implements IDirectoryScanner {
 			fileInfos: [],
 			pendingCount: 0,
 			active: new Set<Promise<void>>(),
+			consecutiveEmbeddingFailures: 0,
+			circuitBreakerOpen: false,
 		}
 
 		// Initialize block counter
@@ -135,8 +141,8 @@ export class DirectoryScanner implements IDirectoryScanner {
 		// Process all files in parallel with concurrency control
 		const parsePromises = supportedPaths.map((filePath) =>
 			parseLimiter(async () => {
-				// Check abort signal before processing each file
-				if (signal?.aborted) return
+				// Check abort signal or circuit breaker before processing each file
+				if (signal?.aborted || batches.circuitBreakerOpen) return
 
 				try {
 					// Check file size
@@ -179,14 +185,18 @@ export class DirectoryScanner implements IDirectoryScanner {
 							if (trimmedContent) {
 								const release = await mutex.acquire()
 								try {
-									batches.blocks.push(block)
-									batches.texts.push(trimmedContent)
-									addedBlocksFromFile = true
-
 									// Check abort signal before dispatching batch
 									if (signal?.aborted) {
 										throw new DOMException("Indexing aborted", "AbortError")
 									}
+									if (batches.circuitBreakerOpen) {
+										addedBlocksFromFile = false
+										break
+									}
+
+									batches.blocks.push(block)
+									batches.texts.push(trimmedContent)
+									addedBlocksFromFile = true
 
 									if (batches.blocks.length >= batchSegmentThreshold) {
 										// Wait if we've reached the maximum pending batches
@@ -194,7 +204,16 @@ export class DirectoryScanner implements IDirectoryScanner {
 											if (signal?.aborted) {
 												throw new DOMException("Indexing aborted", "AbortError")
 											}
+											if (batches.circuitBreakerOpen) {
+												addedBlocksFromFile = false
+												break
+											}
 											await Promise.race(batches.active)
+										}
+
+										if (batches.circuitBreakerOpen) {
+											addedBlocksFromFile = false
+											break
 										}
 
 										this.dispatchBatch(
@@ -203,6 +222,7 @@ export class DirectoryScanner implements IDirectoryScanner {
 											scanWorkspace,
 											onError,
 											onBlocksIndexed,
+											signal,
 										)
 									}
 								} finally {
@@ -215,17 +235,19 @@ export class DirectoryScanner implements IDirectoryScanner {
 						if (addedBlocksFromFile) {
 							const release = await mutex.acquire()
 							try {
-								totalBlockCount += fileBlockCount
-								batches.fileInfos.push({
-									filePath,
-									fileHash: currentFileHash,
-									isNew: isNewFile,
-								})
+								if (!batches.circuitBreakerOpen) {
+									totalBlockCount += fileBlockCount
+									batches.fileInfos.push({
+										filePath,
+										fileHash: currentFileHash,
+										isNew: isNewFile,
+									})
+								}
 							} finally {
 								release()
 							}
 						}
-					} else {
+					} else if (!batches.circuitBreakerOpen) {
 						// Only update hash if not being processed in a batch
 						await this.cacheManager.updateHash(filePath, currentFileHash)
 					}
@@ -262,11 +284,18 @@ export class DirectoryScanner implements IDirectoryScanner {
 			return this.scanResult(processedCount, skippedCount, totalBlockCount)
 		}
 
+		if (batches.circuitBreakerOpen) {
+			await Promise.all(batches.active)
+			return this.scanResult(processedCount, skippedCount, totalBlockCount)
+		}
+
 		// Process any remaining items in batch
 		if (batches.blocks.length > 0) {
 			const release = await mutex.acquire()
 			try {
-				this.dispatchBatch(batches, batchLimiter, scanWorkspace, onError, onBlocksIndexed)
+				if (!batches.circuitBreakerOpen) {
+					this.dispatchBatch(batches, batchLimiter, scanWorkspace, onError, onBlocksIndexed, signal)
+				}
 			} finally {
 				release()
 			}
@@ -275,8 +304,8 @@ export class DirectoryScanner implements IDirectoryScanner {
 		// Wait for all batch processing to complete
 		await Promise.all(batches.active)
 
-		// Check abort signal before handling deleted files
-		if (signal?.aborted) {
+		// Check abort signal or circuit breaker before handling deleted files
+		if (signal?.aborted || batches.circuitBreakerOpen) {
 			return this.scanResult(processedCount, skippedCount, totalBlockCount)
 		}
 
@@ -339,7 +368,15 @@ export class DirectoryScanner implements IDirectoryScanner {
 		scanWorkspace: string,
 		onError?: (error: Error) => void,
 		onBlocksIndexed?: (indexedCount: number) => void,
+		signal?: AbortSignal,
 	): void {
+		if (batches.circuitBreakerOpen || signal?.aborted) {
+			batches.blocks = []
+			batches.texts = []
+			batches.fileInfos = []
+			return
+		}
+
 		const batchBlocks = batches.blocks
 		const batchTexts = batches.texts
 		const batchFileInfos = batches.fileInfos
@@ -350,7 +387,16 @@ export class DirectoryScanner implements IDirectoryScanner {
 		batches.pendingCount++
 
 		const batchPromise = batchLimiter(() =>
-			this.processBatch(batchBlocks, batchTexts, batchFileInfos, scanWorkspace, onError, onBlocksIndexed),
+			this.processBatch(
+				batchBlocks,
+				batchTexts,
+				batchFileInfos,
+				scanWorkspace,
+				batches,
+				onError,
+				onBlocksIndexed,
+				signal,
+			),
 		)
 		batches.active.add(batchPromise)
 
@@ -377,16 +423,21 @@ export class DirectoryScanner implements IDirectoryScanner {
 		batchTexts: string[],
 		batchFileInfos: { filePath: string; fileHash: string; isNew: boolean }[],
 		scanWorkspace: string,
+		batches: BatchState,
 		onError?: (error: Error) => void,
 		onBlocksIndexed?: (indexedCount: number) => void,
+		signal?: AbortSignal,
 	): Promise<void> {
-		if (batchBlocks.length === 0) return
+		if (batchBlocks.length === 0 || batches.circuitBreakerOpen || signal?.aborted) return
 
 		let attempts = 0
 		let success = false
 		let lastError: Error | null = null
 
 		while (attempts < MAX_BATCH_RETRIES && !success) {
+			if (batches.circuitBreakerOpen || signal?.aborted) {
+				return
+			}
 			attempts++
 			try {
 				// --- Deletion Step ---
@@ -463,8 +514,12 @@ export class DirectoryScanner implements IDirectoryScanner {
 				for (const fileInfo of batchFileInfos) {
 					await this.cacheManager.updateHash(fileInfo.filePath, fileInfo.fileHash)
 				}
+				batches.consecutiveEmbeddingFailures = 0
 				success = true
 			} catch (error) {
+				if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+					return
+				}
 				lastError = error as Error
 				logger.error(
 					`[DirectoryScanner] Error processing batch (attempt ${attempts}) in workspace ${scanWorkspace}:`,
@@ -479,17 +534,45 @@ export class DirectoryScanner implements IDirectoryScanner {
 				})
 
 				if (attempts < MAX_BATCH_RETRIES) {
+					if (batches.circuitBreakerOpen || signal?.aborted) {
+						return
+					}
 					const delay = backoffDelayMsNoJitter(attempts - 1, {
 						baseMs: INITIAL_RETRY_DELAY_MS,
 						capMs: Number.MAX_SAFE_INTEGER,
 					})
 					await new Promise((resolve) => setTimeout(resolve, delay))
+					if (batches.circuitBreakerOpen || signal?.aborted) {
+						return
+					}
 				}
 			}
 		}
 
 		if (!success && lastError) {
+			if (signal?.aborted || batches.circuitBreakerOpen) {
+				return
+			}
+
+			batches.consecutiveEmbeddingFailures++
+			const shouldOpenCircuitBreaker = batches.consecutiveEmbeddingFailures >= MAX_CONSECUTIVE_EMBEDDING_FAILURES
+			if (shouldOpenCircuitBreaker) {
+				batches.circuitBreakerOpen = true
+			}
+
 			logger.error(`[DirectoryScanner] Failed to process batch after ${MAX_BATCH_RETRIES} attempts`)
+			if (shouldOpenCircuitBreaker) {
+				logger.error(
+					`[DirectoryScanner] Opening embedding circuit breaker after ${batches.consecutiveEmbeddingFailures} consecutive batch failures in workspace ${scanWorkspace}`,
+				)
+				TelemetryService.instance.captureEvent(TelemetryEventName.CODE_INDEX_ERROR, {
+					error: sanitizeErrorMessage(lastError.message || "Unknown error"),
+					stack: lastError.stack ? sanitizeErrorMessage(lastError.stack) : undefined,
+					location: "processBatch:circuitBreaker",
+					consecutiveFailures: batches.consecutiveEmbeddingFailures,
+					circuitBreakerOpen: true,
+				})
+			}
 			if (onError) {
 				// Preserve the original error message from embedders which now have detailed i18n messages
 				const errorMessage = lastError.message || "Unknown error"
