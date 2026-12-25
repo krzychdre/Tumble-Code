@@ -327,4 +327,38 @@ describe("TaskStreamProcessor usage drain - request duration", () => {
 		expect(processor.cacheReadTokens).toBe(0)
 		expect(processor.totalCost).toBeUndefined()
 	})
+
+	it("keeps the drained tokens, cost and duration when a cancelled stream is aborted afterwards", async () => {
+		const access = makeAccess()
+		const processor = new TaskStreamProcessor(access, {} as any)
+		const info = makeModelInfo()
+		vi.spyOn(performance, "now").mockReturnValue(4_500)
+
+		const updateApiReqMsg = processor.createUpdateApiReqMsgFn(0, info)
+		const abortStream = processor.createAbortStreamFn(0, updateApiReqMsg)
+
+		await processor.createBackgroundUsageDrain(
+			0,
+			{ input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: undefined },
+			info,
+			doneIterator(),
+			{ done: false, value: { type: "usage", inputTokens: 100, outputTokens: 50, totalCost: 0.01 } },
+			updateApiReqMsg,
+			1_000,
+		)(0)
+
+		// TaskApiLoop aborts once mid-stream, drains the rest, then aborts again from handleStreamError.
+		await abortStream("user_cancelled")
+
+		expect(JSON.parse(access.clineMessages[0].text!)).toMatchObject({
+			tokensIn: 100,
+			tokensOut: 50,
+			cost: 0.01,
+			durationMs: 3_500,
+			cancelReason: "user_cancelled",
+		})
+		// The next request's shared accumulators stay untouched.
+		expect(processor.inputTokens).toBe(0)
+		expect(processor.totalCost).toBeUndefined()
+	})
 })
