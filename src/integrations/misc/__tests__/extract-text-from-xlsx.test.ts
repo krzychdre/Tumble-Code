@@ -217,5 +217,24 @@ describe("extractTextFromXLSX", () => {
 		it("should reject invalid file paths", async () => {
 			await expect(extractTextFromXLSX("/non/existent/file.xlsx")).rejects.toThrow()
 		})
+
+		it("appends the truncation notice only once when rows exceed ROW_LIMIT", async () => {
+			const fakeWorksheet = {
+				name: "Huge",
+				state: "visible",
+				eachRow: (_opts: unknown, cb: (row: unknown, rowNumber: number) => boolean) => {
+					cb({ eachCell: () => {} }, 50001)
+					cb({ eachCell: () => {} }, 50002)
+					cb({ eachCell: () => {} }, 50003)
+				},
+			}
+			const fakeWorkbook = {
+				eachSheet: (cb: (ws: unknown, id: number) => void) => cb(fakeWorksheet, 1),
+			} as unknown as ExcelJS.Workbook
+
+			const result = await extractTextFromXLSX(fakeWorkbook)
+			const matches = result.match(/\[\.\.\. truncated at row \d+ \.\.\.\]/g) ?? []
+			expect(matches).toEqual(["[... truncated at row 50001 ...]"])
+		})
 	})
 })

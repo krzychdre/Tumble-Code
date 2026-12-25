@@ -464,19 +464,30 @@
 
 	var scrim = $("m-scrim")
 	var opener = null
+	var activeSheet = null
+	var FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+
+	function focusablesIn(sheet) {
+		return Array.prototype.slice.call(sheet.querySelectorAll(FOCUSABLE)).filter(function (el) {
+			return !el.hidden && el.offsetParent !== null
+		})
+	}
 
 	function showSheet(sheet) {
 		opener = document.activeElement
+		activeSheet = sheet
 		scrim.hidden = false
 		sheet.hidden = false
 		sheet.setAttribute("tabindex", "-1")
-		sheet.focus()
+		var first = focusablesIn(sheet)[0]
+		;(first || sheet).focus()
 	}
 
 	function closeSheets() {
 		scrim.hidden = true
 		$("m-steps").hidden = true
 		$("m-menu").hidden = true
+		activeSheet = null
 		sheetRibbon = null
 		if (opener && opener.focus) opener.focus()
 		opener = null
@@ -572,7 +583,27 @@
 
 	scrim.addEventListener("click", closeSheets)
 	document.addEventListener("keydown", function (e) {
-		if (e.key === "Escape" && !scrim.hidden) closeSheets()
+		if (scrim.hidden || !activeSheet) return
+		if (e.key === "Escape") {
+			closeSheets()
+			return
+		}
+		if (e.key !== "Tab") return
+		var items = focusablesIn(activeSheet)
+		if (!items.length) {
+			e.preventDefault()
+			activeSheet.focus()
+			return
+		}
+		var first = items[0]
+		var last = items[items.length - 1]
+		if (e.shiftKey && (document.activeElement === first || document.activeElement === activeSheet)) {
+			e.preventDefault()
+			last.focus()
+		} else if (!e.shiftKey && document.activeElement === last) {
+			e.preventDefault()
+			first.focus()
+		}
 	})
 	$("m-open-menu").addEventListener("click", function () {
 		showSheet($("m-menu"))

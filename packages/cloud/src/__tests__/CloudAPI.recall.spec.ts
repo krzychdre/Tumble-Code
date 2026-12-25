@@ -110,4 +110,13 @@ describe("CloudAPI recall calls", () => {
 			query: { ...FOLDER, part: "conversation", offset: "8000" },
 		})
 	})
+
+	it("reports TimeoutError as a timed out CloudAPIError", async () => {
+		const err = new DOMException("The operation timed out.", "TimeoutError")
+		fetchMock.mockRejectedValueOnce(err)
+
+		await expect(api.recallContext(FOLDER)).rejects.toThrow("Request to /api/recall/context?workspacePath=")
+		fetchMock.mockRejectedValueOnce(err)
+		await expect(api.recallContext(FOLDER)).rejects.toThrow("timed out")
+	})
 })

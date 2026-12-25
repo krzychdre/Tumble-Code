@@ -2,7 +2,7 @@
 
 import { NativeOllamaHandler } from "../native-ollama"
 import { ApiHandlerOptions } from "@tumble-code/core/browser"
-import { getOllamaModels } from "../fetchers/ollama"
+import { getOllamaModelInfo, getOllamaModels } from "../fetchers/ollama"
 
 // Mock the ollama package
 const mockChat = vitest.fn()
@@ -17,12 +17,14 @@ vitest.mock("ollama", () => {
 	}
 })
 
-// Mock the getOllamaModels function
+// Mock the ollama fetcher functions
 vitest.mock("../fetchers/ollama", () => ({
 	getOllamaModels: vitest.fn(),
+	getOllamaModelInfo: vitest.fn(),
 }))
 
 const mockGetOllamaModels = vitest.mocked(getOllamaModels)
+const mockGetOllamaModelInfo = vitest.mocked(getOllamaModelInfo)
 
 describe("NativeOllamaHandler", () => {
 	let handler: NativeOllamaHandler
@@ -30,7 +32,7 @@ describe("NativeOllamaHandler", () => {
 	beforeEach(() => {
 		vitest.clearAllMocks()
 
-		// Default mock for getOllamaModels
+		// Default mocks for ollama fetchers
 		mockGetOllamaModels.mockResolvedValue({
 			llama2: {
 				contextWindow: 4096,
@@ -38,6 +40,12 @@ describe("NativeOllamaHandler", () => {
 				supportsImages: false,
 				supportsPromptCache: false,
 			},
+		})
+		mockGetOllamaModelInfo.mockResolvedValue({
+			contextWindow: 4096,
+			maxTokens: 4096,
+			supportsImages: false,
+			supportsPromptCache: false,
 		})
 
 		const options: ApiHandlerOptions = {
@@ -531,13 +539,13 @@ describe("NativeOllamaHandler", () => {
 				results.push(chunk)
 			}
 
-			// Should yield a tool_call_partial chunk
+			// Should yield a tool_call_partial chunk with a unique turn-scoped ID
 			const toolCallChunk = results.find((r) => r.type === "tool_call_partial")
 			expect(toolCallChunk).toBeDefined()
 			expect(toolCallChunk).toEqual({
 				type: "tool_call_partial",
 				index: 0,
-				id: "ollama-tool-0",
+				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/),
 				name: "get_weather",
 				arguments: JSON.stringify({ location: "San Francisco" }),
 			})
@@ -627,11 +635,19 @@ describe("NativeOllamaHandler", () => {
 			const toolCallPartials = results.filter((r) => r.type === "tool_call_partial")
 			expect(toolCallPartials).toHaveLength(2)
 
-			// Should yield tool_call_end events for each tool call
+			// Should yield tool_call_end events for each tool call with matching unique IDs
 			const toolCallEnds = results.filter((r) => r.type === "tool_call_end")
 			expect(toolCallEnds).toHaveLength(2)
-			expect(toolCallEnds[0]).toEqual({ type: "tool_call_end", id: "ollama-tool-0" })
-			expect(toolCallEnds[1]).toEqual({ type: "tool_call_end", id: "ollama-tool-1" })
+			expect(toolCallEnds[0]).toEqual({
+				type: "tool_call_end",
+				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/),
+			})
+			expect(toolCallEnds[1]).toEqual({
+				type: "tool_call_end",
+				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-1$/),
+			})
+			expect(toolCallEnds[0].id).toBe((toolCallPartials[0] as any).id)
+			expect(toolCallEnds[1].id).toBe((toolCallPartials[1] as any).id)
 
 			// tool_call_end should come after tool_call_partial
 			// Find the last tool_call_partial index
@@ -644,6 +660,60 @@ describe("NativeOllamaHandler", () => {
 			}
 			const firstEndIndex = results.findIndex((r) => r.type === "tool_call_end")
 			expect(firstEndIndex).toBeGreaterThan(lastPartialIndex)
+		})
+
+		it("fetches only the active model via getOllamaModelInfo and caches it", async () => {
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "hi" } }
+			})
+
+			for await (const _ of handler.createMessage("System", [{ role: "user", content: "1" }])) {
+				// consume
+			}
+			for await (const _ of handler.createMessage("System", [{ role: "user", content: "2" }])) {
+				// consume
+			}
+
+			expect(mockGetOllamaModelInfo).toHaveBeenCalledTimes(1)
+			expect(mockGetOllamaModelInfo).toHaveBeenCalledWith("http://localhost:11434", undefined, "llama2")
+			expect(mockGetOllamaModels).not.toHaveBeenCalled()
+		})
+
+		it("scopes toolResultImages per tool result message", async () => {
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			const messages = [
+				{
+					role: "user" as const,
+					content: [
+						{
+							type: "tool_result" as const,
+							tool_use_id: "t1",
+							content: [
+								{
+									type: "image" as const,
+									source: { type: "base64" as const, media_type: "image/png" as const, data: "IMG1" },
+								},
+							],
+						},
+						{
+							type: "tool_result" as const,
+							tool_use_id: "t2",
+							content: "second result",
+						},
+					],
+				},
+			]
+
+			for await (const _ of handler.createMessage("System", messages)) {
+				// consume
+			}
+
+			const sent = mockChat.mock.calls[0][0].messages
+			expect(sent[1].images).toEqual(["IMG1"])
+			expect(sent[2].images).toBeUndefined()
 		})
 	})
 })

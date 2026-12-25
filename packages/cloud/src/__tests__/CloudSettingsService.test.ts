@@ -34,6 +34,7 @@ describe("CloudSettingsService", () => {
 		getSessionToken: Mock
 		hasActiveSession: Mock
 		on: Mock
+		off: Mock
 		getStoredOrganizationId: Mock
 	}
 	let timer: { start: Mock; stop: Mock }
@@ -72,6 +73,7 @@ describe("CloudSettingsService", () => {
 			getSessionToken: vi.fn().mockReturnValue("valid-token"),
 			hasActiveSession: vi.fn().mockReturnValue(false),
 			on: vi.fn(),
+			off: vi.fn(),
 			getStoredOrganizationId: vi.fn().mockReturnValue(null),
 		}
 		timer = { start: vi.fn(), stop: vi.fn() }
@@ -131,7 +133,7 @@ describe("CloudSettingsService", () => {
 			["active-session", "attempting-session", { start: 1, stop: 0, cleared: false }],
 			["logged-out", "active-session", { start: 0, stop: 1, cleared: true }],
 			["inactive-session", "active-session", { start: 0, stop: 1, cleared: false }],
-			["logged-out", "attempting-session", { start: 0, stop: 0, cleared: false }],
+			["logged-out", "attempting-session", { start: 0, stop: 1, cleared: true }],
 		])("%s after %s", async (state, previousState, expected) => {
 			await makeService({ org: ORG, user: USER })
 
@@ -335,11 +337,28 @@ describe("CloudSettingsService", () => {
 		expect(service.isTaskSyncEnabled()).toBe(expected)
 	})
 
-	it("stops the refresh timer on dispose", async () => {
+	it("triggers a settings refresh on HTTP 409 conflict", async () => {
+		await makeService({ user: USER })
+		fetchMock
+			.mockResolvedValueOnce(refused(409))
+			.mockResolvedValueOnce(ok({ organization: ORG, user: { ...USER, version: 2 } }))
+
+		expect(await service.updateUserSettings({ taskSyncEnabled: true })).toBe(false)
+		await Promise.resolve()
+		await Promise.resolve()
+
+		expect(fetchMock).toHaveBeenCalledWith(
+			"http://localhost:8080/api/extension-settings",
+			expect.objectContaining({ headers: { Authorization: "Bearer valid-token" } }),
+		)
+	})
+
+	it("stops the refresh timer and detaches auth listener on dispose", async () => {
 		await makeService()
 
 		service.dispose()
 
 		expect(timer.stop).toHaveBeenCalled()
+		expect(authService.off).toHaveBeenCalledWith("auth-state-changed", expect.any(Function))
 	})
 })

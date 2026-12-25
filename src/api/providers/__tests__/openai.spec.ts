@@ -551,3 +551,37 @@ describe("getOpenAiModels", () => {
 		expect(await getOpenAiModels("https://api.example.com/v1", "key")).toEqual([])
 	})
 })
+
+describe("OpenAiHandler o-series matching and reasoningEffort", () => {
+	it.each([
+		["o1", true],
+		["o3-mini", true],
+		["openai/o4-mini", true],
+		["foo1-model", false],
+		["gpt-4o1-custom", false],
+	])("routes %s to O3 family handler: %s", async (modelId, expectsDeveloperRole) => {
+		const handler = new OpenAiHandler({
+			openAiModelId: modelId,
+			openAiApiKey: "test-key",
+			openAiStreamingEnabled: false,
+			reasoningEffort: "high",
+		})
+		const create = vi.fn().mockResolvedValue({
+			choices: [{ message: { content: "ok" } }],
+			usage: { prompt_tokens: 1, completion_tokens: 1 },
+		})
+		;(handler as any).client = { chat: { completions: { create } } }
+
+		for await (const _ of handler.createMessage("sys", [{ role: "user", content: "hi" }])) {
+			// consume
+		}
+
+		const params = create.mock.calls[0][0]
+		if (expectsDeveloperRole) {
+			expect(params.messages[0].role).toBe("developer")
+			expect(params.reasoning_effort).toBe("high")
+		} else {
+			expect(params.messages[0].role).toBe("system")
+		}
+	})
+})

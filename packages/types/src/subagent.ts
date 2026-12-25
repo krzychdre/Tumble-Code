@@ -61,6 +61,10 @@ export const subagentSummarySchema = z.object({
 	 * outcomes after the child task instance has been disposed.
 	 */
 	finalMessage: z.string().optional(),
+	/** Isolated git worktree path kept after the subagent finished (when reviewable changes exist). */
+	worktreePath: z.string().optional(),
+	/** Branch checked out in {@link worktreePath}, when kept. */
+	worktreeBranch: z.string().optional(),
 })
 
 export type SubagentSummary = z.infer<typeof subagentSummarySchema>

@@ -413,6 +413,8 @@ describe("McpHub", () => {
 		for (const server of mcpServers) {
 			expect(hub.connections.some((c) => c.server === server)).toBe(true)
 		}
+		const g1 = mcpServers.find((s: McpServer) => s.name === "g1")
+		expect(JSON.parse(g1.config).timeout).toBe(30)
 	})
 
 	describe("editing a server's settings", () => {
@@ -1012,6 +1014,7 @@ describe("McpHub", () => {
 				"push a=connecting, isConnecting=true",
 				"close transport",
 				"new transport, isConnecting=true",
+				"close transport",
 				"push a=disconnected, isConnecting=true",
 			])
 			expect(hub.isConnecting).toBe(false)
@@ -1191,9 +1194,10 @@ describe("McpHub", () => {
 			provider.postMessageToWebview.mockClear()
 		})
 
-		it("records a non-INFO line as an error, pushing only for a disconnected server", async () => {
+		it("records a non-INFO line as an error in history, updating error and pushing only when disconnected", async () => {
 			await onStderr(Buffer.from("boom"))
-			expect(hub.connections[0].server.error).toBe("boom")
+			expect(hub.connections[0].server.error).toBe("")
+			expect(hub.connections[0].server.errorHistory?.map((e) => e.message)).toContain("boom")
 			expect(provider.postMessageToWebview).not.toHaveBeenCalled()
 
 			hub.connections[0].server.status = "disconnected"

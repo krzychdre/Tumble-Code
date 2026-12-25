@@ -1,10 +1,11 @@
+import { Readable } from "stream"
 import fs from "fs"
 import path from "path"
 import os from "os"
 
 import type { MockInstance } from "vitest"
 
-import { run } from "../run.js"
+import { combinePromptAndStdin, readPipedStdin, run } from "../run.js"
 import { getSettingsPath } from "@/lib/storage/settings.js"
 import { getConfigDir } from "@/lib/storage/config-dir.js"
 import type { FlagOptions } from "@/types/index.js"
@@ -784,5 +785,40 @@ describe("run --resume", () => {
 
 		await expect(run(undefined, baseFlags({ ...flags, resume: true }))).rejects.toBe(exitError)
 		expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--resume"))
+	})
+})
+
+describe("piped stdin in --print mode", () => {
+	it("combines prompt and stdin appropriately", () => {
+		expect(combinePromptAndStdin("Summarize this", "line 1\nline 2")).toBe("Summarize this\n\nline 1\nline 2")
+		expect(combinePromptAndStdin(undefined, "  piped prompt  ")).toBe("piped prompt")
+		expect(combinePromptAndStdin("Only prompt", "   \n  ")).toBe("Only prompt")
+		expect(combinePromptAndStdin(undefined, "")).toBeUndefined()
+	})
+
+	it("reads data from a readable stream and resolves empty for TTY, ended, or destroyed streams", async () => {
+		const dataStream = Readable.from([Buffer.from("hello "), "world"])
+		await expect(readPipedStdin(dataStream)).resolves.toBe("hello world")
+
+		const ttyStream = Object.assign(Readable.from(["ignored"]), { isTTY: true })
+		await expect(readPipedStdin(ttyStream)).resolves.toBe("")
+
+		const endedStream = Readable.from([])
+		endedStream.resume()
+		await new Promise((resolve) => endedStream.once("end", resolve))
+		await expect(readPipedStdin(endedStream)).resolves.toBe("")
+
+		const destroyedStream = Readable.from(["ignored"])
+		destroyedStream.destroy()
+		await expect(readPipedStdin(destroyedStream)).resolves.toBe("")
+	})
+
+	it("resolves empty without hanging when an empty stdin closes", async () => {
+		const empty = new Readable({
+			read() {
+				this.push(null)
+			},
+		})
+		await expect(readPipedStdin(empty)).resolves.toBe("")
 	})
 })

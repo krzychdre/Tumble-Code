@@ -2,6 +2,7 @@ import axios from "axios"
 import { ModelInfo, ollamaDefaultModelInfo, isReasoningEffortExtended } from "@tumble-code/types"
 import { z } from "zod"
 import { logger } from "../../../utils/logging"
+import { CONTROL_REQUEST_TIMEOUT_MS } from "../utils/timeout-config"
 
 const OllamaModelDetailsSchema = z.object({
 	family: z.string(),
@@ -93,6 +94,45 @@ export const parseOllamaModel = (rawModel: OllamaModelInfoResponse): ModelInfo |
 	return modelInfo
 }
 
+export async function getOllamaModelInfo(
+	baseUrl = "http://localhost:11434",
+	apiKey: string | undefined,
+	modelName: string,
+): Promise<ModelInfo | null> {
+	baseUrl = baseUrl === "" ? "http://localhost:11434" : baseUrl
+	if (!modelName || !URL.canParse(baseUrl)) {
+		return null
+	}
+
+	const headers: Record<string, string> = {}
+	if (apiKey) {
+		headers["Authorization"] = `Bearer ${apiKey}`
+	}
+
+	try {
+		const response = await axios.post<OllamaModelInfoResponse>(
+			`${baseUrl}/api/show`,
+			{ model: modelName },
+			{ headers, timeout: CONTROL_REQUEST_TIMEOUT_MS },
+		)
+		const parsed = OllamaModelInfoResponseSchema.safeParse(response.data)
+		if (!parsed.success) {
+			logger.error(`Error parsing Ollama model info response: ${JSON.stringify(parsed.error, null, 2)}`)
+			return null
+		}
+		return parseOllamaModel(parsed.data)
+	} catch (error: any) {
+		if (error.code === "ECONNREFUSED") {
+			logger.warn(`Failed connecting to Ollama at ${baseUrl}`)
+		} else {
+			logger.error(
+				`Error fetching Ollama model info for ${modelName}: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`,
+			)
+		}
+		return null
+	}
+}
+
 export async function getOllamaModels(
 	baseUrl = "http://localhost:11434",
 	apiKey?: string,
@@ -113,7 +153,10 @@ export async function getOllamaModels(
 			headers["Authorization"] = `Bearer ${apiKey}`
 		}
 
-		const response = await axios.get<OllamaModelsResponse>(`${baseUrl}/api/tags`, { headers })
+		const response = await axios.get<OllamaModelsResponse>(`${baseUrl}/api/tags`, {
+			headers,
+			timeout: CONTROL_REQUEST_TIMEOUT_MS,
+		})
 		const parsedResponse = OllamaModelsResponseSchema.safeParse(response.data)
 		const modelInfoPromises = []
 
@@ -126,10 +169,17 @@ export async function getOllamaModels(
 							{
 								model: ollamaModel.model,
 							},
-							{ headers },
+							{ headers, timeout: CONTROL_REQUEST_TIMEOUT_MS },
 						)
 						.then((ollamaModelInfo) => {
-							const modelInfo = parseOllamaModel(ollamaModelInfo.data)
+							const parsedInfo = OllamaModelInfoResponseSchema.safeParse(ollamaModelInfo.data)
+							if (!parsedInfo.success) {
+								logger.error(
+									`Error parsing Ollama /api/show response for ${ollamaModel.name}: ${JSON.stringify(parsedInfo.error, null, 2)}`,
+								)
+								return
+							}
+							const modelInfo = parseOllamaModel(parsedInfo.data)
 							// Only include models that support native tools
 							if (modelInfo) {
 								models[ollamaModel.name] = modelInfo
@@ -138,7 +188,7 @@ export async function getOllamaModels(
 				)
 			}
 
-			await Promise.all(modelInfoPromises)
+			await Promise.allSettled(modelInfoPromises)
 		} else {
 			logger.error(`Error parsing Ollama models response: ${JSON.stringify(parsedResponse.error, null, 2)}`)
 		}

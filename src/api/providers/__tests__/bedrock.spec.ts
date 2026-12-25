@@ -778,4 +778,22 @@ describe("completePrompt", () => {
 			operation: "completePrompt",
 		})
 	})
+
+	it("preserves modelTemperature: 0 without mutating options", async () => {
+		const options = { awsRegion: "us-east-1", apiModelId: HAIKU_45, modelTemperature: 0 }
+		respond([{ text: "ok" }])
+
+		await handlerFor(options).completePrompt("p")
+
+		expect(lastCommandInput().inferenceConfig.temperature).toBe(0)
+		expect(options.modelTemperature).toBe(0)
+
+		const unsetOptions: { awsRegion: string; apiModelId: string; modelTemperature?: number } = {
+			awsRegion: "us-east-1",
+			apiModelId: HAIKU_45,
+		}
+		respond([{ text: "ok" }])
+		await handlerFor(unsetOptions).completePrompt("p")
+		expect(unsetOptions.modelTemperature).toBeUndefined()
+	})
 })

@@ -151,6 +151,11 @@ describe("editFileTool", () => {
 		}
 		mockTask.say = vi.fn().mockResolvedValue(undefined)
 		mockTask.ask = vi.fn().mockResolvedValue(undefined)
+		mockTask.clineMessages = []
+		mockTask.history = {
+			updateClineMessage: vi.fn().mockResolvedValue(undefined),
+			saveClineMessages: vi.fn().mockResolvedValue(undefined),
+		}
 		mockTask.recordToolError = vi.fn()
 		mockTask.recordToolUsage = vi.fn()
 		mockTask.processQueuedMessages = vi.fn()
@@ -564,7 +569,7 @@ describe("editFileTool", () => {
 
 			expect(mockTask.diffViewProvider.saveChanges).toHaveBeenCalled()
 			expect(mockTask.didEditFile).toBe(true)
-			expect(mockTask.recordToolUsage).toHaveBeenCalledWith("edit_file")
+			expect(mockTask.recordToolUsage).not.toHaveBeenCalled()
 		})
 
 		it("reverts changes when user rejects", async () => {
@@ -596,7 +601,16 @@ describe("editFileTool", () => {
 			expect(mockTask.ask).toHaveBeenCalled()
 		})
 
-		it("finalizes a partial tool preview row on failure (no stuck spinner)", async () => {
+		it("finalizes a partial tool preview row in place on failure (no blocking ask, no stuck spinner)", async () => {
+			const partialMsg = {
+				ts: 1,
+				type: "ask",
+				ask: "tool",
+				text: JSON.stringify({ tool: "appliedDiff", path: testFilePath }),
+				partial: true,
+			}
+			mockTask.clineMessages = [partialMsg]
+
 			// Path stabilization requires two consecutive calls with the same path
 			await executeEditFileTool({ old_string: "NonExistent" }, { isPartial: true })
 			await executeEditFileTool({ old_string: "NonExistent" }, { isPartial: true })
@@ -606,12 +620,25 @@ describe("editFileTool", () => {
 				{ isPartial: false, fileContent: "Line 1\nLine 2\nLine 3" },
 			)
 
-			const askCalls = mockTask.ask.mock.calls
-			const hasFinalToolAsk = askCalls.some((call: any[]) => call[0] === "tool" && call[2] === false)
-			expect(hasFinalToolAsk).toBe(true)
+			expect(partialMsg.partial).toBe(false)
+			expect(mockTask.history.updateClineMessage).toHaveBeenCalledWith(partialMsg)
+			expect(mockTask.history.saveClineMessages).toHaveBeenCalled()
+			const hasFinalBlockingAsk = mockTask.ask.mock.calls.some(
+				(call: any[]) => call[0] === "tool" && call[2] === false,
+			)
+			expect(hasFinalBlockingAsk).toBe(false)
 		})
 
-		it("finalizes a partial tool preview row on no-op success (no changes needed)", async () => {
+		it("finalizes a partial tool preview row in place on no-op success (no blocking ask, no changes needed)", async () => {
+			const partialMsg = {
+				ts: 1,
+				type: "ask",
+				ask: "tool",
+				text: JSON.stringify({ tool: "appliedDiff", path: testFilePath }),
+				partial: true,
+			}
+			mockTask.clineMessages = [partialMsg]
+
 			// Path stabilization requires two consecutive calls with the same path
 			await executeEditFileTool(
 				{ old_string: " Line 2", new_string: "Line 2" },
@@ -628,9 +655,13 @@ describe("editFileTool", () => {
 			)
 
 			expect(result).toContain("No changes needed")
-			const askCalls = mockTask.ask.mock.calls
-			const hasFinalToolAsk = askCalls.some((call: any[]) => call[0] === "tool" && call[2] === false)
-			expect(hasFinalToolAsk).toBe(true)
+			expect(partialMsg.partial).toBe(false)
+			expect(mockTask.history.updateClineMessage).toHaveBeenCalledWith(partialMsg)
+			expect(mockTask.history.saveClineMessages).toHaveBeenCalled()
+			const hasFinalBlockingAsk = mockTask.ask.mock.calls.some(
+				(call: any[]) => call[0] === "tool" && call[2] === false,
+			)
+			expect(hasFinalBlockingAsk).toBe(false)
 		})
 	})
 

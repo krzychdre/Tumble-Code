@@ -444,27 +444,35 @@ export class TaskStreamProcessor {
 	 * Returns a function that updates the API request message with token/cost data.
 	 */
 	createUpdateApiReqMsgFn(lastApiReqIndex: number, streamModelInfo: ModelInfo): UpdateApiReqMsgFn {
-		return (cancelReason?: ClineApiReqCancelReason, streamingFailedMessage?: string, durationMs?: number) => {
+		return (
+			cancelReason?: ClineApiReqCancelReason,
+			streamingFailedMessage?: string,
+			durationMs?: number,
+			tokensOverride?: TokenSnapshot,
+		) => {
 			if (lastApiReqIndex < 0 || !this.access.clineMessages[lastApiReqIndex]) {
 				return
 			}
 
 			const existingData = JSON.parse(this.access.clineMessages[lastApiReqIndex].text || "{}")
 
-			const costResult = this.costOf(streamModelInfo, {
+			const tokens = tokensOverride ?? {
 				input: this._inputTokens,
 				output: this._outputTokens,
 				cacheWrite: this._cacheWriteTokens,
 				cacheRead: this._cacheReadTokens,
-			})
+				total: this._totalCost,
+			}
+
+			const costResult = this.costOf(streamModelInfo, tokens)
 
 			this.access.clineMessages[lastApiReqIndex].text = JSON.stringify({
 				...existingData,
 				tokensIn: costResult.totalInputTokens,
 				tokensOut: costResult.totalOutputTokens,
-				cacheWrites: this._cacheWriteTokens,
-				cacheReads: this._cacheReadTokens,
-				cost: this._totalCost ?? costResult.totalCost,
+				cacheWrites: tokens.cacheWrite,
+				cacheReads: tokens.cacheRead,
+				cost: tokens.total ?? costResult.totalCost,
 				durationMs,
 				cancelReason,
 				streamingFailedMessage,
@@ -579,15 +587,9 @@ export class TaskStreamProcessor {
 					// Captured when the drain has read the stream to its end.
 					const durationMs = Math.round(performance.now() - requestSentAt)
 
-					// Update the shared variables atomically
-					this._inputTokens = tokens.input
-					this._outputTokens = tokens.output
-					this._cacheWriteTokens = tokens.cacheWrite
-					this._cacheReadTokens = tokens.cacheRead
-					this._totalCost = tokens.total
-
-					// Update the API request message with the latest usage data
-					updateApiReqMsg(undefined, undefined, durationMs)
+					// Pass drained tokens directly instead of mutating shared _inputTokens.._totalCost
+					// fields, preventing double-counting into request N+1.
+					updateApiReqMsg(undefined, undefined, durationMs, tokens)
 					// Do not persist task history once the owning task has been aborted/abandoned.
 					// This drain is fire-and-forget (launched, not awaited, in TaskApiLoop) and can
 					// outlive the task by up to DEFAULT_USAGE_COLLECTION_TIMEOUT_MS. For a parent

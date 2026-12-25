@@ -558,7 +558,17 @@
 			"cancelled": "Abgebrochen"
 		},
 		"apiConfig": "API-Profil: {{name}} (an den Modus der Teilaufgabe angeheftet; in Einstellungen → Modi ändern)",
-		"permissionNeeded": "Diese Teilaufgabe benötigt eine Berechtigung, um fortzufahren"
+		"permissionNeeded": "Diese Teilaufgabe benötigt eine Berechtigung, um fortzufahren",
+		"steer": "Steuern",
+		"steerPlaceholder": "Hinweis an diesen Subagenten senden…",
+		"worktree": {
+			"diff": "Diff anzeigen",
+			"apply": "Anwenden",
+			"discard": "Verwerfen",
+			"confirmDiscard": "Worktree verwerfen?",
+			"confirmDiscardYes": "Verwerfen",
+			"confirmDiscardNo": "Abbrechen"
+		}
 	},
 	"webSearch": {
 		"title": "Websuche",

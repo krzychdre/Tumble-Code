@@ -158,18 +158,35 @@ export function startCliSettingsMirror(
 	contextProxy: ContextProxy,
 	settingsPath: string,
 ): { dispose(): void } {
-	const write = () =>
-		writeVscodeSection(settingsPath, buildVscodeSection(contextProxy)).catch((error) =>
+	const write = async (refreshSecrets = false) => {
+		try {
+			if (refreshSecrets) {
+				await contextProxy.refreshSecrets()
+			}
+			await writeVscodeSection(settingsPath, buildVscodeSection(contextProxy))
+		} catch (error) {
 			logger.error(
 				`[cliSettingsMirror] Could not write ${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
-			),
-		)
-	let timer: NodeJS.Timeout | undefined
-	const schedule = () => {
-		clearTimeout(timer)
-		timer = setTimeout(write, MIRROR_DELAY_MS)
+			)
+		}
 	}
-	const subscriptions = [contextProxy.onDidChangeValues(schedule), context.secrets.onDidChange(schedule)]
+	let timer: NodeJS.Timeout | undefined
+	let shouldRefreshSecrets = false
+	const schedule = (refreshSecrets = false) => {
+		if (refreshSecrets) {
+			shouldRefreshSecrets = true
+		}
+		clearTimeout(timer)
+		timer = setTimeout(() => {
+			const refresh = shouldRefreshSecrets
+			shouldRefreshSecrets = false
+			void write(refresh)
+		}, MIRROR_DELAY_MS)
+	}
+	const subscriptions = [
+		contextProxy.onDidChangeValues(() => schedule(false)),
+		context.secrets.onDidChange(() => schedule(true)),
+	]
 	void write()
 	return {
 		dispose() {

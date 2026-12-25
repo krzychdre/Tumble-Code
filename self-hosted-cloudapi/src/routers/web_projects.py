@@ -161,18 +161,35 @@ async def start_session_action(
     VS Code window that has the project's folder open, then its live page."""
     form = await request.form()
     user_id = web["user"]["user_id"]
-    access = await project_access(web["db"], user_id, str(form.get("project", "")))
+    from_tasks = str(form.get("from", "")) == "tasks"
+    project_id = str(form.get("project", "")).strip()
+    if not project_id:
+        if from_tasks:
+            return RedirectResponse("/app?session_error=no_project", status_code=303)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    access = await project_access(web["db"], user_id, project_id)
     if access is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    target_id = access.project.id
+
+    def _fail(code: str) -> RedirectResponse:
+        if from_tasks:
+            return RedirectResponse(f"/app?session_error={code}", status_code=303)
+        return RedirectResponse(
+            f"/app/projects/{target_id}?error={code}", status_code=303
+        )
+
     text = str(form.get("text", "")).strip()
     if not text:
-        return _back(access.project, "no_prompt")
-    window = (await project_windows(web["db"], user_id)).get(access.project.id)
+        return _fail("no_prompt")
+    window = (await project_windows(web["db"], user_id)).get(target_id)
     if window is None:
-        return _back(access.project, "no_window")
+        return _fail("no_window")
+    # Release any open DB transaction before waiting on the extension bridge.
+    await web["db"].rollback()
     task_id = await start_task(window, text)
     if task_id is None:
-        return _back(access.project, "not_started")
+        return _fail("not_started")
     return RedirectResponse(f"/app/tasks/{task_id}", status_code=303)
 
 

@@ -8,6 +8,7 @@ import { getReadablePath } from "../../utils/path"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
+import { findToolAskIndexByCallId } from "../task/toolAskIdentity"
 import { formatResponse } from "../prompts/responses"
 import { fileExistsAtPath } from "../../utils/fs"
 import type { ToolUse } from "../../shared/tools"
@@ -135,8 +136,17 @@ export class EditFileTool extends BaseTool<"edit_file"> {
 				toolCallId,
 			}
 
-			// Finalize the existing partial tool ask row so the UI doesn't get stuck in a spinner state.
-			await task.ask("tool", JSON.stringify(sharedMessageProps), false).catch(ignorePartialAskRejection)
+			// Finalize the existing partial tool ask row in place so the UI doesn't
+			// get stuck in a spinner state, without blocking on task.ask().
+			const messages = task.clineMessages ?? []
+			const idx = toolCallId ? findToolAskIndexByCallId(messages, toolCallId) : messages.length - 1
+			const target = idx >= 0 ? messages[idx] : undefined
+			if (target && target.type === "ask" && target.ask === "tool" && target.partial) {
+				target.text = JSON.stringify(sharedMessageProps)
+				target.partial = false
+				await task.history.updateClineMessage(target)
+				await task.history.saveClineMessages()
+			}
 		}
 
 		const recordFailureForPathAndMaybeEscalate = async (relPath: string, formattedError: string): Promise<void> => {
@@ -351,8 +361,6 @@ export class EditFileTool extends BaseTool<"edit_file"> {
 				return
 			}
 
-			// Record successful tool usage and cleanup
-			task.recordToolUsage("edit_file")
 			await task.diffViewProvider.reset()
 			this.resetPartialState(task)
 

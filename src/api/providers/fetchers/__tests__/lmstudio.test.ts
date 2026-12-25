@@ -3,7 +3,7 @@ import { LMStudioClient, LLMInstanceInfo, LLMInfo } from "@lmstudio/sdk"
 
 import { ModelInfo, lMStudioDefaultModelInfo } from "@tumble-code/types"
 
-import { getLMStudioModels, LM_STUDIO_TIMEOUTS, parseLMStudioModel } from "../lmstudio"
+import { getLMStudioModels, LM_STUDIO_TIMEOUTS, normalizeLmStudioBaseUrl, parseLMStudioModel } from "../lmstudio"
 import { logger } from "../../../../utils/logging"
 
 // Mock axios
@@ -77,6 +77,18 @@ describe("LMStudio Fetcher", () => {
 
 			const result = parseLMStudioModel(rawModel)
 			expect(result).toEqual(expectedModelInfo)
+		})
+	})
+
+	describe("normalizeLmStudioBaseUrl", () => {
+		it.each([
+			[undefined, "http://localhost:1234"],
+			["", "http://localhost:1234"],
+			["http://localhost:1234/v1", "http://localhost:1234"],
+			["http://localhost:1234/v1/", "http://localhost:1234"],
+			["http://localhost:1234/V1///", "http://localhost:1234"],
+		])("normalizes %j to %j", (input, expected) => {
+			expect(normalizeLmStudioBaseUrl(input)).toBe(expected)
 		})
 	})
 

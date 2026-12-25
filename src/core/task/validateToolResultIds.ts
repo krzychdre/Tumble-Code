@@ -175,6 +175,15 @@ export function validateAndFixToolResultIds(
 		})
 	}
 
+	// Pre-collect all exact-matching tool_result IDs before running positional
+	// fallback so an invalid block can never steal an ID owned by a later exact match.
+	const reservedExactIds = new Set<string>()
+	for (const block of toolResults) {
+		if (validToolUseIds.has(block.tool_use_id)) {
+			reservedExactIds.add(block.tool_use_id)
+		}
+	}
+
 	// Match tool_results to tool_uses by position and fix incorrect IDs
 	const usedToolUseIds = new Set<string>()
 	const contentArray = userMessage.content as Anthropic.Messages.ContentBlockParam[]
@@ -197,10 +206,10 @@ export function validateAndFixToolResultIds(
 			const toolResultIndex = toolResults.indexOf(block as Anthropic.ToolResultBlockParam)
 
 			// Try to match by position - only fix if there's a corresponding tool_use
+			// that isn't already used or reserved by an exact match later in the list.
 			if (toolResultIndex !== -1 && toolResultIndex < toolUseBlocks.length) {
 				const correctId = toolUseBlocks[toolResultIndex].id
-				// Only use this ID if it hasn't been used yet
-				if (!usedToolUseIds.has(correctId)) {
+				if (!usedToolUseIds.has(correctId) && !reservedExactIds.has(correctId)) {
 					usedToolUseIds.add(correctId)
 					return {
 						...block,
@@ -209,7 +218,7 @@ export function validateAndFixToolResultIds(
 				}
 			}
 
-			// No corresponding tool_use for this tool_result, or the ID is already used
+			// No corresponding tool_use for this tool_result, or the ID is already used/reserved
 			return null
 		})
 		.filter((block): block is NonNullable<typeof block> => block !== null)

@@ -81,4 +81,30 @@ describe("CloudSecretValues", () => {
 		await vi.waitFor(() => expect(secrets.get()).toEqual(["hand-key-9d2e", "saved-key-11c4"]))
 		secrets.dispose()
 	})
+
+	it("includes crawl4aiApiToken and OpenAI Codex OAuth access/refresh tokens", async () => {
+		const manager = newManager()
+		const contextProxy = {
+			getValues: () => ({ crawl4aiApiToken: "crawl-secret-token" }),
+			getRawSecret: async (key: string) =>
+				key === "openai-codex-oauth-credentials"
+					? JSON.stringify({
+							hostId: "urn:uuid:1",
+							tokens: {
+								access_token: "codex-access-secret",
+								refresh_token: "codex-refresh-secret",
+								expires: 9999999999999,
+							},
+						})
+					: undefined,
+		} as unknown as ContextProxy
+		const secrets = new CloudSecretValues(contextProxy, manager)
+
+		await secrets.refresh()
+
+		expect([...secrets.get()].sort()).toEqual(
+			["codex-access-secret", "codex-refresh-secret", "crawl-secret-token"].sort(),
+		)
+		secrets.dispose()
+	})
 })

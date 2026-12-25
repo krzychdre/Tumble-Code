@@ -78,6 +78,14 @@ export function useMentionMenu({
 	// Ref to store the search timeout.
 	const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+	useEffect(() => {
+		return () => {
+			if (searchTimeoutRef.current) {
+				clearTimeout(searchTimeoutRef.current)
+			}
+		}
+	}, [])
+
 	const hideMenu = useCallback(() => {
 		setShowContextMenu(false)
 		setSelectedType(null)
@@ -261,8 +269,13 @@ export function useMentionMenu({
 			}
 
 			if (event.key === "Escape") {
-				setSelectedType(null)
-				setSelectedMenuIndex(EMPTY_MENTION_DEFAULT_INDEX)
+				event.preventDefault()
+				if (selectedType !== null) {
+					setSelectedType(null)
+					setSelectedMenuIndex(EMPTY_MENTION_DEFAULT_INDEX)
+				} else {
+					hideMenu()
+				}
 				return true
 			}
 
@@ -302,7 +315,7 @@ export function useMentionMenu({
 
 			return false
 		},
-		[showContextMenu, selectedMenuIndex, handleMentionSelect, getMenuOptions],
+		[showContextMenu, selectedType, selectedMenuIndex, handleMentionSelect, getMenuOptions, hideMenu],
 	)
 
 	/**

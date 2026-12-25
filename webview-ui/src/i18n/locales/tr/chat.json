@@ -559,7 +559,17 @@
 			"cancelled": "İptal edildi"
 		},
 		"apiConfig": "API profili: {{name}} (alt görevin moduna sabitlendi; Ayarlar → Modlar bölümünde değiştirin)",
-		"permissionNeeded": "Bu alt görevi sürdürmek için izin gerekiyor"
+		"permissionNeeded": "Bu alt görevi sürdürmek için izin gerekiyor",
+		"steer": "Yönlendir",
+		"steerPlaceholder": "Bu alt ajana yönlendirme gönder…",
+		"worktree": {
+			"diff": "Farkı gör",
+			"apply": "Uygula",
+			"discard": "At",
+			"confirmDiscard": "Worktree atılsın mı?",
+			"confirmDiscardYes": "At",
+			"confirmDiscardNo": "İptal"
+		}
 	},
 	"webSearch": {
 		"title": "Web araması",

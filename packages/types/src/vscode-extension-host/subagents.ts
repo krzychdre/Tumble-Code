@@ -6,7 +6,13 @@
 
 /** Parallel background subagents. */
 export type SubagentsWebviewMessageType =
-	"subscribeSubagentMessages" | "unsubscribeSubagentMessages" | "cancelSubagent" | "queueSubagentMessage"
+	| "subscribeSubagentMessages"
+	| "unsubscribeSubagentMessages"
+	| "cancelSubagent"
+	| "queueSubagentMessage"
+	| "subagentWorktreeDiff"
+	| "subagentWorktreeApply"
+	| "subagentWorktreeDiscard"
 
 /** Subagent summaries and message snapshots. */
 export type SubagentsExtensionMessageType = "subagentsUpdated" | "subagentMessages"

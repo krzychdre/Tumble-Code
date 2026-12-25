@@ -401,8 +401,13 @@ export class TaskApiLoop {
 			set abortReason(value: ClineApiReqCancelReason | undefined) {
 				access.abortReason = value
 			},
-			apiConfiguration: access.apiConfiguration,
-			api: access.api,
+			// Read live so mid-task profile switches stay fresh inside RetryHandler.
+			get apiConfiguration() {
+				return access.apiConfiguration
+			},
+			get api() {
+				return access.api
+			},
 			contextManager: access.contextManager,
 			providerRef: access.providerRef,
 			askSay: access.askSay,
@@ -1603,7 +1608,15 @@ export class TaskApiLoop {
 				// foreground task retries only when the user clicks Retry, but a
 				// background task has nobody to click it.
 				const stateForBackoff = await this.access.providerRef.deref()?.getState()
-				if (stateForBackoff?.autoApprovalEnabled || this.access.isBackground) {
+				if (!stateForBackoff?.autoApprovalEnabled && !this.access.isBackground) {
+					const { response } = await this.access.askSay.ask("api_req_failed", rawErrorMessage)
+
+					if (response !== "yesButtonClicked") {
+						return "return_true"
+					}
+
+					await this.access.askSay.say("api_req_retried")
+				} else {
 					await this.retryHandler.backoffAndAnnounce(currentItem.retryAttempt ?? 0, error)
 
 					if (this.access.abort) {
@@ -1680,7 +1693,6 @@ export class TaskApiLoop {
 		const state = options.cycleState ?? (await this.access.providerRef.deref()?.getState())
 
 		const {
-			apiConfiguration,
 			autoApprovalEnabled,
 			requestDelaySeconds,
 			autoCondenseContext = SETTINGS_DEFAULTS.autoCondenseContext,
@@ -1767,7 +1779,7 @@ export class TaskApiLoop {
 		const modelInfo = this.access.api.getModel().info
 		const { allTools, allowedFunctionNames } = await this.apiRequestBuilder.buildToolsArray(
 			state,
-			apiConfiguration,
+			this.access.apiConfiguration,
 			mode,
 			modelInfo,
 		)

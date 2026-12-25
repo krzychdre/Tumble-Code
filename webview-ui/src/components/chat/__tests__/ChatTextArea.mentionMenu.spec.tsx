@@ -357,6 +357,9 @@ describe("ChatTextArea mention menu", () => {
 			expect(menu.props.selectedType).toBeNull()
 			expect(menu.props.selectedIndex).toBe(3)
 			expect(screen.getByTestId("menu-probe")).toBeInTheDocument()
+
+			fireEvent.keyDown(textbox(), { key: "Escape" })
+			expect(screen.queryByTestId("menu-probe")).toBeNull()
 		})
 	})
 

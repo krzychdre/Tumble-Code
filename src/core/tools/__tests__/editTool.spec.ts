@@ -283,8 +283,22 @@ describe("editTool", () => {
 
 			expect(result).toContain("Error:")
 			expect(result).toContain("No match found")
+			expect(result).toContain("Closest matching lines")
 			expect(mockTask.consecutiveMistakeCount).toBe(1)
 			expect(mockTask.recordToolError).toHaveBeenCalledWith("edit", "no_match")
+		})
+
+		it("includes external modification hint and closest lines with line numbers when file was modified externally", async () => {
+			mockTask.fileContextTracker.hasRecentlyModifiedFile = vi.fn().mockReturnValue(true)
+
+			const result = await executeEditTool(
+				{ old_string: "const value = 41", new_string: "const value = 43" },
+				{ fileContent: "export const a = 1\nconst value = 42\nexport const b = 2" },
+			)
+
+			expect(result).toContain("Note: this file was modified externally since you last read it.")
+			expect(result).toContain("Closest matching lines (line 2):")
+			expect(result).toContain("2 | const value = 42")
 		})
 	})
 
@@ -355,7 +369,7 @@ describe("editTool", () => {
 
 			expect(mockTask.diffViewProvider.saveChanges).toHaveBeenCalled()
 			expect(mockTask.didEditFile).toBe(true)
-			expect(mockTask.recordToolUsage).toHaveBeenCalledWith("edit")
+			expect(mockTask.recordToolUsage).not.toHaveBeenCalled()
 		})
 
 		it("reverts changes when user rejects", async () => {
@@ -442,7 +456,7 @@ describe("editTool", () => {
 				{ fileContent: "Line 1\r\nLine 2\r\nLine 3" },
 			)
 
-			expect(mockTask.diffViewProvider.update).toHaveBeenCalledWith("Modified Lines\nLine 3", true)
+			expect(mockTask.diffViewProvider.update).toHaveBeenCalledWith("Modified Lines\r\nLine 3", true)
 		})
 	})
 
@@ -535,7 +549,7 @@ describe("editTool", () => {
 				true,
 			)
 			expect(mockTask.diffViewProvider.saveChanges).toHaveBeenCalled()
-			expect(mockTask.recordToolUsage).toHaveBeenCalledWith("search_replace")
+			expect(mockTask.recordToolUsage).not.toHaveBeenCalled()
 		})
 
 		it("ignores a stray replace_all", async () => {

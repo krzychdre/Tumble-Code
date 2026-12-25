@@ -52,6 +52,11 @@ import { type FileResult, type SlashCommandResult, PickerSelect } from "./compon
 
 const PICKER_MAX_VISIBLE = 8
 
+function formatQueuedPreview(text: string, maxLen = 60): string {
+	const singleLine = text.replace(/\s+/g, " ").trim()
+	return singleLine.length <= maxLen ? singleLine : `${singleLine.slice(0, maxLen - 1)}${figures.ellipsis}`
+}
+
 export interface TUIAppProps extends ExtensionHostOptions {
 	initialPrompt?: string
 	initialTaskId?: string
@@ -113,6 +118,7 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		cloudStatus,
 		codeIndexStatus,
 		profiles,
+		messageQueue,
 		turnStartedAt,
 		stepStartedAt,
 		stepCountedAt,
@@ -555,12 +561,25 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 					/>
 				)}
 
+				{/* Queued message count/preview pill above InputArea */}
+				{inputActive && messageQueue.length > 0 && (
+					<Box paddingX={1} gap={1}>
+						<Text color={theme.suggestion} bold>
+							{figures.pointer} {messageQueue.length} queued
+						</Text>
+						<Text dimColor>
+							{formatQueuedPreview(messageQueue[0]!.text)}
+							{messageQueue.length > 1 ? ` (+${messageQueue.length - 1} more)` : ""}
+						</Text>
+					</Box>
+				)}
+
 				{/* Input area — hidden when a dialog or the TODO viewer owns input.
 				    In followup custom-input mode, the ❯ is accented and the submit
 				    handler clears the custom-input state after sending.
-				    The input stays active while the picker is open: typing keeps
-				    filtering the list, and the PickerSelect above owns Enter, Tab,
-				    the arrows and Escape for that time. */}
+				    The input stays active while the task works with no pending ask
+				    so users can type ahead and queue the next message, and while the
+				    picker is open so typing keeps filtering the list. */}
 				{inputActive && (
 					<InputArea
 						onSubmit={
@@ -576,11 +595,17 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 										void handleSubmit(text)
 									}
 						}
-						isActive={!isLoading}
+						isActive={!isLoading || !pendingAsk || showFollowupCustomInput}
 						isLoading={isLoading}
 						compactSeparator={isLoading && !pendingAsk}
 						placeholder={
-							showFollowupCustomInput ? "Type your response..." : isComplete ? "Type to continue..." : ""
+							showFollowupCustomInput
+								? "Type your response..."
+								: isLoading && !pendingAsk
+									? "Type to queue next message..."
+									: isComplete
+										? "Type to continue..."
+										: ""
 						}
 						triggers={autocompleteTriggers}
 						onPickerStateChange={handlePickerStateChange}

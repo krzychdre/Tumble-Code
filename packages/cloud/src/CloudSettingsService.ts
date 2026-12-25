@@ -56,6 +56,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	private settings: OrganizationSettings | undefined = undefined
 	private userSettings: UserSettingsData | undefined = undefined
 	private timer: RefreshTimer
+	private authStateListener?: (data: { state: AuthState; previousState: AuthState }) => void
 	private log: (...args: unknown[]) => void
 
 	constructor(context: ExtensionContext, authService: AuthService, log?: (...args: unknown[]) => void) {
@@ -83,21 +84,21 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 			await this.removeSettings()
 		}
 
-		this.authService.on("auth-state-changed", async (data: { state: AuthState; previousState: AuthState }) => {
+		this.authStateListener = async (data: { state: AuthState; previousState: AuthState }) => {
 			try {
 				if (data.state === "active-session") {
 					this.timer.start()
+				} else if (data.state === "logged-out") {
+					this.timer.stop()
+					await this.removeSettings()
 				} else if (data.previousState === "active-session") {
 					this.timer.stop()
-
-					if (data.state === "logged-out") {
-						await this.removeSettings()
-					}
 				}
 			} catch (error) {
 				this.log(`[cloud-settings] error processing auth-state-changed: ${error}`, error)
 			}
-		})
+		}
+		this.authService.on("auth-state-changed", this.authStateListener)
 
 		if (this.authService.hasActiveSession()) {
 			this.timer.start()
@@ -236,6 +237,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 					this.log(
 						"[cloud-settings] Version conflict when updating user settings - settings may have been updated elsewhere",
 					)
+					void this.fetchSettings()
 				} else {
 					this.log("[cloud-settings] Failed to update user settings:", response.status, response.statusText)
 				}
@@ -288,6 +290,10 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	}
 
 	public dispose(): void {
+		if (this.authStateListener) {
+			this.authService.off("auth-state-changed", this.authStateListener)
+			this.authStateListener = undefined
+		}
 		this.removeAllListeners()
 		this.timer.stop()
 	}

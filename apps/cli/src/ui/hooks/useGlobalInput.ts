@@ -193,6 +193,11 @@ export function useGlobalInput({
 			if (pickerIsOpen) {
 				return
 			}
+			// 2-stage Escape: if the prompt has draft text, let the input clear
+			// the draft on this press and only cancel on the next press.
+			if (useUIStateStore.getState().hasInputDraft) {
+				return
+			}
 			// Send cancel message to extension (same as webview-ui Cancel button)
 			sendToExtension({ type: "cancelTask" })
 			return

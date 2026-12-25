@@ -19,5 +19,25 @@
 	"startOver": "फिर से शुरू करें",
 	"personalAccount": "व्यक्तिगत खाता",
 	"createTeamAccount": "टीम खाता बनाएं",
-	"cloudUrlPillLabel": "Tumble Code Cloud URL"
+	"cloudUrlPillLabel": "Tumble Code Cloud URL",
+	"or": "या",
+	"remoteControl": "रिमोट कंट्रोल",
+	"remoteControlStatus": {
+		"connected": "कनेक्टेड",
+		"connecting": "कनेक्ट हो रहा है",
+		"offline": "ऑफ़लाइन",
+		"off": "बंद"
+	},
+	"copyUrl": "URL कॉपी करें",
+	"copiedUrl": "कॉपी किया गया",
+	"quickLinks": {
+		"tasks": "कार्य",
+		"metrics": "मेट्रिक्स",
+		"problems": "समस्याएँ"
+	},
+	"openDashboard": "Cloud डैशबोर्ड खोलें",
+	"manualConnect": "कनेक्ट करें",
+	"invalidCallbackUrl": "/auth/clerk/callback वाला मान्य कॉलबैक URL दर्ज करें।",
+	"authError": "प्रमाणीकरण विफल रहा। पुनः प्रयास करें या कॉलबैक URL मैन्युअल रूप से पेस्ट करें।",
+	"retry": "पुनः प्रयास करें"
 }

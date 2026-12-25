@@ -57,6 +57,7 @@ export class RefreshTimer {
 	private attemptCount: number
 	private timerId: NodeJS.Timeout | null
 	private isRunning: boolean
+	private runId: number
 
 	/**
 	 * Creates a new RefreshTimer
@@ -73,6 +74,7 @@ export class RefreshTimer {
 		this.attemptCount = 0
 		this.timerId = null
 		this.isRunning = false
+		this.runId = 0
 	}
 
 	/**
@@ -83,19 +85,23 @@ export class RefreshTimer {
 			return
 		}
 
+		if (this.timerId) {
+			clearTimeout(this.timerId)
+			this.timerId = null
+		}
+
 		this.isRunning = true
+		const runId = ++this.runId
 
 		// Execute the callback immediately
-		this.executeCallback()
+		this.executeCallback(runId)
 	}
 
 	/**
 	 * Stops the timer and cancels any pending execution
 	 */
 	public stop(): void {
-		if (!this.isRunning) {
-			return
-		}
+		this.runId++
 
 		if (this.timerId) {
 			clearTimeout(this.timerId)
@@ -110,9 +116,14 @@ export class RefreshTimer {
 	 *
 	 * @param wasSuccessful Whether the current attempt was successful
 	 */
-	private scheduleNextAttempt(wasSuccessful: boolean): void {
-		if (!this.isRunning) {
+	private scheduleNextAttempt(wasSuccessful: boolean, runId: number): void {
+		if (!this.isRunning || runId !== this.runId) {
 			return
+		}
+
+		if (this.timerId) {
+			clearTimeout(this.timerId)
+			this.timerId = null
 		}
 
 		if (wasSuccessful) {
@@ -120,7 +131,7 @@ export class RefreshTimer {
 			this.currentBackoffMs = this.initialBackoffMs
 			this.attemptCount = 0
 
-			this.timerId = setTimeout(() => this.executeCallback(), this.successInterval)
+			this.timerId = setTimeout(() => this.executeCallback(runId), this.successInterval)
 		} else {
 			// Backoff step for this failure, with equal jitter so clients that
 			// restart in sync do not all retry on the same tick (R11).
@@ -131,25 +142,25 @@ export class RefreshTimer {
 			})
 			this.attemptCount++
 
-			this.timerId = setTimeout(() => this.executeCallback(), this.currentBackoffMs)
+			this.timerId = setTimeout(() => this.executeCallback(runId), this.currentBackoffMs)
 		}
 	}
 
 	/**
 	 * Executes the callback and handles the result
 	 */
-	private async executeCallback(): Promise<void> {
-		if (!this.isRunning) {
+	private async executeCallback(runId: number): Promise<void> {
+		if (!this.isRunning || runId !== this.runId) {
 			return
 		}
 
 		try {
 			const result = await this.callback()
 
-			this.scheduleNextAttempt(result)
+			this.scheduleNextAttempt(result, runId)
 		} catch (_error) {
 			// Treat errors as failed attempts
-			this.scheduleNextAttempt(false)
+			this.scheduleNextAttempt(false, runId)
 		}
 	}
 }

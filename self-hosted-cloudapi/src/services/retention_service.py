@@ -40,6 +40,7 @@ from src.models.error_report import ErrorReport
 from src.models.event import TelemetryEvent
 from src.models.retention import RetentionPolicy
 from src.models.task import Task, TaskImage, TaskMessage, TaskShare
+from src.services.problems.base import chunks
 from src.services.share_service import delete_tasks
 from src.services.telemetry_vocab import EMBEDDING_EVENT, LLM_COMPLETION_EVENT
 
@@ -217,23 +218,26 @@ async def plan_sweep(
         plan.reasons[task_id] = reason
 
     if plan.task_ids:
-        counted = await db.execute(
-            _count_and_size(
-                TaskMessage.id, TaskMessage.message_data, measure_size
-            ).where(TaskMessage.task_id.in_(plan.task_ids))
-        )
-        plan.message_count, plan.message_bytes = counted.one()
-        if measure_size:
-            # The images the messages point to go with them (delete_tasks),
-            # and can outweigh the text.
-            plan.message_bytes += (
-                await db.scalar(
-                    select(func.coalesce(func.sum(TaskImage.size), 0)).where(
-                        TaskImage.task_id.in_(plan.task_ids)
-                    )
-                )
-                or 0
+        for chunk in chunks(plan.task_ids):
+            counted = await db.execute(
+                _count_and_size(
+                    TaskMessage.id, TaskMessage.message_data, measure_size
+                ).where(TaskMessage.task_id.in_(chunk))
             )
+            msg_count, msg_bytes = counted.one()
+            plan.message_count += msg_count
+            plan.message_bytes += msg_bytes
+            if measure_size:
+                # The images the messages point to go with them (delete_tasks),
+                # and can outweigh the text.
+                plan.message_bytes += (
+                    await db.scalar(
+                        select(func.coalesce(func.sum(TaskImage.size), 0)).where(
+                            TaskImage.task_id.in_(chunk)
+                        )
+                    )
+                    or 0
+                )
 
     event_cutoff = age_cutoff(now, policy.telemetry_max_age_days)
     if policy.purge_telemetry and event_cutoff is not None:
@@ -297,7 +301,7 @@ async def apply_sweep(
     pass the instant it planned with and the sweep acts on the same selection.
     """
     now = now or datetime.now(timezone.utc)
-    plan = await plan_sweep(db, user_id, policy, now=now)
+    plan = await plan_sweep(db, user_id, policy, now=now, measure_size=False)
 
     if plan.task_ids:
         # Reuses the ownership-checked delete: a retention sweep must obey the
@@ -320,12 +324,11 @@ async def apply_sweep(
 
     if not plan.is_empty:
         logger.info(
-            "[retention] %s: removed %s task(s), %s message(s), %s event(s) (~%s bytes)",
+            "[retention] %s: removed %s task(s), %s message(s), %s event(s)",
             user_id,
             plan.task_count,
             plan.message_count,
             plan.event_count,
-            plan.total_bytes,
         )
     return plan
 

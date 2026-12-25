@@ -242,8 +242,10 @@ export class McpConnectionManager {
 		this.setupFileWatcher(name, config, source)
 
 		let configInjected = config
+		let client: Client | undefined
+		let transport: McpTransport | undefined
 		try {
-			const client = new Client(
+			client = new Client(
 				{
 					name: "Tumble Code",
 					version: this.deps.clientVersion(),
@@ -255,7 +257,7 @@ export class McpConnectionManager {
 
 			// Inject variables to the config (environment, magic variables,...)
 			configInjected = await this.injectConfigVariables(config)
-			const transport = await this.createTransport(name, source, configInjected)
+			transport = await this.createTransport(name, source, configInjected)
 			if (this.abandonIfDisposed(name, source, transport)) {
 				return
 			}
@@ -293,6 +295,10 @@ export class McpConnectionManager {
 			if (this.abandonIfDisposed(name, source)) {
 				return
 			}
+			// Close any partially opened transport/client so failed connects don't leak processes or sockets.
+			await transport?.close().catch(() => {})
+			await client?.close().catch(() => {})
+
 			// Update status with error. A stdio server whose process cannot start
 			// (command not found) fails in transport.start(), before its connection
 			// is registered; without a placeholder it vanished from the server list,
@@ -301,6 +307,22 @@ export class McpConnectionManager {
 			if (!connection) {
 				connection = this.createPlaceholderConnection(name, config, source)
 				this.connections.push(connection)
+			} else if (connection.type === "connected") {
+				const disconnected: DisconnectedMcpConnection = {
+					type: "disconnected",
+					server: {
+						...connection.server,
+						status: "disconnected",
+						errorHistory: connection.server.errorHistory ? [...connection.server.errorHistory] : [],
+					},
+					client: null,
+					transport: null,
+				}
+				const idx = this.connections.indexOf(connection)
+				if (idx !== -1) {
+					this.connections[idx] = disconnected
+				}
+				connection = disconnected
 			}
 			connection.server.status = "disconnected"
 			// A closed connection is a consequence: when the transport already said
@@ -433,7 +455,7 @@ export class McpConnectionManager {
 					logger.error(`Server "${name}" stderr:`, output)
 					const connection = this.findConnection(name, source)
 					if (connection) {
-						this.appendErrorMessage(connection, output)
+						this.appendErrorMessage(connection, output, "error", connection.server.status !== "connected")
 						if (connection.server.status === "disconnected") {
 							await this.deps.notifyServerChanges()
 						}
@@ -446,7 +468,12 @@ export class McpConnectionManager {
 		transport.start = async () => {}
 	}
 
-	private appendErrorMessage(connection: McpConnection, error: string, level: "error" | "warn" | "info" = "error") {
+	private appendErrorMessage(
+		connection: McpConnection,
+		error: string,
+		level: "error" | "warn" | "info" = "error",
+		updateCurrentError = true,
+	) {
 		const MAX_ERROR_LENGTH = 1000
 		const truncatedError =
 			error.length > MAX_ERROR_LENGTH
@@ -470,7 +497,9 @@ export class McpConnectionManager {
 		}
 
 		// Update current error display
-		connection.server.error = truncatedError
+		if (updateCurrentError) {
+			connection.server.error = truncatedError
+		}
 	}
 
 	async deleteConnection(name: string, source?: McpConfigSource): Promise<void> {

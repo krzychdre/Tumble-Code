@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import BigInteger, cast, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.error_report import ErrorReport
@@ -180,33 +180,7 @@ def _message_line(data: dict) -> tuple[str, str]:
     return label, text
 
 
-async def _conversation_context(
-    db: AsyncSession, user_id: str, task_id: str, ts: int
-) -> dict:
-    """What a synced conversation holds just before an error message.
-
-    The request that preceded it (its stored token counts: how full the
-    context was) and the last messages with content (the model's text, the
-    tool call it asked approval for).
-    """
-    rows = (
-        await db.execute(
-            select(
-                TaskMessage.message_data,
-                TaskMessage.q_kind,
-                TaskMessage.tokens_in,
-                TaskMessage.tokens_out,
-            )
-            .join(Task, Task.id == TaskMessage.task_id)
-            .where(
-                Task.user_id == user_id,
-                TaskMessage.task_id == task_id,
-                TaskMessage.message_ts < ts,
-            )
-            .order_by(TaskMessage.message_ts.desc())
-            .limit(_CONTEXT_SCAN)
-        )
-    ).all()
+def _build_context_from_rows(rows) -> dict:
     request = None
     messages: list[tuple[str, str]] = []
     for payload, kind, tokens_in, tokens_out in rows:
@@ -227,24 +201,98 @@ async def _conversation_context(
     return {"request": request, "messages": list(reversed(messages))}
 
 
+async def _conversation_contexts(
+    db: AsyncSession, user_id: str, keys: list[tuple[str, int]]
+) -> dict[tuple[str, int], dict]:
+    """What synced conversations hold just before each ``(task_id, ts)`` sample.
+
+    Verifies ownership in chunks and batches message probes with ``UNION ALL``
+    (at most ``_CONTEXT_SCAN`` rows per sample via the ``(task_id, message_ts)``
+    index) to eliminate N+1 queries.
+    """
+    if not keys:
+        return {}
+    task_ids = list(dict.fromkeys(task_id for task_id, _ in keys))
+    owned: set[str] = set()
+    for chunk in _chunks(task_ids):
+        rows = await db.scalars(
+            select(Task.id).where(Task.id.in_(chunk), Task.user_id == user_id)
+        )
+        owned.update(rows.all())
+    result: dict[tuple[str, int], dict] = {
+        k: {"request": None, "messages": []} for k in keys
+    }
+    owned_keys = [k for k in keys if k[0] in owned]
+    if not owned_keys:
+        return result
+
+    raw_by_key: dict[tuple[str, int], list] = {k: [] for k in owned_keys}
+    for batch in _chunks(owned_keys, size=50):
+        branches = [
+            select(
+                literal(task_id).label("sample_task_id"),
+                cast(literal(ts), BigInteger).label("sample_ts"),
+                TaskMessage.message_ts,
+                TaskMessage.message_data,
+                TaskMessage.q_kind,
+                TaskMessage.tokens_in,
+                TaskMessage.tokens_out,
+            )
+            .where(
+                TaskMessage.task_id == task_id,
+                TaskMessage.message_ts < ts,
+            )
+            .order_by(TaskMessage.message_ts.desc())
+            .limit(_CONTEXT_SCAN)
+            .subquery()
+            for task_id, ts in batch
+        ]
+        stmt = union_all(*(select(b) for b in branches))
+        for (
+            sample_task_id,
+            sample_ts,
+            msg_ts,
+            payload,
+            kind,
+            tokens_in,
+            tokens_out,
+        ) in (await db.execute(stmt)).all():
+            raw_by_key[(sample_task_id, sample_ts)].append(
+                (msg_ts, payload, kind, tokens_in, tokens_out)
+            )
+
+    for key, rows in raw_by_key.items():
+        rows.sort(key=lambda r: r[0], reverse=True)
+        result[key] = _build_context_from_rows(
+            [(payload, kind, tokens_in, tokens_out) for _, payload, kind, tokens_in, tokens_out in rows]
+        )
+    return result
+
+
+async def _conversation_context(
+    db: AsyncSession, user_id: str, task_id: str, ts: int
+) -> dict:
+    """What a synced conversation holds just before an error message."""
+    key = (task_id, ts)
+    return (await _conversation_contexts(db, user_id, [key]))[key]
+
+
 async def load_evidence(db: AsyncSession, user_id: str, groups: list[dict]) -> dict:
     """The payloads and conversation context the groups' samples point at."""
     report_ids = [
         s["report_id"] for g in groups for s in g["samples"] if s["report_id"]
     ]
-    context: dict[tuple[str, int], dict] = {}
-    for g in groups:
-        for s in g["samples"]:
-            if (
-                s["source"] == SOURCE_CONVERSATION
-                and s["task_id"]
-                and s["ts"] is not None
-            ):
-                key = (s["task_id"], s["ts"])
-                if key not in context:
-                    context[key] = await _conversation_context(
-                        db, user_id, s["task_id"], s["ts"]
-                    )
+    context_keys = list(
+        dict.fromkeys(
+            (s["task_id"], s["ts"])
+            for g in groups
+            for s in g["samples"]
+            if s["source"] == SOURCE_CONVERSATION
+            and s["task_id"]
+            and s["ts"] is not None
+        )
+    )
+    context = await _conversation_contexts(db, user_id, context_keys)
     return {"reports": await _load_reports(db, user_id, report_ids), "context": context}
 
 

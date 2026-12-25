@@ -16,18 +16,30 @@
 	var FOLD_AT = 40
 
 	var opener = null
+	var activeSheet = null
+
+	var FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
 	function sheets() {
 		return Array.prototype.slice.call(document.querySelectorAll(".l-sheet"))
 	}
 
+	function focusablesIn(sheet) {
+		return Array.prototype.slice.call(sheet.querySelectorAll(FOCUSABLE)).filter(function (el) {
+			return !el.hidden && el.offsetParent !== null
+		})
+	}
+
 	function open(id) {
 		var sheet = document.getElementById(id)
+		if (!sheet) return
 		opener = document.activeElement
+		activeSheet = sheet
 		scrim.hidden = false
 		sheet.hidden = false
 		sheet.setAttribute("tabindex", "-1")
-		sheet.focus()
+		var first = focusablesIn(sheet)[0]
+		;(first || sheet).focus()
 	}
 
 	function close() {
@@ -35,6 +47,7 @@
 		sheets().forEach(function (s) {
 			s.hidden = true
 		})
+		activeSheet = null
 		if (opener && opener.focus) opener.focus()
 		opener = null
 	}
@@ -45,7 +58,27 @@
 	})
 	scrim.addEventListener("click", close)
 	document.addEventListener("keydown", function (e) {
-		if (e.key === "Escape" && !scrim.hidden) close()
+		if (scrim.hidden || !activeSheet) return
+		if (e.key === "Escape") {
+			close()
+			return
+		}
+		if (e.key !== "Tab") return
+		var items = focusablesIn(activeSheet)
+		if (!items.length) {
+			e.preventDefault()
+			activeSheet.focus()
+			return
+		}
+		var first = items[0]
+		var last = items[items.length - 1]
+		if (e.shiftKey && (document.activeElement === first || document.activeElement === activeSheet)) {
+			e.preventDefault()
+			last.focus()
+		} else if (!e.shiftKey && document.activeElement === last) {
+			e.preventDefault()
+			first.focus()
+		}
 	})
 
 	// Applying the View sheet's filters reloads the list under it.
@@ -61,9 +94,11 @@
 	}
 
 	var fab = document.querySelector(".l-fab")
-	function fold() {
-		fab.classList.toggle("is-mini", window.scrollY > FOLD_AT)
+	if (fab) {
+		function fold() {
+			fab.classList.toggle("is-mini", window.scrollY > FOLD_AT)
+		}
+		window.addEventListener("scroll", fold, { passive: true })
+		fold()
 	}
-	window.addEventListener("scroll", fold, { passive: true })
-	fold()
 })()

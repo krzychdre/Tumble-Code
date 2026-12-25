@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useImperativeHandle, forwardRef, useR
 
 import { useInputHistory } from "../../hooks/useInputHistory.js"
 import { useTerminalSize } from "../../hooks/TerminalSizeContext.js"
+import { useUIStateStore } from "../../stores/uiStateStore.js"
 import { MultilineTextInput } from "../MultilineTextInput.js"
 import { acceptQuery, searchOlder, startReverseSearch, type ReverseSearchState } from "../../utils/reverseSearch.js"
 import { ReverseSearchPrompt } from "./ReverseSearchPrompt.js"
@@ -125,16 +126,33 @@ function AutocompleteInputInner<T extends AutocompleteItem>(
 		}
 	}, [pickerState, onPickerStateChange])
 
+	// Keep UI state informed whether the prompt currently holds draft text so
+	// 2-stage Escape clears the draft before cancelling an active task. Updating
+	// in an effect ensures all useInput listeners for the same Escape keypress
+	// observe the pre-clear value regardless of registration order.
+	useEffect(() => {
+		useUIStateStore.getState().setHasInputDraft(inputValue.length > 0)
+	}, [inputValue])
+
+	useEffect(() => {
+		return () => {
+			useUIStateStore.getState().setHasInputDraft(false)
+		}
+	}, [])
+
 	// Handle history navigation
 	useEffect(() => {
 		if (isBrowsing && !wasBrowsing) {
 			if (historyValue !== null) {
 				setInputValue(historyValue)
+				setInputKeyCounter((c) => c + 1)
 			}
 		} else if (!isBrowsing && wasBrowsing) {
 			setInputValue(draft)
+			setInputKeyCounter((c) => c + 1)
 		} else if (isBrowsing && historyValue !== null && historyValue !== inputValue) {
 			setInputValue(historyValue)
+			setInputKeyCounter((c) => c + 1)
 		}
 
 		setWasBrowsing(isBrowsing)

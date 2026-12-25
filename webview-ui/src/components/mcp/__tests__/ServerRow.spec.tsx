@@ -63,7 +63,7 @@ describe("ServerRow", () => {
 		})
 	})
 
-	it("the enable switch has a translated accessible name and posts the toggle", () => {
+	it("the enable switch has a translated accessible name and posts the toggle without expanding the row", () => {
 		render(<ServerRow server={server()} />)
 
 		fireEvent.click(screen.getByRole("switch", { name: 'mcp:serverStatus.toggle {"serverName":"github"}' }))
@@ -73,6 +73,13 @@ describe("ServerRow", () => {
 			source: "project",
 			disabled: true,
 		})
+		expect(screen.queryByRole("tab")).toBeNull()
+	})
+
+	it("handles malformed server config JSON gracefully", () => {
+		render(<ServerRow server={server({ config: "{bad json" })} />)
+		fireEvent.click(screen.getByText("github"))
+		expect(screen.getByRole("combobox")).toHaveValue("60")
 	})
 
 	it("the status dot follows the connection state, grey when disabled", () => {

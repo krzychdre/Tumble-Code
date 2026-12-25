@@ -500,17 +500,23 @@ export async function executeCommandInTerminal(
 			)
 		}
 
-		// User timeout: abort the command (existing behavior)
+		// User timeout: abort the command (existing behavior).
+		// Capture `process` directly so the timer still targets this command after
+		// it transitions to the background (when task.terminalProcess is cleared).
 		if (commandExecutionTimeout > 0) {
 			racers.push(
 				new Promise<void>((_, reject) => {
 					userTimeoutId = setTimeout(() => {
 						isUserTimedOut = true
-						task.terminalProcess?.abort()
+						process.abort()
 						reject(new Error(`Command execution timed out after ${commandExecutionTimeout}ms`))
 					}, commandExecutionTimeout)
 				}),
 			)
+			// Clear the user timeout once the backgrounded process actually settles.
+			void process.finally(() => {
+				clearTimeout(userTimeoutId)
+			})
 		}
 
 		await Promise.race(racers)
@@ -530,7 +536,9 @@ export async function executeCommandInTerminal(
 		throw error
 	} finally {
 		clearTimeout(agentTimeoutId)
-		clearTimeout(userTimeoutId)
+		if (!runInBackground) {
+			clearTimeout(userTimeoutId)
+		}
 		clearTimeout(pendingCommandOutputEmitTimer)
 		task.terminalProcess = undefined
 	}

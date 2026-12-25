@@ -70,7 +70,17 @@
 			"cancelled": "Anulowany"
 		},
 		"apiConfig": "Profil API: {{name}} (przypięty do trybu podzadania — zmień w Ustawienia → Tryby)",
-		"permissionNeeded": "To podzadanie wymaga zgody, aby kontynuować"
+		"permissionNeeded": "To podzadanie wymaga zgody, aby kontynuować",
+		"steer": "Kieruj",
+		"steerPlaceholder": "Wyślij wskazówkę do tego podagenta…",
+		"worktree": {
+			"diff": "Pokaż diff",
+			"apply": "Zastosuj",
+			"discard": "Odrzuć",
+			"confirmDiscard": "Odrzucić worktree?",
+			"confirmDiscardYes": "Odrzuć",
+			"confirmDiscardNo": "Anuluj"
+		}
 	},
 	"tokenProgress": {
 		"availableSpace": "Dostępne miejsce: {{amount}} tokenów",

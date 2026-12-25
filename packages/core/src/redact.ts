@@ -20,8 +20,9 @@ const REDACTED = "[redacted]"
 function scrubSecrets(text: string): string {
 	return text
 		.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer [redacted]")
+		.replace(/\bBasic\s+[A-Za-z0-9+/=]{8,}/gi, "Basic [redacted]")
 		.replace(
-			/(["']?(?:authorization|x-api-key|api[-_]?key|access[-_]?token|secret[-_]?key|client[-_]?secret|password)["']?\s*[:=]\s*["']?)([^\s"',}&]{4,})/gi,
+			/(["']?(?:authorization|x-api-key|api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|secret[-_]?key|client[-_]?secret|password)["']?\s*[:=]\s*["']?)([^\s"',}&]{4,})/gi,
 			"$1[redacted]",
 		)
 		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s/?#@]+@/gi, "$1[redacted]@")

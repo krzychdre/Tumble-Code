@@ -103,6 +103,7 @@ export class SearxngBackend implements WebSearchBackendClient {
 		}
 
 		if (!response.ok) {
+			await response.body?.cancel?.().catch(() => {})
 			throw new WebSearchError(
 				`web_search backend returned HTTP ${response.status} at ${this.endpoint}; tell the user or continue without web data`,
 			)
@@ -154,6 +155,7 @@ export class SearxngBackend implements WebSearchBackendClient {
 		const declaredLength = Number(response.headers.get("content-length") ?? "")
 
 		if (Number.isFinite(declaredLength) && declaredLength > MAX_SEARCH_RESPONSE_BYTES) {
+			await response.body?.cancel?.().catch(() => {})
 			throw new WebSearchError(
 				`web_search backend at ${this.endpoint} returned ${declaredLength} bytes, over the ${MAX_SEARCH_RESPONSE_BYTES} byte limit; ask the user to check the SearXNG configuration, or continue without web data`,
 			)

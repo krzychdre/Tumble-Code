@@ -559,7 +559,17 @@
 			"cancelled": "Đã huỷ"
 		},
 		"apiConfig": "Hồ sơ API: {{name}} (ghim theo chế độ của tác vụ con; đổi trong Cài đặt → Chế độ)",
-		"permissionNeeded": "Tác vụ con này cần quyền để tiếp tục"
+		"permissionNeeded": "Tác vụ con này cần quyền để tiếp tục",
+		"steer": "Điều hướng",
+		"steerPlaceholder": "Gửi hướng dẫn cho tác nhân con này…",
+		"worktree": {
+			"diff": "Xem Diff",
+			"apply": "Áp dụng",
+			"discard": "Hủy bỏ",
+			"confirmDiscard": "Hủy bỏ worktree?",
+			"confirmDiscardYes": "Hủy bỏ",
+			"confirmDiscardNo": "Hủy"
+		}
 	},
 	"webSearch": {
 		"title": "Tìm kiếm web",

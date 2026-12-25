@@ -153,6 +153,21 @@ describe("useGlobalInput escape", () => {
 		stdin.write("\x1b")
 		await untilEscape(() => expect(sendToExtension).toHaveBeenCalledWith({ type: "cancelTask" }))
 	})
+
+	it("does not cancel the running task on Escape when the prompt has draft text (2-stage Escape)", async () => {
+		useUIStateStore.getState().setHasInputDraft(true)
+		const { stdin } = render(<Harness />)
+
+		stdin.write("\x1b")
+		await new Promise((resolve) => setTimeout(resolve, 60))
+
+		expect(sendToExtension).not.toHaveBeenCalled()
+
+		// Once draft is cleared, a second Escape cancels the task.
+		useUIStateStore.getState().setHasInputDraft(false)
+		stdin.write("\x1b")
+		await untilEscape(() => expect(sendToExtension).toHaveBeenCalledWith({ type: "cancelTask" }))
+	})
 })
 
 describe("useGlobalInput shift+tab", () => {

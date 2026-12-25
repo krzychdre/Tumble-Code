@@ -15,6 +15,7 @@ import { streamChatCompletion } from "../transform/chat-completions-stream"
 import { BaseProvider } from "./base-provider"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { openAiCompletionUsage } from "./utils/completion-usage"
+import { normalizeLmStudioBaseUrl } from "./fetchers/lmstudio"
 import { getModelsFromCache } from "./fetchers/modelCache"
 import { getApiRequestTimeout } from "./utils/timeout-config"
 import { handleProviderError } from "./utils/error-handler"
@@ -47,7 +48,7 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 		const apiKey = "noop"
 
 		this.client = new OpenAI({
-			baseURL: (this.options.lmStudioBaseUrl || "http://localhost:1234") + "/v1",
+			baseURL: `${normalizeLmStudioBaseUrl(this.options.lmStudioBaseUrl)}/v1`,
 			apiKey: apiKey,
 			timeout: getApiRequestTimeout(),
 			fetch: wireCaptureFetch,
@@ -60,7 +61,7 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 	private getClient(): OpenAI {
 		if (!this.client) {
 			this.client = new OpenAI({
-				baseURL: (this.options.lmStudioBaseUrl || "http://localhost:1234") + "/v1",
+				baseURL: `${normalizeLmStudioBaseUrl(this.options.lmStudioBaseUrl)}/v1`,
 				apiKey: "noop",
 				timeout: getApiRequestTimeout(),
 				fetch: wireCaptureFetch,

@@ -16,6 +16,11 @@ describe("useModeSwitchShortcuts", () => {
 			{ key: ".", ctrlKey: true, shiftKey: true },
 			slugs.at(-1),
 		],
+		[
+			"Ctrl+Shift+> (QWERTY shifted period) wraps to the last mode",
+			{ key: ">", code: "Period", ctrlKey: true, shiftKey: true },
+			slugs.at(-1),
+		],
 		["Ctrl+v on the physical Period key", { key: "v", code: "Period", ctrlKey: true }, undefined],
 		[". without a modifier", { key: "." }, undefined],
 	])("%s switches to %s", (_name, init, target) => {

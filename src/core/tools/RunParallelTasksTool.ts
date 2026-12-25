@@ -227,6 +227,7 @@ export interface SubtaskRegistry {
 		lastActivityAt: number
 	}): void
 	markTerminal(taskId: string, status: "completed" | "failed" | "cancelled", finalMessage?: string): void
+	update?(taskId: string, patch: Partial<Omit<SubagentSummary, "taskId">>): void
 	get(taskId: string): { status: string } | undefined
 	/** Snapshot of one parent's summaries in panel order (for sidecar persistence). */
 	snapshot(parentTaskId: string): SubagentSummary[]
@@ -350,12 +351,16 @@ async function runOneSubtask({
 	// Until the child Task exists, panel updates target the queued placeholder.
 	let registryId = queuedSubagentId(parentTaskId, runId, index)
 	/** Mark the panel row terminal and build the result, finalized when it names a worktree. */
-	const end = (
+	const end = async (
 		status: ParallelSubtaskResult["status"],
 		fields: Pick<ParallelSubtaskResult, "worktreePath" | "branch" | "message" | "error" | "notes"> = {},
 	): Promise<ParallelSubtaskResult> => {
 		registry.markTerminal(registryId, status, status === "completed" ? fields.message : fields.error)
-		return finalize(cwd, { index, mode: subtask.mode, status, ...fields })
+		const result = await finalize(cwd, { index, mode: subtask.mode, status, ...fields })
+		if (!result.cleaned && result.worktreePath && result.branch) {
+			registry.update?.(registryId, { worktreePath: result.worktreePath, worktreeBranch: result.branch })
+		}
+		return result
 	}
 
 	const { profile, profileKey, profileLimit } = placement

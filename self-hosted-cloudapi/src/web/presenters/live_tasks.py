@@ -42,8 +42,11 @@ def _clip(text: str) -> str:
 
 def _payload(ask: dict) -> dict:
     """The JSON an ask carries, or {} for one that is plain text."""
+    raw = ask.get("text")
+    if not isinstance(raw, str):
+        return {}
     try:
-        value = json.loads(ask.get("text") or "")
+        value = json.loads(raw)
     except ValueError:
         return {}
     return value if isinstance(value, dict) else {}

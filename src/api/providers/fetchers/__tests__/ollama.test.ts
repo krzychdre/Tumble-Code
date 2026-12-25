@@ -1,6 +1,7 @@
 import axios from "axios"
 
 import { getOllamaModels, parseOllamaModel } from "../ollama"
+import { CONTROL_REQUEST_TIMEOUT_MS } from "../../utils/timeout-config"
 import ollamaModelsData from "./fixtures/ollama-model-details.json"
 import { logger } from "../../../../utils/logging"
 
@@ -201,10 +202,17 @@ describe("Ollama Fetcher", () => {
 			const result = await getOllamaModels(baseUrl)
 
 			expect(mockedAxios.get).toHaveBeenCalledTimes(1)
-			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, { headers: {} })
+			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, {
+				headers: {},
+				timeout: CONTROL_REQUEST_TIMEOUT_MS,
+			})
 
 			expect(mockedAxios.post).toHaveBeenCalledTimes(1)
-			expect(mockedAxios.post).toHaveBeenCalledWith(`${baseUrl}/api/show`, { model: modelName }, { headers: {} })
+			expect(mockedAxios.post).toHaveBeenCalledWith(
+				`${baseUrl}/api/show`,
+				{ model: modelName },
+				{ headers: {}, timeout: CONTROL_REQUEST_TIMEOUT_MS },
+			)
 
 			expect(typeof result).toBe("object")
 			expect(result).not.toBeInstanceOf(Array)
@@ -277,7 +285,10 @@ describe("Ollama Fetcher", () => {
 			const result = await getOllamaModels(baseUrl)
 
 			expect(mockedAxios.get).toHaveBeenCalledTimes(1)
-			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, { headers: {} })
+			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, {
+				headers: {},
+				timeout: CONTROL_REQUEST_TIMEOUT_MS,
+			})
 			expect(mockedAxios.post).not.toHaveBeenCalled()
 			expect(result).toEqual({})
 		})
@@ -293,7 +304,10 @@ describe("Ollama Fetcher", () => {
 			const result = await getOllamaModels(baseUrl)
 
 			expect(mockedAxios.get).toHaveBeenCalledTimes(1)
-			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, { headers: {} })
+			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, {
+				headers: {},
+				timeout: CONTROL_REQUEST_TIMEOUT_MS,
+			})
 			expect(mockedAxios.post).not.toHaveBeenCalled()
 			expect(loggerWarnSpy).toHaveBeenCalledWith(`Failed connecting to Ollama at ${baseUrl}`)
 			expect(result).toEqual({})
@@ -351,10 +365,17 @@ describe("Ollama Fetcher", () => {
 			const result = await getOllamaModels(baseUrl)
 
 			expect(mockedAxios.get).toHaveBeenCalledTimes(1)
-			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, { headers: {} })
+			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, {
+				headers: {},
+				timeout: CONTROL_REQUEST_TIMEOUT_MS,
+			})
 
 			expect(mockedAxios.post).toHaveBeenCalledTimes(1)
-			expect(mockedAxios.post).toHaveBeenCalledWith(`${baseUrl}/api/show`, { model: modelName }, { headers: {} })
+			expect(mockedAxios.post).toHaveBeenCalledWith(
+				`${baseUrl}/api/show`,
+				{ model: modelName },
+				{ headers: {}, timeout: CONTROL_REQUEST_TIMEOUT_MS },
+			)
 
 			expect(typeof result).toBe("object")
 			expect(result).not.toBeInstanceOf(Array)
@@ -418,19 +439,56 @@ describe("Ollama Fetcher", () => {
 			const expectedHeaders = { Authorization: `Bearer ${apiKey}` }
 
 			expect(mockedAxios.get).toHaveBeenCalledTimes(1)
-			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, { headers: expectedHeaders })
+			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/api/tags`, {
+				headers: expectedHeaders,
+				timeout: CONTROL_REQUEST_TIMEOUT_MS,
+			})
 
 			expect(mockedAxios.post).toHaveBeenCalledTimes(1)
 			expect(mockedAxios.post).toHaveBeenCalledWith(
 				`${baseUrl}/api/show`,
 				{ model: modelName },
-				{ headers: expectedHeaders },
+				{ headers: expectedHeaders, timeout: CONTROL_REQUEST_TIMEOUT_MS },
 			)
 
 			expect(typeof result).toBe("object")
 			expect(result).not.toBeInstanceOf(Array)
 			expect(Object.keys(result).length).toBe(1)
 			expect(result[modelName]).toBeDefined()
+		})
+
+		it("keeps valid models when one /api/show fails or returns malformed data", async () => {
+			vi.spyOn(logger, "error").mockImplementation(() => {})
+			const baseUrl = "http://localhost:11434"
+			const details = {
+				family: "llama",
+				families: ["llama"],
+				format: "gguf",
+				parameter_size: "8B",
+			}
+			mockedAxios.get.mockResolvedValueOnce({
+				data: {
+					models: [
+						{ name: "good:latest", model: "good:latest", details },
+						{ name: "broken:latest", model: "broken:latest", details },
+						{ name: "malformed:latest", model: "malformed:latest", details },
+					],
+				},
+			})
+			mockedAxios.post
+				.mockResolvedValueOnce({
+					data: {
+						details,
+						model_info: { "llama.context_length": 8192 },
+						capabilities: ["completion", "tools"],
+					},
+				})
+				.mockRejectedValueOnce(new Error("timeout"))
+				.mockResolvedValueOnce({ data: { unexpected: true } })
+
+			const result = await getOllamaModels(baseUrl)
+
+			expect(Object.keys(result)).toEqual(["good:latest"])
 		})
 	})
 })

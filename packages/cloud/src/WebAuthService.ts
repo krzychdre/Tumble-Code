@@ -216,6 +216,10 @@ export class WebAuthService extends EventEmitter<AuthServiceEvents> implements A
 
 	public broadcast(): void {}
 
+	public dispose(): void {
+		this.timer.stop()
+	}
+
 	private async storeCredentials(credentials: AuthCredentials): Promise<void> {
 		await this.context.secrets.store(this.authCredentialsKey, JSON.stringify(credentials))
 	}
@@ -318,6 +322,9 @@ export class WebAuthService extends EventEmitter<AuthServiceEvents> implements A
 				this.log("[auth] State mismatch in callback")
 				throw new Error("Invalid state parameter. Authentication request may have been tampered with.")
 			}
+
+			// Consume the one-time CSRF state as soon as it matches.
+			await this.context.globalState.update(AUTH_STATE_KEY, undefined)
 
 			const { clientToken, sessionId } = await this.clerkSignIn(code)
 
@@ -446,6 +453,7 @@ export class WebAuthService extends EventEmitter<AuthServiceEvents> implements A
 			if (error instanceof InvalidClientTokenError) {
 				this.log("[auth] Invalid/Expired client token: clearing credentials")
 				await this.clearCredentials()
+				this.transitionToLoggedOut()
 			} else if (this.isFirstRefreshAttempt && this.state === "attempting-session") {
 				this.isFirstRefreshAttempt = false
 				this.transitionToInactiveSession()
@@ -456,11 +464,17 @@ export class WebAuthService extends EventEmitter<AuthServiceEvents> implements A
 	}
 
 	private async fetchUserInfo(): Promise<void> {
-		if (!this.credentials) {
+		const credentials = this.credentials
+		if (!credentials) {
 			return
 		}
 
-		this.userInfo = await this.clerkMe()
+		const userInfo = await this.clerkMe()
+		if (this.credentials !== credentials) {
+			this.log("[auth] Dropped user info fetched for credentials that are no longer current")
+			return
+		}
+		this.userInfo = userInfo
 		this.emit("user-info", { userInfo: this.userInfo })
 	}
 

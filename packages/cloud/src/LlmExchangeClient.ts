@@ -24,7 +24,7 @@ const RETRY_DELAYS_MS = [2_000, 8_000]
 const REQUEST_TIMEOUT_MS = 60_000
 
 interface RecordingFlag {
-	token: string
+	identityKey: string
 	enabled: boolean
 	expiresAt: number
 }
@@ -68,6 +68,15 @@ export class LlmExchangeClient {
 		return this.authService.getSessionToken() || undefined
 	}
 
+	private sessionIdentity(token: string): string {
+		const userInfo = this.authService.getUserInfo?.()
+		const orgId = this.authService.getStoredOrganizationId?.() ?? userInfo?.organizationId ?? ""
+		if (userInfo?.id) {
+			return `user:${userInfo.id}:org:${orgId}`
+		}
+		return `token:${token}`
+	}
+
 	/**
 	 * The recording switch as last read for the current session: true, false, or
 	 * undefined when it was never read for this session or the reading is stale.
@@ -75,8 +84,13 @@ export class LlmExchangeClient {
 	 */
 	public getRecordingState(): boolean | undefined {
 		const token = this.sessionToken()
-		if (!token || !this.flag || this.flag.token !== token || this.flag.expiresAt <= this.now()) {
-			return token ? undefined : false
+		if (!token) {
+			this.flag = undefined
+			return false
+		}
+		const identityKey = this.sessionIdentity(token)
+		if (!this.flag || this.flag.identityKey !== identityKey || this.flag.expiresAt <= this.now()) {
+			return undefined
 		}
 		return this.flag.enabled
 	}
@@ -118,7 +132,8 @@ export class LlmExchangeClient {
 		} catch (error) {
 			this.log(`[LlmExchangeClient] recording config failed: ${error}`)
 		}
-		this.flag = { token, enabled, expiresAt: this.now() + ttl }
+		const identityKey = this.sessionIdentity(token)
+		this.flag = { identityKey, enabled, expiresAt: this.now() + ttl }
 		return enabled
 	}
 
@@ -196,7 +211,11 @@ export class LlmExchangeClient {
 		try {
 			const body = (await response.json()) as { recording?: unknown; resnapshot?: unknown }
 			if (typeof body?.recording === "boolean") {
-				this.flag = { token, enabled: body.recording, expiresAt: this.now() + RECORDING_FLAG_TTL_MS }
+				this.flag = {
+					identityKey: this.sessionIdentity(token),
+					enabled: body.recording,
+					expiresAt: this.now() + RECORDING_FLAG_TTL_MS,
+				}
 			}
 			return body ?? {}
 		} catch {

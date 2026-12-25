@@ -19,5 +19,25 @@
 	"startOver": "最初からやり直す",
 	"personalAccount": "個人アカウント",
 	"createTeamAccount": "チームアカウントを作成",
-	"cloudUrlPillLabel": "Tumble Code Cloud URL"
+	"cloudUrlPillLabel": "Tumble Code Cloud URL",
+	"or": "または",
+	"remoteControl": "リモートコントロール",
+	"remoteControlStatus": {
+		"connected": "接続済み",
+		"connecting": "接続中",
+		"offline": "オフライン",
+		"off": "オフ"
+	},
+	"copyUrl": "URL をコピー",
+	"copiedUrl": "コピー済み",
+	"quickLinks": {
+		"tasks": "タスク",
+		"metrics": "メトリクス",
+		"problems": "問題"
+	},
+	"openDashboard": "Cloud ダッシュボードを開く",
+	"manualConnect": "接続",
+	"invalidCallbackUrl": "/auth/clerk/callback を含む有効なコールバック URL を入力してください。",
+	"authError": "認証に失敗しました。再試行するか、コールバック URL を手動で貼り付けてください。",
+	"retry": "再試行"
 }

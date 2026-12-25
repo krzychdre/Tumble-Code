@@ -24,12 +24,12 @@ from typing import Callable, Optional
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, exists, func, not_, or_, select
+from sqlalchemy import and_, exists, false, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from src.models.project import Project
-from src.models.task import Task
+from src.models.task import Task, TaskShare
 from src.services.client_kind import CLIENT_LABELS, parse_client
 from src.services.model_attribution import split_models_label
 from src.services.projects import visible_to
@@ -47,7 +47,7 @@ from src.web.presenters.task_rows import _list_row
 
 # Column key -> what the column header says. Only these can be sorted by;
 # anything else in ``?sort=`` falls back to the default.
-SORT_KEYS = ("updated", "cost", "tokens", "messages")
+SORT_KEYS = ("updated", "cost", "tokens", "messages", "duration")
 DEFAULT_SORT = "updated"
 DEFAULT_DIR = "desc"
 DIRECTIONS = ("asc", "desc")
@@ -65,6 +65,8 @@ _FILTER_FIELDS = (
     "since",
     "until",
     "subtasks",
+    "live",
+    "shared",
 )
 
 _MAX_TEXT = 200
@@ -98,8 +100,6 @@ GROUPINGS = {
     "project": Grouping("Project", "project", "No project", Task.project_id),
     # The model that did most of the run's work, the first of its label.
     "model": Grouping("Model", "model", "No model", Task.primary_model),
-    # The list holds the reader's own tasks only, so this is one group today.
-    "user": Grouping("User", "user", "No user", Task.user_id),
 }
 DEFAULT_GROUP = "project"
 NO_GROUP = "none"
@@ -148,6 +148,8 @@ class ListView:
     since: Optional[date] = None
     until: Optional[date] = None
     subtasks: bool = False
+    live: bool = False
+    shared: bool = False
     sort: str = DEFAULT_SORT
     dir: str = DEFAULT_DIR
 
@@ -166,6 +168,8 @@ class ListView:
         since: Optional[str] = None,
         until: Optional[str] = None,
         subtasks: Optional[str] = None,
+        live: Optional[str] = None,
+        shared: Optional[str] = None,
         sort: Optional[str] = None,
         dir: Optional[str] = None,
     ) -> "ListView":
@@ -187,6 +191,8 @@ class ListView:
             since=_day(since),
             until=_day(until),
             subtasks=subtasks == "1",
+            live=live == "1",
+            shared=shared == "1",
             sort=sort if sort in SORT_KEYS else DEFAULT_SORT,
             dir=dir if dir in DIRECTIONS else DEFAULT_DIR,
         )
@@ -272,9 +278,18 @@ class ListView:
         return bool(self.only) or any(self._field(name) for name in _FILTER_FIELDS)
 
     @property
+    def panel_filter_count(self) -> int:
+        """Count of active filters beyond the search box."""
+        return sum(1 for name in _FILTER_FIELDS if name != "q" and self._field(name))
+
+    @property
     def has_panel_filters(self) -> bool:
         """Any filter beyond the search box, so the filter panel opens on them."""
-        return any(self._field(name) for name in _FILTER_FIELDS if name != "q")
+        return self.panel_filter_count > 0
+
+    def quick_url(self, field: str) -> str:
+        """Toggle a boolean quick filter (``live`` or ``shared``)."""
+        return replace(self, **{field: not getattr(self, field)}).url()
 
     def cleared_url(self) -> str:
         """Same scope, grouping and sort, no filters."""
@@ -289,6 +304,8 @@ class ListView:
             since=None,
             until=None,
             subtasks=False,
+            live=False,
+            shared=False,
         ).url()
 
     def chips(self, only_label: str = "", project_label: str = "") -> list[dict]:
@@ -304,6 +321,8 @@ class ListView:
             "since": ("From", self._field("since")),
             "until": ("To", self._field("until")),
             "subtasks": ("Has subtasks", ""),
+            "live": ("Live", ""),
+            "shared": ("Shared", ""),
         }
         empty = {
             "q": "",
@@ -314,6 +333,8 @@ class ListView:
             "since": None,
             "until": None,
             "subtasks": False,
+            "live": False,
+            "shared": False,
         }
         chips = []
         if self.only:
@@ -339,7 +360,12 @@ class ListView:
 
     # --- what the query does --------------------------------------------------
 
-    def conditions(self, user_id: str, zone: ZoneInfo = UTC) -> list:
+    def conditions(
+        self,
+        user_id: str,
+        zone: ZoneInfo = UTC,
+        live_ids: Optional[set[str]] = None,
+    ) -> list:
         """WHERE clauses for this view, the user's own tasks only."""
         out = [Task.user_id == user_id]
         if self.q:
@@ -385,6 +411,10 @@ class ListView:
                     child.parent_task_id == Task.id, child.user_id == user_id
                 )
             )
+        if self.live:
+            out.append(Task.id.in_(list(live_ids)) if live_ids else false())
+        if self.shared:
+            out.append(exists().where(TaskShare.task_id == Task.id))
         return out
 
     def order_by(self) -> list:
@@ -400,6 +430,7 @@ class ListView:
             "messages": Task.message_count,
             "cost": Task.run_cost,
             "tokens": Task.run_tokens,
+            "duration": Task.run_duration_ms if self.scope == "roots" else Task.duration_ms,
         }[self.sort]
         primary = key.desc() if self.dir == "desc" else key.asc()
         # Ties keep the newest first, then a fixed order, so paging is stable.
@@ -445,15 +476,10 @@ async def list_page(
     on the nearest one. ``live`` maps the reader's running or waiting tasks to
     that state.
     """
-    filters = view.conditions(user_id, zone)
+    filters = view.conditions(user_id, zone, live_ids=set(live.keys()))
     projects = await _reader_projects(db, user_id)
     project_names = {p.id: p.name for p in projects}
-    # The list holds the reader's own tasks only, so the reader is the one user
-    # a group can be named after; any other id in ``only`` stays a bare id.
-    names = {
-        "project": project_names,
-        "user": {user_id: email},
-    }.get(view.group, {})
+    names = {"project": project_names}.get(view.group, {})
     # Under a project header: the project's key (repository or "folder without git").
     subs = {p.id: p.key_label for p in projects} if view.group == "project" else {}
     shared = dict(
@@ -552,7 +578,8 @@ async def _group_page(
             g["key"] or "",
         ),
     )
-    ordered.sort(key=lambda g: g[view.sort], reverse=view.dir == "desc")
+    sort_field = "duration_ms" if view.sort == "duration" else view.sort
+    ordered.sort(key=lambda g: g[sort_field] or 0, reverse=view.dir == "desc")
 
     pager = paginate(len(ordered), page, PAGE_SIZE)
     shown = ordered[pager["offset"] : pager["offset"] + PAGE_SIZE]
@@ -608,6 +635,7 @@ async def _group_page(
                 "rows": [
                     _list_row(tasks[task_id], tree, runs, live)
                     for task_id in rows.get(g["key"], [])
+                    if task_id in tasks
                 ],
                 "more_url": replace(view, only=g["key"] or NO_KEY).url()
                 if g["count"] > GROUP_ROWS
@@ -631,26 +659,37 @@ async def _days(
 
     A day's figures sum what its rows show, as a group's do: under "Runs" a
     run's cost includes its subtasks, under "All" each task counts its own.
+    Uses a single ranged query across the page's calendar span instead of one
+    aggregate query per day.
     """
     by_day: dict[date, list[dict]] = {}
     for row in rows:
         by_day.setdefault(local_day(row["updated_at"], zone), []).append(row)
+    if not by_day:
+        return []
     runs = view.scope == "roots"
     unit = "run" if runs else "task"
     now = today(zone)
+    min_day = min(by_day)
+    max_day = max(by_day)
+    cost_col = Task.run_cost if runs else Task.cost
+    ranged = await db.execute(
+        select(Task.updated_at, cost_col)
+        .select_from(Task)
+        .where(
+            *filters,
+            Task.updated_at >= day_start_utc(min_day, zone),
+            Task.updated_at < day_start_utc(max_day + timedelta(days=1), zone),
+        )
+    )
+    totals: dict[date, tuple[int, float]] = {}
+    for updated_at, cost in ranged.all():
+        d = local_day(updated_at, zone)
+        prev_count, prev_cost = totals.get(d, (0, 0.0))
+        totals[d] = (prev_count + 1, prev_cost + (cost or 0.0))
     out = []
     for day, day_rows in by_day.items():
-        count, cost = (
-            await db.execute(
-                select(func.count(), func.sum(Task.run_cost if runs else Task.cost))
-                .select_from(Task)
-                .where(
-                    *filters,
-                    Task.updated_at >= day_start_utc(day, zone),
-                    Task.updated_at < day_start_utc(day + timedelta(days=1), zone),
-                )
-            )
-        ).one()
+        count, cost = totals.get(day, (0, 0.0))
         out.append(
             {
                 "label": _day_label(day, now),

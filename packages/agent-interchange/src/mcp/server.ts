@@ -83,8 +83,8 @@ export function createInterchangeServer(
 		return allowCrossWorkspace ? canonicalPath(value) : canonicalWorkspace(value)
 	}
 
-	const sessionInWorkspace = (session: { cwd?: string }, cwd: string | undefined): boolean =>
-		cwd === undefined || samePath(session.cwd, cwd)
+	const sessionInWorkspace = (session: { cwd?: string; cwds?: string[] }, cwd: string | undefined): boolean =>
+		cwd === undefined || samePath(session.cwd, cwd) || (session.cwds?.some((ws) => samePath(ws, cwd)) ?? false)
 
 	server.registerTool(
 		"list_agent_sessions",

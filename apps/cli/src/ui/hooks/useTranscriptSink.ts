@@ -82,6 +82,9 @@ function applyTranscriptEffects(effects: readonly TranscriptEffect[]): void {
 			case "setProfiles":
 				store.setProfiles(effect.profiles)
 				break
+			case "setMessageQueue":
+				store.setMessageQueue(effect.queue)
+				break
 		}
 	}
 }

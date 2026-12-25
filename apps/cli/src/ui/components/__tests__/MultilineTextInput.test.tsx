@@ -105,3 +105,139 @@ describe("MultilineTextInput deleting keys", () => {
 		expect(value()).toMatchSnapshot()
 	})
 })
+
+describe("MultilineTextInput Readline shortcuts and modifier guards", () => {
+	function renderEditable(initial: string) {
+		let value = initial
+		const view = render(
+			<MultilineTextInput
+				value={initial}
+				onChange={(next) => {
+					value = next
+				}}
+				columns={80}
+			/>,
+		)
+		return { ...view, value: () => value }
+	}
+
+	it("supports Ctrl+A / Home and Ctrl+E / End within the current line", async () => {
+		const { stdin, value } = renderEditable("first\nsecond")
+
+		// Cursor starts at end of "second". Ctrl+A moves to start of "second".
+		stdin.write("\x01")
+		await flush()
+		stdin.write(">")
+		await flush()
+		expect(value()).toBe("first\n>second")
+
+		// Ctrl+E moves to end of ">second".
+		stdin.write("\x05")
+		await flush()
+		stdin.write("<")
+		await flush()
+		expect(value()).toBe("first\n>second<")
+
+		// Home moves to start of line, End moves to end of line.
+		stdin.write("\x1b[H")
+		await flush()
+		stdin.write("[")
+		await flush()
+		stdin.write("\x1b[F")
+		await flush()
+		stdin.write("]")
+		await flush()
+		expect(value()).toBe("first\n[>second<]")
+	})
+
+	it("supports Ctrl+U (kill to start) and Ctrl+K (kill to end)", async () => {
+		const { stdin, value } = renderEditable("alpha beta gamma")
+
+		// Jump left 6 chars to before "gamma"
+		for (let i = 0; i < 6; i++) {
+			stdin.write("\x1b[D")
+			await flush()
+		}
+		// Ctrl+K deletes " gamma"
+		stdin.write("\x0b")
+		await flush()
+		expect(value()).toBe("alpha beta")
+
+		// Ctrl+U deletes "alpha beta"
+		stdin.write("\x15")
+		await flush()
+		expect(value()).toBe("")
+	})
+
+	it("supports Ctrl+W and Alt+Backspace to delete previous word", async () => {
+		const { stdin, value } = renderEditable("one two three")
+
+		stdin.write("\x17")
+		await flush()
+		expect(value()).toBe("one two ")
+
+		stdin.write("\x1b\x7f")
+		await flush()
+		expect(value()).toBe("one ")
+	})
+
+	it("supports Alt+Left/Right and Ctrl+Left/Right to jump words", async () => {
+		const { stdin, value } = renderEditable("one two three")
+
+		// Alt+Left from end -> before "three"
+		stdin.write("\x1b[1;3D")
+		await flush()
+		// Ctrl+Left -> before "two"
+		stdin.write("\x1b[1;5D")
+		await flush()
+		stdin.write("X")
+		await flush()
+		expect(value()).toBe("one Xtwo three")
+
+		// Ctrl+Right -> end of "two"
+		stdin.write("\x1b[1;5C")
+		await flush()
+		stdin.write("Y")
+		await flush()
+		expect(value()).toBe("one XtwoY three")
+
+		// Alt+Right -> end of "three"
+		stdin.write("\x1b[1;3C")
+		await flush()
+		stdin.write("Z")
+		await flush()
+		expect(value()).toBe("one XtwoY threeZ")
+	})
+
+	it("does not insert literal characters for unhandled Ctrl/Meta combos", async () => {
+		const { stdin, value } = renderEditable("hello")
+
+		stdin.write("\x04") // Ctrl+D
+		await flush()
+		stdin.write("\x18") // Ctrl+X
+		await flush()
+		stdin.write("\x1bz") // Alt+Z
+		await flush()
+
+		expect(value()).toBe("hello")
+	})
+
+	it("only treats CSI-u codepoint 13 with shift modifier as Shift+Enter", async () => {
+		const { stdin, value } = renderEditable("ab")
+
+		// Shift+A in CSI-u (codepoint 97, shift 2) must NOT insert a newline.
+		stdin.write("\x1b[97;2u")
+		await flush()
+		expect(value()).not.toContain("\n")
+
+		// Shift+Enter in CSI-u (codepoint 13, shift 2) MUST insert a newline.
+		stdin.write("\x1b[13;2u")
+		await flush()
+		expect(value()).toContain("\n")
+
+		// Shift+Enter with event type (codepoint 13, shift 2, press 1) also inserts a newline.
+		stdin.write("\x1b[13;2:1u")
+		await flush()
+		expect(value().split("\n")).toHaveLength(3)
+	})
+})

@@ -19,5 +19,25 @@
 	"startOver": "重新開始",
 	"personalAccount": "個人帳戶",
 	"createTeamAccount": "建立團隊帳戶",
-	"cloudUrlPillLabel": "Tumble Code Cloud URL"
+	"cloudUrlPillLabel": "Tumble Code Cloud URL",
+	"or": "或",
+	"remoteControl": "遠端控制",
+	"remoteControlStatus": {
+		"connected": "已連線",
+		"connecting": "連線中",
+		"offline": "離線",
+		"off": "關閉"
+	},
+	"copyUrl": "複製 URL",
+	"copiedUrl": "已複製",
+	"quickLinks": {
+		"tasks": "任務",
+		"metrics": "指標",
+		"problems": "問題"
+	},
+	"openDashboard": "開啟 Cloud 儀表板",
+	"manualConnect": "連線",
+	"invalidCallbackUrl": "請輸入包含 /auth/clerk/callback 的有效回呼 URL。",
+	"authError": "驗證失敗。請重試或手動貼上回呼 URL。",
+	"retry": "重試"
 }

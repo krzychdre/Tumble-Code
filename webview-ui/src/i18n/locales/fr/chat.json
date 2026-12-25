@@ -566,7 +566,17 @@
 			"cancelled": "Annulé"
 		},
 		"apiConfig": "Profil d'API : {{name}} (épinglé au mode de la sous-tâche ; modifiez-le dans Paramètres → Modes)",
-		"permissionNeeded": "Cette sous-tâche nécessite une autorisation pour continuer"
+		"permissionNeeded": "Cette sous-tâche nécessite une autorisation pour continuer",
+		"steer": "Guider",
+		"steerPlaceholder": "Envoyer une consigne à ce sous-agent…",
+		"worktree": {
+			"diff": "Voir le diff",
+			"apply": "Appliquer",
+			"discard": "Ignorer",
+			"confirmDiscard": "Supprimer le worktree ?",
+			"confirmDiscardYes": "Supprimer",
+			"confirmDiscardNo": "Annuler"
+		}
 	},
 	"webSearch": {
 		"title": "Recherche web",

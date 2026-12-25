@@ -535,4 +535,41 @@ describe("BridgeOrchestrator", () => {
 			expect(socket.connectCalls).toBe(0)
 		})
 	})
+
+	it("rolls back started when getBridgeConfig() fails so a later start() retries", async () => {
+		const getBridgeConfig = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("temporary outage"))
+			.mockResolvedValueOnce({
+				userId: "u-1",
+				socketBridgeUrl: "https://bridge.example",
+				token: "tok-2",
+			})
+		const orch = build({ getBridgeConfig })
+
+		await expect(orch.start()).rejects.toThrow("temporary outage")
+		await orch.start()
+
+		expect(getBridgeConfig).toHaveBeenCalledTimes(2)
+		expect(socket.connected).toBe(true)
+	})
+
+	it("does not connect when stop() is called while getBridgeConfig() is pending", async () => {
+		let resolveConfig!: (cfg: any) => void
+		const ioFactory = vi.fn(() => socket as any)
+		const getBridgeConfig = vi.fn(
+			() =>
+				new Promise<any>((resolve) => {
+					resolveConfig = resolve
+				}),
+		)
+		const orch = build({ getBridgeConfig, ioFactory: ioFactory as any })
+
+		const starting = orch.start()
+		await orch.stop()
+		resolveConfig({ userId: "u-1", socketBridgeUrl: "https://bridge.example", token: "tok-1" })
+		await starting
+
+		expect(ioFactory).not.toHaveBeenCalled()
+	})
 })

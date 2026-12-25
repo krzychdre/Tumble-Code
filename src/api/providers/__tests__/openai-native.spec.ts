@@ -353,6 +353,8 @@ describe("completePrompt", () => {
 	it.each([
 		["the top-level text", { output: [], text: "fallback text" }, "fallback text"],
 		["no text at all", { output: [{ type: "message", content: [] }] }, ""],
+		["output_text string fallback", { output: [], output_text: "from output_text" }, "from output_text"],
+		["ignores non-string text config object", { output: [], text: { format: { type: "text" } } }, ""],
 	])("returns %s", async (_label, response, text) => {
 		mocks.create.mockResolvedValueOnce(response)
 		expect(await handlerFor().completePrompt("p")).toBe(text)

@@ -150,7 +150,7 @@ export class CloudAPI {
 				throw error
 			}
 
-			if (error instanceof Error && error.name === "AbortError") {
+			if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
 				throw new CloudAPIError(`Request to ${endpoint} timed out`, undefined, undefined)
 			}
 

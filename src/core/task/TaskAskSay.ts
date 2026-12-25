@@ -479,51 +479,64 @@ export class TaskAskSay {
 		}
 
 		// Wait for askResponse to be set
-		await pWaitFor(
-			() => {
-				if (this.access.askResponse !== undefined || this.access.lastMessageTs !== askTs) {
-					return true
-				}
+		let result: { response: ClineAskResponse; text?: string; images?: string[] }
+		try {
+			await pWaitFor(
+				() => {
+					if (this.access.abort) {
+						return true
+					}
 
-				// If a queued message arrives while we're blocked on an ask (e.g. a follow-up
-				// suggestion click that was incorrectly queued due to UI state), consume it
-				// immediately so the task doesn't hang.
-				if (shouldDrainQueuedMessageForAsk && !this.access.messageQueueService.isEmpty()) {
-					const message = this.access.messageQueueService.dequeueMessage()
-					if (message) {
-						// If this is a tool approval ask, we need to approve first (yesButtonClicked)
-						// and include any queued text/images.
-						if (type === "tool" || type === "command" || type === "use_mcp_server") {
-							this.handleWebviewAskResponse("yesButtonClicked", message.text, message.images)
-						} else {
-							this.handleWebviewAskResponse("messageResponse", message.text, message.images)
+					if (this.access.askResponse !== undefined || this.access.lastMessageTs !== askTs) {
+						return true
+					}
+
+					// If a queued message arrives while we're blocked on an ask (e.g. a follow-up
+					// suggestion click that was incorrectly queued due to UI state), consume it
+					// immediately so the task doesn't hang.
+					if (shouldDrainQueuedMessageForAsk && !this.access.messageQueueService.isEmpty()) {
+						const message = this.access.messageQueueService.dequeueMessage()
+						if (message) {
+							// If this is a tool approval ask, we need to approve first (yesButtonClicked)
+							// and include any queued text/images.
+							if (type === "tool" || type === "command" || type === "use_mcp_server") {
+								this.handleWebviewAskResponse("yesButtonClicked", message.text, message.images)
+							} else {
+								this.handleWebviewAskResponse("messageResponse", message.text, message.images)
+							}
 						}
 					}
-				}
 
-				return false
-			},
-			{ interval: 100 },
-		)
+					return false
+				},
+				{ interval: 100 },
+			)
 
-		if (this.access.lastMessageTs !== askTs) {
-			// Could happen if we send multiple asks in a row i.e. with
-			// command_output. It's important that when we know an ask could
-			// fail, it is handled gracefully.
-			throw new AskIgnoredError("superseded")
+			if (this.access.abort) {
+				throw new Error(`[TumbleCode#ask] task ${this.access.taskId}.${this.access.instanceId} aborted`)
+			}
+
+			if (this.access.lastMessageTs !== askTs) {
+				// Could happen if we send multiple asks in a row i.e. with
+				// command_output. It's important that when we know an ask could
+				// fail, it is handled gracefully.
+				throw new AskIgnoredError("superseded")
+			}
+
+			result = {
+				response: this.access.askResponse!,
+				text: this.access.askResponseText,
+				images: this.access.askResponseImages,
+			}
+			this.access.askResponse = undefined
+			this.access.askResponseText = undefined
+			this.access.askResponseImages = undefined
+		} finally {
+			// Cancel all pending timeouts (including auto-approval) so completed,
+			// superseded, or aborted asks never leak timers.
+			timeouts.forEach((timeout) => clearTimeout(timeout))
+			this.cancelAutoApprovalTimeout()
 		}
-
-		const result = {
-			response: this.access.askResponse!,
-			text: this.access.askResponseText,
-			images: this.access.askResponseImages,
-		}
-		this.access.askResponse = undefined
-		this.access.askResponseText = undefined
-		this.access.askResponseImages = undefined
-
-		// Cancel the timeouts if they are still running.
-		timeouts.forEach((timeout) => clearTimeout(timeout))
 
 		// Switch back to an active state.
 		if (this.access.idleAsk || this.access.resumableAsk || this.access.interactiveAsk) {

@@ -124,4 +124,22 @@ describe("summarizeConversation with a recent raw tail", () => {
 
 		expect(getEffectiveApiHistory(condensed.messages).slice(1)).toEqual(messages.slice(13))
 	})
+
+	it("places summaryMessage.ts strictly between messages[keepBoundary - 1].ts and messages[keepBoundary].ts", async () => {
+		const messages = conversation(20).map((m, i) => ({ ...m, ts: (i + 1) * 10 }))
+		const boundary = 20 - CONDENSE_KEEP_RECENT_MESSAGES
+		const condensed = await summarize(messages)
+		const summaryMsg = condensed.messages[boundary]
+
+		expect(summaryMsg.ts).toBeGreaterThan(messages[boundary - 1].ts!)
+		expect(summaryMsg.ts).toBeLessThan(messages[boundary].ts!)
+
+		// Also works when adjacent messages are only 1ms apart.
+		const tight = conversation(20)
+		const condensedTight = await summarize(tight)
+		const tightSummary = condensedTight.messages[boundary]
+
+		expect(tightSummary.ts).toBeGreaterThan(tight[boundary - 1].ts!)
+		expect(tightSummary.ts).toBeLessThan(tight[boundary].ts!)
+	})
 })

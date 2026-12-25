@@ -77,7 +77,7 @@ describe("ApiRequestBuilder compact profile source", () => {
 
 		expect(buildToolsMock.mock.calls[0][0].compactProfile).toBe(true)
 		expect(buildToolsMock.mock.calls[1][0].compactProfile).toBe(false)
-		// The slim flags keep reading the profile handed in (the active one), unchanged.
-		expect(buildToolsMock.mock.calls[1][0].apiConfiguration).toBe(compact)
+		// The task's own profile wins over the panel's active profile.
+		expect(buildToolsMock.mock.calls[1][0].apiConfiguration).toBe(full)
 	})
 })
