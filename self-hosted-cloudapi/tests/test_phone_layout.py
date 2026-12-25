@@ -804,7 +804,12 @@ def _rule(selector: str) -> str:
         (".empty", "overflow-wrap: anywhere"),
         # A long account name yields in the top bar.
         (".topbar-end", "min-width: 0"),
+        # ...but the initial's disc keeps its width, so its text cannot spill.
+        (".user", "min-width: calc(var(--user-mark)"),
         (".user-name", "text-overflow: ellipsis"),
+        # A control group shrinks to the screen and its period control scrolls
+        # inside itself instead of the group holding the whole run's width.
+        (".control-group", "min-width: 0"),
         # Filter chips are text, not flex rows that squeeze the label.
         (".filter-chip", "display: inline-block"),
         # The model ids in the detail header wrap inside their badges.
