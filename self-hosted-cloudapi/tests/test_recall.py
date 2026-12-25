@@ -381,7 +381,7 @@ async def test_the_owner_keeps_a_task_out_of_recall(org, client, session_factory
         client.post("/app/tasks/t1/recall", follow_redirects=False).status_code == 404
     )
     _override_web_user(client.app, ME)
-    assert "Keep it out of recall" in client.get("/app/tasks/t1").text
+    assert "Recall: On · Exclude" in client.get("/app/tasks/t1").text
     assert (
         client.post("/app/tasks/t1/recall", follow_redirects=False).status_code == 303
     )
