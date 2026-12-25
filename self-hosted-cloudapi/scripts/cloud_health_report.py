@@ -136,9 +136,7 @@ def _extract_event_headline(properties: Any) -> str:
         return "(no properties)"
     try:
         props = (
-            properties
-            if isinstance(properties, dict)
-            else json.loads(str(properties))
+            properties if isinstance(properties, dict) else json.loads(str(properties))
         )
     except (json.JSONDecodeError, TypeError):
         return _cell(properties, _TEXT_MAX)
@@ -171,9 +169,7 @@ def _extract_event_model(model_col: Any, properties: Any) -> str:
         return "(none)"
     try:
         props = (
-            properties
-            if isinstance(properties, dict)
-            else json.loads(str(properties))
+            properties if isinstance(properties, dict) else json.loads(str(properties))
         )
     except (json.JSONDecodeError, TypeError):
         return "(none)"
@@ -327,11 +323,18 @@ async def fetch_telemetry_errors(
         """
     )
     rows = (
-        await conn.execute(
-            query,
-            {"since": _param_ts(conn, since), "row_limit": _TELEMETRY_ROW_LIMIT + 1},
+        (
+            await conn.execute(
+                query,
+                {
+                    "since": _param_ts(conn, since),
+                    "row_limit": _TELEMETRY_ROW_LIMIT + 1,
+                },
+            )
         )
-    ).mappings().all()
+        .mappings()
+        .all()
+    )
     truncated = len(rows) > _TELEMETRY_ROW_LIMIT
     if truncated:
         rows = rows[:_TELEMETRY_ROW_LIMIT]
@@ -362,7 +365,11 @@ async def fetch_telemetry_errors(
         grouped.values(),
         key=lambda item: (
             -item["count"],
-            -(_parse_ts(item["last_seen"]).timestamp() if _parse_ts(item["last_seen"]) else 0.0),
+            -(
+                _parse_ts(item["last_seen"]).timestamp()
+                if _parse_ts(item["last_seen"])
+                else 0.0
+            ),
         ),
     )
     return ranked[:_TOP_LIMIT], truncated
@@ -383,8 +390,10 @@ async def fetch_missing_primary_model_tasks(
         """
     )
     totals_row = (
-        await conn.execute(totals_query, {"since": _param_ts(conn, since)})
-    ).mappings().one()
+        (await conn.execute(totals_query, {"since": _param_ts(conn, since)}))
+        .mappings()
+        .one()
+    )
     totals = {
         "missing_count": int(totals_row["missing_count"] or 0),
         "zero_requests": int(totals_row["zero_requests"] or 0),
@@ -502,14 +511,14 @@ def render_report(
 
     sections.extend(["", "## 3. LLM Exchange Issues Breakdown", ""])
     if issue_tags:
-        sections.append(
-            f"Exchanges with non-empty `issues`: **{affected_exchanges}**"
-        )
+        sections.append(f"Exchanges with non-empty `issues`: **{affected_exchanges}**")
         sections.append("")
         sections.append("### By Issue")
         sections.append("")
         sections.append(
-            _md_table(["issue", "exchanges"], [[f"`{_cell(k)}`", v] for k, v in issue_tags])
+            _md_table(
+                ["issue", "exchanges"], [[f"`{_cell(k)}`", v] for k, v in issue_tags]
+            )
         )
         if issue_combos:
             sections.extend(["", "### Top Issue Combinations", ""])
@@ -543,7 +552,9 @@ def render_report(
                 f"_Note: grouped from the most recent {_TELEMETRY_ROW_LIMIT:,} matching events._"
             )
     else:
-        sections.append("_No Code Index Error or Exception events found in this window._")
+        sections.append(
+            "_No Code Index Error or Exception events found in this window._"
+        )
 
     sections.extend(["", "## 5. Tasks With Empty / NULL `primary_model`", ""])
     sections.append(

@@ -62,7 +62,11 @@ def _bridge_summary(user_id: str) -> dict:
     windows = []
     for _sid, inst in registry.windows(user_id):
         path = inst.get("workspacePath") or ""
-        label = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or path or "No folder"
+        label = (
+            path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            or path
+            or "No folder"
+        )
         kind = inst.get("clientKind") or ""
         windows.append(
             {

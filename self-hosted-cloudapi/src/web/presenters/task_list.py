@@ -430,7 +430,9 @@ class ListView:
             "messages": Task.message_count,
             "cost": Task.run_cost,
             "tokens": Task.run_tokens,
-            "duration": Task.run_duration_ms if self.scope == "roots" else Task.duration_ms,
+            "duration": Task.run_duration_ms
+            if self.scope == "roots"
+            else Task.duration_ms,
         }[self.sort]
         primary = key.desc() if self.dir == "desc" else key.asc()
         # Ties keep the newest first, then a fixed order, so paging is stable.

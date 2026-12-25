@@ -76,9 +76,7 @@ async def test_semantic_notices_on_settings_project_and_recording(
     await db_session.commit()
 
     # Settings validation error -> notice-error
-    err_resp = _post_as_user(
-        client, "/app/settings", data={"max_age_days": "999999"}
-    )
+    err_resp = _post_as_user(client, "/app/settings", data={"max_age_days": "999999"})
     assert err_resp.status_code == 400
     assert "notice-error" in err_resp.text
 
@@ -128,17 +126,13 @@ async def test_bulk_delete_protects_live_tasks(client, session_factory):
         assert resp.status_code == 303
 
         async with session_factory() as s:
-            remaining = set(
-                (await s.execute(select(Task.id))).scalars().all()
-            )
+            remaining = set((await s.execute(select(Task.id))).scalars().all())
             assert remaining == {"live-t"}
     finally:
         registry.reset()
 
 
-async def test_task_list_live_shared_filters_and_duration_sort(
-    client, session_factory
-):
+async def test_task_list_live_shared_filters_and_duration_sort(client, session_factory):
     registry.reset()
     try:
         now = datetime.now(timezone.utc)
@@ -204,9 +198,7 @@ async def test_task_list_live_shared_filters_and_duration_sort(
         assert "Alpha live" not in shared_rows
         assert "Gamma plain" not in shared_rows
 
-        dur_html = _get_as_user(
-            client, "/app?group=none&sort=duration&dir=desc"
-        ).text
+        dur_html = _get_as_user(client, "/app?group=none&sort=duration&dir=desc").text
         dur_rows = dur_html[dur_html.index('id="task-results"') :]
         assert (
             dur_rows.index("Beta shared")
@@ -214,7 +206,7 @@ async def test_task_list_live_shared_filters_and_duration_sort(
             < dur_rows.index("Gamma plain")
         )
         # Dead User grouping removed from desktop UI
-        assert 'group=user' not in dur_html
+        assert "group=user" not in dur_html
     finally:
         registry.reset()
 
@@ -247,11 +239,11 @@ async def test_days_uses_single_ranged_query(db_session, session_factory, monkey
         return await real_execute(*args, **kwargs)
 
     monkeypatch.setattr(db_session, "execute", counting_execute)
-    rows = [
-        {"updated_at": now - timedelta(days=i)} for i in range(4)
-    ]
+    rows = [{"updated_at": now - timedelta(days=i)} for i in range(4)]
     view = ListView.parse(group="none")
-    days = await _days(db_session, view, view.conditions("user_test"), rows, ZoneInfo("UTC"))
+    days = await _days(
+        db_session, view, view.conditions("user_test"), rows, ZoneInfo("UTC")
+    )
     assert len(days) == 4
     assert calls == 1
 
@@ -364,9 +356,7 @@ async def test_unified_phone_header_and_confirm_dialog_across_sections(
         ("/app/dataset", "Dataset"),
         ("/app/settings", "Settings"),
     ):
-        resp = _get_as_user(
-            client, path, headers={"user-agent": PHONE_USER_AGENT}
-        )
+        resp = _get_as_user(client, path, headers={"user-agent": PHONE_USER_AGENT})
         assert resp.status_code == 200, path
         html = resp.text
         assert 'class="l-bar"' in html, path
@@ -398,9 +388,7 @@ async def test_dataset_audit_includes_tabs_and_preserves_export_filters(
         )
         await s.commit()
 
-    html = _get_as_user(
-        client, "/app/dataset/audit?period=30d&client=cli"
-    ).text
+    html = _get_as_user(client, "/app/dataset/audit?period=30d&client=cli").text
     assert "Dataset sections" in html
     assert 'href="/app/dataset/export?period=30d&amp;client=cli"' in html
     assert "Back to export" in html

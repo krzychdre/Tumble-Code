@@ -264,7 +264,10 @@ async def _conversation_contexts(
     for key, rows in raw_by_key.items():
         rows.sort(key=lambda r: r[0], reverse=True)
         result[key] = _build_context_from_rows(
-            [(payload, kind, tokens_in, tokens_out) for _, payload, kind, tokens_in, tokens_out in rows]
+            [
+                (payload, kind, tokens_in, tokens_out)
+                for _, payload, kind, tokens_in, tokens_out in rows
+            ]
         )
     return result
 

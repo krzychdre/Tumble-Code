@@ -61,7 +61,9 @@ def ago(context, stamp) -> str:
     """How long ago ``stamp`` was, on the reader's clock (utils/clientzone)."""
     if stamp is None:
         return ""
-    return fmt_ago(stamp, parse_zone(context.get("page_zone")), datetime.now(timezone.utc))
+    return fmt_ago(
+        stamp, parse_zone(context.get("page_zone")), datetime.now(timezone.utc)
+    )
 
 
 templates.env.globals["asset_v"] = ASSET_VERSION

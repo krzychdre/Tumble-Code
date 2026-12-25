@@ -17,7 +17,14 @@ from src.models.task import Task
 from src.services.metrics_service import compute_user_metrics, period_start
 from src.services.problems.base import SOURCE_TELEMETRY, Occurrence
 from src.services.problems.views import _group_view
-from src.utils.clientzone import UTC, as_utc, day_start_utc, fmt_ago, local_day, parse_zone
+from src.utils.clientzone import (
+    UTC,
+    as_utc,
+    day_start_utc,
+    fmt_ago,
+    local_day,
+    parse_zone,
+)
 from src.services.problems.collect import _request_counts
 from tests.web_helpers import (
     _event_row,

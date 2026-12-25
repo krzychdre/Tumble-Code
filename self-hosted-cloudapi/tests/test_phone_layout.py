@@ -731,8 +731,15 @@ async def test_the_session_view_fits_a_phone(
 def _unfold_the_phone_list(html: str) -> str:
     """Every project and run tree of the phone's list open: closed ones are not
     laid out, so they would never be measured."""
-    opened = html.replace('<details class="task-group l-group"', '<details open class="task-group l-group"')
-    opened = re.sub(r'(<ul class="task-children l-children" id="subtree-[^"]+") hidden>', r"\1>", opened)
+    opened = html.replace(
+        '<details class="task-group l-group"',
+        '<details open class="task-group l-group"',
+    )
+    opened = re.sub(
+        r'(<ul class="task-children l-children" id="subtree-[^"]+") hidden>',
+        r"\1>",
+        opened,
+    )
     assert "<details open" in opened, "no project to open"
     return opened
 

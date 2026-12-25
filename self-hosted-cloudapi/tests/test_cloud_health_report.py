@@ -18,7 +18,9 @@ from src.models.llm_exchange import LlmExchange
 from src.models.task import Task
 from src.models.user import User
 
-_SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "cloud_health_report.py"
+_SCRIPT_PATH = (
+    Path(__file__).resolve().parent.parent / "scripts" / "cloud_health_report.py"
+)
 _SPEC = importlib.util.spec_from_file_location("cloud_health_report", _SCRIPT_PATH)
 assert _SPEC and _SPEC.loader
 cloud_health_report = importlib.util.module_from_spec(_SPEC)
@@ -49,7 +51,9 @@ def test_parse_args_validation(monkeypatch):
     with pytest.raises(SystemExit):
         cloud_health_report.parse_args([])
     with pytest.raises(SystemExit):
-        cloud_health_report.parse_args(["--days", "0", "--database-url", "sqlite:///x.db"])
+        cloud_health_report.parse_args(
+            ["--days", "0", "--database-url", "sqlite:///x.db"]
+        )
 
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h/db")
     args = cloud_health_report.parse_args(["--days", "7"])

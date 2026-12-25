@@ -278,7 +278,7 @@ async def _changed_runs(
             if (row.tokens, row.duration_ms) != (
                 row.run_tokens,
                 row.run_duration_ms,
-            # Float sums differ in the last bits with the order they are added in.
+                # Float sums differ in the last bits with the order they are added in.
             ) or not math.isclose(row.cost, row.run_cost):
                 changed.append(
                     {
@@ -689,9 +689,7 @@ def _ancestor_query(parent_id: str, limit: int, user_id: str):
         .join(chain, Task.id == chain.c.parent_task_id)
         .where(Task.user_id == user_id, chain.c.depth < limit)
     )
-    return select(Task).where(
-        Task.user_id == user_id, Task.id.in_(select(chain.c.id))
-    )
+    return select(Task).where(Task.user_id == user_id, Task.id.in_(select(chain.c.id)))
 
 
 async def ancestors(db: AsyncSession, task: Task, limit: int = 10) -> list[Task]:
@@ -704,9 +702,7 @@ async def ancestors(db: AsyncSession, task: Task, limit: int = 10) -> list[Task]
     """
     if not task.parent_task_id or limit <= 0:
         return []
-    result = await db.execute(
-        _ancestor_query(task.parent_task_id, limit, task.user_id)
-    )
+    result = await db.execute(_ancestor_query(task.parent_task_id, limit, task.user_id))
     by_id = {row.id: row for row in result.scalars().all()}
 
     chain: list[Task] = []
