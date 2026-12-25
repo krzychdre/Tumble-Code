@@ -127,6 +127,7 @@ describe("TaskApiLoop: a refused image teaches its limit", () => {
 
 	it.each([
 		{ refusal: NO_IMAGES_REFUSAL, kept: [] },
+		{ refusal: "400 prepared model does not support image inputs", kept: [] },
 		{ refusal: "400 At most 1 image(s) may be provided in one prompt.", kept: [pngHeader(20, 20)] },
 	])(
 		"leaves the images over the server's count out of the request ($kept.length kept), and keeps them in the history",
