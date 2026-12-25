@@ -10,12 +10,13 @@ tests pin the two properties that make that join safe to show a reader:
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import select
 
 from src.auth.web_session import get_web_user_optional
+from src.models.error_report import ErrorReport
 from src.models.event import TelemetryEvent
 from src.models.task import Task
 from src.services.model_attribution import (
@@ -26,6 +27,7 @@ from src.services.model_attribution import (
     models_badge,
     models_label,
     models_summary,
+    refresh_task_models,
     side_calls_summary,
     split_models_label,
 )
@@ -616,3 +618,284 @@ async def test_task_detail_names_side_calls_apart_from_the_conversation(
         )
     ]
     assert "a-background-model" not in models_block
+
+
+# --- fallback attribution (tasks that fail before first usage chunk) --------
+
+
+def _error_report(
+    report_id: str,
+    task_id: str,
+    model_id: str | None,
+    *,
+    user_id: str = "user_test",
+    occurred_at: datetime,
+    created_at: datetime | None = None,
+) -> ErrorReport:
+    return ErrorReport(
+        id=report_id,
+        user_id=user_id,
+        task_id=task_id,
+        category="api_error",
+        model_id=model_id,
+        summary="boom",
+        signature="api_error:boom",
+        occurred_at=occurred_at,
+        created_at=created_at or occurred_at,
+        payload="{}",
+    )
+
+
+async def test_refresh_falls_back_to_most_recent_non_empty_error_report(db_session):
+    await _seed_user(db_session)
+    db_session.add(Task(id="task-fb-err", user_id="user_test", title="Failed run"))
+    db_session.add_all(
+        [
+            _error_report(
+                "er-1",
+                "task-fb-err",
+                "older-model",
+                occurred_at=datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc),
+            ),
+            _error_report(
+                "er-2",
+                "task-fb-err",
+                "newest-model",
+                occurred_at=datetime(2026, 12, 1, 11, 0, tzinfo=timezone.utc),
+            ),
+            # Blank/whitespace and control-only models must not shadow er-2.
+            _error_report(
+                "er-3",
+                "task-fb-err",
+                "   ",
+                occurred_at=datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc),
+            ),
+            _error_report(
+                "er-4",
+                "task-fb-err",
+                "\x00\x07",
+                occurred_at=datetime(2026, 12, 1, 12, 5, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    await refresh_task_models(db_session, "task-fb-err")
+    await db_session.commit()
+
+    models, primary = (
+        await db_session.execute(
+            select(Task.models, Task.primary_model).where(Task.id == "task-fb-err")
+        )
+    ).one()
+    assert models == "newest-model"
+    assert primary == "newest-model"
+
+
+async def test_refresh_falls_back_to_task_created_column_then_properties(db_session):
+    await _seed_user(db_session)
+    db_session.add_all(
+        [
+            Task(id="task-fb-col", user_id="user_test", title="Run col"),
+            Task(id="task-fb-mid", user_id="user_test", title="Run modelId"),
+            Task(id="task-fb-api", user_id="user_test", title="Run apiModelId"),
+            Task(id="task-fb-bad", user_id="user_test", title="Run bad json"),
+        ]
+    )
+    t1 = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 12, 2, 11, 0, tzinfo=timezone.utc)
+
+    # 1) model_id column wins on Task Created.
+    ev_col = _event_row(
+        "Task Created",
+        {"taskId": "task-fb-col", "modelId": "from-props"},
+        created_at=t1,
+    )
+    ev_col.model_id = "from-column"
+    db_session.add(ev_col)
+
+    # 2) properties.modelId when column is NULL.
+    db_session.add(
+        _event_row(
+            "Task Created",
+            {"taskId": "task-fb-mid", "modelId": "claude-sonnet-4"},
+            created_at=t1,
+        )
+    )
+
+    # 3) properties.apiModelId when modelId is absent/blank.
+    db_session.add(
+        _event_row(
+            "Task Created",
+            {"taskId": "task-fb-api", "modelId": "  ", "apiModelId": "gemini-2.5-pro"},
+            created_at=t1,
+        )
+    )
+
+    # 4) malformed newer JSON is skipped in favor of older valid event.
+    db_session.add(
+        _event_row(
+            "Task Created",
+            {"taskId": "task-fb-bad", "apiModelId": "fallback-good"},
+            created_at=t1,
+        )
+    )
+    bad_ev = _event_row("Task Created", {"taskId": "task-fb-bad"}, created_at=t2)
+    bad_ev.properties = "{not-json"
+    db_session.add(bad_ev)
+
+    await db_session.commit()
+
+    for tid in ("task-fb-col", "task-fb-mid", "task-fb-api", "task-fb-bad"):
+        await refresh_task_models(db_session, tid)
+    await db_session.commit()
+
+    rows = dict(
+        (
+            await db_session.execute(
+                select(Task.id, Task.primary_model).where(
+                    Task.id.in_(
+                        ["task-fb-col", "task-fb-mid", "task-fb-api", "task-fb-bad"]
+                    )
+                )
+            )
+        ).all()
+    )
+    assert rows == {
+        "task-fb-col": "from-column",
+        "task-fb-mid": "claude-sonnet-4",
+        "task-fb-api": "gemini-2.5-pro",
+        "task-fb-bad": "fallback-good",
+    }
+
+
+async def test_error_report_fallback_takes_precedence_over_task_created(db_session):
+    await _seed_user(db_session)
+    db_session.add(Task(id="task-fb-prio", user_id="user_test", title="Run"))
+    db_session.add(
+        _event_row(
+            "Task Created",
+            {"taskId": "task-fb-prio", "modelId": "created-model"},
+            created_at=datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    db_session.add(
+        _error_report(
+            "er-prio",
+            "task-fb-prio",
+            "error-model",
+            occurred_at=datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db_session.commit()
+
+    await refresh_task_models(db_session, "task-fb-prio")
+    await db_session.commit()
+
+    primary = await db_session.scalar(
+        select(Task.primary_model).where(Task.id == "task-fb-prio")
+    )
+    assert primary == "error-model"
+
+
+async def test_fallback_ignores_other_users_records(db_session):
+    await _seed_user(db_session)
+    await _seed_user(db_session, user_id="other_user", email="other@example.com")
+    db_session.add(Task(id="task-fb-iso", user_id="user_test", title="Run"))
+    db_session.add(
+        _error_report(
+            "er-other",
+            "task-fb-iso",
+            "evil-error-model",
+            user_id="other_user",
+            occurred_at=datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc),
+        )
+    )
+    db_session.add(
+        _event_row(
+            "Task Created",
+            {"taskId": "task-fb-iso", "modelId": "evil-created-model"},
+            user_id="other_user",
+            created_at=datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db_session.commit()
+
+    await refresh_task_models(db_session, "task-fb-iso")
+    await db_session.commit()
+
+    stored = (
+        await db_session.execute(
+            select(Task.models, Task.primary_model).where(Task.id == "task-fb-iso")
+        )
+    ).one()
+    assert stored == (None, None)
+
+
+async def test_completion_overwrites_fallback_and_refresh_preserves_existing_primary(
+    db_session,
+):
+    from src.services.telemetry_service import record_event
+
+    await _seed_user(db_session)
+    db_session.add(Task(id="task-fb-then-ok", user_id="user_test", title="Run"))
+    db_session.add(
+        _error_report(
+            "er-first",
+            "task-fb-then-ok",
+            "fallback-model",
+            occurred_at=datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db_session.commit()
+
+    await refresh_task_models(db_session, "task-fb-then-ok")
+    await db_session.commit()
+    assert (
+        await db_session.scalar(
+            select(Task.primary_model).where(Task.id == "task-fb-then-ok")
+        )
+        == "fallback-model"
+    )
+
+    # A later Task Created or newer error report must not overwrite stored primary_model.
+    db_session.add(
+        _error_report(
+            "er-second",
+            "task-fb-then-ok",
+            "later-error-model",
+            occurred_at=datetime(2026, 12, 5, 11, 0, tzinfo=timezone.utc),
+        )
+    )
+    await db_session.commit()
+    await refresh_task_models(db_session, "task-fb-then-ok")
+    assert (
+        await db_session.scalar(
+            select(Task.primary_model).where(Task.id == "task-fb-then-ok")
+        )
+        == "fallback-model"
+    )
+
+    # Once a real LLM Completion arrives, it replaces the fallback.
+    await record_event(
+        db_session,
+        user_id="user_test",
+        org_id=None,
+        event_type="LLM Completion",
+        properties={
+            "taskId": "task-fb-then-ok",
+            "modelId": "actual-model",
+            "inputTokens": 50,
+            "outputTokens": 10,
+            "cost": 0.01,
+        },
+    )
+    await db_session.commit()
+
+    models, primary = (
+        await db_session.execute(
+            select(Task.models, Task.primary_model).where(Task.id == "task-fb-then-ok")
+        )
+    ).one()
+    assert models == "actual-model"
+    assert primary == "actual-model"

@@ -35,9 +35,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.models.error_report import ErrorReport
 from src.models.event import TelemetryEvent
 from src.models.task import Task
 from src.services.task_access import task_owner
@@ -46,8 +47,15 @@ from src.services.telemetry_vocab import (
     LLM_COMPLETION_EVENT,
     TASK_KIND,
     api_req_started_payload,
+    clean_name,
+    parse_event_props,
 )
 from src.utils.format import fmt_tokens, num
+
+# Telemetry event emitted when a task starts — before any completion event
+# exists. Used only as a fallback when completions and error reports yield no
+# model for the task.
+TASK_CREATED_EVENT = "Task Created"
 
 
 # How many model names a task badge spells out before it collapses to a count.
@@ -348,9 +356,66 @@ def models_badge(label: Optional[str]) -> Optional[dict]:
     }
 
 
+async def fallback_model_for_task(
+    db: AsyncSession, task_id: str, user_id: str | None
+) -> Optional[str]:
+    """Fallback model for a task that has no usable completion attribution.
+
+    Tasks that fail before the first usage chunk emit no ``LLM Completion``
+    event with a model id. Look up only the task owner's records (same
+    scoping as ``completions_for_task``):
+
+    1. Most recent non-empty ``error_reports.model_id`` for the task.
+    2. Most recent ``Task Created`` telemetry event for the task, checking the
+       ``model_id`` column first and then ``properties`` JSON ``modelId`` /
+       ``apiModelId``.
+    """
+    if not (task_id and user_id):
+        return None
+
+    err_rows = await db.execute(
+        select(ErrorReport.model_id)
+        .where(
+            ErrorReport.task_id == task_id,
+            ErrorReport.user_id == user_id,
+            ErrorReport.model_id.is_not(None),
+            ErrorReport.model_id != "",
+        )
+        .order_by(ErrorReport.occurred_at.desc(), ErrorReport.created_at.desc())
+    )
+    for raw_model in err_rows.scalars():
+        model = clean_name(raw_model)
+        if model:
+            return model
+
+    created_rows = await db.execute(
+        select(TelemetryEvent.model_id, TelemetryEvent.properties)
+        .where(
+            TelemetryEvent.task_id == task_id,
+            TelemetryEvent.user_id == user_id,
+            TelemetryEvent.event_type == TASK_CREATED_EVENT,
+        )
+        .order_by(TelemetryEvent.created_at.desc())
+    )
+    for model_col, properties in created_rows.all():
+        model = clean_name(model_col)
+        if model:
+            return model
+        props = parse_event_props(properties)
+        if props:
+            model = clean_name(props.get("modelId")) or clean_name(
+                props.get("apiModelId")
+            )
+            if model:
+                return model
+
+    return None
+
+
 async def refresh_task_models(db: AsyncSession, task_id: str) -> None:
     """Recompute and store ``tasks.models`` (and ``primary_model``) from the
-    task's completion events.
+    task's completion events, falling back to ``error_reports`` and
+    ``Task Created`` telemetry when completions yield no model.
 
     Called from both write paths — message writes (``task_summary``) and
     telemetry ingest — because the two arrive in either order: a task can be
@@ -358,12 +423,34 @@ async def refresh_task_models(db: AsyncSession, task_id: str) -> None:
     """
     owner = await task_owner(db, task_id)
     label = models_label(await completions_for_task(db, task_id, owner))
-    if label is None:
+    primary = primary_model(label) if label else None
+    if primary:
+        await db.execute(
+            update(Task)
+            .where(Task.id == task_id)
+            .values(models=label, primary_model=primary)
+        )
+        return
+
+    fallback = await fallback_model_for_task(db, task_id, owner)
+    if fallback is None:
         return
     await db.execute(
         update(Task)
-        .where(Task.id == task_id)
-        .values(models=label, primary_model=primary_model(label))
+        .where(
+            Task.id == task_id,
+            or_(Task.primary_model.is_(None), Task.primary_model == ""),
+        )
+        .values(
+            models=case(
+                (
+                    or_(Task.models.is_(None), Task.models == ""),
+                    fallback,
+                ),
+                else_=Task.models,
+            ),
+            primary_model=fallback,
+        )
     )
 
 
