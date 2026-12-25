@@ -133,7 +133,7 @@
           },
           "cwd": {
             "type": "string",
-            "description": "Optional working directory for the command inside the workspace, relative or absolute"
+            "description": "Optional working directory for the command, relative or absolute. Must stay inside the workspace; omit cwd (or pass null) for the workspace root, or use `cd <dir> && <command>` in command for external directories like /tmp"
           },
           "timeout": {
             "type": "number",
