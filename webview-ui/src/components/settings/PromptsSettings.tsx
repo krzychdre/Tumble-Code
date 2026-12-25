@@ -28,19 +28,13 @@ import { onExtensionMessage } from "@src/utils/extensionBus"
 
 const PromptsSettings = () => {
 	const { t } = useAppTranslation()
-	const {
-		listApiConfigMeta,
-		enhancementApiConfigId,
-		setEnhancementApiConfigId,
-		includeTaskHistoryInEnhance: contextIncludeTaskHistoryInEnhance,
-	} = useExtensionState()
+	const { listApiConfigMeta, enhancementApiConfigId, setEnhancementApiConfigId } = useExtensionState()
 	const [customSupportPromptsSetting, setCustomSupportPrompts] = useSetting("customSupportPrompts")
 	const customSupportPrompts = customSupportPromptsSetting || {}
 	const [draftIncludeTaskHistoryInEnhance, setIncludeTaskHistoryInEnhance] = useSetting("includeTaskHistoryInEnhance")
 
-	// The Save buffer first; the live state only while the buffer has no value.
 	const includeTaskHistoryInEnhance =
-		draftIncludeTaskHistoryInEnhance ?? contextIncludeTaskHistoryInEnhance ?? SETTINGS_DEFAULTS.includeTaskHistoryInEnhance
+		draftIncludeTaskHistoryInEnhance ?? SETTINGS_DEFAULTS.includeTaskHistoryInEnhance
 
 	const [testPrompt, setTestPrompt] = useState("")
 	const [isEnhancing, setIsEnhancing] = useState(false)
@@ -165,7 +159,7 @@ const PromptsSettings = () => {
 											setEnhancementApiConfigId(newConfigId)
 											vscode.postMessage({
 												type: "enhancementApiConfigId",
-												text: value,
+												text: newConfigId,
 											})
 										}}>
 										<SelectTrigger data-testid="api-config-select" className="w-full">

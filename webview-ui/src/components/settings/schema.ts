@@ -223,6 +223,12 @@ export const pickCachedSettings = (state: Partial<ExtensionState>): CachedSettin
 	return picked as CachedSettings
 }
 
+/** Whether `key` applies immediately to the host and should not mark the Save buffer dirty. */
+export const isImmediateSetting = (key: BufferedKey): boolean => {
+	const row = (SETTINGS_SCHEMA as Partial<Record<BufferedKey, SettingRow<BufferableSettingsKey>>>)[key]
+	return row?.apply === "immediate"
+}
+
 /** Whether `next` is a change of `key` compared with `previous`. */
 export const isSettingChange = <K extends BufferedKey>(
 	key: K,

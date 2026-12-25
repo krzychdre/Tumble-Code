@@ -346,14 +346,53 @@ describe("RetryQueue", () => {
 			expect(queue.getStats().totalQueued).toBe(0)
 		})
 
-		it("drops a 429 that names no Retry-After like any other refusal", async () => {
-			fetchMock.mockResolvedValueOnce(response(429))
-			const queue = makeQueue()
+		it("pauses the queue with default backoff on 429 without Retry-After", async () => {
+			vi.setSystemTime(new Date("2026-10-25T00:00:00Z"))
+			const queue = makeQueue({ retryDelay: 5_000, retryDelayMaxMs: 60_000, random: () => 0.5 })
 			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+			await queue.enqueue("https://api.example.com/b", { method: "POST" }, "telemetry")
+			fetchMock.mockResolvedValueOnce(response(429))
 
 			await queue.retryAll()
 
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+			expect(queue.getStats().totalQueued).toBe(2)
+
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+		})
+
+		it("discards a request answered with a bare 429 once maxRetries is reached", async () => {
+			fetchMock.mockResolvedValue(response(429))
+			const queue = makeQueue({ maxRetries: 2 })
+			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+
+			await queue.retryAll()
+			expect(queue.getStats().totalQueued).toBe(1)
+
+			await queue.retryAll()
 			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.data.get(STORAGE_KEY)).toEqual([])
+		})
+
+		it("does not re-insert or persist in-flight items after clear()", async () => {
+			let resolveFetch!: (value: ReturnType<typeof response>) => void
+			fetchMock.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						resolveFetch = resolve
+					}),
+			)
+			const queue = makeQueue()
+			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+
+			const retryPromise = queue.retryAll()
+			queue.clear()
+			resolveFetch(response(500))
+			await retryPromise
+
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.get("roo.retryQueue")).toEqual([])
 		})
 
 		it("skips a cycle while paused or while another cycle runs", async () => {

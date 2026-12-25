@@ -19,5 +19,25 @@
 	"startOver": "Начать заново",
 	"personalAccount": "Личный аккаунт",
 	"createTeamAccount": "Создать командный аккаунт",
-	"cloudUrlPillLabel": "URL Tumble Code Cloud"
+	"cloudUrlPillLabel": "URL Tumble Code Cloud",
+	"or": "или",
+	"remoteControl": "Удалённое управление",
+	"remoteControlStatus": {
+		"connected": "Подключено",
+		"connecting": "Подключение",
+		"offline": "Офлайн",
+		"off": "Выкл."
+	},
+	"copyUrl": "Копировать URL",
+	"copiedUrl": "Скопировано",
+	"quickLinks": {
+		"tasks": "Задачи",
+		"metrics": "Метрики",
+		"problems": "Проблемы"
+	},
+	"openDashboard": "Открыть панель Cloud",
+	"manualConnect": "Подключить",
+	"invalidCallbackUrl": "Введите корректный URL обратного вызова с /auth/clerk/callback.",
+	"authError": "Ошибка аутентификации. Повторите попытку или вставьте URL обратного вызова вручную.",
+	"retry": "Повторить"
 }

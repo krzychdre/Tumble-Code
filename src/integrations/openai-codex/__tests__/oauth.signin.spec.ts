@@ -243,4 +243,22 @@ describe("Sign in with ChatGPT", () => {
 		expect(page.body).toContain("You're using your ChatGPT plan")
 		await expect(done).resolves.toMatchObject({ clientId: CLIENT_ID, email: "me@example.com" })
 	})
+
+	it("deletes malformed JSON in loadRegistration() and returns null", async () => {
+		const { manager, store } = makeManager()
+		store.set("openai-codex-oauth-credentials", "{not valid json")
+
+		expect(await manager.loadRegistration()).toBeNull()
+		expect(store.has("openai-codex-oauth-credentials")).toBe(false)
+	})
+
+	it("rejects waitForCallback() when cancelAuthorizationFlow() is called", async () => {
+		const { manager } = makeManager()
+		await start(manager)
+
+		const pending = manager.waitForCallback()
+		manager.cancelAuthorizationFlow()
+
+		await expect(pending).rejects.toThrow("Authentication cancelled")
+	})
 })

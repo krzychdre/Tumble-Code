@@ -268,7 +268,14 @@ def _redacted_conversation(first, rows) -> str:
 
 
 def _text(message_data: str) -> str:
-    return json.loads(message_data).get("text") or ""
+    try:
+        parsed = json.loads(message_data)
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    text = parsed.get("text")
+    return text if isinstance(text, str) else ""
 
 
 _BODY_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
@@ -301,7 +308,12 @@ def snippets(body: str, terms: list[str]) -> list[str]:
 def _author(user: User | None) -> str:
     if user is None:
         return "unknown"
-    return f"{user.first_name} {user.last_name}".strip() or user.email
+    name = " ".join(
+        part.strip()
+        for part in (user.first_name, user.last_name)
+        if part and part.strip()
+    )
+    return name or user.email or "unknown"
 
 
 def iso(ts_ms: int) -> str:

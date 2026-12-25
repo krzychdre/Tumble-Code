@@ -1,6 +1,6 @@
 import type { ExtensionState, ProviderSettings } from "@tumble-code/types"
 
-import { type BufferedKey, type CachedSettings, isSettingChange, pickCachedSettings } from "./schema"
+import { type BufferedKey, type CachedSettings, isImmediateSetting, isSettingChange, pickCachedSettings } from "./schema"
 
 /** Semantic equality for provider fields synced by the forms themselves. */
 const areValuesEqual = (a: unknown, b: unknown): boolean => {
@@ -108,7 +108,8 @@ export function createSettingsDraftStore(initial: CachedSettings): SettingsDraft
 			if (!isSettingChange(key, state[key], value)) {
 				return
 			}
-			commit({ ...state, [key]: value }, true, true)
+			const isImmediate = isImmediateSetting(key)
+			commit({ ...state, [key]: value }, isImmediate ? dirty : true, !isImmediate)
 		},
 		setApiConfigurationField: (field, value, isUserAction = true) => {
 			if (state.apiConfiguration?.[field] === value) {

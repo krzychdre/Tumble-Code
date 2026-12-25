@@ -47,6 +47,7 @@ function makeTask(name: string): any {
 	// A minimal diff session: open() records the create/modify decision for
 	// its path, editTypeOf() answers it back, reset() forgets it.
 	let session: { relPath: string; editType: "create" | "modify" } | undefined
+	const clineMessages: any[] = []
 	return {
 		taskId: name,
 		cwd: `/work/${name}`,
@@ -78,7 +79,18 @@ function makeTask(name: string): any {
 		api: { getModel: () => ({ id: "claude-test" }) },
 		fileContextTracker: { trackFileContext: vi.fn().mockResolvedValue(undefined) },
 		say: vi.fn().mockResolvedValue(undefined),
-		ask: vi.fn().mockResolvedValue(undefined),
+		ask: vi.fn(async (type: string, text: string, partial?: boolean) => {
+			// Mirrors Task.ask: a partial ask appends the streaming row that
+			// finalization later updates in place.
+			if (partial) {
+				clineMessages.push({ ts: clineMessages.length + 1, type: "ask", ask: type, text, partial })
+			}
+		}),
+		clineMessages,
+		history: {
+			updateClineMessage: vi.fn().mockResolvedValue(undefined),
+			saveClineMessages: vi.fn().mockResolvedValue(undefined),
+		},
 		recordToolError: vi.fn(),
 		recordToolUsage: vi.fn(),
 		sayAndCreateMissingParamError: vi.fn().mockResolvedValue("missing param"),
@@ -196,17 +208,24 @@ describe("DEF-C4: tool partial-stream state is kept per task", () => {
 		await editFileTool.handle(taskA, editBlock("src/a.ts", true), callbacks())
 		expect(taskA.ask).toHaveBeenCalledTimes(1)
 		expect(taskA.ask.mock.calls[0][2]).toBe(true)
+		const partialRow = taskA.clineMessages[0]
+		expect(partialRow.partial).toBe(true)
 
 		// A parallel subagent runs (and ends) an edit_file call of its own.
 		await editFileTool.handle(taskB, editBlock(undefined, false), callbacks())
 
 		// Task A's edit is then refused by .rooignore: its partial row must be
-		// finalized (ask with partial=false), otherwise it spins forever.
+		// finalized in place (partial=false) and saved, otherwise it spins forever.
 		taskA.rooIgnoreController.validateAccess.mockReturnValue(false)
 		await editFileTool.handle(taskA, editBlock("src/a.ts", false), callbacks())
 
-		expect(taskA.ask).toHaveBeenCalledTimes(2)
-		expect(taskA.ask.mock.calls[1][2]).toBe(false)
+		expect(taskA.ask).toHaveBeenCalledTimes(1)
+		expect(partialRow.partial).toBe(false)
+		expect(JSON.parse(partialRow.text).tool).toBe("appliedDiff")
+		expect(taskA.history.updateClineMessage).toHaveBeenCalledWith(partialRow)
+		expect(taskA.history.saveClineMessages).toHaveBeenCalled()
 		expect(taskB.ask).not.toHaveBeenCalled()
+		expect(taskB.clineMessages).toEqual([])
+		expect(taskB.history.updateClineMessage).not.toHaveBeenCalled()
 	})
 })

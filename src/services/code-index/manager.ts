@@ -475,6 +475,7 @@ export class CodeIndexManager {
 		this.stopIndexing()
 		this._cancelAutoRetry()
 		this._disposeServices()
+		this._cacheManager?.dispose()
 		this._stateSubscription?.dispose()
 		this._stateSubscription = undefined
 		this._stateManager.dispose()

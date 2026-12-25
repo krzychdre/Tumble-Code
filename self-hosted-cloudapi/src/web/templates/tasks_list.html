@@ -87,6 +87,7 @@
 {%- endmacro %}
 {% include "_attention.html" %}
 {% import "_new_session.html" as new_session %}
+{% if session_error %}<div class="notice notice-error" role="alert">{{ session_error }}</div>{% endif %}
 
 <div class="list-head">
   {# The pill counts the rows of this view, so it names them: under "Runs" a
@@ -94,32 +95,43 @@
   {%- set unit = ('run' if scope == 'roots' else 'task') ~ ('' if total == 1 else 's') %}
   <h1 class="page-title">Your tasks<span id="list-count" data-swap>{% if total %} <span class="count-pill">{{ total }} {{ unit }}{% if view.grouped %} · {{ group_count }} {{ group_unit }}{{ '' if group_count == 1 else 's' }}{% endif %}</span>{% endif %}</span></h1>
   <div class="list-tools">
-    {# One header per project (or model, or user) with its totals; "None" is
-       the plain list. #}
+    {# One header per project (or model) with its totals; "None" is the plain list. #}
     <span class="group-control-label" id="group-label">Group</span>
     <nav class="scope-control" id="group-control" data-swap aria-labelledby="group-label">
-      {% for key, label in (('project', 'Project'), ('model', 'Model'), ('user', 'User'), ('none', 'None')) %}
+      {% for key, label in (('project', 'Project'), ('model', 'Model'), ('none', 'None')) %}
       <a class="scope-opt{{ ' active' if view.group == key else '' }}"
          href="{{ view.group_url(key) }}"{% if view.group == key %} aria-current="true"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     {# Subtasks sit under the run that spawned them, as a tree folded shut by
        default; the flat list is one click away. #}
-    <nav class="scope-control" id="scope-control" data-swap aria-label="Which tasks to list">
+    <span class="group-control-label" id="scope-label">Scope</span>
+    <nav class="scope-control" id="scope-control" data-swap aria-labelledby="scope-label">
       <a class="scope-opt{{ ' active' if scope == 'roots' else '' }}"
          href="{{ view.scope_url('roots') }}">Runs</a>
       <a class="scope-opt{{ ' active' if scope == 'all' else '' }}"
          href="{{ view.scope_url('all') }}">All {{ all_total }}</a>
     </nav>
+    <button type="button" class="btn small new-session-btn" id="new-session-open" data-open-dialog="new-session-dialog" hidden>+ New session</button>
   </div>
 </div>
 
+<dialog id="new-session-dialog" class="confirm new-session-dialog" aria-labelledby="new-session-dialog-title">
+  <div class="dialog-head">
+    <h2 id="new-session-dialog-title">New session</h2>
+    <button type="button" class="btn ghost small icon-btn" data-close-dialog aria-label="Close">✕</button>
+  </div>
+  {% if startable %}{{ new_session.form(choices=startable, origin='tasks') }}{% else %}{{ new_session.no_window() }}{% endif %}
+</dialog>
+
+<noscript>
 <details class="new-session" id="new-session">
-  <summary>New session</summary>
+  <summary>+ New session</summary>
   <div class="panel settings-panel">
-    {% if startable %}{{ new_session.form(choices=startable) }}{% else %}{{ new_session.no_window() }}{% endif %}
+    {% if startable %}{{ new_session.form(choices=startable, origin='tasks') }}{% else %}{{ new_session.no_window() }}{% endif %}
   </div>
 </details>
+</noscript>
 
 {# A plain GET form: without scripting, "Apply" (or Enter) reloads the list
    filtered. tasklist.js submits it 300 ms after the last change instead and
@@ -132,8 +144,12 @@
   <div class="search">
     <input type="search" name="q" value="{{ query }}" placeholder="Search title, project or folder…" aria-label="Search tasks">
   </div>
+  <nav class="filter-quick" id="filter-quick" data-swap aria-label="Quick filters">
+    <a class="scope-opt quick-opt{{ ' active' if view.live else '' }}" href="{{ view.quick_url('live') }}"{% if view.live %} aria-current="true"{% endif %}>Live</a>
+    <a class="scope-opt quick-opt{{ ' active' if view.shared else '' }}" href="{{ view.quick_url('shared') }}"{% if view.shared %} aria-current="true"{% endif %}>Shared</a>
+  </nav>
   <details class="filter-more"{% if view.has_panel_filters %} open{% endif %}>
-    <summary>Filters</summary>
+    <summary>Filters<span id="filter-count-slot" data-swap>{% if view.panel_filter_count %}<span class="filter-count-badge"> · {{ view.panel_filter_count }}</span>{% endif %}</span></summary>
     <div class="filter-fields">
       {# Pickers, not text fields with a <datalist>: a browser narrows a
          datalist to the options matching the field's text, so once a project
@@ -167,6 +183,10 @@
         <input type="date" name="until" value="{{ view.until.isoformat() if view.until else '' }}"></label>
       <label class="filter-check"><input type="checkbox" name="subtasks" value="1"{% if view.subtasks %} checked{% endif %}>
         <span>Has subtasks</span></label>
+      <label class="filter-check"><input type="checkbox" name="live" value="1"{% if view.live %} checked{% endif %}>
+        <span>Live now</span></label>
+      <label class="filter-check"><input type="checkbox" name="shared" value="1"{% if view.shared %} checked{% endif %}>
+        <span>Shared</span></label>
     </div>
   </details>
   <button type="submit" class="btn ghost filter-apply">Apply</button>
@@ -220,7 +240,7 @@
     <div class="task-head-cells">
       <span class="head-label head-title">Task<span class="head-sub" aria-hidden="true"> · folder · model</span></span>
       {{ head_cell('messages', 'Messages') }}
-      <span class="head-label" title="Time the model spent on the task's requests, each from sending it to the end of its answer. Waits between requests are not counted; in a run, time when its subtasks worked at the same time counts once.">Duration</span>
+      {{ head_cell('duration', 'Duration') }}
       {{ head_cell('tokens', 'Tokens') }}
       {{ head_cell('cost', 'Cost') }}
       <span class="head-label">Grade</span>

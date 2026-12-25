@@ -23,12 +23,23 @@ export function SettingsSearch({ index, onNavigate, sections }: SettingsSearchPr
 			onNavigate(result.section, result.settingId)
 			clearSearch()
 			setHighlightedResultId(undefined)
-			// Keep focus in the input so dropdown remains open for follow-up search
-			setIsOpen(true)
-			requestAnimationFrame(() => inputRef.current?.focus())
+			setIsOpen(false)
 		},
 		[onNavigate, clearSearch, setIsOpen],
 	)
+
+	// Focus the search input on Cmd/Ctrl+K while Settings is open.
+	useEffect(() => {
+		const handleGlobalKeyDown = (event: KeyboardEvent) => {
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+				event.preventDefault()
+				inputRef.current?.focus()
+				setIsOpen(true)
+			}
+		}
+		window.addEventListener("keydown", handleGlobalKeyDown)
+		return () => window.removeEventListener("keydown", handleGlobalKeyDown)
+	}, [setIsOpen])
 
 	// Keyboard navigation inside search results
 	const moveHighlight = useCallback(

@@ -3,6 +3,10 @@ import { redactSecrets } from "../redact.js"
 describe("redactSecrets patterns", () => {
 	it.each([
 		["Authorization: Bearer abcdefghijklmnop", "[redacted]", "abcdefghijklmnop"],
+		["Authorization: Basic dXNlcjpwYXNzd29yZA==", "[redacted]", "dXNlcjpwYXNzd29yZA=="],
+		["Basic dXNlcjpwYXNzd29yZA==", "Basic [redacted]", "dXNlcjpwYXNzd29yZA=="],
+		["refresh_token=rt_secret_value_123", "refresh_token=[redacted]", "rt_secret_value_123"],
+		['{"id_token":"eyJhbGciOiJSUzI1NiJ9"}', '{"id_token":"[redacted]"}', "eyJhbGciOiJSUzI1NiJ9"],
 		['{"api_key":"0123456789abcdef"}', '{"api_key":"[redacted]"}', "0123456789abcdef"],
 		[
 			"https://x.example/v1?key=AIzaSecret123&alt=sse",
@@ -30,6 +34,8 @@ describe("redactSecrets patterns", () => {
 		"POST https://llm.example:8443/v1/chat/completions -> 500",
 		"git@github.com:org/repo.git and a task-1234567890 id",
 		"sk-short",
+		"This endpoint uses basic authentication for access.",
+		"Basic settings are required.",
 	])("leaves %j alone", (text) => {
 		expect(redactSecrets(text, [])).toBe(text)
 	})

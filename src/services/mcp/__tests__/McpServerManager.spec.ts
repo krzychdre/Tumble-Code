@@ -49,4 +49,37 @@ describe("McpServerManager", () => {
 		await McpServerManager.getInstance(provider)
 		expect(McpHub).toHaveBeenCalledTimes(2)
 	})
+
+	it("replaces a hub that was disposed outside McpServerManager", async () => {
+		const first = await McpServerManager.getInstance(provider)
+		;(first as any).disposed = true
+
+		const second = await McpServerManager.getInstance(provider)
+		expect(second).not.toBe(first)
+		expect(McpHub).toHaveBeenCalledTimes(2)
+	})
+
+	it("cleanup waits for and disposes an in-flight initialization", async () => {
+		let release!: () => void
+		const hub = {
+			waitUntilReady: vi.fn(
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve
+					}),
+			),
+			dispose: vi.fn().mockResolvedValue(undefined),
+		}
+		vi.mocked(McpHub).mockImplementationOnce(function () {
+			return hub as any
+		})
+
+		const init = McpServerManager.getInstance(provider)
+		const cleaning = McpServerManager.cleanup()
+		release()
+		await init
+		await cleaning
+
+		expect(hub.dispose).toHaveBeenCalledTimes(1)
+	})
 })

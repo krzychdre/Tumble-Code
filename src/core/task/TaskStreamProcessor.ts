@@ -118,6 +118,11 @@ export class TaskStreamProcessor {
 	private _cacheWriteTokens: number = 0
 	private _cacheReadTokens: number = 0
 	private _totalCost: number | undefined = undefined
+	/**
+	 * Usage the background drain reported for the current request. A fresh holder per
+	 * request keeps a late drain of the previous one from standing in for this one.
+	 */
+	private _drainedUsage: { tokens?: TokenSnapshot; durationMs?: number } = {}
 	private _pendingGroundingSources: GroundingSource[] = []
 	/** The response's thinking blocks, placed before the text or before a tool call. */
 	private thinkingBlocks: CapturedThinkingBlock[] = []
@@ -199,6 +204,7 @@ export class TaskStreamProcessor {
 		this._cacheWriteTokens = 0
 		this._cacheReadTokens = 0
 		this._totalCost = undefined
+		this._drainedUsage = {}
 		this._pendingGroundingSources = []
 		this._partialBlocks = []
 		this.thinkingBlocks = []
@@ -444,27 +450,35 @@ export class TaskStreamProcessor {
 	 * Returns a function that updates the API request message with token/cost data.
 	 */
 	createUpdateApiReqMsgFn(lastApiReqIndex: number, streamModelInfo: ModelInfo): UpdateApiReqMsgFn {
-		return (cancelReason?: ClineApiReqCancelReason, streamingFailedMessage?: string, durationMs?: number) => {
+		return (
+			cancelReason?: ClineApiReqCancelReason,
+			streamingFailedMessage?: string,
+			durationMs?: number,
+			tokensOverride?: TokenSnapshot,
+		) => {
 			if (lastApiReqIndex < 0 || !this.access.clineMessages[lastApiReqIndex]) {
 				return
 			}
 
 			const existingData = JSON.parse(this.access.clineMessages[lastApiReqIndex].text || "{}")
 
-			const costResult = this.costOf(streamModelInfo, {
+			const tokens = tokensOverride ?? {
 				input: this._inputTokens,
 				output: this._outputTokens,
 				cacheWrite: this._cacheWriteTokens,
 				cacheRead: this._cacheReadTokens,
-			})
+				total: this._totalCost,
+			}
+
+			const costResult = this.costOf(streamModelInfo, tokens)
 
 			this.access.clineMessages[lastApiReqIndex].text = JSON.stringify({
 				...existingData,
 				tokensIn: costResult.totalInputTokens,
 				tokensOut: costResult.totalOutputTokens,
-				cacheWrites: this._cacheWriteTokens,
-				cacheReads: this._cacheReadTokens,
-				cost: this._totalCost ?? costResult.totalCost,
+				cacheWrites: tokens.cacheWrite,
+				cacheReads: tokens.cacheRead,
+				cost: tokens.total ?? costResult.totalCost,
 				durationMs,
 				cancelReason,
 				streamingFailedMessage,
@@ -477,6 +491,7 @@ export class TaskStreamProcessor {
 	 * Returns a function that gracefully aborts the stream.
 	 */
 	createAbortStreamFn(lastApiReqIndex: number, updateApiReqMsg: UpdateApiReqMsgFn): AbortStreamFn {
+		const drainedUsage = this._drainedUsage
 		return async (cancelReason: ClineApiReqCancelReason, streamingFailedMessage?: string) => {
 			if (this.access.diffViewProvider.isEditing) {
 				await this.access.diffViewProvider.revertChanges() // closes diff view
@@ -495,7 +510,7 @@ export class TaskStreamProcessor {
 
 			// Update `api_req_started` to have cancelled and cost, so that
 			// we can display the cost of the partial stream and the cancellation reason
-			updateApiReqMsg(cancelReason, streamingFailedMessage)
+			updateApiReqMsg(cancelReason, streamingFailedMessage, drainedUsage.durationMs, drainedUsage.tokens)
 			await this.access.history.saveClineMessages()
 
 			// Both rows changed in place; a view that gets new messages alone
@@ -537,6 +552,7 @@ export class TaskStreamProcessor {
 		requestSentAt: number,
 	): (apiReqIndex: number) => Promise<void> {
 		const access = this.access
+		const drainedUsage = this._drainedUsage
 
 		// Snapshot per-request metrics now: this drain is fire-and-forget and can
 		// outlive resetStreamingState() for the next request, which clears them.
@@ -578,16 +594,12 @@ export class TaskStreamProcessor {
 				if (tokens.input > 0 || tokens.output > 0 || tokens.cacheWrite > 0 || tokens.cacheRead > 0) {
 					// Captured when the drain has read the stream to its end.
 					const durationMs = Math.round(performance.now() - requestSentAt)
+					drainedUsage.tokens = tokens
+					drainedUsage.durationMs = durationMs
 
-					// Update the shared variables atomically
-					this._inputTokens = tokens.input
-					this._outputTokens = tokens.output
-					this._cacheWriteTokens = tokens.cacheWrite
-					this._cacheReadTokens = tokens.cacheRead
-					this._totalCost = tokens.total
-
-					// Update the API request message with the latest usage data
-					updateApiReqMsg(undefined, undefined, durationMs)
+					// Pass drained tokens directly instead of mutating shared _inputTokens.._totalCost
+					// fields, preventing double-counting into request N+1.
+					updateApiReqMsg(undefined, undefined, durationMs, tokens)
 					// Do not persist task history once the owning task has been aborted/abandoned.
 					// This drain is fire-and-forget (launched, not awaited, in TaskApiLoop) and can
 					// outlive the task by up to DEFAULT_USAGE_COLLECTION_TIMEOUT_MS. For a parent

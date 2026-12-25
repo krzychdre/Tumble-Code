@@ -459,4 +459,29 @@ describe("CodeIndexOrchestrator - incremental scan batch errors (DEF-C17 drift 3
 		expect(stateManager.setSystemState.mock.calls.at(-1)[0]).toBe("Indexed")
 		expect(vectorStore.markIndexingComplete).toHaveBeenCalled()
 	})
+
+	it("preserves existing index and cache when an incremental indexing error is thrown", async () => {
+		vectorStore.markIndexingIncomplete.mockRejectedValueOnce(new Error("boom"))
+
+		await makeOrchestrator().startIndexing()
+
+		expect(vectorStore.clearCollection).not.toHaveBeenCalled()
+		expect(cacheManager.clearCacheFile).not.toHaveBeenCalled()
+	})
+
+	it("clearIndexData aborts an active scan and keeps _isProcessing true until finally", async () => {
+		const orchestrator = makeOrchestrator()
+		const abortController = new AbortController()
+		;(orchestrator as any)._abortController = abortController
+		let processingDuringDelete: boolean | undefined
+		vectorStore.deleteCollection = vi.fn().mockImplementationOnce(async () => {
+			processingDuringDelete = (orchestrator as any)._isProcessing
+		})
+
+		await orchestrator.clearIndexData()
+
+		expect(abortController.signal.aborted).toBe(true)
+		expect(processingDuringDelete).toBe(true)
+		expect((orchestrator as any)._isProcessing).toBe(false)
+	})
 })

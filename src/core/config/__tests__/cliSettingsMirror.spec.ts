@@ -153,4 +153,34 @@ describe("writeVscodeSection", () => {
 			mirror.dispose()
 		}
 	})
+
+	it("refreshes secrets before writing on cross-window secrets.onDidChange", async () => {
+		let secretListener: (() => void) | undefined
+		const context = {
+			secrets: {
+				onDidChange: (listener: () => void) => {
+					secretListener = listener
+					return { dispose: () => {} }
+				},
+			},
+		} as unknown as ExtensionContext
+		const refreshSecrets = vi.fn().mockResolvedValue(undefined)
+		const getSecret = vi.fn().mockReturnValue(undefined)
+		const proxy = {
+			...proxyOf({ subtaskContextStopPercent: 85 }),
+			getSecret,
+			refreshSecrets,
+		}
+		const mirror = startCliSettingsMirror(context, proxy as unknown as ContextProxy, file)
+
+		try {
+			await vi.waitFor(() => expect(secretListener).toBeDefined())
+			getSecret.mockClear()
+			secretListener!()
+			await vi.waitFor(() => expect(refreshSecrets).toHaveBeenCalledTimes(1), { timeout: 3000 })
+			expect(refreshSecrets.mock.invocationCallOrder[0]).toBeLessThan(getSecret.mock.invocationCallOrder[0])
+		} finally {
+			mirror.dispose()
+		}
+	})
 })

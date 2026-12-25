@@ -19,5 +19,25 @@
 	"pasteCallbackUrl": "Copy the redirect URL from your browser and paste it here:",
 	"startOver": "Start over",
 	"personalAccount": "Personal Account",
-	"createTeamAccount": "Create Team Account"
+	"createTeamAccount": "Create Team Account",
+	"or": "or",
+	"remoteControl": "Remote control",
+	"remoteControlStatus": {
+		"connected": "Connected",
+		"connecting": "Connecting",
+		"offline": "Offline",
+		"off": "Off"
+	},
+	"copyUrl": "Copy URL",
+	"copiedUrl": "Copied",
+	"quickLinks": {
+		"tasks": "Tasks",
+		"metrics": "Metrics",
+		"problems": "Problems"
+	},
+	"openDashboard": "Open Cloud Dashboard",
+	"manualConnect": "Connect",
+	"invalidCallbackUrl": "Enter a valid callback URL containing /auth/clerk/callback.",
+	"authError": "Authentication failed. Please try again or paste the callback URL manually.",
+	"retry": "Retry"
 }

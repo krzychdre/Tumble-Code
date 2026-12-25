@@ -4,7 +4,7 @@ import { DEFAULT_FLAGS, REASONING_EFFORTS } from "@/types/constants.js"
 import { VERSION } from "@/lib/utils/version.js"
 import { loadReactProductionBuilds } from "@/lib/utils/react-production.js"
 import type { run } from "@/commands/cli/run.js"
-import type { listCommands, listModes, listSessions } from "@/commands/cli/list.js"
+import type { listCommands, listModes, listProfiles, listSessions } from "@/commands/cli/list.js"
 
 // Each command module is imported when its command runs: `--help`,
 // `--version`, `doctor` and the others then skip the session's module graph
@@ -74,7 +74,7 @@ program
 
 const listCommand = program
 	.command("list")
-	.description("List commands, modes, or sessions")
+	.description("List commands, modes, sessions, or profiles")
 	.enablePositionalOptions()
 	.passThroughOptions()
 
@@ -115,6 +115,13 @@ applyListOptions(listCommand.command("sessions").description("List task sessions
 	async (options: Parameters<typeof listSessions>[0]) => {
 		const { listSessions } = await import("@/commands/cli/list.js")
 		await runAndExit(() => listSessions(options))
+	},
+)
+
+applyListOptions(listCommand.command("profiles").description("List provider profiles and mode bindings")).action(
+	async (options: Parameters<typeof listProfiles>[0]) => {
+		const { listProfiles } = await import("@/commands/cli/list.js")
+		await runAndExit(() => listProfiles(options))
 	},
 )
 

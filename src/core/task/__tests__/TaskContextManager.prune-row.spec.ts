@@ -151,4 +151,39 @@ describe("prune-only round announces itself", () => {
 
 		expect(say.mock.calls.some((call) => call[0] === "context_pruned")).toBe(false)
 	})
+
+	it("dismisses condense spinner when buildCondensingMetadata throws in manageContextIfNeeded and handleContextWindowExceededError", async () => {
+		const postMessageForTask = vi.fn().mockResolvedValue(undefined)
+		const { access } = buildAccess()
+		;(access as any).providerRef = {
+			deref: () => ({
+				getState: async () => ({ mode: "code" }),
+				postMessageForTask,
+			}),
+		}
+		;(access as any).getTaskMode = vi.fn().mockRejectedValue(new Error("boom"))
+
+		const manager = new TaskContextManager(access)
+
+		await expect(manager.manageContextIfNeeded(params)).rejects.toThrow("boom")
+		expect(postMessageForTask).toHaveBeenCalledWith("prune-row-task", {
+			type: "condenseTaskContextStarted",
+			text: "prune-row-task",
+		})
+		expect(postMessageForTask).toHaveBeenCalledWith("prune-row-task", {
+			type: "condenseTaskContextResponse",
+			text: "prune-row-task",
+		})
+
+		postMessageForTask.mockClear()
+		await expect(manager.handleContextWindowExceededError()).rejects.toThrow("boom")
+		expect(postMessageForTask).toHaveBeenCalledWith("prune-row-task", {
+			type: "condenseTaskContextStarted",
+			text: "prune-row-task",
+		})
+		expect(postMessageForTask).toHaveBeenCalledWith("prune-row-task", {
+			type: "condenseTaskContextResponse",
+			text: "prune-row-task",
+		})
+	})
 })

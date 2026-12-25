@@ -171,4 +171,39 @@ describe("SettingsDraftStore dirty scopes", () => {
 
 		expect(store.getDirtyScopes()).toBe(first)
 	})
+
+	it("immediate settings update cached state without marking dirty or adding a dirty scope", () => {
+		const store = seed({
+			allowedCommands: ["ls"],
+			includeTaskHistoryInEnhance: true,
+			profileThresholds: {},
+			soundEnabled: false,
+		})
+
+		store.setScope("autoApprove")
+		store.setField("allowedCommands", ["ls", "pwd"])
+		expect(store.getState().allowedCommands).toEqual(["ls", "pwd"])
+		expect(store.isDirty()).toBe(false)
+		expect(scopes(store)).toEqual([])
+
+		store.setScope("prompts")
+		store.setField("includeTaskHistoryInEnhance", false)
+		expect(store.getState().includeTaskHistoryInEnhance).toBe(false)
+		expect(store.isDirty()).toBe(false)
+		expect(scopes(store)).toEqual([])
+
+		store.setScope("contextManagement")
+		store.setField("profileThresholds", { p1: 70 })
+		expect(store.getState().profileThresholds).toEqual({ p1: 70 })
+		expect(store.isDirty()).toBe(false)
+		expect(scopes(store)).toEqual([])
+
+		// Must not clear an already-dirty buffer or add its scope.
+		store.setScope("notifications")
+		store.setField("soundEnabled", true)
+		store.setScope("prompts")
+		store.setField("includeTaskHistoryInEnhance", true)
+		expect(store.isDirty()).toBe(true)
+		expect(scopes(store)).toEqual(["notifications"])
+	})
 })

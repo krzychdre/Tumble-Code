@@ -374,12 +374,13 @@ export class WebFetchService {
 		await this.assertAllowedTarget(new URL(url))
 
 		const fileOptions = CRAWL4AI_FILE_OPTIONS[urlExtension(url)]
-		if (fileOptions) {
-			return { url, markdown: await this.readFileWithCrawl4ai(url, fileOptions, signal) }
-		}
-
 		try {
-			return { url, markdown: await this.readPageWithCrawl4ai(url, signal) }
+			return {
+				url,
+				markdown: fileOptions
+					? await this.readFileWithCrawl4ai(url, fileOptions, signal)
+					: await this.readPageWithCrawl4ai(url, signal),
+			}
 		} catch (error) {
 			if (error instanceof Crawl4aiReadError) {
 				return await this.fetchDirectAfter(error, url, signal)
@@ -415,7 +416,7 @@ export class WebFetchService {
 				throw pageError
 			}
 		}
-		await response.body?.cancel()
+		await response.body?.cancel?.().catch(() => {})
 		throw MISSING_PAGE_STATUSES.has(response.status) ? httpStatusError(response.status, finalUrl) : pageError
 	}
 
@@ -518,6 +519,7 @@ export class WebFetchService {
 		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal)
 
 		if (!response.ok) {
+			await response.body?.cancel?.().catch(() => {})
 			throw httpStatusError(response.status, finalUrl)
 		}
 
@@ -534,6 +536,7 @@ export class WebFetchService {
 		const contentType = mediaType(response)
 
 		if (contentType && !isHtmlContentType(contentType) && !isTextContentType(contentType)) {
+			await response.body?.cancel?.().catch(() => {})
 			throw new WebFetchError(
 				`web_fetch cannot read "${contentType}" content at ${finalUrl}: only HTML, text, PDF, .docx and .xlsx responses are supported. Find an HTML version of this resource or continue without it.`,
 			)
@@ -659,6 +662,8 @@ export class WebFetchService {
 				return { response, finalUrl: currentUrl }
 			}
 
+			await response.body?.cancel?.().catch(() => {})
+
 			let next: URL
 			try {
 				next = new URL(location, currentUrl)
@@ -688,10 +693,11 @@ export class WebFetchService {
 	}
 
 	/** Refuses a response that declares more bytes than web_fetch downloads. */
-	private assertDeclaredSize(response: Response, url: string, cap: number): void {
+	private async assertDeclaredSize(response: Response, url: string, cap: number): Promise<void> {
 		const declaredLength = Number(response.headers.get("content-length") ?? "")
 
 		if (Number.isFinite(declaredLength) && declaredLength > cap) {
+			await response.body?.cancel?.().catch(() => {})
 			throw this.tooLargeError(url, `${declaredLength} bytes, more than`, cap)
 		}
 	}
@@ -704,7 +710,7 @@ export class WebFetchService {
 
 	/** Downloads a document whole, because a cut one cannot be parsed, and extracts its text. */
 	private async readDocument(response: Response, url: string, type: DocumentType): Promise<string> {
-		this.assertDeclaredSize(response, url, MAX_DOCUMENT_BYTES)
+		await this.assertDeclaredSize(response, url, MAX_DOCUMENT_BYTES)
 
 		const { bytes, stoppedEarly } = await readBytesCapped(response, MAX_DOCUMENT_BYTES)
 		if (stoppedEarly) {
@@ -720,7 +726,7 @@ export class WebFetchService {
 
 	/** Reads the page body up to the download cap, refusing a page that declares more. */
 	private async readBody(response: Response, url: string): Promise<BodyReadResult> {
-		this.assertDeclaredSize(response, url, MAX_DIRECT_BODY_BYTES)
+		await this.assertDeclaredSize(response, url, MAX_DIRECT_BODY_BYTES)
 
 		// A page's declared charset is honoured: a Polish page served as
 		// iso-8859-2 would otherwise reach the model as replacement characters.

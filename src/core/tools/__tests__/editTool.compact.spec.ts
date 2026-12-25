@@ -104,7 +104,7 @@ describe("edit under the compact profile", () => {
 		)
 		expect(mockedApply.mock.calls[0][4]).toMatchObject({ originalContent: DIARY, resultSuffix: "" })
 		expect(task.consecutiveMistakeCount).toBe(0)
-		expect(task.recordToolUsage).toHaveBeenCalledWith("edit")
+		expect(task.recordToolUsage).not.toHaveBeenCalled()
 	})
 
 	it("coffee diary: old_string with `  14 | ` prefixes lands in today's table", async () => {
@@ -364,7 +364,7 @@ describe("edit under the compact profile", () => {
 
 describe("edit without the compact profile (unchanged)", () => {
 	for (const flag of [undefined, false]) {
-		it(`compactProfile ${String(flag)}: prefixed old_string is a plain no-match error`, async () => {
+		it(`compactProfile ${String(flag)}: prefixed old_string is a no-match error with closest matching lines`, async () => {
 			const { task, result } = await runEdit(
 				{
 					file_path: "diary.md",
@@ -377,13 +377,13 @@ describe("edit without the compact profile (unchanged)", () => {
 				JSON.stringify({
 					status: "error",
 					message: "The tool execution failed",
-					error: "No match found for 'old_string' in diary.md. Make sure the text to find appears exactly in the file, including whitespace and indentation.",
+					error: "No match found for 'old_string' in diary.md. Make sure the text to find appears exactly in the file, including whitespace and indentation.\n\nClosest matching lines (line 14):\n14 | | 08:15 | coffee 180 ml + milk 40 ml |",
 				}),
 			)
 			expect(task.consecutiveMistakeCount).toBe(1)
 		})
 
-		it(`compactProfile ${String(flag)}: empty old_string is a missing parameter, CRLF becomes LF`, async () => {
+		it(`compactProfile ${String(flag)}: empty old_string is a missing parameter, CRLF is preserved`, async () => {
 			const empty = await runEdit({ file_path: "diary.md", old_string: "", new_string: "x" }, { compact: flag })
 			expect(empty.result).toBe("LONG MISSING PARAMETER TEXT")
 			expect(mockedApply).not.toHaveBeenCalled()
@@ -392,7 +392,7 @@ describe("edit without the compact profile (unchanged)", () => {
 				{ file_path: "w.txt", old_string: "b", new_string: "B" },
 				{ compact: flag, content: "a\r\nb\r\n" },
 			)
-			expect(savedContent()).toBe("a\nB\n")
+			expect(savedContent()).toBe("a\r\nB\r\n")
 		})
 
 		it(`compactProfile ${String(flag)}: several matches give the old error text`, async () => {

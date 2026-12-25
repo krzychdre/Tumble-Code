@@ -14,9 +14,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+import anyio
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -137,13 +139,109 @@ def split_blobs(payload: dict) -> dict[str, str]:
     return texts
 
 
-async def _tools_of(
-    db: AsyncSession, user_id: str, task_id: str, ref: dict, sent: dict[str, str]
-) -> Any:
-    """The tools the request offered: from this upload's blobs or an earlier one's."""
-    sha = ref.get("sha256")
-    text = sent.get(sha)
-    if text is None:
+@dataclass(frozen=True)
+class PreparedExchange:
+    """CPU-bound result of stripping blobs and serializing an exchange payload."""
+
+    texts: dict[str, str]
+    payload_json: str
+    tools_sha: Optional[str]
+    response: dict
+
+
+def _copy_blob_ref_wrappers(raw: dict) -> dict:
+    """Copy only the small metadata dicts holding blob refs, avoiding a full copy of messages."""
+    payload = dict(raw)
+    request = raw.get("request")
+    if isinstance(request, dict):
+        request_copy = dict(request)
+        for key in ("system", "tools"):
+            if isinstance(request_copy.get(key), dict):
+                request_copy[key] = dict(request_copy[key])
+        wire = request_copy.get("wire")
+        if isinstance(wire, dict):
+            wire_copy = dict(wire)
+            fields = wire_copy.get("fields")
+            if isinstance(fields, list):
+                fields_copy = []
+                for field in fields:
+                    if (
+                        isinstance(field, dict)
+                        and field.get("kind") == "blob"
+                        and isinstance(field.get("blob"), dict)
+                    ):
+                        f_copy = dict(field)
+                        f_copy["blob"] = dict(field["blob"])
+                        fields_copy.append(f_copy)
+                    else:
+                        fields_copy.append(field)
+                wire_copy["fields"] = fields_copy
+            request_copy["wire"] = wire_copy
+        payload["request"] = request_copy
+    return payload
+
+
+def prepare_exchange(raw: dict) -> PreparedExchange:
+    """Strip blob texts (verifying SHA-256) and serialize the payload JSON.
+
+    Pure and CPU-bound: run via ``anyio.to_thread.run_sync`` (inside
+    ``upload_slot`` when called from the HTTP route).
+    """
+    payload = _copy_blob_ref_wrappers(raw)
+    texts = split_blobs(payload)
+    request = payload.get("request") or {}
+    tools_ref = request.get("tools") if isinstance(request, dict) else None
+    tools_sha = tools_ref.get("sha256") if isinstance(tools_ref, dict) else None
+    response = payload.get("response") or {}
+    return PreparedExchange(
+        texts=texts,
+        payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        tools_sha=tools_sha,
+        response=response if isinstance(response, dict) else {},
+    )
+
+
+def _parse_tools_and_static_issues(
+    status: str, response: dict, tools_text: Optional[str]
+) -> str:
+    try:
+        tools = json.loads(tools_text) if tools_text else []
+    except ValueError:
+        tools = []
+    return join_issues(static_issues(status, response, tools))
+
+
+def _parse_outcome_payload(payload_text: str) -> tuple[dict, Optional[str]]:
+    payload = json.loads(payload_text)
+    tools_ref = (payload.get("request") or {}).get("tools") or {}
+    tools_sha = tools_ref.get("sha256") if isinstance(tools_ref, dict) else None
+    return payload, tools_sha
+
+
+def _build_outcome_values(
+    status: str,
+    response: dict,
+    tools_text: Optional[str],
+    results: list[dict],
+    body: dict[str, Any],
+) -> tuple[str, str]:
+    try:
+        tools = json.loads(tools_text) if tools_text else []
+    except ValueError:
+        tools = []
+    static = static_issues(status, response, tools)
+    return (
+        json.dumps(body, ensure_ascii=False, separators=(",", ":")),
+        join_issues(static, outcome_issues(results)),
+    )
+
+
+async def _tools_text_of(
+    db: AsyncSession, user_id: str, task_id: str, sha: Optional[str], sent: dict[str, str]
+) -> Optional[str]:
+    """The tools JSON text the request offered: from this upload's blobs or an earlier one's."""
+    text = sent.get(sha) if sha is not None else None
+    if text is None and sha is not None:
         text = await db.scalar(
             select(LlmBlob.content).where(
                 LlmBlob.user_id == user_id,
@@ -151,10 +249,7 @@ async def _tools_of(
                 LlmBlob.sha256 == sha,
             )
         )
-    try:
-        return json.loads(text) if text else []
-    except ValueError:
-        return []
+    return text
 
 
 async def _insert_ignoring_duplicates(
@@ -185,10 +280,13 @@ async def record_exchange(
     org_id: Optional[str],
     raw: dict,
     exchange: LlmExchangeRequest,
+    *,
+    prepared: Optional[PreparedExchange] = None,
 ) -> bool:
     """Store one validated exchange (``raw`` is the parsed body). True when this call inserted it."""
-    payload = json.loads(json.dumps(raw))  # a private copy to edit
-    texts = split_blobs(payload)
+    if prepared is None:
+        prepared = await anyio.to_thread.run_sync(prepare_exchange, raw)
+    texts = prepared.texts
     task_id = exchange.task_id[:COLUMN_MAX]
     now = datetime.now(timezone.utc)
     for sha, text in texts.items():
@@ -205,8 +303,13 @@ async def record_exchange(
             ["user_id", "task_id", "sha256"],
         )
 
-    response = payload.get("response") or {}
-    tools = await _tools_of(db, user_id, task_id, payload["request"]["tools"], texts)
+    tools_text = await _tools_text_of(db, user_id, task_id, prepared.tools_sha, texts)
+    issues = await anyio.to_thread.run_sync(
+        _parse_tools_and_static_issues,
+        exchange.status,
+        prepared.response,
+        tools_text,
+    )
     usage = exchange.response.usage
     values = {
         "id": exchange.id,
@@ -233,8 +336,8 @@ async def record_exchange(
         "output_tokens": int((usage and usage.output_tokens) or 0),
         "tool_call_count": len(exchange.response.tool_calls or []),
         "has_wire": exchange.request.wire is not None,
-        "issues": join_issues(static_issues(exchange.status, response, tools)),
-        "payload": json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        "issues": issues,
+        "payload": prepared.payload_json,
     }
     inserted = await _insert_ignoring_duplicates(db, LlmExchange, values, ["id"])
     # A delta's folder was bound with its chain's snapshot (a lost base makes
@@ -278,13 +381,21 @@ async def record_outcome(
     body: dict[str, Any] = {"toolResults": results}
     if outcome.usage is not None:
         body["usage"] = outcome.usage.model_dump(by_alias=True, exclude_none=True)
-    payload = json.loads(row.payload)
-    tools_ref = (payload.get("request") or {}).get("tools") or {}
-    tools = await _tools_of(db, user_id, row.task_id, tools_ref, {})
-    static = static_issues(row.status, payload.get("response") or {}, tools)
+    payload, tools_sha = await anyio.to_thread.run_sync(
+        _parse_outcome_payload, row.payload
+    )
+    tools_text = await _tools_text_of(db, user_id, row.task_id, tools_sha, {})
+    outcome_json, issues = await anyio.to_thread.run_sync(
+        _build_outcome_values,
+        row.status,
+        payload.get("response") or {},
+        tools_text,
+        results,
+        body,
+    )
     values: dict[str, Any] = {
-        "outcome": json.dumps(body, ensure_ascii=False, separators=(",", ":")),
-        "issues": join_issues(static, outcome_issues(results)),
+        "outcome": outcome_json,
+        "issues": issues,
     }
     if outcome.usage is not None and outcome.usage.output_tokens:
         values["input_tokens"] = int(outcome.usage.input_tokens or 0)

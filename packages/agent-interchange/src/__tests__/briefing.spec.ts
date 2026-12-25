@@ -259,6 +259,8 @@ describe("renderBriefing", () => {
 		expect(markdown).toContain("## Commands run (1)")
 		expect(markdown).toContain("## Questions the agent asked")
 		expect(markdown).toContain("`/tmp/proj.jsonl`")
+		expect(markdown).toContain("`read_agent_session`")
+		expect(markdown).not.toContain("`read_session`")
 	})
 
 	it("omits sections it has no facts for", () => {

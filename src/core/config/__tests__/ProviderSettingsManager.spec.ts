@@ -993,4 +993,38 @@ describe("ProviderSettingsManager", () => {
 		expect(String(error)).toContain(`${SETTINGS_PATH} is not valid JSON: unexpected character at line 2 column 44`)
 		expect(String(error)).not.toContain("sk-")
 	})
+
+	it("syncCloudProfiles deletes secrets of removed cloud profiles and updates currentApiConfigName on renames", async () => {
+		const cloudId = await providerSettingsManager.saveConfig("cloud-old", {
+			apiProvider: "openai",
+			openAiApiKey: "cloud-secret-1",
+		})
+		await providerSettingsManager.saveConfig("local-name", {
+			apiProvider: "anthropic",
+			apiKey: "local-secret-1",
+		})
+		await providerSettingsManager.import({
+			...(await providerSettingsManager.readProfiles()),
+			currentApiConfigName: "cloud-old",
+			cloudProfileIds: [cloudId],
+		})
+
+		// Rename active cloud profile and collide with an existing local profile
+		await providerSettingsManager.syncCloudProfiles(
+			{
+				"local-name": { id: cloudId, apiProvider: "openai" },
+			},
+			"cloud-old",
+		)
+		let profiles = await providerSettingsManager.readProfiles()
+		expect(profiles.currentApiConfigName).toBe("local-name")
+		expect(profiles.apiConfigs["local-name_local"]).toBeDefined()
+
+		// Deleting the removed cloud profile drops its secrets
+		await providerSettingsManager.syncCloudProfiles({})
+		profiles = await providerSettingsManager.readProfiles()
+		expect(profiles.apiConfigs["local-name"]).toBeUndefined()
+		const rawFile = JSON.parse(settingsText())
+		expect(rawFile.profiles.secrets?.[cloudId]).toBeUndefined()
+	})
 })

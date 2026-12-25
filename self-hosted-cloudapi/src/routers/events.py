@@ -11,6 +11,7 @@ import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from starlette.datastructures import UploadFile
 from starlette.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ from src.middleware.rate_limit import not_rate_limited
 from src.dependencies import get_current_user
 from src.schemas.telemetry import TelemetryEventRequest
 from src.services.client_kind import client_kind_from
+from src.services.task_tree import TASK_ID_MAX
 from src.services.telemetry_service import (
     TaskNotOwnedError,
     record_event,
@@ -64,6 +66,8 @@ def capped_request(request: Request, limit: int) -> Request:
 # Largest single event, in bytes. An event is one message of a conversation:
 # the largest of 336 827 real ones measured 5 156 172 bytes.
 MAX_EVENT_BYTES = 16 * 1024 * 1024
+# Event bodies larger than this are parsed off the event loop.
+LARGE_EVENT_JSON_BYTES = 64 * 1024
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -123,7 +127,10 @@ async def record_event_endpoint(
     try:
         # json.loads, as FastAPI does: pydantic's own parser refuses the lone
         # surrogates a JavaScript string can carry.
-        data = json.loads(raw)
+        if len(raw) > LARGE_EVENT_JSON_BYTES:
+            data = await anyio.to_thread.run_sync(json.loads, raw)
+        else:
+            data = json.loads(raw)
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Body is not valid JSON"
@@ -168,17 +175,47 @@ async def backfill_events_endpoint(
     user_id = current_user["user_id"]
     async with upload_slot(user_id):
         form = await capped_request(request, settings.backfill_max_bytes).form()
-        file = form.get("file")
-        messages = []
-        if file:
-            content = await file.read()
-            messages = await anyio.to_thread.run_sync(_parse_backfill_upload, content)
-    task_id = form.get("taskId", "")
+        try:
+            task_id = form.get("taskId")
+            if (
+                not isinstance(task_id, str)
+                or not task_id
+                or len(task_id) > TASK_ID_MAX
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="taskId must be a non-empty string",
+                )
+            file = form.get("file")
+            messages = []
+            if file is not None:
+                if not isinstance(file, UploadFile):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="file must be an upload",
+                    )
+                content = await file.read()
+                messages = await anyio.to_thread.run_sync(
+                    _parse_backfill_upload, content
+                )
+                if not isinstance(messages, list):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="file must contain a JSON array",
+                    )
 
-    # Project/worktree root: prefer the explicit client field (works even when the
-    # bridge is offline); fall back to the live registered instance for older
-    # clients that don't send it.
-    workspace_path = form.get("workspacePath") or None
+            # Project/worktree root: prefer the explicit client field (works even when the
+            # bridge is offline); fall back to the live registered instance for older
+            # clients that don't send it.
+            raw_workspace_path = form.get("workspacePath")
+            workspace_path = (
+                raw_workspace_path
+                if isinstance(raw_workspace_path, str) and raw_workspace_path
+                else None
+            )
+            client_kind = _backfill_client_kind(form.get("properties"))
+        finally:
+            await form.close()
     if not workspace_path:
         workspace_path = (registry.instance(user_id) or {}).get("workspacePath")
 
@@ -190,7 +227,7 @@ async def backfill_events_endpoint(
             organization_id=current_user["org_id"],
             messages=messages,
             workspace_path=workspace_path,
-            client_kind=_backfill_client_kind(form.get("properties")),
+            client_kind=client_kind,
         )
     except TaskNotOwnedError:
         # Same answer as /api/extension/share for a task the caller does not

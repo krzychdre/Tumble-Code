@@ -19,5 +19,25 @@
 	"startOver": "重新开始",
 	"personalAccount": "个人账户",
 	"createTeamAccount": "创建团队账户",
-	"cloudUrlPillLabel": "Tumble Code Cloud URL"
+	"cloudUrlPillLabel": "Tumble Code Cloud URL",
+	"or": "或",
+	"remoteControl": "远程控制",
+	"remoteControlStatus": {
+		"connected": "已连接",
+		"connecting": "连接中",
+		"offline": "离线",
+		"off": "关闭"
+	},
+	"copyUrl": "复制 URL",
+	"copiedUrl": "已复制",
+	"quickLinks": {
+		"tasks": "任务",
+		"metrics": "指标",
+		"problems": "问题"
+	},
+	"openDashboard": "打开 Cloud 仪表板",
+	"manualConnect": "连接",
+	"invalidCallbackUrl": "请输入包含 /auth/clerk/callback 的有效回调 URL。",
+	"authError": "身份验证失败。请重试或手动粘贴回调 URL。",
+	"retry": "重试"
 }

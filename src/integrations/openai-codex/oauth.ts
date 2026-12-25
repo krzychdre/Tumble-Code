@@ -333,6 +333,7 @@ export class OpenAiCodexOAuthManager {
 		state: string
 		nonce: string
 		server?: http.Server
+		reject?: (error: Error) => void
 	} | null = null
 
 	initialize(context: ExtensionContext): void {
@@ -368,7 +369,15 @@ export class OpenAiCodexOAuthManager {
 		if (!stored) {
 			return null
 		}
-		const parsed = registrationSchema.safeParse(JSON.parse(stored))
+		let raw: unknown
+		try {
+			raw = JSON.parse(stored)
+		} catch {
+			logger.info("[openai-codex-oauth] Stored sign-in is malformed JSON; deleting it")
+			await this.secrets.delete(OPENAI_CODEX_CREDENTIALS_KEY)
+			return null
+		}
+		const parsed = registrationSchema.safeParse(raw)
 		if (!parsed.success) {
 			logger.info("[openai-codex-oauth] Stored sign-in is from an earlier sign-in method; deleting it")
 			await this.secrets.delete(OPENAI_CODEX_CREDENTIALS_KEY)
@@ -529,9 +538,22 @@ export class OpenAiCodexOAuthManager {
 		if (!this.pendingAuth) {
 			throw new Error("No pending authorization flow")
 		}
-		this.pendingAuth.server?.close()
+		const pending = this.pendingAuth
+		pending.server?.close()
 
 		return new Promise((resolve, reject) => {
+			let settled = false
+			const settleResolve = (registration: OpenAiCodexRegistration) => {
+				if (settled) return
+				settled = true
+				resolve(registration)
+			}
+			const settleReject = (error: unknown) => {
+				if (settled) return
+				settled = true
+				reject(error)
+			}
+
 			const server = http.createServer(async (req, res) => {
 				const url = new URL(req.url ?? "", OPENAI_CODEX_OAUTH_CONFIG.redirectUri)
 				if (url.pathname !== "/auth/callback") {
@@ -543,20 +565,29 @@ export class OpenAiCodexOAuthManager {
 					const registration = await this.completeAuthorization(url.searchParams)
 					res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
 					res.end(SIGN_IN_PAGE)
-					resolve(registration)
+					settleResolve(registration)
 				} catch (error) {
 					res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
 					res.end(`Sign-in failed: ${error instanceof Error ? error.message : error}`)
-					reject(error)
+					settleReject(error)
 				} finally {
-					this.pendingAuth = null
+					if (this.pendingAuth === pending) {
+						this.pendingAuth = null
+					}
 					server.close()
 				}
 			})
 
+			// Store server and reject before listen() so cancelAuthorizationFlow() can
+			// always abort the listen attempt and reject this promise.
+			pending.server = server
+			pending.reject = settleReject
+
 			server.on("error", (err: NodeJS.ErrnoException) => {
-				this.pendingAuth = null
-				reject(
+				if (this.pendingAuth === pending) {
+					this.pendingAuth = null
+				}
+				settleReject(
 					err.code === "EADDRINUSE"
 						? new Error(
 								`Port ${OPENAI_CODEX_OAUTH_CONFIG.callbackPort} is already in use. ` +
@@ -568,24 +599,29 @@ export class OpenAiCodexOAuthManager {
 
 			const timeout = setTimeout(
 				() => {
+					if (this.pendingAuth === pending) {
+						this.pendingAuth = null
+					}
 					server.close()
-					reject(new Error("Authentication timed out"))
+					settleReject(new Error("Authentication timed out"))
 				},
 				5 * 60 * 1000,
 			)
 			server.on("close", () => clearTimeout(timeout))
 
 			server.listen(OPENAI_CODEX_OAUTH_CONFIG.callbackPort, "127.0.0.1", () => {
-				if (this.pendingAuth) {
-					this.pendingAuth.server = server
+				if (this.pendingAuth !== pending) {
+					server.close()
 				}
 			})
 		})
 	}
 
 	cancelAuthorizationFlow(): void {
-		this.pendingAuth?.server?.close()
+		const pending = this.pendingAuth
 		this.pendingAuth = null
+		pending?.server?.close()
+		pending?.reject?.(new Error("Authentication cancelled"))
 	}
 
 	/**

@@ -1,5 +1,7 @@
 import * as fs from "node:fs"
+import { createRequire } from "node:module"
 import * as path from "node:path"
+import { pathToFileURL } from "node:url"
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
@@ -156,5 +158,128 @@ describe("Antigravity session integration", () => {
 		} finally {
 			await Promise.all([client.close(), server.close()])
 		}
+	})
+
+	it("tracks all cwds for multi-workspace sessions and allows MCP read/handoff from secondary workspace", async () => {
+		const secondaryWorkspace = makeTempDir("ag-workspace-2")
+		try {
+			writeAntigravitySession(agDir, {
+				id: "ag-multi-1",
+				workspace: workspaceDir,
+				title: "Cross-workspace refactor",
+			})
+
+			// Update SQLite row to hold two workspaces.
+			const req = createRequire(import.meta.url)
+			const { DatabaseSync } = req("node:sqlite") as {
+				DatabaseSync: new (file: string) => {
+					prepare(sql: string): { run(...params: unknown[]): void }
+					close(): void
+				}
+			}
+			const db = new DatabaseSync(path.join(agDir, "conversation_summaries.db"))
+			try {
+				db.prepare("UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?").run(
+					JSON.stringify([pathToFileURL(workspaceDir).href, pathToFileURL(secondaryWorkspace).href]),
+					"ag-multi-1",
+				)
+			} finally {
+				db.close()
+			}
+
+			const summary = listAntigravitySessions({ cwd: secondaryWorkspace })
+			expect(summary).toHaveLength(1)
+			expect(summary[0]!.cwds).toEqual([workspaceDir, secondaryWorkspace])
+
+			const server = createInterchangeServer(secondaryWorkspace)
+			const client = new Client({ name: "test", version: "0.0.0" })
+			const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+			await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
+
+			try {
+				const readRes = await client.callTool({
+					name: "read_agent_session",
+					arguments: { session_id: "ag-multi-1" },
+				})
+				expect((readRes.content as Array<{ text: string }>)[0]!.text).toContain("Cross-workspace refactor")
+
+				const handoffRes = await client.callTool({
+					name: "create_handoff",
+					arguments: { session_id: "ag-multi-1", to: "tumble-code" },
+				})
+				expect((handoffRes.content as Array<{ text: string }>)[0]!.text).toContain("created for tumble-code")
+			} finally {
+				await Promise.all([client.close(), server.close()])
+			}
+		} finally {
+			fs.rmSync(secondaryWorkspace, { recursive: true, force: true })
+		}
+	})
+
+	it("extracts workspace paths from brain-dir transcripts when SQLite is absent", () => {
+		const metaSessionDir = path.join(agDir, "brain", "ag-brain-meta", ".system_generated", "logs")
+		fs.mkdirSync(metaSessionDir, { recursive: true })
+		fs.writeFileSync(
+			path.join(metaSessionDir, "transcript.jsonl"),
+			[
+				JSON.stringify({
+					type: "USER_INPUT",
+					created_at: "2026-12-25T12:00:00Z",
+					content: `<USER_REQUEST>\nMeta task\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nActive Workspaces:\n- ${workspaceDir}\n</ADDITIONAL_METADATA>`,
+				}),
+			].join("\n") + "\n",
+			"utf8",
+		)
+
+		const toolSessionDir = path.join(agDir, "brain", "ag-brain-tool", ".system_generated", "logs")
+		fs.mkdirSync(toolSessionDir, { recursive: true })
+		fs.writeFileSync(
+			path.join(toolSessionDir, "transcript.jsonl"),
+			[
+				JSON.stringify({
+					type: "USER_INPUT",
+					created_at: "2026-12-25T12:01:00Z",
+					content: "<USER_REQUEST>\nTool task\n</USER_REQUEST>",
+				}),
+				JSON.stringify({
+					type: "PLANNER_RESPONSE",
+					created_at: "2026-12-25T12:01:05Z",
+					tool_calls: [{ name: "edit_file", arguments: { Path: path.join(workspaceDir, "src/index.ts") } }],
+				}),
+			].join("\n") + "\n",
+			"utf8",
+		)
+
+		const otherDir = makeTempDir("ag-other")
+		try {
+			const matched = listAntigravitySessions({ cwd: workspaceDir })
+			expect(matched.map((s) => s.id).sort()).toEqual(["ag-brain-meta", "ag-brain-tool"])
+			expect(listAntigravitySessions({ cwd: otherDir })).toEqual([])
+		} finally {
+			fs.rmSync(otherDir, { recursive: true, force: true })
+		}
+	})
+
+	it("strips Antigravity wrapper tags in linear time on adversarial unmatched opens", async () => {
+		const adversarial = "KEEP_ME" + "<ADDITIONAL_METADATA>".repeat(10000) + "<USER_SETTINGS_CHANGE>".repeat(10000)
+		const logsDir = path.join(agDir, "brain", "ag-redos", ".system_generated", "logs")
+		fs.mkdirSync(logsDir, { recursive: true })
+		fs.writeFileSync(
+			path.join(logsDir, "transcript.jsonl"),
+			JSON.stringify({
+				type: "USER_INPUT",
+				created_at: "2026-12-25T12:00:00Z",
+				content: adversarial,
+			}) + "\n",
+			"utf8",
+		)
+
+		const before = Date.now()
+		const session = await readAntigravitySession("ag-redos")
+		const elapsed = Date.now() - before
+
+		expect(session?.messages[0]?.blocks[0]).toMatchObject({ type: "text" })
+		expect((session?.messages[0]?.blocks[0] as { text: string }).text).toContain("KEEP_ME")
+		expect(elapsed).toBeLessThan(100)
 	})
 })

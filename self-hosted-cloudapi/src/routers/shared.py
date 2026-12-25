@@ -14,11 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.settings import settings
 from src.auth.web_session import LoginRequired, WebUser, get_web_user_optional
 from src.database import get_db
+from src.realtime.hub import registry
 from src.routers.task_images import TS_MAX, TS_MIN, image_response
 from src.routers.web_page import not_found_page
 from src.services.task_access import ShareVerdict, shared_view_access
 from src.services.task_images import load_task_image
 from src.services.task_summary import derive_title
+from src.services.task_tree import subtree_size, subtrees
 from src.utils.json_script import json_for_script
 from src.web.presenters.task_detail import (
     _load_task_messages,
@@ -48,6 +50,13 @@ async def shared_task(
     task_id = share.task_id
 
     live = bool(settings.bridge_enabled and is_owner)
+    owner_view = is_owner and task is not None
+    subtask_count = 0
+    delete_blocked = False
+    if owner_view:
+        tree = await subtrees(db, [task_id], task.user_id)
+        subtask_count = subtree_size(tree, task_id)
+        delete_blocked = task_id in registry.live_tasks(task.user_id)
 
     messages = await _load_task_messages(db, task_id)
     return templates.TemplateResponse(
@@ -55,7 +64,7 @@ async def shared_task(
         "task_detail.html",
         {
             "user": user,
-            "task": {"id": task_id},
+            "task": task if owner_view else {"id": task_id},
             "title": (task.title if task is not None else None)
             or derive_title(messages),
             "messages_json": await conversation_json(messages),
@@ -71,7 +80,9 @@ async def shared_task(
             "spend_table": _spend_summary(task, {})
             if live and task is not None
             else None,
-            "can_delete": is_owner,
+            "subtask_count": subtask_count,
+            "can_delete": owner_view,
+            "delete_blocked": delete_blocked,
             "read_measure": True,
             "live_config_json": (
                 json_for_script({"taskId": task_id, "bridgePath": settings.bridge_path})

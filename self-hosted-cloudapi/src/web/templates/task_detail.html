@@ -31,15 +31,19 @@
   </div>
   <div class="detail-title-row">
     <h1 class="page-title">{{ title }}</h1>
-    {% if can_delete %}
-    {# A live task is not deleted, as on the list (realtime/sio.py,
-       on_task_event); live.js keeps this in step with the task's state. The
-       title sits on the form because a disabled button gets no hover. #}
-    <form class="task-delete-detail" method="post" action="/app/tasks/{{ task.id }}/delete"{% if delete_blocked %} title="Stop the task before deleting it"{% endif %}>
-      <button class="btn ghost small btn-delete" type="submit" id="task-delete"{% if delete_blocked %} disabled{% endif %}
-              data-delete-dialog data-title="{{ title }}" data-messages="{{ task.message_count }}" data-subtasks="{{ subtask_count }}">Delete task</button>
-    </form>
-    {% endif %}
+    <div class="detail-title-actions">
+      <button type="button" class="btn ghost small btn-export" data-export="md" hidden>Export .md</button>
+      <button type="button" class="btn ghost small btn-export" data-export="json" hidden>Export .json</button>
+      {% if can_delete %}
+      {# A live task is not deleted, as on the list (realtime/sio.py,
+         on_task_event); live.js keeps this in step with the task's state. The
+         title sits on the form because a disabled button gets no hover. #}
+      <form class="task-delete-detail" method="post" action="/app/tasks/{{ task.id }}/delete"{% if delete_blocked %} title="Stop the task before deleting it"{% endif %}>
+        <button class="btn ghost small btn-delete" type="submit" id="task-delete"{% if delete_blocked %} disabled{% endif %}
+                data-delete-dialog data-title="{{ title }}" data-messages="{{ task.message_count }}" data-subtasks="{{ subtask_count }}">Delete task</button>
+      </form>
+      {% endif %}
+    </div>
   </div>
   {% if live %}
   {# Phone only: the summary of what folds away under it. live.js keeps the
@@ -50,56 +54,84 @@
   {% endif %}
 </div>
 
+{% if share_error %}<div class="notice notice-error" role="alert">{{ share_error }}</div>{% endif %}
 <div class="detail-more" id="detail-more">
-<div class="detail-facts">
-  {% if workspace %}<div class="detail-workspace" title="{{ workspace }}"><span aria-hidden="true">📁</span> {{ workspace }}</div>{% endif %}
-  {% if client_label %}<div class="detail-workspace detail-client">Client: {{ client_label }}</div>{% endif %}
-  {% if task.project_id %}
-  {# Recall reaches this session only when its project allows it (Settings, Projects). #}
-  <form class="detail-workspace detail-recall" method="post" action="/app/tasks/{{ task.id }}/recall">
-    {% if task.recall_excluded %}
-    Kept out of recall. <button class="btn ghost small" type="submit">Let recall find it</button>
-    {% else %}
-    Recall may find this session. <button class="btn ghost small" type="submit">Keep it out of recall</button>
-    {% endif %}
-  </form>
-  {% endif %}
-  {% if owner_share %}
-  {# The owner's page only: the shared page itself never shows the link's state. #}
-  <form class="detail-workspace detail-share" method="post" action="/app/tasks/{{ task.id }}/unshare"
-        data-confirm="Stop sharing this task? The link stops working for everybody.">
-    {% if owner_share.expired %}
-    The share link expired on {{ owner_share.expires_at }}.
-    {% else %}
-    Shared {{ 'publicly' if owner_share.public else 'with your organization' }}{% if owner_share.url %}: <a href="{{ owner_share.url }}">{{ owner_share.url }}</a>{% endif %}{% if owner_share.expires_at %}, until {{ owner_share.expires_at }}{% endif %}.
-    {% endif %}
-    <button class="btn ghost small" type="submit">{{ 'Remove the link' if owner_share.expired else 'Stop sharing' }}</button>
-  </form>
-  {% endif %}
-  {% if models %}
-  {# What answered. A run is not necessarily one model, so each is named with
-     the modes it ran in and how many requests it took — the same figures the
-     per-request badges in the conversation add up to. #}
-  <div class="detail-models">
-    {% for m in models %}
-    <span class="badge badge-model" title="{{ m.count }} request{{ '' if m.count == 1 else 's' }}{% if m.modes %} · {{ m.modes | join(', ') }}{% endif %}">
-      {{ m.name }}<span class="badge-count">{{ m.count }}</span>
+<div class="detail-facts detail-meta-card panel">
+  <div class="meta-row">
+    {% if workspace %}<span class="detail-workspace meta-item" title="{{ workspace }}"><span aria-hidden="true">📁</span> {{ workspace }}</span>{% endif %}
+    {% if client_label %}<span class="badge badge-client meta-item">{{ client_label }}</span>{% endif %}
+    {% if models %}
+    {# What answered. A run is not necessarily one model, so each is named with
+       the modes it ran in and how many requests it took. #}
+    <span class="detail-models">
+      {% for m in models %}
+      <span class="badge badge-model" title="{% if m.fallback %}Attributed from error/start event (no completed turns){% else %}{{ m.count }} request{{ '' if m.count == 1 else 's' }}{% if m.modes %} · {{ m.modes | join(', ') }}{% endif %}{% endif %}">
+        {{ m.name }}{% if m.count %}<span class="badge-count">{{ m.count }}</span>{% endif %}
+      </span>
+      {% endfor %}
     </span>
-    {% endfor %}
+    {% endif %}
+    {% if side_calls %}
+    {# Not turns of the conversation, so not in the model list above and never on
+       a request row: this is what the machinery around the run cost. #}
+    <span class="detail-side-calls">
+      {% for c in side_calls %}
+      <span class="side-call" title="{{ c.models | join(', ') }}">
+        {{ c.label }} <b>{{ c.count }}</b> · {{ c.tokens_fmt }} tok{% if c.cost %} · {{ c.cost|fmt_cost }}{% endif %}
+      </span>
+      {% endfor %}
+    </span>
+    {% endif %}
+    {% if share_url and not live %}<span class="share-note">Shared link · read-only</span>{% endif %}
+  </div>
+  {% if task.project_id or (can_delete and not share_url) %}
+  <div class="meta-row meta-row-controls">
+    {% if task.project_id %}
+    {# Recall reaches this session only when its project allows it (Settings, Projects). #}
+    <form class="detail-recall" method="post" action="/app/tasks/{{ task.id }}/recall">
+      <button class="meta-pill-btn{{ ' is-off' if task.recall_excluded else ' is-on' }}" type="submit">
+        {% if task.recall_excluded %}Recall: Off · Enable{% else %}Recall: On · Exclude{% endif %}
+      </button>
+    </form>
+    {% endif %}
+    {# A shared link is the link itself; its page has no share controls. #}
+    {% if can_delete and not share_url %}
+    <div class="detail-share-controls">
+      {% if owner_share %}
+        {% if owner_share.expired %}
+        <span class="detail-share-status is-expired">Share expired {{ owner_share.expires_at }}</span>
+        {% else %}
+        <span class="detail-share-status">
+          Shared {{ 'publicly' if owner_share.public else 'with organization' }}{% if owner_share.expires_at %} · until {{ owner_share.expires_at }}{% endif %}
+        </span>
+        {% if owner_share.url %}
+        <span id="share-url-value" class="sr-only">{{ owner_share.url }}</span>
+        <a class="btn ghost small" href="{{ owner_share.url }}">Open link</a>
+        <button type="button" class="btn ghost small copy-btn" data-copy="#share-url-value" hidden>Copy link</button>
+        {% endif %}
+        {% endif %}
+        <form method="post" action="/app/tasks/{{ task.id }}/unshare" class="inline"
+              data-confirm="Stop sharing this task? The link stops working for everybody.">
+          <button class="btn ghost small" type="submit">{{ 'Remove link' if owner_share.expired else 'Stop sharing' }}</button>
+        </form>
+      {% elif share_policy and share_policy.enabled %}
+        <form method="post" action="/app/tasks/{{ task.id }}/share" class="inline">
+          <input type="hidden" name="visibility" value="organization">
+          <button class="btn ghost small" type="submit">Create share</button>
+        </form>
+        {% if share_policy.public_allowed %}
+        <form method="post" action="/app/tasks/{{ task.id }}/share" class="inline">
+          <input type="hidden" name="visibility" value="public">
+          <button class="btn ghost small" type="submit">Share publicly</button>
+        </form>
+        {% endif %}
+      {% else %}
+        <span class="detail-share-status">Sharing disabled</span>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
   {% endif %}
-  {% if side_calls %}
-  {# Not turns of the conversation, so not in the model list above and never on
-     a request row: this is what the machinery around the run cost. #}
-  <div class="detail-side-calls">
-    {% for c in side_calls %}
-    <span class="side-call" title="{{ c.models | join(', ') }}">
-      {{ c.label }} <b>{{ c.count }}</b> · {{ c.tokens_fmt }} tok{% if c.cost %} · {{ c.cost|fmt_cost }}{% endif %}
-    </span>
-    {% endfor %}
-  </div>
-  {% endif %}
-  {% if share_url and not live %}<div class="share-note">Shared link · read-only</div>{% endif %}
 </div>
 
 {% if live or spend_table %}
@@ -245,9 +277,14 @@
       <p id="ask-dock-comment" class="ask-dock-note">Text in the box below goes along as your comment.</p>
     </div>
   </section>
-  {# Shown on a phone only (app.css): there the six toggles would take a third
-     of a bar that stays on screen, so they fold behind this. #}
-  <button type="button" id="auto-more" class="auto-more" aria-expanded="false" aria-controls="auto-bar">Auto-approve settings</button>
+  {# Auto-approve settings tucked behind a compact toggle on desktop and phone. #}
+  <div class="live-controls-bar">
+    <span class="live-bar-status" id="live-bar-status">Offline · historical view</span>
+    <button type="button" id="auto-more" class="auto-more" aria-expanded="false" aria-controls="auto-bar">Auto-approve: off <span aria-hidden="true">▾</span></button>
+    <div class="chat-actions-inline">
+      <button id="btn-resume-inline" class="btn ghost small" type="button">Resume</button>
+    </div>
+  </div>
   <div class="auto-bar" id="auto-bar">
     <label class="auto-main"><input id="auto-enabled" type="checkbox"> Auto-approve</label>
     <label class="auto-mode-wrap">mode

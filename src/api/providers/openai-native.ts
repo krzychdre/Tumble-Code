@@ -36,6 +36,15 @@ import { wireCaptureFetch } from "./utils/wire-capture"
 
 export type OpenAiNativeModel = ReturnType<OpenAiNativeHandler["getModel"]>
 
+function normalizeOpenAiNativeBaseUrl(baseUrl?: string): string {
+	return (baseUrl || "https://api.openai.com").replace(/\/+$/, "")
+}
+
+function responsesEndpointUrl(baseUrl?: string): string {
+	const normalized = normalizeOpenAiNativeBaseUrl(baseUrl)
+	return normalized.endsWith("/v1") ? `${normalized}/responses` : `${normalized}/v1/responses`
+}
+
 const OPENAI_NATIVE_ERROR_TEXTS: ResponsesApiErrorTexts = {
 	httpError: (status) => {
 		switch (status) {
@@ -100,7 +109,9 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		const apiKey = this.options.openAiNativeApiKey || "not-provided"
 		// Include originator, session_id, and User-Agent headers for API tracking and debugging
 		this.client = new OpenAI({
-			baseURL: this.options.openAiNativeBaseUrl || undefined,
+			baseURL: this.options.openAiNativeBaseUrl
+				? normalizeOpenAiNativeBaseUrl(this.options.openAiNativeBaseUrl)
+				: undefined,
 			apiKey,
 			defaultHeaders: {
 				originator: "roo-code",
@@ -147,7 +158,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 			openSdkStream: (body, signal) =>
 				(this.client as any).responses.create(body, { signal, headers: requestHeaders }),
 			fallbackRequest: async () => ({
-				url: `${this.options.openAiNativeBaseUrl || "https://api.openai.com"}/v1/responses`,
+				url: responsesEndpointUrl(this.options.openAiNativeBaseUrl),
 				headers: {
 					Authorization: `Bearer ${this.options.openAiNativeApiKey ?? "not-provided"}`,
 					...requestHeaders,
@@ -335,8 +346,11 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 				}
 			}
 
-			// Fallback: check for direct text in response
-			if (response?.text) {
+			// Fallback: check for direct string output_text / text in response
+			if (typeof response?.output_text === "string") {
+				return { text: response.output_text, usage }
+			}
+			if (typeof response?.text === "string") {
 				return { text: response.text, usage }
 			}
 

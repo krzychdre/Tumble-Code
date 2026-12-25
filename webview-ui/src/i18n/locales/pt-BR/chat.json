@@ -566,7 +566,17 @@
 			"cancelled": "Cancelado"
 		},
 		"apiConfig": "Perfil de API: {{name}} (fixado no modo da subtarefa; altere em Configurações → Modos)",
-		"permissionNeeded": "Esta subtarefa precisa de permissão para continuar"
+		"permissionNeeded": "Esta subtarefa precisa de permissão para continuar",
+		"steer": "Guiar",
+		"steerPlaceholder": "Enviar orientações para este subagente…",
+		"worktree": {
+			"diff": "Ver diff",
+			"apply": "Aplicar",
+			"discard": "Descartar",
+			"confirmDiscard": "Descartar worktree?",
+			"confirmDiscardYes": "Descartar",
+			"confirmDiscardNo": "Cancelar"
+		}
 	},
 	"webSearch": {
 		"title": "Pesquisa na web",

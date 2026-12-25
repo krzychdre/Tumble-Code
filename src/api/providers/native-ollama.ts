@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto"
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 import { Message, Ollama, Tool as OllamaTool, type ChatRequest, type Config as OllamaOptions } from "ollama"
@@ -5,7 +6,7 @@ import { ModelInfo, openAiModelInfoSaneDefaults, DEEP_SEEK_DEFAULT_TEMPERATURE }
 import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
 import { shouldUseReasoningEffort, type ApiHandlerOptions } from "@tumble-code/core/browser"
-import { getOllamaModels } from "./fetchers/ollama"
+import { getOllamaModelInfo, getOllamaModels } from "./fetchers/ollama"
 import { handleProviderError } from "./utils/error-handler"
 import { getApiErrorStatus } from "../apiErrors"
 import { TagMatcher } from "../../utils/tag-matcher"
@@ -33,8 +34,8 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 				const { nonToolMessages, toolMessages } = splitUserContent(anthropicMessage.content)
 
 				// Process tool result messages FIRST since they must follow the tool use messages
-				const toolResultImages: string[] = []
 				toolMessages.forEach((toolMessage) => {
+					const toolResultImages: string[] = []
 					// The Anthropic SDK allows tool results to be a string or an array of text and image blocks, enabling rich and structured content. In contrast, the Ollama SDK only supports tool results as a single string, so we map the Anthropic tool result parts into one concatenated string to maintain compatibility.
 					let content: string
 
@@ -313,6 +314,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			let totalOutputTokens = 0
 			// Track tool calls across chunks (Ollama may send complete tool_calls in final chunk)
 			let toolCallIndex = 0
+			const turnId = crypto.randomUUID().slice(0, 8)
 			// Track tool call IDs for emitting end events
 			const toolCallIds: string[] = []
 
@@ -332,8 +334,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 					// Handle tool calls - emit partial chunks for NativeToolCallParser compatibility
 					if (chunk.message.tool_calls && chunk.message.tool_calls.length > 0) {
 						for (const toolCall of chunk.message.tool_calls) {
-							// Generate a unique ID for this tool call
-							const toolCallId = `ollama-tool-${toolCallIndex}`
+							// Generate a globally unique ID for this tool call
+							const toolCallId = `ollama-tool-${turnId}-${toolCallIndex}`
 							toolCallIds.push(toolCallId)
 							yield {
 								type: "tool_call_partial",
@@ -448,6 +450,17 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	}
 
 	async fetchModel() {
+		const modelId = this.options.ollamaModelId || ""
+		if (modelId && this.models[modelId]) {
+			return this.getModel()
+		}
+		if (modelId) {
+			const info = await getOllamaModelInfo(this.options.ollamaBaseUrl, this.options.ollamaApiKey, modelId)
+			if (info) {
+				this.models[modelId] = info
+			}
+			return this.getModel()
+		}
 		this.models = await getOllamaModels(this.options.ollamaBaseUrl, this.options.ollamaApiKey)
 		return this.getModel()
 	}

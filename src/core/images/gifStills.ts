@@ -24,6 +24,9 @@ export async function fitGif({ data, header, limits, region }: FitGifRequest): P
 		const fitted = await fitSingleImage(data, bytes.length, header, limits, region, scaleImage)
 		return "refused" in fitted ? fitted : { images: [fitted] }
 	}
+	if (reader.numFrames() === 0) {
+		return { refused: "it is a GIF with no frames" }
+	}
 	const stills = gifStills(reader)
 	if (!stills) {
 		return { refused: "it is an animated GIF too large to turn into still images" }
@@ -65,6 +68,9 @@ function parseGif(bytes: Buffer): GifReader | undefined {
 function gifStills(reader: GifReader): Uint8Array[] | undefined {
 	const { width, height } = reader
 	const frameCount = reader.numFrames()
+	if (frameCount === 0) {
+		return undefined
+	}
 	const areas = Array.from({ length: frameCount }, (_, i) => reader.frameInfo(i).width * reader.frameInfo(i).height)
 	if (Math.max(width * height, areas[0]) > MAX_GIF_PICTURE_PIXELS) {
 		return undefined

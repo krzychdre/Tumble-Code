@@ -189,6 +189,8 @@ type Case = {
 	relPath: string
 	isNewFile: boolean
 	newContent: string
+	/** True when the tool captures per-file outcomes and emits one batched pushToolResult. */
+	batchedResult?: boolean
 	/** Tail after the shared sequence (differs per tool on purpose). */
 	tail: string[]
 }
@@ -208,7 +210,7 @@ const CASES: Case[] = [
 		relPath: "src/a.ts",
 		isNewFile: false,
 		newContent: "const a = 1\nconst b = 3\n",
-		tail: ["recordToolUsage", "reset", "processQueuedMessages"],
+		tail: ["reset", "processQueuedMessages"],
 	},
 	{
 		name: "search_replace",
@@ -221,7 +223,7 @@ const CASES: Case[] = [
 		relPath: "src/a.ts",
 		isNewFile: false,
 		newContent: "const a = 1\nconst b = 3\n",
-		tail: ["recordToolUsage", "reset", "processQueuedMessages"],
+		tail: ["reset", "processQueuedMessages"],
 	},
 	{
 		name: "edit_file (modify)",
@@ -234,7 +236,7 @@ const CASES: Case[] = [
 		relPath: "src/a.ts",
 		isNewFile: false,
 		newContent: "const a = 1\nconst b = 3\n",
-		tail: ["recordToolUsage", "reset", "processQueuedMessages"],
+		tail: ["reset", "processQueuedMessages"],
 	},
 	{
 		name: "edit_file (create)",
@@ -247,7 +249,7 @@ const CASES: Case[] = [
 		relPath: "src/new.ts",
 		isNewFile: true,
 		newContent: "export {}\n",
-		tail: ["recordToolUsage", "reset", "processQueuedMessages"],
+		tail: ["reset", "processQueuedMessages"],
 	},
 	{
 		name: "apply_patch (update)",
@@ -260,7 +262,8 @@ const CASES: Case[] = [
 		relPath: "src/a.ts",
 		isNewFile: false,
 		newContent: "const a = 1\nconst b = 3\n",
-		tail: ["reset", "processQueuedMessages", "recordToolUsage"],
+		batchedResult: true,
+		tail: ["reset", "processQueuedMessages", "pushToolResult"],
 	},
 	{
 		name: "apply_patch (add)",
@@ -273,7 +276,8 @@ const CASES: Case[] = [
 		relPath: "src/new.ts",
 		isNewFile: true,
 		newContent: "export {}\n",
-		tail: ["reset", "processQueuedMessages", "recordToolUsage"],
+		batchedResult: true,
+		tail: ["reset", "processQueuedMessages", "pushToolResult"],
 	},
 ]
 
@@ -293,7 +297,7 @@ describe("edit pipeline: approval, diff view and save sequence", () => {
 				"trackFileContext",
 				"pushToolWriteResult",
 				"pauseForPlanReview",
-				"pushToolResult",
+				...("batchedResult" in c && c.batchedResult ? [] : ["pushToolResult"]),
 				...c.tail,
 			])
 			expect(task.diffViewProvider.open).toHaveBeenCalledWith(c.relPath, c.isNewFile ? "create" : "modify")
@@ -318,7 +322,7 @@ describe("edit pipeline: approval, diff view and save sequence", () => {
 				"trackFileContext",
 				"pushToolWriteResult",
 				"pauseForPlanReview",
-				"pushToolResult",
+				...("batchedResult" in c && c.batchedResult ? [] : ["pushToolResult"]),
 				...c.tail,
 			])
 			expect(task.diffViewProvider.saveDirectly).toHaveBeenCalledWith(
@@ -338,16 +342,29 @@ describe("edit pipeline: approval, diff view and save sequence", () => {
 
 			await c.run()
 
-			expect(log.slice(0, 8)).toEqual([
-				"getState",
-				"open",
-				"update",
-				"scrollToFirstDiff",
-				"askApproval",
-				"revertChanges",
-				"pushToolResult",
-				"reset",
-			])
+			expect(log.slice(0, 8)).toEqual(
+				"batchedResult" in c && c.batchedResult
+					? [
+							"getState",
+							"open",
+							"update",
+							"scrollToFirstDiff",
+							"askApproval",
+							"revertChanges",
+							"reset",
+							"pushToolResult",
+						]
+					: [
+							"getState",
+							"open",
+							"update",
+							"scrollToFirstDiff",
+							"askApproval",
+							"revertChanges",
+							"pushToolResult",
+							"reset",
+						],
+			)
 			expect(pushToolResult).toHaveBeenCalledWith("Changes were rejected by the user.")
 			expect(task.diffViewProvider.saveChanges).not.toHaveBeenCalled()
 			expect(task.diffViewProvider.saveDirectly).not.toHaveBeenCalled()

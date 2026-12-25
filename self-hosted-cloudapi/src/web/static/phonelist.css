@@ -39,6 +39,22 @@ body.m-list {
 	font-weight: 700;
 }
 
+.l-bridge-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	margin-right: 4px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-pill);
+	font: 600 0.75rem/1.4 var(--mono);
+	color: var(--text-dim);
+}
+
+.l-notice {
+	margin: 10px 10px 0;
+}
+
 .l-avatar {
 	width: 44px;
 	height: 44px;
@@ -484,7 +500,7 @@ body.m-list {
 	transform: rotate(40deg);
 }
 
-/* With problems: an amber warning triangle. */
+/* Friction: an amber warning triangle. */
 .l-state[data-grade="friction"] {
 	border-radius: 0;
 	background: var(--signal);
@@ -662,7 +678,7 @@ body.m-list {
 	position: fixed;
 	inset: 0;
 	z-index: 30;
-	background: rgba(0, 0, 0, 0.45);
+	background: var(--scrim);
 }
 
 .l-sheet {

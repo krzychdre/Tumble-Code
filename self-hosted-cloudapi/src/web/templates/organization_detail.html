@@ -16,6 +16,7 @@
   Members and admins are managed in <a href="{{ authentik_groups_url }}">Authentik's groups</a>.
 </p>
 
+<section class="panel table-panel">
 <div class="diag-table-wrap">
   <table class="breakdown diag-table" id="table-members">
     <caption class="sr-only">Members of {{ organization.name }}{% if page_count > 1 %}, page {{ page }} of {{ page_count }}{% endif %}</caption>
@@ -31,5 +32,6 @@
     </tbody>
   </table>
 </div>
+</section>
 {% if page_count > 1 %}{{ pager.pager(page, page_count, pages, page_url, "Members", prev_label="← Previous", next_label="Next →") }}{% endif %}
 {% endblock %}

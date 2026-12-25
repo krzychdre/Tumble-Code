@@ -109,14 +109,14 @@ describe("CloudAccountSwitcher", () => {
 		expect(screen.getByTestId("select")).toHaveAttribute("data-disabled", "false")
 	})
 
-	it("opens the billing page for the create-team option", () => {
+	it("opens /app/organizations on self-hosted for the create-team option", () => {
 		mockState.cloudOrganizations = []
 		render(<CloudAccountSwitcher />)
 		fireEvent.click(screen.getByTestId("item-create-team"))
 
 		expect(vscode.postMessage).toHaveBeenCalledWith({
 			type: "openExternal",
-			url: "https://cloud.example.com/billing",
+			url: "https://cloud.example.com/app/organizations",
 		})
 		expect(vscode.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "switchOrganization" }))
 	})

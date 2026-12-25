@@ -24,11 +24,11 @@ wanted name, which its page shows until someone saves a name.
 """
 
 import hashlib
-import json
 import logging
 import posixpath
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from itertools import count
 from typing import Optional
 
@@ -47,10 +47,13 @@ from src.models.project import (
     Project,
     ProjectBinding,
 )
+from src.models.recall import RecallDirty
 from src.models.task import Task
 from src.models.user import User
-from src.services.recall_cards import drop_project_cards, mark_dirty, queue_project
+from src.services.problems.base import chunks
+from src.services.recall_cards import drop_project_cards, queue_project
 from src.services.organizations import ROLE_ADMIN
+from src.services.telemetry_vocab import parse_event_props
 from src.services.user_service import get_user_memberships
 from src.utils.pagination import paginate
 
@@ -107,8 +110,12 @@ def _default_name(repository_url: str, workspace_path: str) -> str:
     if repository_url:
         source = repository_url.strip().rstrip("/")
         name = posixpath.basename(source)
-        return name[: -len(".git")] if name.endswith(".git") else name
-    return posixpath.basename(workspace_path.replace("\\", "/").rstrip("/"))
+        if name.endswith(".git"):
+            name = name[: -len(".git")]
+        return name or "project"
+    return (
+        posixpath.basename(workspace_path.replace("\\", "/").rstrip("/")) or "project"
+    )
 
 
 def new_project_identity(
@@ -203,7 +210,9 @@ async def bind_recorded_folder(
             )
         )
     ).one()
-    repository_url = json.loads(properties)["repositoryUrl"] if properties else ""
+    props = parse_event_props(properties) if properties else None
+    raw_url = props.get("repositoryUrl") if props is not None else None
+    repository_url = raw_url if isinstance(raw_url, str) else ""
     if repository_url or parent_project is None:
         project_id = await _project_for_folder(
             db, user_id, org_id, workspace_path, repository_url
@@ -274,7 +283,7 @@ async def _project_for_folder(
 async def _free_name(
     db: AsyncSession, tenant: str, key: str, wanted: str, user_id: str
 ) -> str:
-    email = await db.scalar(select(User.email).where(User.id == user_id))
+    email = await db.scalar(select(User.email).where(User.id == user_id)) or ""
     for name in name_candidates(wanted, name_qualifier(key, email)):
         if await _project_named(db, tenant, name) is None:
             return name
@@ -328,15 +337,26 @@ async def _bind_folder(
         .scalars()
         .all()
     )
-    await db.execute(
-        update(Task)
-        .where(Task.id.in_(claimed))
-        .values(project_id=bound)
-        .execution_options(synchronize_session=False)
-    )
-    if claimed and (await db.get(Project, bound)).recall_scope != SCOPE_NONE:
-        for task_id in claimed:
-            await mark_dirty(db, task_id)
+    if claimed:
+        for chunk in chunks(claimed):
+            await db.execute(
+                update(Task)
+                .where(Task.id.in_(chunk))
+                .values(project_id=bound)
+                .execution_options(synchronize_session=False)
+            )
+        project = await db.get(Project, bound)
+        if project is not None and project.recall_scope != SCOPE_NONE:
+            now = datetime.now(timezone.utc)
+            insert = dialect_insert(db)
+            for chunk in chunks(claimed):
+                await db.execute(
+                    insert(RecallDirty)
+                    .values([{"task_id": tid, "dirty_at": now} for tid in chunk])
+                    .on_conflict_do_update(
+                        index_elements=["task_id"], set_={"dirty_at": now}
+                    )
+                )
     return bound
 
 

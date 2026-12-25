@@ -85,6 +85,7 @@
 	/* The drop shadow of a floating bar. light-dark() takes colours only, so
 	   the shadow's colour is its own token. */
 	--shadow-ink: light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.45));
+	--scrim: light-dark(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.6));
 	--shadow-lift: 0 6px 24px var(--shadow-ink);
 
 	/* --- status: a task's state in the extension's colours. Done, failed and
@@ -503,6 +504,7 @@ body:has(.bottom-nav) .mainnav {
 
 /* Who is signed in: an initial in a disc, then the name, set like the data. */
 .user {
+	--user-mark: 22px;
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s2);
@@ -514,7 +516,8 @@ body:has(.bottom-nav) .mainnav {
 	font-size: var(--t-micro);
 	color: var(--text-dim);
 	white-space: nowrap;
-	min-width: 0;
+	/* The name gives way; the disc never shrinks below its own width. */
+	min-width: calc(var(--user-mark) + var(--s1) + 2 * var(--s2));
 }
 /* Cut with an ellipsis; the whole name is in the .user tooltip. */
 .user-name {
@@ -527,8 +530,8 @@ body:has(.bottom-nav) .mainnav {
 	flex-shrink: 0;
 	display: inline-grid;
 	place-items: center;
-	width: 22px;
-	height: 22px;
+	width: var(--user-mark);
+	height: var(--user-mark);
 	margin-left: var(--s2);
 	border-radius: 50%;
 	background: var(--surface-3);
@@ -4620,11 +4623,409 @@ table.diag-table th.diag-num {
 	padding: var(--s2) var(--s3);
 	margin-bottom: var(--s4);
 	border-radius: var(--r-md);
+	border: 1px solid color-mix(in srgb, var(--d-cache) 35%, transparent);
 	background: var(--d-cache-wash);
 	color: var(--d-cache);
 	font-family: var(--mono);
 	font-size: var(--t-micro);
 	overflow-wrap: anywhere;
+}
+.notice-success {
+	border-color: color-mix(in srgb, var(--d-cache) 35%, transparent);
+	background: var(--d-cache-wash);
+	color: var(--d-cache);
+}
+.notice-warn {
+	border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+	background: var(--signal-wash);
+	color: var(--signal);
+}
+.notice-error {
+	border-color: color-mix(in srgb, var(--d-error) 40%, transparent);
+	background: var(--d-error-wash);
+	color: var(--d-error);
+}
+
+/* --- Topbar live badge & bridge windows popover ------------------------ */
+.nav-live-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.15rem;
+	height: 1.15rem;
+	padding: 0 0.3rem;
+	margin-left: var(--s1);
+	border-radius: var(--r-pill);
+	background: var(--signal);
+	color: var(--signal-ink);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	font-weight: 700;
+	line-height: 1;
+}
+
+.bridge-status {
+	position: relative;
+}
+.bridge-status > summary {
+	list-style: none;
+	cursor: pointer;
+}
+.bridge-status > summary::-webkit-details-marker {
+	display: none;
+}
+.bridge-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s1);
+	height: var(--control-h-sm);
+	padding: 0 var(--s2);
+	border: 1px solid var(--line);
+	border-radius: var(--r-pill);
+	background: var(--surface-2);
+	color: var(--text-dim);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	white-space: nowrap;
+}
+.bridge-pill.is-online {
+	border-color: color-mix(in srgb, var(--d-cache) 40%, transparent);
+	color: var(--d-cache);
+}
+/* The account name needs the bar's room more than the count does; the dot and
+   the summary's aria-label still carry the status. */
+@media (max-width: 1024px) {
+	.bridge-count {
+		display: none;
+	}
+}
+.bridge-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--text-faint);
+	flex: none;
+}
+.bridge-dot.is-online {
+	background: var(--d-cache);
+}
+.bridge-popover {
+	position: absolute;
+	right: 0;
+	top: calc(100% + var(--s2));
+	min-width: 15rem;
+	max-width: 22rem;
+	padding: var(--s3);
+	z-index: 40;
+	box-shadow: var(--shadow-lift);
+}
+.bridge-pop-title {
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	text-transform: uppercase;
+	letter-spacing: var(--track-caps);
+	color: var(--text-faint);
+	margin-bottom: var(--s2);
+}
+.bridge-win-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--s1);
+}
+.bridge-win-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--s2);
+	font-size: var(--t-micro);
+}
+.bridge-win-name {
+	color: var(--text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.bridge-win-client {
+	color: var(--text-faint);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	flex: none;
+}
+.bridge-pop-empty {
+	margin: 0;
+	font-size: var(--t-micro);
+	color: var(--text-dim);
+}
+
+/* --- Elevated attention strip ------------------------------------------ */
+.attention {
+	border-left: 3px solid var(--signal);
+	padding-left: var(--s3);
+}
+
+/* --- New session modal & quick filters --------------------------------- */
+.new-session-btn {
+	margin-left: var(--s1);
+}
+.new-session-dialog {
+	width: min(34rem, calc(100vw - var(--s5)));
+}
+.dialog-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--s3);
+	margin-bottom: var(--s3);
+}
+.dialog-head h2 {
+	margin: 0;
+	font-size: var(--t-lead);
+}
+.filter-quick {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-1);
+}
+.filter-quick .quick-opt {
+	min-height: var(--control-h-sm);
+	padding: 0 var(--s2);
+	font-size: var(--t-micro);
+}
+.filter-count-badge {
+	color: var(--signal);
+	font-weight: 700;
+}
+
+/* --- Task detail header actions & 2-row metadata card ------------------ */
+.detail-title-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--s2);
+	flex-shrink: 0;
+}
+.detail-meta-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s2);
+	padding: var(--s3) var(--s4);
+	margin-bottom: var(--s4);
+}
+.meta-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--s2) var(--s3);
+}
+.meta-row-controls {
+	padding-top: var(--s2);
+	border-top: 1px solid var(--line);
+	justify-content: space-between;
+}
+.detail-meta-card .detail-workspace {
+	margin-top: 0;
+}
+.detail-meta-card .detail-models {
+	margin-top: 0;
+}
+.detail-share-controls {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--s2);
+}
+.detail-share-status {
+	font-family: var(--mono);
+	font-size: var(--t-micro);
+	color: var(--text-dim);
+}
+.detail-share-status.is-expired {
+	color: var(--signal);
+}
+.meta-pill-btn {
+	display: inline-flex;
+	align-items: center;
+	height: var(--control-h-sm);
+	padding: 0 var(--s2);
+	border-radius: var(--r-pill);
+	border: 1px solid var(--line-strong);
+	background: var(--surface-2);
+	color: var(--text-dim);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	cursor: pointer;
+}
+.meta-pill-btn.is-on {
+	border-color: color-mix(in srgb, var(--d-cache) 40%, transparent);
+	background: var(--d-cache-wash);
+	color: var(--d-cache);
+}
+.meta-pill-btn.is-off {
+	border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+	background: var(--signal-wash);
+	color: var(--signal);
+}
+.meta-pill-btn:hover {
+	border-color: var(--signal);
+}
+
+/* --- Smart Live Controls (collapsed when offline, compact auto-bar) ---- */
+.live-controls-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--s2);
+}
+.live-bar-status {
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	text-transform: uppercase;
+	letter-spacing: var(--track-caps);
+	color: var(--text-faint);
+}
+.live-controls:not(.offline) .live-bar-status {
+	color: var(--d-cache);
+}
+.live-controls .auto-more {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s1);
+	height: var(--control-h-sm);
+	padding: 0 var(--s2);
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-2);
+	color: var(--text-dim);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	cursor: pointer;
+}
+.live-controls .auto-more:hover {
+	border-color: var(--signal);
+	color: var(--text);
+}
+.live-controls:not(.show-auto) .auto-bar {
+	display: none;
+}
+.live-controls.offline .chat-bar,
+.live-controls.offline .auto-bar,
+.live-controls.offline .auto-more {
+	display: none;
+}
+.live-controls:not(.offline) .chat-actions-inline {
+	display: none;
+}
+.live-controls.offline {
+	gap: 0;
+	padding: var(--s2) var(--s3);
+}
+.live-controls.offline > * {
+	opacity: 1;
+}
+
+/* --- In-conversation search -------------------------------------------- */
+.convo-search {
+	height: var(--control-h-sm);
+	min-width: 10rem;
+	max-width: 16rem;
+	padding: 0 var(--s2);
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-1);
+	color: var(--text);
+	font-size: var(--t-micro);
+}
+.msg[hidden] {
+	display: none;
+}
+
+/* --- Metrics controls, live badge, crosshair readout ------------------- */
+.metrics-title-row {
+	display: flex;
+	align-items: center;
+	gap: var(--s3);
+	flex-wrap: wrap;
+}
+.live-refresh-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s1);
+	padding: 2px var(--s2);
+	border: 1px solid color-mix(in srgb, var(--d-cache) 35%, transparent);
+	border-radius: var(--r-pill);
+	background: var(--d-cache-wash);
+	color: var(--d-cache);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+}
+.control-group {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s2);
+	flex-wrap: wrap;
+	/* Its period control scrolls inside the phone screen; without this the
+	   group keeps the whole run's width and pushes the nav past the edge. */
+	min-width: 0;
+	max-width: 100%;
+}
+.chart-crosshair {
+	stroke: var(--signal);
+	stroke-width: 1;
+	stroke-dasharray: 2 2;
+	pointer-events: none;
+}
+.chart-readout {
+	margin-top: var(--s2);
+	padding: var(--s1) var(--s2);
+	border-radius: var(--r-sm);
+	background: var(--surface-2);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: var(--t-micro);
+	font-variant-numeric: tabular-nums;
+}
+
+/* --- Diagnostics compact filter bar & more filters --------------------- */
+.diag-filters-primary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--s2) var(--s3);
+	width: 100%;
+}
+.diag-more-filters {
+	width: 100%;
+}
+.diag-more-filters > summary {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s1);
+	cursor: pointer;
+	font-family: var(--mono);
+	font-size: var(--t-micro);
+	color: var(--text-dim);
+	user-select: none;
+}
+.diag-more-fields {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--s2) var(--s3);
+	margin-top: var(--s2);
+}
+
+/* --- Panel wrapping tables on projects / organizations ----------------- */
+.table-panel {
+	padding: var(--s3);
+	margin-bottom: var(--s4);
 }
 
 /* ==========================================================================
@@ -4751,11 +5152,8 @@ table.diag-table th.diag-num {
 		position: static;
 		flex-wrap: wrap;
 		height: auto;
-		padding: var(--s2) var(--s3);
+		padding: var(--s2) var(--s3) 0;
 		row-gap: var(--s2);
-	}
-	.topbar {
-		padding-bottom: 0;
 	}
 	.mainnav {
 		order: 1;
@@ -4957,30 +5355,6 @@ table.diag-table th.diag-num {
 	}
 	.live-controls::after {
 		height: calc(var(--s2) + 1px);
-	}
-	.auto-more {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--s1);
-		align-self: flex-start;
-		padding: 0;
-		background: none;
-		border: none;
-		font-family: var(--mono);
-		font-size: var(--t-label);
-		text-transform: uppercase;
-		letter-spacing: var(--track-caps);
-		color: var(--text-dim);
-		cursor: pointer;
-	}
-	.auto-more::before {
-		content: "▸";
-		font-size: var(--t-micro);
-		line-height: 1;
-		transition: transform 0.12s ease;
-	}
-	.auto-more[aria-expanded="true"]::before {
-		transform: rotate(90deg);
 	}
 	.live-controls:not(.show-auto) .auto-bar {
 		display: none;

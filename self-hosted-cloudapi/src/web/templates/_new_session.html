@@ -1,7 +1,8 @@
 {#- Starting a session from the web (POST /app/sessions): the prompt opens a new
     task in a VS Code window that has the project's folder open. -#}
-{% macro form(choices=none, project_id=none) %}
+{% macro form(choices=none, project_id=none, origin=none) %}
 <form method="post" action="/app/sessions" class="settings-form new-session-form">
+  {% if origin %}<input type="hidden" name="from" value="{{ origin }}">{% endif %}
   {% if project_id %}<input type="hidden" name="project" value="{{ project_id }}">{% else %}
   <label class="field">
     <span class="field-label">Project</span>

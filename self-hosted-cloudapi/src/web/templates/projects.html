@@ -11,9 +11,9 @@
 </p>
 
 {% if filters.renamed %}
-<div class="notice">Showing the projects renamed automatically because another project of their space had the name. <a href="/app/projects">Show all projects</a></div>
+<div class="notice notice-warn">Showing the projects renamed automatically because another project of their space had the name. <a href="/app/projects">Show all projects</a></div>
 {% elif renamed_count %}
-<div class="notice">{{ renamed_count }} project{{ ' was' if renamed_count == 1 else 's were' }} renamed automatically because another project of the same space had the name. <a href="/app/projects?renamed=1">Show {{ 'it' if renamed_count == 1 else 'them' }}</a></div>
+<div class="notice notice-warn">{{ renamed_count }} project{{ ' was' if renamed_count == 1 else 's were' }} renamed automatically because another project of the same space had the name. <a href="/app/projects?renamed=1">Show {{ 'it' if renamed_count == 1 else 'them' }}</a></div>
 {% endif %}
 
 <form class="list-filter" method="get" action="/app/projects" role="search" aria-label="Filter projects" data-autosubmit>
@@ -35,6 +35,7 @@
 </form>
 
 {% if rows %}
+<section class="panel table-panel">
 <div class="diag-table-wrap">
   <table class="breakdown diag-table" id="table-projects">
     <caption class="sr-only">Projects{% if page_count > 1 %}, page {{ page }} of {{ page_count }}{% endif %}</caption>
@@ -59,10 +60,17 @@
     </tbody>
   </table>
 </div>
+</section>
 {% if page_count > 1 %}{{ pager.pager(page, page_count, pages, page_url, "Projects", prev_label="← Previous", next_label="Next →") }}{% endif %}
 {% elif filtered %}
-<p class="settings-lead">No projects match these filters. <a href="/app/projects">Clear the filters</a>.</p>
+<div class="empty">
+  <p class="empty-lead">No projects match these filters.</p>
+  <p class="empty-hint"><a href="/app/projects">Clear the filters</a> to see all projects.</p>
+</div>
 {% else %}
-<p class="settings-lead">No projects yet. A project appears when Tumble Code opens a folder while signed in.</p>
+<div class="empty">
+  <p class="empty-lead">No projects yet.</p>
+  <p class="empty-hint">A project appears when Tumble Code opens a folder while signed in.</p>
+</div>
 {% endif %}
 {% endblock %}

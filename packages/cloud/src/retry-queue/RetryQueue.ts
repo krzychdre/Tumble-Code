@@ -44,6 +44,7 @@ export class RetryQueue {
 	private isPaused = false // Manual pause state (e.g., for auth state changes)
 	private currentUserId?: string // Track current user ID for conditional clearing
 	private hasHadUser = false // Track if we've ever had a user (to distinguish from first login)
+	private clearGeneration = 0
 
 	constructor(
 		storage: RetryQueueStorage,
@@ -165,6 +166,7 @@ export class RetryQueue {
 		}
 
 		this.isProcessing = true
+		const generation = this.clearGeneration
 
 		try {
 			// Sort by timestamp to process in FIFO order (oldest first)
@@ -174,15 +176,18 @@ export class RetryQueue {
 			for (const request of due) {
 				try {
 					const response = await this.retryRequest(request)
+					if (this.clearGeneration !== generation) {
+						return
+					}
 
 					// Check if we got a 429 rate limiting response
 					if (response && response.status === 429) {
 						const retryAfter = response.headers.get("Retry-After")
+						let delayMs: number
 						if (retryAfter) {
 							// Parse Retry-After (could be seconds or a date).
 							// Number() only accepts fully-numeric values: parseInt would
 							// truncate an ISO-8601 date to its year (e.g. 2026).
-							let delayMs: number
 							const retryAfterSeconds = Number(retryAfter)
 							if (!isNaN(retryAfterSeconds)) {
 								delayMs = retryAfterSeconds * 1000
@@ -195,18 +200,35 @@ export class RetryQueue {
 									delayMs = 60000 // Default to 1 minute if we can't parse
 								}
 							}
-							// Pause the entire queue
-							this.queuePausedUntil = Date.now() + delayMs
-							this.log(`[RetryQueue] Rate limited, pausing entire queue for ${delayMs}ms`)
+						} else {
+							delayMs = backoffDelayMs(request.retryCount, {
+								baseMs: this.config.retryDelay,
+								capMs: this.config.retryDelayMaxMs,
+								random: this.config.random,
+							})
+							request.retryCount++
+						}
+						// Pause the entire queue
+						this.queuePausedUntil = Date.now() + delayMs
+						this.log(`[RetryQueue] Rate limited, pausing entire queue for ${delayMs}ms`)
+						if (this.config.maxRetries > 0 && request.retryCount >= this.config.maxRetries) {
+							this.log(
+								`[RetryQueue] Max retries (${this.config.maxRetries}) reached for request: ${request.url}`,
+							)
+							this.queue.delete(request.id)
+						} else {
 							// Keep the request in the queue for later retry
 							this.queue.set(request.id, request)
-							// Stop processing further requests since the queue is paused
-							break
 						}
+						// Stop processing further requests since the queue is paused
+						break
 					}
 
 					this.queue.delete(request.id)
 				} catch (error) {
+					if (this.clearGeneration !== generation) {
+						return
+					}
 					request.retryCount++
 					request.lastError = error instanceof Error ? error.message : String(error)
 
@@ -232,6 +254,9 @@ export class RetryQueue {
 				}
 			}
 
+			if (this.clearGeneration !== generation) {
+				return
+			}
 			await this.persistQueue()
 		} finally {
 			// Always reset the processing flag, even if an error occurs
@@ -333,6 +358,7 @@ export class RetryQueue {
 	}
 
 	public clear(): void {
+		this.clearGeneration++
 		this.queue.clear()
 		this.persistQueue().catch((error) => {
 			this.log("[RetryQueue] Failed to persist after clear:", error)

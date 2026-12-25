@@ -11,25 +11,32 @@ interface CloudUpsellDialogProps {
 }
 
 // Reusable method to render cloud benefits content
-export const renderCloudBenefitsContent = (t: any) => {
+export const renderCloudBenefitsContent = (t: any, options?: { compact?: boolean; hideHeader?: boolean }) => {
+	const compact = options?.compact ?? false
 	return (
 		<div className="text-left cursor-default">
-			<div className="w-15">
-				<RooHero />
-			</div>
-			<h1 className="text-xl font-bold text-vscode-foreground">{t("cloud:cloudBenefitsTitle")}</h1>
-			<div className="text-lg">
-				<ul className="text-vscode-descriptionForeground space-y-2 my-8">
+			{!options?.hideHeader && (
+				<div className={compact ? "w-11" : "w-15"}>
+					<RooHero />
+				</div>
+			)}
+			{!options?.hideHeader && (
+				<h1 className={compact ? "text-lg font-bold text-vscode-foreground my-0" : "text-xl font-bold text-vscode-foreground"}>
+					{t("cloud:cloudBenefitsTitle")}
+				</h1>
+			)}
+			<div className={compact ? "text-sm" : "text-lg"}>
+				<ul className={compact ? "text-vscode-descriptionForeground space-y-2 my-4 pl-0 list-none" : "text-vscode-descriptionForeground space-y-2 my-8"}>
 					<li className="flex items-start gap-2">
-						<Router className="size-4 mt-1 shrink-0" />
+						<Router className={compact ? "size-4 mt-0.5 shrink-0" : "size-4 mt-1 shrink-0"} />
 						{t("cloud:cloudBenefitWalkaway")}
 					</li>
 					<li className="flex items-start gap-2">
-						<CircleDollarSign className="size-4 mt-1 shrink-0" />
+						<CircleDollarSign className={compact ? "size-4 mt-0.5 shrink-0" : "size-4 mt-1 shrink-0"} />
 						{t("cloud:cloudBenefitMetrics")}
 					</li>
 					<li className="flex items-start gap-2">
-						<FileStack className="size-4 mt-1 shrink-0" />
+						<FileStack className={compact ? "size-4 mt-0.5 shrink-0" : "size-4 mt-1 shrink-0"} />
 						{t("cloud:cloudBenefitHistory")}
 					</li>
 				</ul>
@@ -45,11 +52,16 @@ export const CloudUpsellDialog = ({ open, onOpenChange, onConnect }: CloudUpsell
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="max-w-sm">
 				<DialogHeader>
-					<DialogTitle>{/* Intentionally empty */}</DialogTitle>
+					<div className="w-15">
+						<RooHero />
+					</div>
+					<DialogTitle className="text-xl font-bold text-vscode-foreground">
+						{t("cloud:cloudBenefitsTitle")}
+					</DialogTitle>
 				</DialogHeader>
 
 				<div className="text-left space-y-6">
-					{renderCloudBenefitsContent(t)}
+					{renderCloudBenefitsContent(t, { hideHeader: true, compact: false })}
 
 					<div className="flex flex-col gap-4">
 						<Button variant="primary" onClick={onConnect} className="w-full">

@@ -528,12 +528,14 @@ describe("QdrantVectorStore points", () => {
 								must: [
 									{ key: "pathSegments.0", match: { value: "src" } },
 									{ key: "pathSegments.1", match: { value: "a.ts" } },
+									{ key: "filePath", match: { value: "src/a.ts" } },
 								],
 							},
 							{
 								must: [
 									{ key: "pathSegments.0", match: { value: "lib" } },
 									{ key: "pathSegments.1", match: { value: "b.ts" } },
+									{ key: "filePath", match: { value: "lib/b.ts" } },
 								],
 							},
 						],

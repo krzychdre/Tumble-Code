@@ -549,7 +549,17 @@
 			"cancelled": "已取消"
 		},
 		"apiConfig": "API 設定檔:{{name}} (固定到子任務的模式;在 設定 → 模式 中修改)",
-		"permissionNeeded": "此子任務需要權限才能繼續"
+		"permissionNeeded": "此子任務需要權限才能繼續",
+		"steer": "引導",
+		"steerPlaceholder": "向此子代理傳送引導…",
+		"worktree": {
+			"diff": "檢視差異",
+			"apply": "套用",
+			"discard": "捨棄",
+			"confirmDiscard": "捨棄工作樹？",
+			"confirmDiscardYes": "捨棄",
+			"confirmDiscardNo": "取消"
+		}
 	},
 	"webSearch": {
 		"title": "網頁搜尋",

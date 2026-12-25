@@ -106,7 +106,7 @@ body.m-session {
 .m-you.is-long .m-you-body {
 	max-height: 7.5em;
 	overflow: hidden;
-	mask-image: linear-gradient(#000 55%, transparent);
+	mask-image: linear-gradient(var(--text) 55%, transparent);
 }
 
 .m-you.is-open .m-you-body {
@@ -776,7 +776,7 @@ body.m-session {
 	position: fixed;
 	inset: 0;
 	z-index: 30;
-	background: rgba(0, 0, 0, 0.45);
+	background: var(--scrim);
 }
 
 .m-sheet {
@@ -1110,7 +1110,7 @@ body.m-session {
 	width: 24px;
 	height: 24px;
 	border-radius: 50%;
-	background: #fff;
+	background: var(--signal-ink);
 	transition: transform 0.15s;
 }
 

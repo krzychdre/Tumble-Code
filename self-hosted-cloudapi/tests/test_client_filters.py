@@ -330,8 +330,14 @@ async def test_the_task_page_names_its_client(client, db_session, session_factor
     await _seed_user(db_session)
     await _seed_tasks(session_factory)
 
-    assert "Client: CLI" in _get(client, "/app/tasks/cli-1").text
-    assert "Client: VS Code" in _get(client, "/app/tasks/code-1").text
+    assert (
+        '<span class="badge badge-client meta-item">CLI</span>'
+        in _get(client, "/app/tasks/cli-1").text
+    )
+    assert (
+        '<span class="badge badge-client meta-item">VS Code</span>'
+        in _get(client, "/app/tasks/code-1").text
+    )
 
 
 # --- the dataset page ---------------------------------------------------------------

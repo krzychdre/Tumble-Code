@@ -29,7 +29,8 @@ describe("CloudUpsellDialog", () => {
 	it("renders dialog when open", () => {
 		render(<CloudUpsellDialog open={true} onOpenChange={mockOnOpenChange} onConnect={mockOnConnect} />)
 
-		expect(screen.getByText("Try Roo Code Cloud")).toBeInTheDocument()
+		expect(screen.getByRole("heading", { name: "Try Roo Code Cloud" })).toBeInTheDocument()
+		expect(screen.getAllByAltText("Tumble Code logo")).toHaveLength(1)
 		// Self-hosting already works, so the old "coming soon" line is gone.
 		expect(screen.queryByText(/coming soon|cloudComingSoon/i)).not.toBeInTheDocument()
 		expect(screen.getByText("Follow and control tasks from anywhere (including your phone)")).toBeInTheDocument()

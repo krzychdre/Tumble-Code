@@ -8,6 +8,12 @@ import { logger } from "../../../utils/logging"
 
 const modelsWithLoadedDetails = new Set<string>()
 
+/** Strips trailing slashes and a trailing `/v1` segment so callers never build `/v1/v1`. */
+export function normalizeLmStudioBaseUrl(baseUrl?: string): string {
+	const trimmed = (baseUrl || "http://localhost:1234").trim().replace(/\/+$/, "")
+	return trimmed.replace(/\/v1$/i, "")
+}
+
 /**
  * Bounds for the LM Studio calls. @lmstudio/sdk has no timeout of its own, and when an
  * answer fails its validation (an LM Studio older than the SDK's protocol) it logs a
@@ -90,6 +96,7 @@ function closeClient(client: LMStudioClient): void {
 export const hasLoadedFullDetails = (modelId: string): boolean => modelsWithLoadedDetails.has(modelId)
 
 export const forceFullModelDetailsLoad = async (baseUrl: string, modelId: string): Promise<void> => {
+	baseUrl = normalizeLmStudioBaseUrl(baseUrl)
 	try {
 		// Test the connection to LM Studio first
 		// Errors will be caught further down.
@@ -142,7 +149,7 @@ export async function getLMStudioModels(baseUrl = "http://localhost:1234"): Prom
 	// clear the set of models that have full details loaded
 	modelsWithLoadedDetails.clear()
 	// clearing the input can leave an empty string; use the default in that case
-	baseUrl = baseUrl === "" ? "http://localhost:1234" : baseUrl
+	baseUrl = normalizeLmStudioBaseUrl(baseUrl)
 
 	const models: Record<string, ModelInfo> = {}
 	let client: LMStudioClient | undefined

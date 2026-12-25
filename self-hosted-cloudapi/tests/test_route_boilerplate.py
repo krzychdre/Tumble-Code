@@ -331,10 +331,10 @@ def test_sign_in_routes_refuse_a_foreign_redirect_with_the_error_page(client, ro
     assert resp.status_code == 400
     page = _parse(resp.text)
     assert page.title == "Tumble Code - Authentication Error"
-    assert page.paragraphs == [
+    assert [p.strip() for p in page.paragraphs] == [
         "Invalid sign-in request.",
         "The sign-in link does not return to an editor or to the CLI. Start the sign-in again from the extension or the CLI.",
-        # The action row: its text is the link's, collected in link_texts.
+        # The action row: its text is the links', collected in link_texts.
         "",
     ]
 
@@ -441,10 +441,12 @@ def test_error_page_shows_the_reason_and_the_detail_as_text(reason, detail):
     page = _parse(body)
     assert page.title == "Tumble Code - Authentication Error"
     assert page.h1 == "Authentication Failed"
-    # The last paragraph is the action row (its text is the link's).
-    assert page.paragraphs == [reason, detail, ""]
-    assert "javascript:window.close()" in page.links
-    assert "Close this tab" in page.link_texts
+    # The last paragraph is the action row (its text is the links').
+    assert [p.strip() for p in page.paragraphs] == [reason, detail, ""]
+    assert "/app/login" in page.links
+    assert "Back to sign in" in page.link_texts
+    assert "/app" in page.links
+    assert "Go to Tasks" in page.link_texts
     # Only the panel's shared scripts, no inline one and no inline style.
     assert all(not text.strip() for text in page.scripts)
     assert "<script>" not in body
@@ -466,7 +468,7 @@ def test_auth_error_route_renders_the_error_page(client, reason, message):
     resp = client.get("/auth/error", params={"reason": reason} if reason else {})
     assert resp.status_code == 400
     assert resp.headers["content-type"] == "text/html; charset=utf-8"
-    assert _parse(resp.text).paragraphs == [message, "", ""]
+    assert [p.strip() for p in _parse(resp.text).paragraphs] == [message, "", ""]
 
 
 # --- dependencies.py: the extension's Bearer JWT -----------------------------

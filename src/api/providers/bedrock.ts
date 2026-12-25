@@ -109,10 +109,6 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			this.options.apiModelId = this.arnInfo.modelId
 		}
 
-		if (!this.options.modelTemperature) {
-			this.options.modelTemperature = BEDROCK_DEFAULT_TEMPERATURE
-		}
-
 		this.costModelConfig = this.getModel()
 
 		const clientConfig: BedrockRuntimeClientConfig = {
@@ -166,11 +162,14 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			buildConversationId(messages),
 		)
 
+		const effectiveTemperature =
+			this.options.modelTemperature === undefined ? BEDROCK_DEFAULT_TEMPERATURE : this.options.modelTemperature
+
 		const payload = buildConverseStreamPayload({
 			model: modelConfig,
 			// Without cross-region inference prefixes, for the 1M context and service tier lists
 			baseModelId: this.parseBaseModelId(modelConfig.id),
-			settings: this.options,
+			settings: { ...this.options, modelTemperature: effectiveTemperature },
 			reasoning: this.reasoningFor(modelConfig),
 			formatted,
 			toolConfig: {
@@ -197,25 +196,20 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			})
 
 			if (!response.stream) {
-				clearTimeout(timeoutId)
 				throw new Error("No stream available in the response")
 			}
 
 			yield* processBedrockStream(response.stream, {
 				onInvokedModelId: (invokedModelId) => this.useInvokedModelForCost(invokedModelId, modelConfig.id),
 			})
-
-			// Clear timeout after stream completes
-			clearTimeout(timeoutId)
 		} catch (error: unknown) {
-			// Clear timeout on error
-			clearTimeout(timeoutId)
-
 			yield* bedrockStreamFailure(error, {
 				providerName: this.providerName,
 				modelId: modelConfig.id,
 				context: this.errorContext(),
 			})
+		} finally {
+			clearTimeout(timeoutId)
 		}
 	}
 
@@ -246,11 +240,11 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			const modelConfig = this.getModel()
 			const reasoning = this.reasoningFor(modelConfig)
 
-			const inferenceConfig = buildInferenceConfig(
-				modelConfig,
-				reasoning,
-				this.options.modelTemperature as number,
-			)
+			const effectiveTemperature =
+				this.options.modelTemperature === undefined || this.options.modelTemperature === null
+					? BEDROCK_DEFAULT_TEMPERATURE
+					: this.options.modelTemperature
+			const inferenceConfig = buildInferenceConfig(modelConfig, reasoning, effectiveTemperature)
 
 			// For completePrompt, use a unique conversation ID based on the prompt
 			const conversationId = `prompt_${prompt.substring(0, 20)}`

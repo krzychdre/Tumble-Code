@@ -36,6 +36,9 @@
 		send: document.getElementById("btn-send"),
 		stop: document.getElementById("btn-stop"),
 		resume: document.getElementById("btn-resume"),
+		resumeInline: document.getElementById("btn-resume-inline"),
+		barStatus: document.getElementById("live-bar-status"),
+		autoMore: document.getElementById("auto-more"),
 		autoEnabled: document.getElementById("auto-enabled"),
 		autoMode: document.getElementById("auto-mode"),
 		controls: document.getElementById("live-controls"),
@@ -132,6 +135,8 @@
 		}
 		// Resume stays available when offline so the user can reopen the task.
 		if (els.resume) els.resume.disabled = false
+		if (els.resumeInline) els.resumeInline.disabled = false
+		if (els.barStatus) els.barStatus.textContent = online ? "Live · connected" : "Offline · historical view"
 		refreshState()
 	}
 
@@ -656,6 +661,21 @@
 			if (dockAsk && c && c.revealRow) c.revealRow(dockAsk.ts)
 		})
 
+	function refreshAutoSummary() {
+		if (!els.autoMore) return
+		var enabled = !!(els.autoEnabled && els.autoEnabled.checked)
+		var mode = (els.autoMode && els.autoMode.value) || "default"
+		var active = Object.keys(toggles).filter(function (k) {
+			return toggles[k] && toggles[k].checked
+		}).length
+		var label = enabled ? "Auto-approve: " + mode + (active ? " (" + active + ")" : "") : "Auto-approve: off"
+		els.autoMore.textContent = label + " "
+		var chev = document.createElement("span")
+		chev.setAttribute("aria-hidden", "true")
+		chev.textContent = "▾"
+		els.autoMore.appendChild(chev)
+	}
+
 	var suppressAuto = false
 	function applyAutoApproval(a) {
 		suppressAuto = true
@@ -676,6 +696,7 @@
 		} finally {
 			suppressAuto = false
 		}
+		refreshAutoSummary()
 	}
 
 	// --- command emitters ----------------------------------------------------
@@ -726,9 +747,14 @@
 		els.resume.addEventListener("click", function () {
 			sendCommand("resume_task", {})
 		})
+	if (els.resumeInline)
+		els.resumeInline.addEventListener("click", function () {
+			sendCommand("resume_task", {})
+		})
 
 	function pushAutoApproval() {
 		if (suppressAuto) return
+		refreshAutoSummary()
 		var payload = {}
 		if (els.autoEnabled) payload.autoApprovalEnabled = !!els.autoEnabled.checked
 		if (els.autoMode) payload.autoApprovalMode = els.autoMode.value

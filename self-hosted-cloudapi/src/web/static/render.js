@@ -1349,8 +1349,48 @@
 		})
 
 		bar.appendChild(filters)
+
+		// Client-side in-conversation search filtering .msg rows.
+		const search = document.createElement("input")
+		search.type = "search"
+		search.className = "convo-search"
+		search.placeholder = "Search messages…"
+		search.setAttribute("aria-label", "Search conversation messages")
+		let searchTimer = null
+		function applySearch() {
+			const q = search.value.trim().toLowerCase()
+			Array.prototype.slice.call(container.querySelectorAll(":scope > .msg")).forEach(function (row) {
+				if (!q) {
+					row.hidden = false
+					return
+				}
+				const match = (row.textContent || "").toLowerCase().indexOf(q) !== -1
+				row.hidden = !match
+			})
+		}
+		search.addEventListener("input", function () {
+			clearTimeout(searchTimer)
+			searchTimer = setTimeout(applySearch, 120)
+		})
+		search.addEventListener("search", applySearch)
+		folds.insertBefore(search, folds.firstChild)
+
 		bar.appendChild(folds)
 		host.insertBefore(bar, container)
+
+		// Wire header Export .md / .json buttons to the same download helpers.
+		Array.prototype.slice.call(document.querySelectorAll("[data-export]")).forEach(function (btn) {
+			const ext = btn.getAttribute("data-export")
+			if (ext !== "md" && ext !== "json") return
+			btn.hidden = false
+			btn.addEventListener("click", function () {
+				const text =
+					ext === "md"
+						? convo.toMarkdown(title.trim())
+						: JSON.stringify(convo.toMessages(), null, 2) + "\n"
+				download(fileName(title, ext), text, ext === "md" ? "text/markdown" : "application/json")
+			})
+		})
 	}
 
 	function fileName(title, ext) {

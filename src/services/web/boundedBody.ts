@@ -88,7 +88,7 @@ export async function readBytesCapped(response: Response, budget: number): Promi
 		}
 	}
 
-	return { bytes: Buffer.concat(chunks), stoppedEarly }
+	return { bytes: Buffer.concat(chunks).subarray(0, budget), stoppedEarly }
 }
 
 /** `readBytesCapped`, decoded with the body's declared charset. */

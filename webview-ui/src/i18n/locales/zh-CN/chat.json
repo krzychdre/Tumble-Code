@@ -559,7 +559,17 @@
 			"cancelled": "已取消"
 		},
 		"apiConfig": "API 配置:{{name}} (固定到子任务的模式;在 设置 → 模式 中修改)",
-		"permissionNeeded": "此子任务需要权限才能继续"
+		"permissionNeeded": "此子任务需要权限才能继续",
+		"steer": "引导",
+		"steerPlaceholder": "向此子代理发送引导…",
+		"worktree": {
+			"diff": "查看差异",
+			"apply": "应用",
+			"discard": "丢弃",
+			"confirmDiscard": "丢弃工作树？",
+			"confirmDiscardYes": "丢弃",
+			"confirmDiscardNo": "取消"
+		}
 	},
 	"webSearch": {
 		"title": "网页搜索",

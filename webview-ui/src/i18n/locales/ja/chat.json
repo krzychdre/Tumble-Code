@@ -558,7 +558,17 @@
 			"cancelled": "キャンセル済み"
 		},
 		"apiConfig": "API プロファイル: {{name}} (サブタスクのモードに固定。設定 → モードで変更)",
-		"permissionNeeded": "このサブタスクを続行するには許可が必要です"
+		"permissionNeeded": "このサブタスクを続行するには許可が必要です",
+		"steer": "指示",
+		"steerPlaceholder": "このサブエージェントに指示を送信…",
+		"worktree": {
+			"diff": "差分を表示",
+			"apply": "適用",
+			"discard": "破棄",
+			"confirmDiscard": "worktree を破棄しますか？",
+			"confirmDiscardYes": "破棄",
+			"confirmDiscardNo": "キャンセル"
+		}
 	},
 	"webSearch": {
 		"title": "ウェブ検索",

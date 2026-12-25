@@ -128,9 +128,11 @@ export class CodeIndexOrchestrator {
 		// Track whether we successfully connected to Qdrant and started indexing
 		// This helps us decide whether to preserve cache on error
 		let indexingStarted = false
+		let hasExistingData = false
+		let collectionCreated = false
 
 		try {
-			const collectionCreated = await this.vectorStore.initialize()
+			collectionCreated = await this.vectorStore.initialize()
 
 			// Successfully connected to Qdrant
 			indexingStarted = true
@@ -141,7 +143,7 @@ export class CodeIndexOrchestrator {
 
 			// Check if the collection already has indexed data
 			// If it does, we can skip the full scan and just start the watcher
-			const hasExistingData = await this.vectorStore.hasIndexedData()
+			hasExistingData = await this.vectorStore.hasIndexedData()
 
 			if (hasExistingData && !collectionCreated) {
 				// Collection exists with data - run incremental scan to catch any new/changed files
@@ -222,7 +224,8 @@ export class CodeIndexOrchestrator {
 				stack: error instanceof Error ? error.stack : undefined,
 				location: "startIndexing",
 			})
-			if (indexingStarted) {
+			const shouldResetIndex = indexingStarted && (!hasExistingData || collectionCreated)
+			if (shouldResetIndex) {
 				try {
 					await this.vectorStore.clearCollection()
 				} catch (cleanupError) {
@@ -235,18 +238,15 @@ export class CodeIndexOrchestrator {
 				}
 			}
 
-			// Only clear cache if indexing had started (Qdrant connection succeeded)
-			// If we never connected to Qdrant, preserve cache for incremental scan when it comes back
-			if (indexingStarted) {
-				// Indexing started but failed mid-way - clear cache to avoid cache-Qdrant mismatch
+			// Only clear cache when resetting an index that had no pre-existing data (or was just created)
+			if (shouldResetIndex) {
 				await this.cacheManager.clearCacheFile()
 				logger.info(
 					"[CodeIndexOrchestrator] Indexing failed after starting. Clearing cache to avoid inconsistency.",
 				)
 			} else {
-				// Never connected to Qdrant - preserve cache for future incremental scan
 				logger.info(
-					"[CodeIndexOrchestrator] Failed to connect to Qdrant. Preserving cache for future incremental scan.",
+					"[CodeIndexOrchestrator] Preserving existing index and cache after error for future incremental scan.",
 				)
 			}
 
@@ -371,6 +371,10 @@ export class CodeIndexOrchestrator {
 	 * Stops the file watcher and cleans up resources.
 	 */
 	public stopWatcher(): void {
+		this._stopWatcher(true)
+	}
+
+	private _stopWatcher(clearProcessing: boolean): void {
 		// stop(), not dispose(): the FileWatcher is started again by the next startIndexing(),
 		// and a disposed one would never deliver its batch events to the new subscriptions.
 		this.fileWatcher.stop()
@@ -379,7 +383,9 @@ export class CodeIndexOrchestrator {
 		if (this.stateManager.state !== "Error" && this.stateManager.state !== "Stopping") {
 			this.setStateIfLive("Standby", t("embeddings:orchestrator.fileWatcherStopped"))
 		}
-		this._isProcessing = false
+		if (clearProcessing) {
+			this._isProcessing = false
+		}
 	}
 
 	private setStateIfLive(state: IndexingState, message: string): void {
@@ -414,7 +420,11 @@ export class CodeIndexOrchestrator {
 		this._isProcessing = true
 
 		try {
-			await this.stopWatcher()
+			if (this._abortController) {
+				this._abortController.abort()
+				this._abortController = null
+			}
+			this._stopWatcher(false)
 
 			try {
 				if (this.configManager.isFeatureConfigured) {

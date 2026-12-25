@@ -1,9 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Anonymization audit · Tumble Code{% endblock %}
+{% import "_dataset_head.html" as head %}
+{% block title %}Anonymization audit · Dataset · Tumble Code{% endblock %}
 {% block content %}
-<div class="metrics-head">
-  <h1 class="page-title">Anonymization audit</h1>
-</div>
+{{ head.dataset_head("export", "/app/dataset/export", view) }}
+{% set back_q = ('?period=' ~ audit_period ~ ('&client=' ~ audit_client if audit_client else '')) if audit_period else '' %}
+
+<h2 class="chart-title">Anonymization audit</h2>
 
 <p class="diag-lead">
   What the export with these options would replace: every original text, the pseudonym it becomes and how often.
@@ -11,7 +13,7 @@
 </p>
 <p class="diag-actions">
   <a class="btn" href="/app/dataset/export.jsonl?{{ export_query }}" download>Download this dataset</a>
-  <a class="btn ghost" href="/app/dataset">Back to the dataset</a>
+  <a class="btn ghost" href="/app/dataset/export{{ back_q }}">Back to export</a>
 </p>
 
 {% if by_category %}

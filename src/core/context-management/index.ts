@@ -5,8 +5,6 @@ import { TelemetryService } from "@tumble-code/telemetry"
 
 import { ApiHandler, ApiHandlerCreateMessageMetadata } from "../../api"
 import {
-	MAX_CONDENSE_THRESHOLD,
-	MIN_CONDENSE_THRESHOLD,
 	computeCondenseKeepBoundary,
 	summarizeConversation,
 	SummarizeResponse,
@@ -24,8 +22,14 @@ import {
 } from "./microcompact"
 import { selectReasoningTrims } from "./reasoningTrim"
 import { allowedContextTokens, TOKEN_BUFFER_PERCENTAGE } from "./contextAllowance"
+import {
+	isInPreCondensePruneBand,
+	PRE_CONDENSE_PRUNE_RATIO,
+	resolveCondenseThreshold,
+} from "./preCondensePrune"
 import { buildContextLedger, type ContextLedger } from "./ledger"
-import { logger } from "../../utils/logging"
+
+export { isInPreCondensePruneBand, PRE_CONDENSE_PRUNE_RATIO, resolveCondenseThreshold }
 
 /**
  * Context Management
@@ -161,34 +165,6 @@ export type WillManageContextOptions = {
 	profileThresholds: Record<string, number>
 	currentProfileId: string
 	lastMessageTokens: number
-}
-
-/**
- * The condense threshold (percent of the context window) for one profile: its own value when
- * it is within MIN_CONDENSE_THRESHOLD..MAX_CONDENSE_THRESHOLD, otherwise the global percent.
- * A profile value of -1 means "inherit the global setting"; a missing value does the same.
- * Any other value out of range is ignored, with a warning when `warnOnInvalid` is set (the
- * request path warns once, the pre-check does not repeat it).
- */
-export function resolveCondenseThreshold(
-	profileThresholds: Record<string, number>,
-	profileId: string,
-	globalPercent: number,
-	warnOnInvalid = false,
-): number {
-	const profileThreshold = profileThresholds[profileId]
-	if (profileThreshold === undefined || profileThreshold === -1) {
-		return globalPercent
-	}
-	if (profileThreshold >= MIN_CONDENSE_THRESHOLD && profileThreshold <= MAX_CONDENSE_THRESHOLD) {
-		return profileThreshold
-	}
-	if (warnOnInvalid) {
-		logger.warn(
-			`Invalid profile threshold ${profileThreshold} for profile "${profileId}". Using global default of ${globalPercent}%`,
-		)
-	}
-	return globalPercent
 }
 
 /**
@@ -563,6 +539,53 @@ export async function manageContext({
 	let prunedCount = 0
 	let prunedBytesSaved = 0
 	let pruneTokensSaved = 0
+
+	const inPreCondensePruneBand = isInPreCondensePruneBand({
+		totalTokens,
+		contextWindow,
+		maxTokens,
+		autoCondenseContext,
+		autoCondenseContextPercent,
+		profileThresholds,
+		currentProfileId,
+		lastMessageTokens,
+	})
+
+	// Silent automatic pre-condense pruning: once usage enters the soft band
+	// (>= PRE_CONDENSE_PRUNE_RATIO of the effective threshold) before full
+	// condense triggers, move old bulky tool outputs to `read_artifact` at $0
+	// cost without ever showing a condense spinner or announcing a prune row.
+	if (!overCondenseThreshold && !overAllowedTokens && inPreCondensePruneBand) {
+		if (pruneBeforeCondense !== false && artifactStore) {
+			const pruned = await pruneToolResults(messages, {
+				keepBoundary: computeCondenseKeepBoundary(messages),
+				budgetBytes: pruneToolResultBudget ?? PRUNE_CONDENSE_DEFAULTS.DEFAULT_TOOL_RESULT_BUDGET,
+				store: artifactStore,
+				skipToolUseIds: previouslyClearedIds,
+			})
+			if (pruned.prunedCount > 0) {
+				TelemetryService.instance.capture(TelemetryEventName.CONTEXT_PRUNED, {
+					taskId,
+					prunedCount: pruned.prunedCount,
+					bytesSaved: pruned.bytesSaved,
+				})
+				return {
+					messages: pruned.messages,
+					summary: "",
+					cost: 0,
+					prevContextTokens,
+					prunedCount: pruned.prunedCount,
+					prunedBytesSaved: pruned.bytesSaved,
+				}
+			}
+		}
+		return {
+			messages,
+			summary: "",
+			cost: 0,
+			prevContextTokens,
+		}
+	}
 
 	const pruneEnabled =
 		pruneBeforeCondense !== false && !!artifactStore && (overCondenseThreshold || overAllowedTokens)

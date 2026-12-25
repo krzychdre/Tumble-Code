@@ -29,6 +29,7 @@ from src.schemas.llm_exchange import LlmExchangeOutcomeRequest, LlmExchangeReque
 from src.services.exchange_ingest import (
     BlobHashMismatch,
     base_exists,
+    prepare_exchange,
     record_exchange,
     record_outcome,
     recording_enabled,
@@ -88,6 +89,17 @@ async def _read(request: Request, user_id: str, model: type[BaseModel]):
         return await anyio.to_thread.run_sync(_parse, body, encoding, model)
 
 
+async def _read_and_prepare_exchange(request: Request, user_id: str):
+    async with upload_slot(user_id):
+        body = await capped_request(request, MAX_BODY_BYTES).body()
+        encoding = request.headers.get("content-encoding", "").strip().lower()
+        raw, exchange = await anyio.to_thread.run_sync(
+            _parse, body, encoding, LlmExchangeRequest
+        )
+        prepared = await anyio.to_thread.run_sync(prepare_exchange, raw)
+        return exchange, prepared
+
+
 async def _recording(db: AsyncSession, user_id: str) -> bool:
     return settings.telemetry_enabled and await recording_enabled(db, user_id)
 
@@ -117,10 +129,16 @@ async def record_llm_exchange_endpoint(
 ):
     """Store one exchange; an id already stored is ignored. Same answer either way."""
     user_id = current_user["user_id"]
-    if not await _recording(db, user_id):
+    enabled = await _recording(db, user_id)
+    # Release the read-only transaction before waiting on upload_slot or reading the body.
+    await db.rollback()
+    if not enabled:
         # Switched off since the extension last asked: nothing is read or kept.
         return {"success": True, "stored": False, "recording": False}
-    raw, exchange = await _read(request, user_id, LlmExchangeRequest)
+    try:
+        exchange, prepared = await _read_and_prepare_exchange(request, user_id)
+    except BlobHashMismatch as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     # A delta whose base is gone (recordings deleted while the task ran, or a
     # chain begun on another account) cannot be rebuilt: it is stored, marked
     # incomplete by the reconstruction, and the extension is asked to send a
@@ -128,12 +146,9 @@ async def record_llm_exchange_endpoint(
     resnapshot = bool(exchange.base_id) and not await base_exists(
         db, user_id, exchange.base_id
     )
-    try:
-        stored = await record_exchange(
-            db, user_id, current_user.get("org_id"), raw, exchange
-        )
-    except BlobHashMismatch as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+    stored = await record_exchange(
+        db, user_id, current_user.get("org_id"), {}, exchange, prepared=prepared
+    )
     answer = {"success": True, "stored": stored, "recording": True}
     if resnapshot:
         answer["resnapshot"] = True
@@ -149,7 +164,9 @@ async def record_llm_exchange_outcome_endpoint(
 ):
     """Attach the tool outcomes to an exchange the user owns."""
     user_id = current_user["user_id"]
-    if not await _recording(db, user_id):
+    enabled = await _recording(db, user_id)
+    await db.rollback()
+    if not enabled:
         return {"success": True, "stored": False, "recording": False}
     _, outcome = await _read(request, user_id, LlmExchangeOutcomeRequest)
     stored = await record_outcome(db, user_id, outcome)

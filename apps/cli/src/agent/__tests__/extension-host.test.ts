@@ -316,6 +316,17 @@ describe("ExtensionHost", () => {
 			expect(getPrivate(createTestHost({ disableOutput: true }), "printer")).toBeUndefined()
 		})
 
+		it("decouples AskDispatcher from disableOutput via disableAskDispatcher", () => {
+			const jsonHost = createTestHost({ disableOutput: true })
+			expect(getPrivate(getPrivate(jsonHost, "askDispatcher"), "disabled")).toBe(false)
+
+			const tuiHost = createTestHost({ disableOutput: true, disableAskDispatcher: true })
+			expect(getPrivate(getPrivate(tuiHost, "askDispatcher"), "disabled")).toBe(true)
+
+			callPrivate(jsonHost, "restoreConsole")
+			callPrivate(tuiHost, "restoreConsole")
+		})
+
 		it("should mark process as CLI runtime", () => {
 			delete process.env.ROO_CLI_RUNTIME
 			createTestHost()
@@ -776,6 +787,23 @@ describe("ExtensionHost", () => {
 				callPrivate(host, "restoreConsole")
 
 				expect(console.log).toBe(originalLog)
+			})
+
+			it("should detach the warning listener on restoreConsole and dispose", async () => {
+				const initialCount = process.listenerCount("warning")
+
+				const host = createTestHost()
+				expect(process.listenerCount("warning")).toBe(initialCount + 1)
+
+				callPrivate(host, "restoreConsole")
+				expect(process.listenerCount("warning")).toBe(initialCount)
+
+				// Calling dispose() after re-enabling quiet mode must also detach.
+				callPrivate(host, "setupQuietMode")
+				expect(process.listenerCount("warning")).toBe(initialCount + 1)
+
+				await host.dispose()
+				expect(process.listenerCount("warning")).toBe(initialCount)
 			})
 
 			it("should handle case where console was not suppressed", () => {

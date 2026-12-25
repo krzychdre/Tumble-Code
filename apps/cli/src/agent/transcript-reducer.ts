@@ -29,6 +29,7 @@ import {
 	type McpServer,
 	type ModelRecord,
 	type ProviderSettings,
+	type QueuedMessage,
 	type TodoItem,
 	type TokenUsage,
 	type UsableSuggestion,
@@ -176,6 +177,7 @@ export type TranscriptEffect =
 	| { type: "setCloudStatus"; status: CloudStatus }
 	| { type: "setCodeIndexStatus"; status: IndexingStatus }
 	| { type: "setProfiles"; profiles: ProfilesState }
+	| { type: "setMessageQueue"; queue: QueuedMessage[] }
 
 export interface TranscriptReduceOptions {
 	/** Auto-approve mode: asks other than followup and api_req_failed are printed, not asked. */
@@ -909,6 +911,10 @@ export function reduceExtensionMessage(
 
 		if (state.taskHistory && Array.isArray(state.taskHistory)) {
 			r.emit({ type: "setTaskHistory", history: state.taskHistory as TaskHistoryItem[] })
+		}
+
+		if (Array.isArray(state.messageQueue)) {
+			r.emit({ type: "setMessageQueue", queue: state.messageQueue })
 		}
 
 		const clineMessages = state.clineMessages

@@ -81,29 +81,33 @@ async def upload_task_image_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
         )
+    # Release the read-only transaction before reading the multipart upload.
+    await db.rollback()
 
     form = await capped_request(request, MAX_IMAGE_BYTES + _ENVELOPE_BYTES).form()
+    try:
+        message_ts = parse_message_ts(form.get("messageTs"))
+        if message_ts is None:
+            raise _bad_request("messageTs must be an integer")
 
-    message_ts = parse_message_ts(form.get("messageTs"))
-    if message_ts is None:
-        raise _bad_request("messageTs must be an integer")
+        path = form.get("path")
+        if not isinstance(path, str) or not path:
+            raise _bad_request("path is required")
+        if len(path.encode("utf-8")) > MAX_PATH_BYTES:
+            raise _bad_request(f"path longer than {MAX_PATH_BYTES} bytes")
 
-    path = form.get("path")
-    if not isinstance(path, str) or not path:
-        raise _bad_request("path is required")
-    if len(path.encode("utf-8")) > MAX_PATH_BYTES:
-        raise _bad_request(f"path longer than {MAX_PATH_BYTES} bytes")
-
-    upload = form.get("file")
-    if upload is None or isinstance(upload, str):
-        raise _bad_request("file is required")
-    # One byte past the cap is enough to know it is too large.
-    data = await upload.read(MAX_IMAGE_BYTES + 1)
-    if len(data) > MAX_IMAGE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Image larger than {MAX_IMAGE_BYTES} bytes",
-        )
+        upload = form.get("file")
+        if upload is None or isinstance(upload, str):
+            raise _bad_request("file is required")
+        # One byte past the cap is enough to know it is too large.
+        data = await upload.read(MAX_IMAGE_BYTES + 1)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Image larger than {MAX_IMAGE_BYTES} bytes",
+            )
+    finally:
+        await form.close()
 
     mime = sniff_image_mime(data[:16])
     if mime is None:

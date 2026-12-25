@@ -355,6 +355,7 @@ describe("WebAuthService", () => {
 			expect(service.getSessionToken()).toBe("jwt-1")
 			expect(stateChanged).not.toHaveBeenCalled()
 			expect(secrets.has(KEY)).toBe(true)
+			expect(globalState.get("clerk-auth-state")).toBeUndefined()
 		})
 	})
 
@@ -510,6 +511,52 @@ describe("WebAuthService", () => {
 				previousState: "attempting-session",
 			})
 			expect(log).toHaveBeenCalledWith("[auth] Failed to refresh session", expect.any(Error))
+		})
+
+		it("transitions to logged-out when the client token is rejected", async () => {
+			routes["/tokens"] = () => reply(401)
+			const service = await signedIn()
+			const stateChanged = vi.fn()
+			service.on("auth-state-changed", stateChanged)
+
+			await expect(refresh()).rejects.toThrow()
+
+			expect(secrets.has(KEY)).toBe(false)
+			expect(service.getState()).toBe("logged-out")
+			expect(timer.stop).toHaveBeenCalled()
+			expect(stateChanged).toHaveBeenCalledWith({
+				state: "logged-out",
+				previousState: "attempting-session",
+			})
+		})
+
+		it("stops the refresh timer on dispose", async () => {
+			const service = await signedIn()
+			timer.stop.mockClear()
+
+			service.dispose()
+
+			expect(timer.stop).toHaveBeenCalledTimes(1)
+		})
+
+		it("drops user info fetched for credentials that were cleared during clerkMe()", async () => {
+			let releaseMe!: () => void
+			routes["/v1/me"] = () =>
+				new Promise<Reply>((resolve) => {
+					releaseMe = () => resolve(reply(200, { response: ME }))
+				})
+			const service = await signedIn()
+			const userInfoEmitted = vi.fn()
+			service.on("user-info", userInfoEmitted)
+
+			await refresh()
+			await vi.waitFor(() => expect(releaseMe).toBeDefined())
+			await service.logout()
+			releaseMe()
+			await new Promise((resolve) => setImmediate(resolve))
+
+			expect(service.getUserInfo()).toBeNull()
+			expect(userInfoEmitted).not.toHaveBeenCalled()
 		})
 
 		it("does nothing without credentials", async () => {

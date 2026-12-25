@@ -558,7 +558,17 @@
 			"cancelled": "취소됨"
 		},
 		"apiConfig": "API 프로필: {{name}} (하위 작업 모드에 고정; 설정 → 모드에서 변경)",
-		"permissionNeeded": "이 하위 작업을 계속하려면 권한이 필요합니다"
+		"permissionNeeded": "이 하위 작업을 계속하려면 권한이 필요합니다",
+		"steer": "안내",
+		"steerPlaceholder": "이 하위 에이전트에 안내 보내기…",
+		"worktree": {
+			"diff": "차이 보기",
+			"apply": "적용",
+			"discard": "버리기",
+			"confirmDiscard": "worktree를 버리시겠습니까?",
+			"confirmDiscardYes": "버리기",
+			"confirmDiscardNo": "취소"
+		}
 	},
 	"webSearch": {
 		"title": "웹 검색",

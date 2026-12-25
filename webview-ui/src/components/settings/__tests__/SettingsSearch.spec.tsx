@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@/utils/test-utils"
 import { Settings } from "lucide-react"
 
 import { SettingsSearch } from "../SettingsSearch"
+import { STATIC_SEARCH_INDEX } from "../settingsSearchIndex"
 
 vi.mock("@/i18n/TranslationContext", () => ({
 	useAppTranslation: () => ({ t: (key: string) => key }),
@@ -48,5 +49,24 @@ describe("SettingsSearch highlight", () => {
 		act(() => vi.advanceTimersByTime(200))
 		fireEvent.focus(input)
 		expect(highlighted()).toEqual(["settings-search-result-alpha-model"])
+	})
+
+	it("focuses the search input on Cmd/Ctrl+K", () => {
+		render(<SettingsSearch index={INDEX} onNavigate={vi.fn()} sections={[{ id: "providers", icon: Settings }]} />)
+		const input = screen.getByTestId("settings-search-input")
+
+		expect(input).not.toHaveFocus()
+		fireEvent.keyDown(window, { key: "k", ctrlKey: true })
+		expect(input).toHaveFocus()
+	})
+
+	it("includes individual eager-tab SearchableSetting entries in STATIC_SEARCH_INDEX without duplicate ids", () => {
+		const ids = STATIC_SEARCH_INDEX.map((entry) => entry.settingId)
+		expect(new Set(ids).size).toBe(ids.length)
+		expect(ids).toContain("checkpoints-enable")
+		expect(ids).toContain("memory-enable")
+		expect(ids).toContain("ui-density")
+		expect(ids).toContain("subagents-max-concurrency")
+		expect(ids).toContain("terminal-command-delay")
 	})
 })

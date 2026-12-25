@@ -16,6 +16,7 @@ from src.models.task import Task, TaskMessage
 from src.services.model_attribution import (
     attribute_requests,
     completions_for_task,
+    fallback_model_for_task,
     models_label,
     models_summary,
     side_calls_summary,
@@ -201,9 +202,16 @@ async def _model_context(
     into it.
     """
     completions = await completions_for_task(db, task_id, owner_id)
+    models = models_summary(completions)
+    label = models_label(completions)
+    if not models:
+        fallback = await fallback_model_for_task(db, task_id, owner_id)
+        if fallback:
+            models = [{"name": fallback, "count": 0, "modes": [], "fallback": True}]
+            label = fallback
     return {
-        "models": models_summary(completions),
-        "models_label": models_label(completions),
+        "models": models,
+        "models_label": label,
         # Condensing, prompt enhancement and memory recall: real requests on
         # real models that are not turns, so they are named apart from the
         # conversation rather than mixed into it.

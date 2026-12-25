@@ -288,4 +288,77 @@ describe("TaskStreamProcessor usage drain - request duration", () => {
 		expect(JSON.parse(access.clineMessages[0].text!)).toMatchObject({ durationMs: 3_500 })
 		expect(vi.mocked(TelemetryService.instance.capture).mock.calls[0][1]).toMatchObject({ durationMs: 3_500 })
 	})
+
+	it("does not mutate shared token accumulators when draining background usage", async () => {
+		const access = makeAccess({
+			streamingToolCallIndices: new Map(),
+			diffViewProvider: {
+				isEditing: false,
+				revertChanges: vi.fn().mockResolvedValue(undefined),
+				reset: vi.fn().mockResolvedValue(undefined),
+			} as any,
+		})
+		const processor = new TaskStreamProcessor(access, {} as any)
+		const info = makeModelInfo()
+
+		// Reset accumulators as request N+1 would start fresh.
+		await processor.resetStreamingState()
+		const updateApiReqMsg = processor.createUpdateApiReqMsgFn(0, info)
+
+		await processor.createBackgroundUsageDrain(
+			0,
+			{ input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: undefined },
+			info,
+			doneIterator(),
+			{ done: false, value: { type: "usage", inputTokens: 100, outputTokens: 50, totalCost: 0.01 } },
+			updateApiReqMsg,
+			0,
+		)(0)
+
+		expect(JSON.parse(access.clineMessages[0].text!)).toMatchObject({
+			tokensIn: 100,
+			tokensOut: 50,
+			cost: 0.01,
+		})
+		// Shared accumulators used by request N+1 remain untouched.
+		expect(processor.inputTokens).toBe(0)
+		expect(processor.outputTokens).toBe(0)
+		expect(processor.cacheWriteTokens).toBe(0)
+		expect(processor.cacheReadTokens).toBe(0)
+		expect(processor.totalCost).toBeUndefined()
+	})
+
+	it("keeps the drained tokens, cost and duration when a cancelled stream is aborted afterwards", async () => {
+		const access = makeAccess()
+		const processor = new TaskStreamProcessor(access, {} as any)
+		const info = makeModelInfo()
+		vi.spyOn(performance, "now").mockReturnValue(4_500)
+
+		const updateApiReqMsg = processor.createUpdateApiReqMsgFn(0, info)
+		const abortStream = processor.createAbortStreamFn(0, updateApiReqMsg)
+
+		await processor.createBackgroundUsageDrain(
+			0,
+			{ input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: undefined },
+			info,
+			doneIterator(),
+			{ done: false, value: { type: "usage", inputTokens: 100, outputTokens: 50, totalCost: 0.01 } },
+			updateApiReqMsg,
+			1_000,
+		)(0)
+
+		// TaskApiLoop aborts once mid-stream, drains the rest, then aborts again from handleStreamError.
+		await abortStream("user_cancelled")
+
+		expect(JSON.parse(access.clineMessages[0].text!)).toMatchObject({
+			tokensIn: 100,
+			tokensOut: 50,
+			cost: 0.01,
+			durationMs: 3_500,
+			cancelReason: "user_cancelled",
+		})
+		// The next request's shared accumulators stay untouched.
+		expect(processor.inputTokens).toBe(0)
+		expect(processor.totalCost).toBeUndefined()
+	})
 })

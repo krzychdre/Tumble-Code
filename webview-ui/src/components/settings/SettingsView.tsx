@@ -187,6 +187,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	const contentRef = useRef<HTMLDivElement | null>(null)
 
 	const prevApiConfigName = useRef(currentApiConfigName)
+	const pendingRenameRef = useRef<{ oldName: string; newName: string } | null>(null)
 	const confirmDialogHandler = useRef<(() => void) | undefined>(undefined)
 
 	const {
@@ -206,6 +207,17 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		// Update only when currentApiConfigName is changed.
 		// Expected to be triggered by loadApiConfiguration/upsertApiConfiguration.
 		if (prevApiConfigName.current === currentApiConfigName) {
+			return
+		}
+
+		const pendingRename = pendingRenameRef.current
+		pendingRenameRef.current = null
+		if (
+			pendingRename &&
+			prevApiConfigName.current === pendingRename.oldName &&
+			currentApiConfigName === pendingRename.newName
+		) {
+			prevApiConfigName.current = currentApiConfigName
 			return
 		}
 
@@ -377,18 +389,27 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		return Array.from(merged.values())
 	}, [staticIndex, runtimeIndex])
 
-	// Handle search navigation - switch to the correct tab and scroll to the element
+	// Handle search navigation - switch to the correct tab, scroll to, and focus the element
 	const handleSearchNavigate = useCallback(
 		(section: SectionName, settingId: string) => {
 			// Switch to the correct tab
 			handleTabChange(section)
 
-			// Wait for the tab to render, then find element by settingId and scroll to it
+			// Wait for the tab to render, then find element by settingId and scroll/focus it
 			requestAnimationFrame(() => {
 				setTimeout(() => {
-					const element = document.querySelector(`[data-setting-id="${settingId}"]`)
+					const element = document.querySelector<HTMLElement>(`[data-setting-id="${settingId}"]`)
 					if (element) {
 						element.scrollIntoView({ behavior: "smooth", block: "center" })
+
+						const focusTarget =
+							element.querySelector<HTMLElement>(
+								'input, button, select, textarea, [role="switch"], [role="slider"], [tabindex]:not([tabindex="-1"])',
+							) ?? element
+						if (focusTarget === element && !element.hasAttribute("tabindex")) {
+							element.setAttribute("tabindex", "-1")
+						}
+						focusTarget.focus({ preventScroll: true })
 
 						// Add highlight animation
 						element.classList.add("settings-highlight")
@@ -528,25 +549,33 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 														}),
 													)
 												}
-												onDeleteConfig={(configName: string) =>
-													vscode.postMessage({
-														type: "deleteApiConfiguration",
-														text: configName,
-													})
-												}
+												onDeleteConfig={(configName: string) => {
+													const deleteAction = () =>
+														vscode.postMessage({
+															type: "deleteApiConfiguration",
+															text: configName,
+														})
+													if (configName === currentApiConfigName) {
+														checkUnsaveChanges(deleteAction)
+													} else {
+														deleteAction()
+													}
+												}}
 												onRenameConfig={(oldName: string, newName: string) => {
+													pendingRenameRef.current = { oldName, newName }
 													vscode.postMessage({
 														type: "renameApiConfiguration",
 														values: { oldName, newName },
 													})
-													prevApiConfigName.current = newName
 												}}
 												onUpsertConfig={(configName: string) =>
-													vscode.postMessage({
-														type: "upsertApiConfiguration",
-														text: configName,
-														apiConfiguration,
-													})
+													checkUnsaveChanges(() =>
+														vscode.postMessage({
+															type: "upsertApiConfiguration",
+															text: configName,
+															apiConfiguration,
+														}),
+													)
 												}
 											/>
 										</SettingsCard>

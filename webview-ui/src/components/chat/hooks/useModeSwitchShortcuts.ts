@@ -15,7 +15,7 @@ export function useModeSwitchShortcuts(
 ) {
 	const handleKeyDown = useCallback(
 		(event: KeyboardEvent) => {
-			if ((event.metaKey || event.ctrlKey) && event.key === ".") {
+			if ((event.metaKey || event.ctrlKey) && (event.key === "." || event.key === ">")) {
 				event.preventDefault()
 				const allModes = getAllModes(customModes)
 				const currentModeIndex = allModes.findIndex((m) => m.slug === mode)

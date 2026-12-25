@@ -5,13 +5,13 @@
 {{ head.dataset_head("recording", "/app/dataset/recording") }}
 
 {% if deleted %}
-<div class="notice">Recordings deleted: {{ deleted }} exchange{{ '' if deleted == '1' else 's' }}.</div>
+<div class="notice notice-success">Recordings deleted: {{ deleted }} exchange{{ '' if deleted == '1' else 's' }}.</div>
 {% endif %}
 
 <section class="panel settings-panel" aria-labelledby="dataset-recording">
   <h2 class="chart-title" id="dataset-recording">Recording</h2>
   {% if not telemetry_enabled %}
-  <p class="notice">This server does not take telemetry (TELEMETRY_ENABLED=false), so nothing is recorded whatever the switch says.</p>
+  <p class="notice notice-warn">This server does not take telemetry (TELEMETRY_ENABLED=false), so nothing is recorded whatever the switch says.</p>
   {% endif %}
   <form method="post" action="/app/dataset/recording" class="settings-form">
     <label class="switch-row">

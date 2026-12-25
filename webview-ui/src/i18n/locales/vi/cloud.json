@@ -19,5 +19,25 @@
 	"startOver": "Bắt đầu lại",
 	"personalAccount": "Tài Khoản Cá Nhân",
 	"createTeamAccount": "Tạo Tài Khoản Nhóm",
-	"cloudUrlPillLabel": "URL Tumble Code Cloud"
+	"cloudUrlPillLabel": "URL Tumble Code Cloud",
+	"or": "hoặc",
+	"remoteControl": "Điều khiển từ xa",
+	"remoteControlStatus": {
+		"connected": "Đã kết nối",
+		"connecting": "Đang kết nối",
+		"offline": "Ngoại tuyến",
+		"off": "Tắt"
+	},
+	"copyUrl": "Sao chép URL",
+	"copiedUrl": "Đã sao chép",
+	"quickLinks": {
+		"tasks": "Tác vụ",
+		"metrics": "Chỉ số",
+		"problems": "Sự cố"
+	},
+	"openDashboard": "Mở bảng điều khiển Cloud",
+	"manualConnect": "Kết nối",
+	"invalidCallbackUrl": "Nhập URL callback hợp lệ có chứa /auth/clerk/callback.",
+	"authError": "Xác thực thất bại. Vui lòng thử lại hoặc dán URL callback thủ công.",
+	"retry": "Thử lại"
 }

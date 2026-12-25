@@ -138,6 +138,13 @@ export interface ExtensionHostOptions {
 	 */
 	disableOutput?: boolean
 	/**
+	 * When true, disables AskDispatcher so asks are not handled automatically.
+	 * Set true ONLY in TUI mode where the UI answers asks directly; leave unset
+	 * for `--print --output-format json` and `stream-json` so non-interactive
+	 * asks still get dispatched.
+	 */
+	disableAskDispatcher?: boolean
+	/**
 	 * Opens a URL the extension hands to `vscode.env.openExternal` (the cloud
 	 * sign-in page). Default: the platform's browser opener.
 	 */
@@ -206,6 +213,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	} | null = null
 
 	private originalProcessEmitWarning: typeof process.emitWarning | null = null
+	private warningListener: (() => void) | null = null
 
 	// Ephemeral storage.
 	private ephemeralStorageDir: string | null = null
@@ -315,7 +323,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			sendMessage: (msg) => this.sendToExtension(msg),
 			nonInteractive: options.nonInteractive,
 			exitOnError: options.exitOnError,
-			disabled: options.disableOutput, // TUI mode handles asks directly.
+			disabled: options.disableAskDispatcher, // TUI mode handles asks directly.
 		})
 
 		// Wire up client events.
@@ -391,7 +399,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		// Suppress node warnings.
 		this.originalProcessEmitWarning = process.emitWarning
 		process.emitWarning = () => {}
-		process.on("warning", () => {})
+		this.warningListener = () => {}
+		process.on("warning", this.warningListener)
 
 		// Suppress console output.
 		this.originalConsole = {
@@ -432,6 +441,11 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		console.debug = this.originalConsole.debug
 		console.info = this.originalConsole.info
 		this.originalConsole = null
+
+		if (this.warningListener) {
+			process.off("warning", this.warningListener)
+			this.warningListener = null
+		}
 
 		if (this.originalProcessEmitWarning) {
 			process.emitWarning = this.originalProcessEmitWarning

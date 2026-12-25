@@ -78,6 +78,53 @@ export interface MultilineTextInputProps {
 }
 
 /**
+ * Index of the start of the logical line containing cursorIndex.
+ */
+function lineStartIndex(value: string, cursorIndex: number): number {
+	const prevNewline = value.lastIndexOf("\n", cursorIndex - 1)
+	return prevNewline === -1 ? 0 : prevNewline + 1
+}
+
+/**
+ * Index of the end of the logical line containing cursorIndex.
+ */
+function lineEndIndex(value: string, cursorIndex: number): number {
+	const nextNewline = value.indexOf("\n", cursorIndex)
+	return nextNewline === -1 ? value.length : nextNewline
+}
+
+/**
+ * Index of the start of the previous word (Readline backward-word / Ctrl+W).
+ */
+function wordLeftIndex(value: string, cursorIndex: number): number {
+	let i = cursorIndex
+	while (i > 0 && /\s/.test(value[i - 1]!)) {
+		i--
+	}
+	while (i > 0 && !/\s/.test(value[i - 1]!)) {
+		i--
+	}
+	return i
+}
+
+/**
+ * Index of the end of the next word (Readline forward-word).
+ */
+function wordRightIndex(value: string, cursorIndex: number): number {
+	let i = cursorIndex
+	while (i < value.length && /\s/.test(value[i]!)) {
+		i++
+	}
+	while (i < value.length && !/\s/.test(value[i]!)) {
+		i++
+	}
+	return i
+}
+
+// eslint-disable-next-line no-control-regex
+const SHIFT_ENTER_CSI_U_RE = /^\x1b\[13;2(?:[:;]\d+)*u$/
+
+/**
  * Normalize line endings to LF (\n)
  */
 function normalizeLineEndings(text: string): string {
@@ -232,10 +279,13 @@ export function MultilineTextInput({
 	// cursorIndex is internal state, safe to sync on every render
 	cursorIndexRef.current = cursorIndex
 
-	// Clamp cursor if value changes externally
+	// Clamp cursor if value changes externally. Compare against valueRef (which
+	// holds optimistic edits before the parent re-renders) rather than the
+	// possibly stale value prop, so rapid edits past the previous length never
+	// snap the cursor backwards.
 	useEffect(() => {
-		if (cursorIndex > value.length) {
-			setCursorIndex(value.length)
+		if (cursorIndex > valueRef.current.length) {
+			setCursorIndex(valueRef.current.length)
 		}
 	}, [value, cursorIndex])
 
@@ -300,11 +350,10 @@ export function MultilineTextInput({
 			const isModifiedEnter =
 				(input === "\r" && !key.return) || // Option+Enter on macOS sends \r but key.return=false
 				(key.return && key.shift) || // Shift+Enter if terminal reports modifiers
-				input === "\x1b[13;2u" || // CSI u encoding for Shift+Enter
 				input === "\x1b[27;2;13~" || // xterm modifyOtherKeys encoding for Shift+Enter
 				input === "\x1b\r" || // Some terminals send ESC+CR for Shift+Enter
 				input === "\x1bOM" || // Some terminals
-				(input.startsWith("\x1b[") && input.includes(";2") && input.endsWith("u")) // General CSI u with shift modifier
+				SHIFT_ENTER_CSI_U_RE.test(input) // CSI u encoding for Shift+Enter
 
 			if (isModifiedEnter) {
 				applyEdit(
@@ -327,6 +376,41 @@ export function MultilineTextInput({
 				return
 			}
 
+			// Standard Readline / Emacs editing shortcuts
+			if (key.home || (key.ctrl && input === "a")) {
+				moveCursor(lineStartIndex(currentValue, currentCursorIndex))
+				return
+			}
+
+			if (key.end || (key.ctrl && input === "e")) {
+				moveCursor(lineEndIndex(currentValue, currentCursorIndex))
+				return
+			}
+
+			if (key.ctrl && input === "u") {
+				const start = lineStartIndex(currentValue, currentCursorIndex)
+				if (start < currentCursorIndex) {
+					applyEdit(currentValue.slice(0, start) + currentValue.slice(currentCursorIndex), start)
+				}
+				return
+			}
+
+			if (key.ctrl && input === "k") {
+				const end = lineEndIndex(currentValue, currentCursorIndex)
+				if (end > currentCursorIndex) {
+					applyEdit(currentValue.slice(0, currentCursorIndex) + currentValue.slice(end), currentCursorIndex)
+				}
+				return
+			}
+
+			if ((key.ctrl && input === "w") || (key.meta && (key.backspace || key.delete))) {
+				const wordStart = wordLeftIndex(currentValue, currentCursorIndex)
+				if (wordStart < currentCursorIndex) {
+					applyEdit(currentValue.slice(0, wordStart) + currentValue.slice(currentCursorIndex), wordStart)
+				}
+				return
+			}
+
 			// Arrow up/down: move between lines, or trigger history on the first/last line
 			if (key.upArrow || key.downArrow) {
 				if (lineNavigationActive) {
@@ -336,12 +420,20 @@ export function MultilineTextInput({
 			}
 
 			if (key.leftArrow) {
-				moveCursor(Math.max(0, currentCursorIndex - 1))
+				moveCursor(
+					key.meta || key.ctrl
+						? wordLeftIndex(currentValue, currentCursorIndex)
+						: Math.max(0, currentCursorIndex - 1),
+				)
 				return
 			}
 
 			if (key.rightArrow) {
-				moveCursor(Math.min(currentValue.length, currentCursorIndex + 1))
+				moveCursor(
+					key.meta || key.ctrl
+						? wordRightIndex(currentValue, currentCursorIndex)
+						: Math.min(currentValue.length, currentCursorIndex + 1),
+				)
 				return
 			}
 
@@ -353,6 +445,14 @@ export function MultilineTextInput({
 						currentCursorIndex - 1,
 					)
 				}
+				return
+			}
+
+			// Never insert literal characters for unhandled Ctrl/Alt combos.
+			// AltGr-composed characters (Polish "ł" etc.) reach us as an ESC
+			// prefix plus the character, which ink reports as meta + a
+			// printable non-ASCII character; those are text, not shortcuts.
+			if (key.ctrl || (key.meta && !/^[^\p{ASCII}\p{C}]+$/u.test(input))) {
 				return
 			}
 

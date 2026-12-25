@@ -19,5 +19,25 @@
 	"startOver": "Mulai dari awal",
 	"personalAccount": "Akun Pribadi",
 	"createTeamAccount": "Buat Akun Tim",
-	"cloudUrlPillLabel": "URL Tumble Code Cloud"
+	"cloudUrlPillLabel": "URL Tumble Code Cloud",
+	"or": "atau",
+	"remoteControl": "Kontrol jarak jauh",
+	"remoteControlStatus": {
+		"connected": "Terhubung",
+		"connecting": "Menghubungkan",
+		"offline": "Luring",
+		"off": "Mati"
+	},
+	"copyUrl": "Salin URL",
+	"copiedUrl": "Disalin",
+	"quickLinks": {
+		"tasks": "Tugas",
+		"metrics": "Metrik",
+		"problems": "Masalah"
+	},
+	"openDashboard": "Buka dasbor Cloud",
+	"manualConnect": "Hubungkan",
+	"invalidCallbackUrl": "Masukkan URL callback yang valid yang memuat /auth/clerk/callback.",
+	"authError": "Autentikasi gagal. Coba lagi atau tempel URL callback secara manual.",
+	"retry": "Coba lagi"
 }

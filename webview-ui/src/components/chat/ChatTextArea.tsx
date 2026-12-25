@@ -261,10 +261,11 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				if (urlRegex.test(pastedText.trim())) {
 					e.preventDefault()
 					const trimmedUrl = pastedText.trim()
-					const newValue =
-						inputValue.slice(0, cursorPosition) + trimmedUrl + " " + inputValue.slice(cursorPosition)
+					const start = textAreaRef.current?.selectionStart ?? cursorPosition
+					const end = textAreaRef.current?.selectionEnd ?? start
+					const newValue = inputValue.slice(0, start) + trimmedUrl + " " + inputValue.slice(end)
 					setInputValue(newValue)
-					const newCursorPosition = cursorPosition + trimmedUrl.length + 1
+					const newCursorPosition = start + trimmedUrl.length + 1
 					setCursorPosition(newCursorPosition)
 					setIntendedCursorPosition(newCursorPosition)
 					closeMenu()
@@ -280,7 +281,7 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 					return
 				}
 
-				const acceptedTypes = ["png", "jpeg", "webp"]
+				const acceptedTypes = ["png", "jpeg", "webp", "gif"]
 
 				const imageItems = Array.from(items).filter((item) => {
 					const [type, subtype] = item.type.split("/")
@@ -392,7 +393,7 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				const files = Array.from(e.dataTransfer.files)
 
 				if (files.length > 0) {
-					const acceptedTypes = ["png", "jpeg", "webp"]
+					const acceptedTypes = ["png", "jpeg", "webp", "gif"]
 
 					const imageFiles = files.filter((file) => {
 						const [type, subtype] = file.type.split("/")

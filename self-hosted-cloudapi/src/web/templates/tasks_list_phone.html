@@ -9,13 +9,6 @@
    are the full page's, so it drives both; phonelist.js opens the sheets. #}
 {% block title %}Tasks · Tumble Code{% endblock %}
 {% block body_class %}m-list{% endblock %}
-{% block topbar %}
-<header class="l-bar">
-  <h1 class="l-title">Tasks</h1>
-  <button type="button" class="l-avatar" data-sheet="l-account" aria-haspopup="dialog" aria-controls="l-account"
-          aria-label="Account: {{ user.name }}"><span aria-hidden="true">{{ (user.name or '?')[:1] | upper }}</span></button>
-</header>
-{% endblock %}
 {% block content %}
 {%- set unit = 'run' if scope == 'roots' else 'task' %}
 {# A task: its state, its title and cost, then when, what ran it and where:
@@ -54,6 +47,7 @@
 {%- endmacro %}
 
 {% include "_attention_phone.html" %}
+{% if session_error %}<div class="notice notice-error l-notice" role="alert">{{ session_error }}</div>{% endif %}
 
 {# A plain GET form: "View" holds its other fields (form="filter-form"), and
    Apply or Enter in the search reloads the list (tasklist.js swaps it in). #}
@@ -125,15 +119,15 @@
 <button type="button" class="l-fab" data-sheet="l-new" aria-haspopup="dialog" aria-controls="l-new" aria-label="New session">
   <span aria-hidden="true">+</span><span class="l-fab-label" aria-hidden="true">New session</span>
 </button>
+{% endblock %}
 
-<div class="l-scrim" id="l-scrim" hidden></div>
-
-<section class="l-sheet" id="l-view" role="dialog" aria-labelledby="l-view-title" hidden>
+{% block sheets %}
+<section class="l-sheet" id="l-view" role="dialog" aria-modal="true" aria-labelledby="l-view-title" hidden>
   <div class="l-grab" aria-hidden="true"></div>
   <h2 id="l-view-title">View</h2>
   <p class="l-sheet-label" id="l-group-label">Group by</p>
   <nav class="l-seg" aria-labelledby="l-group-label">
-    {% for key, label in (('project', 'Project'), ('none', 'Day'), ('model', 'Model'), ('user', 'User')) %}
+    {% for key, label in (('project', 'Project'), ('model', 'Model'), ('none', 'Day')) %}
     <a{% if view.group == key %} class="on" aria-current="true"{% endif %} href="{{ view.group_url(key) }}">{{ label }}</a>
     {% endfor %}
   </nav>
@@ -144,7 +138,7 @@
   </nav>
   <p class="l-sheet-label" id="l-sort-label">Sort by</p>
   <nav class="l-seg" aria-labelledby="l-sort-label">
-    {% for key, label in (('updated', 'Latest'), ('cost', 'Cost'), ('tokens', 'Tokens'), ('messages', 'Messages')) %}
+    {% for key, label in (('updated', 'Latest'), ('cost', 'Cost'), ('tokens', 'Tokens'), ('duration', 'Duration'), ('messages', 'Messages')) %}
     {%- set how = view.sorted_as(key) %}
     <a{% if how %} class="on" aria-current="true"{% endif %} href="{{ view.sort_url(key) }}">{{ label }}{% if how %}<span aria-hidden="true">{{ ' ↑' if how == 'ascending' else ' ↓' }}</span><span class="sr-only">, sorted {{ how }}</span>{% endif %}</a>
     {% endfor %}
@@ -155,10 +149,12 @@
     <label>{{ label }}<select name="{{ name }}" form="filter-form"><option value="">Any</option>{% for value, text in options %}<option value="{{ value }}"{% if view[name] == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
     {% endfor %}
     <label>Client<select name="client" form="filter-form"><option value="">Any</option>{% for key, label in (('vscode', 'VS Code'), ('cli', 'CLI')) %}<option value="{{ key }}"{% if view.client == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-    <label>Result<select name="grade" form="filter-form"><option value="">Any</option>{% for key, label in (('clean', 'Clean'), ('friction', 'With problems'), ('unfinished', 'Unfinished')) %}<option value="{{ key }}"{% if view.grade == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Grade<select name="grade" form="filter-form"><option value="">Any</option>{% for key, label in (('clean', 'Clean'), ('friction', 'Friction'), ('unfinished', 'Unfinished')) %}<option value="{{ key }}"{% if view.grade == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <label>From<input type="date" name="since" form="filter-form" value="{{ view.since.isoformat() if view.since else '' }}"></label>
     <label>To<input type="date" name="until" form="filter-form" value="{{ view.until.isoformat() if view.until else '' }}"></label>
     <label class="l-field-check"><input type="checkbox" name="subtasks" value="1" form="filter-form"{% if view.subtasks %} checked{% endif %}> Has subtasks</label>
+    <label class="l-field-check"><input type="checkbox" name="live" value="1" form="filter-form"{% if view.live %} checked{% endif %}> Live now</label>
+    <label class="l-field-check"><input type="checkbox" name="shared" value="1" form="filter-form"{% if view.shared %} checked{% endif %}> Shared</label>
   </div>
   <div class="l-sheet-actions">
     {% if tasks or groups %}<button type="button" class="l-sheet-btn" id="l-select">Select tasks to delete</button>{% endif %}
@@ -166,23 +162,11 @@
   </div>
 </section>
 
-<section class="l-sheet" id="l-new" role="dialog" aria-labelledby="l-new-title" hidden>
+<section class="l-sheet" id="l-new" role="dialog" aria-modal="true" aria-labelledby="l-new-title" hidden>
   <div class="l-grab" aria-hidden="true"></div>
   <h2 id="l-new-title">New session</h2>
-  {% if startable %}{{ new_session.form(choices=startable) }}{% else %}{{ new_session.no_window() }}{% endif %}
+  {% if startable %}{{ new_session.form(choices=startable, origin='tasks') }}{% else %}{{ new_session.no_window() }}{% endif %}
 </section>
-
-<section class="l-sheet" id="l-account" role="dialog" aria-labelledby="l-account-title" hidden>
-  <div class="l-grab" aria-hidden="true"></div>
-  <h2 id="l-account-title">{{ user.name }}</h2>
-  <div class="l-theme-row"><span>Theme</span>
-    {# Revealed and wired by theme.js. #}
-    <button type="button" id="theme-toggle" class="btn ghost icon-btn theme-toggle" hidden>Theme</button></div>
-  <form method="post" action="/app/logout"><button type="submit" class="l-sheet-btn">Sign out</button></form>
-</section>
-{% endblock %}
-{% block head %}
-<link rel="stylesheet" href="/static/phonelist.css?v={{ asset_v }}">
 {% endblock %}
 {% block scripts %}
 {% if live_config_json %}
@@ -190,5 +174,4 @@
 <script src="/static/vendor/socket.io.min.js?v={{ asset_v }}"></script>
 {% endif %}
 <script src="/static/tasklist.js?v={{ asset_v }}"></script>
-<script src="/static/phonelist.js?v={{ asset_v }}"></script>
 {% endblock %}

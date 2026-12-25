@@ -10,6 +10,9 @@
   <h1 class="page-title">Authentication Failed</h1>
   <p class="empty-lead">{{ reason }}</p>
   <p class="empty-hint">{{ detail }}</p>
-  <p class="empty-actions"><a class="btn ghost" href="javascript:window.close()">Close this tab</a></p>
+  <p class="empty-actions">
+    <a class="btn" href="/app/login">Back to sign in</a>
+    <a class="btn ghost" href="/app">Go to Tasks</a>
+  </p>
 </div>
 {% endblock %}

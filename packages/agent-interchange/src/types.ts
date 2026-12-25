@@ -42,6 +42,8 @@ export interface SessionSummary {
 	title: string
 	/** Workspace the session ran in. Absolute path, as recorded by the agent. */
 	cwd?: string
+	/** All workspace paths recorded for the session (e.g. multi-workspace Antigravity sessions). */
+	cwds?: string[]
 	gitBranch?: string
 	/** Epoch ms of the first record. */
 	createdAt: number

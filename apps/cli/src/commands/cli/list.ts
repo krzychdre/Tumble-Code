@@ -12,6 +12,7 @@ import { readWorkspaceTaskSessions } from "@/lib/task-history/index.js"
 import { loadSettings, resolveMcpSettingsPath } from "@/lib/storage/index.js"
 import { getDefaultExtensionPath } from "@/lib/utils/extension.js"
 import { isRecord } from "@/lib/utils/guards.js"
+import { readProfiles, summarizeProviderSettings } from "@/lib/utils/provider-config.js"
 import { formatLocalIso } from "@/lib/utils/time-zone.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -31,6 +32,15 @@ type CommandLike = Pick<Command, "name" | "source" | "filePath" | "description" 
 type ModeLike = { slug: string; name: string }
 type SessionLike = TaskSessionEntry
 type ListHostOptions = { ephemeral: boolean }
+
+/** Public, secret-free summary of a provider profile. */
+export interface ListedProfile {
+	name: string
+	provider: string | undefined
+	model: string | undefined
+	active: boolean
+	modes: string[]
+}
 
 export function parseFormat(rawFormat: string | undefined): ListFormat {
 	const format = (rawFormat ?? "json").toLowerCase()
@@ -92,6 +102,15 @@ function outputSessionsText(sessions: SessionLike[]): void {
 	for (const session of sessions) {
 		const startedAt = Number.isFinite(session.ts) ? formatLocalIso(new Date(session.ts)) : "unknown-time"
 		process.stdout.write(`${session.id}\t${startedAt}\t${formatSessionTitle(session.task)}\n`)
+	}
+}
+
+function outputProfilesText(profiles: ListedProfile[]): void {
+	for (const profile of profiles) {
+		const marker = profile.active ? "*" : " "
+		const details = [profile.provider ?? "(none)", profile.model].filter(Boolean).join(" ")
+		const modeText = profile.modes.length > 0 ? `\t[${profile.modes.join(", ")}]` : ""
+		process.stdout.write(`${marker} ${profile.name}\t${details}${modeText}\n`)
 	}
 }
 
@@ -273,4 +292,46 @@ export async function listSessions(options: BaseListOptions): Promise<void> {
 	}
 
 	outputSessionsText(sessions)
+}
+
+export async function listProfiles(options: Pick<BaseListOptions, "format">): Promise<void> {
+	const format = parseFormat(options.format)
+	const settings = await loadSettings()
+	const parsed = readProfiles(settings.profiles)
+
+	const modesByProfile = new Map<string, string[]>()
+	for (const [mode, profileName] of Object.entries(parsed.modes)) {
+		const existing = modesByProfile.get(profileName)
+		if (existing) {
+			existing.push(mode)
+		} else {
+			modesByProfile.set(profileName, [mode])
+		}
+	}
+
+	// Strictly allow-list non-secret display fields only: never expose raw
+	// settings, API keys, tokens, or custom headers.
+	const profiles: ListedProfile[] = parsed.list.map(({ name, settings: profileSettings }) => {
+		const summary = summarizeProviderSettings(profileSettings)
+		const rawProvider = typeof profileSettings.apiProvider === "string" ? profileSettings.apiProvider : undefined
+		const boundModes = (modesByProfile.get(name) ?? []).slice().sort()
+		return {
+			name,
+			provider: summary?.provider ?? rawProvider,
+			model: summary?.model,
+			active: name === parsed.current,
+			modes: boundModes,
+		}
+	})
+
+	if (format === "json") {
+		outputJson({
+			current: parsed.current || null,
+			modes: parsed.modes,
+			profiles,
+		})
+		return
+	}
+
+	outputProfilesText(profiles)
 }

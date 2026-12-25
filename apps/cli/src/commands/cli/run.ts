@@ -111,7 +111,99 @@ interface PromptAndSession {
 	isResumeRequested: boolean
 }
 
-function readPromptAndSession(promptArg: string | undefined, flagOptions: FlagOptions): PromptAndSession {
+function isStdinSocket(): boolean {
+	try {
+		return fs.fstatSync(0).isSocket()
+	} catch {
+		return false
+	}
+}
+
+/**
+ * Read piped stdin when `--print` runs non-interactively. Resolves immediately
+ * with `""` when stdin is a TTY, already ended, destroyed, or unreadable.
+ * When `idleTimeoutMs` is set, resolves with `""` if no chunk arrives before
+ * the timeout (used for idle socket fds when a prompt argument is already set).
+ */
+export async function readPipedStdin(
+	stdin: NodeJS.ReadableStream & {
+		isTTY?: boolean
+		destroyed?: boolean
+		readableEnded?: boolean
+		readable?: boolean
+	} = process.stdin,
+	options: { idleTimeoutMs?: number } = {},
+): Promise<string> {
+	if (stdin.isTTY || stdin.destroyed || stdin.readableEnded || stdin.readable === false) {
+		return ""
+	}
+
+	return new Promise<string>((resolve) => {
+		const chunks: Buffer[] = []
+		let settled = false
+		let hasData = false
+		let timer: ReturnType<typeof setTimeout> | undefined
+
+		const cleanup = () => {
+			if (timer) {
+				clearTimeout(timer)
+				timer = undefined
+			}
+			stdin.off("data", onData)
+			stdin.off("end", onEnd)
+			stdin.off("close", onEnd)
+			stdin.off("error", onEnd)
+		}
+
+		const finish = (value: string) => {
+			if (settled) return
+			settled = true
+			cleanup()
+			resolve(value)
+		}
+
+		const onData = (chunk: Buffer | string) => {
+			hasData = true
+			if (timer) {
+				clearTimeout(timer)
+				timer = undefined
+			}
+			chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf-8"))
+		}
+
+		const onEnd = () => {
+			finish(Buffer.concat(chunks).toString("utf-8"))
+		}
+
+		stdin.on("data", onData)
+		stdin.once("end", onEnd)
+		stdin.once("close", onEnd)
+		stdin.once("error", onEnd)
+
+		if (options.idleTimeoutMs !== undefined && options.idleTimeoutMs >= 0) {
+			timer = setTimeout(() => {
+				if (!hasData) {
+					finish("")
+				}
+			}, options.idleTimeoutMs)
+			timer.unref?.()
+		}
+	})
+}
+
+/** Combine an optional prompt argument with piped stdin content. */
+export function combinePromptAndStdin(prompt: string | undefined, stdinContent: string): string | undefined {
+	const trimmedStdin = stdinContent.trim()
+	if (!trimmedStdin) {
+		return prompt
+	}
+	return prompt ? `${prompt}\n\n${trimmedStdin}` : trimmedStdin
+}
+
+async function readPromptAndSession(
+	promptArg: string | undefined,
+	flagOptions: FlagOptions,
+): Promise<PromptAndSession> {
 	let prompt = promptArg
 
 	if (flagOptions.promptFile) {
@@ -127,6 +219,18 @@ function readPromptAndSession(promptArg: string | undefined, flagOptions: FlagOp
 	const requestedCreateSessionId = flagOptions.createWithSessionId?.trim()
 	const shouldContinueSession = flagOptions.continue
 	const isResumeRequested = Boolean(requestedSessionId || shouldContinueSession)
+
+	if (flagOptions.print && !process.stdin.isTTY && !flagOptions.promptFile && !isResumeRequested) {
+		// On Linux, process runners (e.g. Vitest, CI, agent tools) often pass an
+		// idle Unix domain socket on fd 0 that never sends EOF. Bound the wait
+		// for first bytes only when a prompt argument is already present and fd 0
+		// is a socket; real pipes/files always read to EOF.
+		const stdinContent = await readPipedStdin(
+			process.stdin,
+			prompt !== undefined && isStdinSocket() ? { idleTimeoutMs: 50 } : undefined,
+		)
+		prompt = combinePromptAndStdin(prompt, stdinContent)
+	}
 
 	if (flagOptions.createWithSessionId !== undefined && !requestedCreateSessionId) {
 		console.error("[CLI] Error: --create-with-session-id requires a non-empty session id")
@@ -334,7 +438,7 @@ async function resolveRunOptions(
 	isTuiEnabled: boolean,
 	isTuiSupported: boolean,
 ): Promise<RunOptions> {
-	const { prompt, requestedSessionId, requestedCreateSessionId, isResumeRequested } = readPromptAndSession(
+	const { prompt, requestedSessionId, requestedCreateSessionId, isResumeRequested } = await readPromptAndSession(
 		promptArg,
 		flagOptions,
 	)

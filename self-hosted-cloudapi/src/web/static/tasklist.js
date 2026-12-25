@@ -323,7 +323,13 @@
 
 		// A row's own delete never submits this form with scripting on (it opens
 		// the delete dialog instead, static/app.js), so a submission is the bulk one.
+		var bulkConfirmed = false
 		form.addEventListener("submit", function (e) {
+			if (bulkConfirmed) {
+				bulkConfirmed = false
+				if (deleteBtn) deleteBtn.disabled = true
+				return
+			}
 			var n = selected().length
 			if (n === 0) {
 				e.preventDefault()
@@ -332,7 +338,21 @@
 			var extra = includeSubtasks && includeSubtasks.checked ? childCount(selected()) : 0
 			var what = n + " task" + (n === 1 ? "" : "s")
 			if (extra) what += " and " + extra + " subtask" + (extra === 1 ? "" : "s")
-			if (!window.confirm("Delete " + what + " permanently, with every conversation? This cannot be undone.")) {
+			var question = "Delete " + what + " permanently, with every conversation? This cannot be undone."
+			if (typeof window.TumbleConfirm === "function") {
+				var answer = window.TumbleConfirm(question, function () {
+					bulkConfirmed = true
+					if (typeof form.requestSubmit === "function") form.requestSubmit(deleteBtn || undefined)
+					else form.submit()
+				})
+				if (answer === true) {
+					if (deleteBtn) deleteBtn.disabled = true
+					return
+				}
+				e.preventDefault()
+				return
+			}
+			if (!window.confirm(question)) {
 				e.preventDefault()
 				return
 			}

@@ -13,7 +13,7 @@ import { logger } from "../../utils/logging"
 export class CacheManager implements ICacheManager {
 	private cachePath: vscode.Uri
 	private fileHashes: Record<string, string> = {}
-	private _debouncedSaveCache: () => void
+	private _debouncedSaveCache: (() => void) & { cancel(): void }
 
 	/**
 	 * Creates a new cache manager
@@ -70,9 +70,10 @@ export class CacheManager implements ICacheManager {
 	 * Clears the cache file by writing an empty object to it
 	 */
 	async clearCacheFile(): Promise<void> {
+		this._debouncedSaveCache.cancel()
+		this.fileHashes = {}
 		try {
 			await safeWriteJson(this.cachePath.fsPath, {})
-			this.fileHashes = {}
 		} catch (error) {
 			logger.error("Failed to clear cache file:", error, this.cachePath)
 			TelemetryService.instance.captureEvent(TelemetryEventName.CODE_INDEX_ERROR, {
@@ -115,7 +116,15 @@ export class CacheManager implements ICacheManager {
 	 * Flushes any pending debounced cache writes to disk immediately.
 	 */
 	async flush(): Promise<void> {
+		this._debouncedSaveCache.cancel()
 		await this._performSave()
+	}
+
+	/**
+	 * Cancels any pending debounced cache writes.
+	 */
+	dispose(): void {
+		this._debouncedSaveCache.cancel()
 	}
 
 	/**

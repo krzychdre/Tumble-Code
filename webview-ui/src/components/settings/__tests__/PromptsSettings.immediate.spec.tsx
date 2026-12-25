@@ -96,6 +96,23 @@ describe("PromptsSettings immediate writes (WEB-3)", () => {
 		expect(mockPostMessage.mock.calls.map(([message]) => message)).toEqual([
 			{ type: "enhancementApiConfigId", text: "p1" },
 		])
+
+		mockPostMessage.mockClear()
+		fireEvent.change(screen.getByTestId("select--"), { target: { value: "-" } })
+		expect(mockSetEnhancementApiConfigId).toHaveBeenCalledWith("")
+		expect(mockPostMessage.mock.calls.map(([message]) => message)).toEqual([
+			{ type: "enhancementApiConfigId", text: "" },
+		])
+	})
+
+	it("ignores live state for includeTaskHistoryInEnhance and falls back to the schema default", () => {
+		mockLiveState.includeTaskHistoryInEnhance = false
+		renderWithSettingsDraft(<PromptsSettings />, { customSupportPrompts: {} })
+
+		const checkbox = screen.getByRole("checkbox", {
+			name: "prompts:supportPrompts.enhance.includeTaskHistory",
+		}) as HTMLInputElement
+		expect(checkbox.checked).toBe(SETTINGS_DEFAULTS.includeTaskHistoryInEnhance)
 	})
 
 	// Neither the buffer nor the live state has a value (before the first host

@@ -33,7 +33,7 @@ describe("readBodyCapped", () => {
 		["exactly the budget, in one chunk", [Buffer.from("12345678", "utf8")], "12345678", false],
 		["exactly the budget, in two chunks", [Buffer.from("1234"), Buffer.from("5678")], "12345678", false],
 		["more than the budget", [Buffer.from("12345678"), Buffer.from("9")], "12345678", true],
-		["a single chunk past the budget", [Buffer.from("123456789")], "123456789", true],
+		["a single chunk past the budget", [Buffer.from("123456789")], "12345678", true],
 	])("reports a body %s with the right stoppedEarly", async (_name, chunks, text, stoppedEarly) => {
 		const budget = 8
 

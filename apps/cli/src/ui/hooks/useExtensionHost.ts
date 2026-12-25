@@ -120,7 +120,7 @@ export function useExtensionHost({
 				let taskHistorySnapshot: HistoryItem[] = []
 				let hasReceivedTaskHistory = false
 
-				const host = createExtensionHost({ ...hostOptions, disableOutput: true })
+				const host = createExtensionHost({ ...hostOptions, disableOutput: true, disableAskDispatcher: true })
 
 				hostRef.current = host
 

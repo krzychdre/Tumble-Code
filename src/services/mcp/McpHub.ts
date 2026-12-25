@@ -61,6 +61,11 @@ export class McpHub {
 	// The provider that created the hub (usually the sidebar); used until a client registers.
 	private providerRef: WeakRef<McpHubProvider>
 	private isDisposed: boolean = false
+
+	/** True once dispose() has run. */
+	public get disposed(): boolean {
+		return this.isDisposed
+	}
 	// Every provider (sidebar, editor tabs) using the hub; the hub is disposed when the last one leaves.
 	private readonly clients = new Set<McpHubProvider>()
 	private initializationPromise: Promise<void>
@@ -627,6 +632,13 @@ export class McpHub {
 
 			// Update the server config in the appropriate file
 			await this.updateServerConfig(serverName, { timeout }, this.serverSource(connection))
+
+			try {
+				const currentConfig = JSON.parse(connection.server.config)
+				connection.server.config = JSON.stringify({ ...currentConfig, timeout })
+			} catch {
+				connection.server.config = JSON.stringify({ timeout })
+			}
 
 			await this.notifyWebviewOfServerChanges()
 		} catch (error) {

@@ -132,6 +132,7 @@ EXPECTED = {
     ("/app/tasks/{task_id}/images", ("GET",), "task_image", "APIRoute"),
     ("/app/tasks/{task_id}/delete", ("POST",), "delete_task", "APIRoute"),
     ("/app/tasks/{task_id}/recall", ("POST",), "toggle_task_recall", "APIRoute"),
+    ("/app/tasks/{task_id}/share", ("POST",), "share_task_page", "APIRoute"),
     ("/app/tasks/{task_id}/unshare", ("POST",), "unshare_task_page", "APIRoute"),
     ("/app/settings", ("GET",), "settings_page", "APIRoute"),
     ("/app/settings", ("POST",), "save_settings", "APIRoute"),
@@ -395,6 +396,12 @@ def test_web_routes_keep_their_openapi_operations():
         ),
         ("/app/tasks/{task_id}/unshare", "post"): (
             "unshare_task_page_app_tasks__task_id__unshare_post",
+            ("web",),
+            json_,
+            (("task_id", "path", True),),
+        ),
+        ("/app/tasks/{task_id}/share", "post"): (
+            "share_task_page_app_tasks__task_id__share_post",
             ("web",),
             json_,
             (("task_id", "path", True),),

@@ -9,6 +9,7 @@
 vi.mock("../fetchers/ollama", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../fetchers/ollama")>()),
 	getOllamaModels: vi.fn(async () => ({})),
+	getOllamaModelInfo: vi.fn(async () => null),
 }))
 
 import type { Anthropic } from "@anthropic-ai/sdk"
@@ -16,7 +17,7 @@ import type { Anthropic } from "@anthropic-ai/sdk"
 import type { ApiHandlerCreateMessageMetadata } from "../../index"
 import type { ApiStreamChunk } from "../../transform/stream"
 import { NativeOllamaHandler } from "../native-ollama"
-import { getOllamaModels, parseOllamaModel } from "../fetchers/ollama"
+import { getOllamaModelInfo, getOllamaModels, parseOllamaModel } from "../fetchers/ollama"
 import { logger } from "../../../utils/logging"
 
 type RecordedRequest = {
@@ -261,11 +262,11 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 			{
 				type: "tool_call_partial",
 				index: 0,
-				id: "ollama-tool-0",
+				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/),
 				name: "read_file",
 				arguments: '{"path":"a.ts"}',
 			},
-			{ type: "tool_call_end", id: "ollama-tool-0" },
+			{ type: "tool_call_end", id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/) },
 			{ type: "usage", inputTokens: 120, outputTokens: 30 },
 		])
 	})
@@ -313,6 +314,7 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 
 		afterEach(() => {
 			vi.mocked(getOllamaModels).mockResolvedValue({})
+			vi.mocked(getOllamaModelInfo).mockResolvedValue(null)
 		})
 
 		it.each([
@@ -362,6 +364,7 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 				thinking,
 			})
 			vi.mocked(getOllamaModels).mockResolvedValue({ "llama3.1": info! })
+			vi.mocked(getOllamaModelInfo).mockResolvedValue(info!)
 			const handler = newHandler(settings)
 
 			await collect(handler.createMessage("s", [{ role: "user", content: "Hi" }]))

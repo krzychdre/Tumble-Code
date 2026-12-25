@@ -558,7 +558,17 @@
 			"cancelled": "Geannuleerd"
 		},
 		"apiConfig": "API-profiel: {{name}} (vastgezet op de modus van de subtaak; wijzig via Instellingen → Modus)",
-		"permissionNeeded": "Deze subtaak heeft toestemming nodig om door te gaan"
+		"permissionNeeded": "Deze subtaak heeft toestemming nodig om door te gaan",
+		"steer": "Sturen",
+		"steerPlaceholder": "Stuur aanwijzingen naar deze subagent…",
+		"worktree": {
+			"diff": "Diff bekijken",
+			"apply": "Toepassen",
+			"discard": "Verwerpen",
+			"confirmDiscard": "Worktree verwerpen?",
+			"confirmDiscardYes": "Verwerpen",
+			"confirmDiscardNo": "Annuleren"
+		}
 	},
 	"webSearch": {
 		"title": "Zoeken op het web",

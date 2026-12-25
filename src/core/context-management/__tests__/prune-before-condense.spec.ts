@@ -464,4 +464,33 @@ describe("prune before condense", () => {
 		expect(resultText(second.messages, "use-1")).toBe(resultText(first.messages, "use-1"))
 		expect(resultText(second.messages, "use-2")).toBe(resultText(first.messages, "use-2"))
 	})
+
+	it("silently pre-prunes in the soft band (>= 75% of effective threshold, below 100%) without condensing", async () => {
+		const summarizeSpy = vi.spyOn(condenseModule, "summarizeConversation")
+		const messages = buildHistory()
+
+		// 55% of 100k is >= 75% of the 70% threshold (52.5%) and < 70%.
+		const result = await manageContext({
+			messages,
+			totalTokens: 55_000,
+			contextWindow: 100_000,
+			maxTokens: 8_000,
+			apiHandler,
+			autoCondenseContext: true,
+			autoCondenseContextPercent: 70,
+			systemPrompt: "System prompt",
+			taskId,
+			profileThresholds: {},
+			currentProfileId: "default",
+			artifactStore: store,
+		})
+
+		expect(summarizeSpy).not.toHaveBeenCalled()
+		expect(result.prunedCount).toBe(2)
+		expect(result.prunedBytesSaved).toBeGreaterThan(0)
+		// Silent: summarySkipped stays undefined so TaskContextManager emits no context_pruned row.
+		expect(result.summarySkipped).toBeUndefined()
+		expect(result.messages).not.toBe(messages)
+		expect(resultText(result.messages, "use-1")!.startsWith(PRUNE_NOTICE_PREFIX)).toBe(true)
+	})
 })

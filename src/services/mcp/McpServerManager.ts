@@ -14,9 +14,12 @@ export class McpServerManager {
 	 * Thread-safe implementation using a promise-based lock.
 	 */
 	static async getInstance(provider: McpHubProvider): Promise<McpHub> {
-		// If we already have an instance, return it
-		if (this.instance) {
+		// If we already have a live instance, return it
+		if (this.instance && !this.instance.disposed) {
 			return this.instance
+		}
+		if (this.instance?.disposed) {
+			this.instance = null
 		}
 
 		// If initialization is in progress, wait for it
@@ -28,7 +31,7 @@ export class McpServerManager {
 		this.initializationPromise = (async () => {
 			try {
 				// Double-check instance in case it was created while we were waiting
-				if (!this.instance) {
+				if (!this.instance || this.instance.disposed) {
 					const hub = new McpHub(provider)
 					// Wait for all MCP servers to finish connecting (or timing out)
 					await hub.waitUntilReady()
@@ -48,9 +51,27 @@ export class McpServerManager {
 	 * Clean up the singleton instance and all its resources.
 	 */
 	static async cleanup(): Promise<void> {
+		const pending = this.initializationPromise
+		if (pending) {
+			try {
+				const hub = await pending
+				await hub.dispose()
+				if (this.instance === hub) {
+					this.instance = null
+				}
+			} catch {
+				// Initialization failed; nothing left to dispose.
+			} finally {
+				if (this.initializationPromise === pending) {
+					this.initializationPromise = null
+				}
+			}
+		}
+
 		if (this.instance) {
-			await this.instance.dispose()
+			const hub = this.instance
 			this.instance = null
+			await hub.dispose()
 		}
 	}
 }
