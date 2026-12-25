@@ -1,9 +1,13 @@
+import { listAntigravitySessions, readAntigravitySession, type AntigravityStoreOptions } from "./readers/antigravity.js"
 import { listClaudeSessions, readClaudeSession } from "./readers/claude-code.js"
 import { listTumbleSessions, readTumbleSession, type TumbleStoreOptions } from "./readers/tumble-code.js"
 import type { AgentKind, ListOptions, ReadOptions, Session, SessionSummary } from "./types.js"
 
 export * from "./types.js"
 export {
+	antigravityBrainDir,
+	antigravityDbPath,
+	antigravityDir,
 	claudeConfigDir,
 	claudePlansDir,
 	claudeProjectDirs,
@@ -49,19 +53,28 @@ export {
 	readClaudeSession,
 } from "./readers/claude-code.js"
 export {
+	findAntigravityTranscriptFile,
+	listAntigravitySessions,
+	readAntigravitySession,
+	type AntigravityStoreOptions,
+} from "./readers/antigravity.js"
+export {
 	findTumbleTaskDir,
 	listTumbleSessions,
 	readTumbleSession,
 	type TumbleStoreOptions,
 } from "./readers/tumble-code.js"
 
-/** Sessions from both agents, newest first. */
-export function listSessions(options: ListOptions & { agent?: AgentKind } & TumbleStoreOptions = {}): SessionSummary[] {
-	const { agent, limit, storageRoots, ...rest } = options
+/** Sessions from all agents, newest first. */
+export function listSessions(
+	options: ListOptions & { agent?: AgentKind } & TumbleStoreOptions & AntigravityStoreOptions = {},
+): SessionSummary[] {
+	const { agent, limit, storageRoots, antigravityDir: agDir, ...rest } = options
 
 	const summaries = [
-		...(agent === "tumble-code" ? [] : listClaudeSessions(rest)),
-		...(agent === "claude-code" ? [] : listTumbleSessions({ ...rest, storageRoots })),
+		...(!agent || agent === "claude-code" ? listClaudeSessions(rest) : []),
+		...(!agent || agent === "tumble-code" ? listTumbleSessions({ ...rest, storageRoots }) : []),
+		...(!agent || agent === "antigravity" ? listAntigravitySessions({ ...rest, antigravityDir: agDir }) : []),
 	].sort((a, b) => b.updatedAt - a.updatedAt)
 
 	return limit ? summaries.slice(0, limit) : summaries
@@ -70,17 +83,17 @@ export function listSessions(options: ListOptions & { agent?: AgentKind } & Tumb
 /**
  * Read a session by id, from whichever store holds it.
  *
- * Ids are disjoint in practice (Claude Code uses a UUID for the file name,
- * Tumble Code a ULID-shaped directory), so `agent` is only needed to skip a
- * lookup, not to disambiguate.
+ * Ids are disjoint in practice (Claude Code and Antigravity use UUIDs in
+ * separate stores, Tumble Code uses ULID-shaped directories), so `agent` is
+ * only needed to skip a lookup, not to disambiguate.
  */
 export async function readSession(
 	id: string,
-	options: ReadOptions & { agent?: AgentKind } & TumbleStoreOptions = {},
+	options: ReadOptions & { agent?: AgentKind } & TumbleStoreOptions & AntigravityStoreOptions = {},
 ): Promise<Session | undefined> {
-	const { agent, storageRoots, ...rest } = options
+	const { agent, storageRoots, antigravityDir: agDir, ...rest } = options
 
-	if (agent !== "tumble-code") {
+	if (!agent || agent === "claude-code") {
 		const session = await readClaudeSession(id, rest)
 
 		if (session) {
@@ -88,8 +101,16 @@ export async function readSession(
 		}
 	}
 
-	if (agent !== "claude-code") {
+	if (!agent || agent === "tumble-code") {
 		const session = await readTumbleSession(id, { ...rest, storageRoots })
+
+		if (session) {
+			return session
+		}
+	}
+
+	if (!agent || agent === "antigravity") {
+		const session = await readAntigravitySession(id, { ...rest, antigravityDir: agDir })
 
 		if (session) {
 			return session

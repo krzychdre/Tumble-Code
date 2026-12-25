@@ -9,11 +9,12 @@
  * happens to carry (optional, because the other side usually lacks it).
  */
 
-export type AgentKind = "claude-code" | "tumble-code"
+export type AgentKind = "claude-code" | "tumble-code" | "antigravity"
 
 export const AGENT_LABELS: Record<AgentKind, string> = {
 	"claude-code": "Claude Code",
 	"tumble-code": "Tumble Code",
+	antigravity: "Antigravity",
 }
 
 export type InterchangeBlock =

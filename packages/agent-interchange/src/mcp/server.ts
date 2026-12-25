@@ -29,7 +29,7 @@ import type { AgentKind } from "../types.js"
  * it straight into a context window.
  */
 
-const agentEnum = z.enum(["claude-code", "tumble-code"])
+const agentEnum = z.enum(["claude-code", "tumble-code", "antigravity"])
 
 const VERSION = "0.0.1"
 
@@ -48,7 +48,7 @@ export function createInterchangeServer(
 		{ name: "agent-interchange", version: VERSION },
 		{
 			instructions: [
-				"Read and hand over coding-agent work between Claude Code and Tumble Code.",
+				"Read and hand over coding-agent work between Claude Code, Tumble Code and Antigravity.",
 				"",
 				"Typical flow when the user says 'continue what the other agent was doing':",
 				"1. `list_agent_sessions` — find the session (defaults to this workspace, newest first).",
@@ -91,10 +91,10 @@ export function createInterchangeServer(
 		{
 			title: "List agent sessions",
 			description:
-				"List coding-agent sessions from both Claude Code and Tumble Code, newest first. Use this first when the user refers to earlier work done by the other agent.",
+				"List coding-agent sessions from Claude Code, Tumble Code and Antigravity, newest first. Use this first when the user refers to earlier work done by another agent.",
 			inputSchema: {
 				workspace,
-				agent: agentEnum.optional().describe("Only sessions from this agent. Omit for both."),
+				agent: agentEnum.optional().describe("Only sessions from this agent. Omit for all."),
 				query: z.string().optional().describe("Case-insensitive substring the title must contain."),
 				limit: z.number().int().min(1).max(200).optional().describe("How many to return. Default 25."),
 			},

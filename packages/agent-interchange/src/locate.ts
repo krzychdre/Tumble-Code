@@ -241,6 +241,20 @@ function stripJsonComments(input: string): string {
 	return out
 }
 
+/** `~/.gemini/antigravity`, or `$AGENT_INTERCHANGE_ANTIGRAVITY_DIR` / `$ANTIGRAVITY_DIR`. */
+export function antigravityDir(): string {
+	const override = process.env.AGENT_INTERCHANGE_ANTIGRAVITY_DIR?.trim() || process.env.ANTIGRAVITY_DIR?.trim()
+	return override ? override : path.join(homeDir(), ".gemini", "antigravity")
+}
+
+export function antigravityDbPath(): string {
+	return path.join(antigravityDir(), "conversation_summaries.db")
+}
+
+export function antigravityBrainDir(): string {
+	return path.join(antigravityDir(), "brain")
+}
+
 /** Where handoff documents live: `$AGENT_INTERCHANGE_DIR` or an XDG data dir. */
 export function handoffDir(): string {
 	const override = process.env.AGENT_INTERCHANGE_DIR?.trim()

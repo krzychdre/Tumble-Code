@@ -2,6 +2,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 
 import { streamJsonl } from "./jsonl.js"
+import { listAntigravitySessions } from "./readers/antigravity.js"
 import { listClaudeSessions } from "./readers/claude-code.js"
 import { listTumbleSessions } from "./readers/tumble-code.js"
 import { oneLine } from "./normalize.js"
@@ -43,8 +44,9 @@ export async function searchSessions(options: SearchOptions): Promise<SearchHit[
 	}
 
 	const candidates: SessionSummary[] = [
-		...(agent === "tumble-code" ? [] : listClaudeSessions({ cwd })),
-		...(agent === "claude-code" ? [] : listTumbleSessions({ cwd })),
+		...(!agent || agent === "claude-code" ? listClaudeSessions({ cwd }) : []),
+		...(!agent || agent === "tumble-code" ? listTumbleSessions({ cwd }) : []),
+		...(!agent || agent === "antigravity" ? listAntigravitySessions({ cwd }) : []),
 	]
 		.sort((a, b) => b.updatedAt - a.updatedAt)
 		.slice(0, scanLimit)
@@ -53,7 +55,7 @@ export async function searchSessions(options: SearchOptions): Promise<SearchHit[
 
 	for (const session of candidates) {
 		const snippets =
-			session.agent === "claude-code"
+			session.agent === "claude-code" || session.agent === "antigravity"
 				? await scanJsonl(session.path, needle, maxHits)
 				: scanTaskDir(session.path, needle, maxHits)
 

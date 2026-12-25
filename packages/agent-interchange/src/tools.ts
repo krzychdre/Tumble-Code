@@ -63,7 +63,26 @@ const TUMBLE_TOOLS: Record<string, ActionKind> = {
 	tools_load: "other",
 }
 
-const TOOL_KINDS: Record<string, ActionKind> = { ...CLAUDE_TOOLS, ...TUMBLE_TOOLS }
+const ANTIGRAVITY_TOOLS: Record<string, ActionKind> = {
+	read_file: "read",
+	view_file: "read",
+	list_dir: "read",
+	edit_file: "write",
+	write_file: "write",
+	replace_file_content: "write",
+	multi_replace_file_content: "write",
+	run_command: "command",
+	grep_search: "search",
+	find_by_name: "search",
+	search_web: "web",
+	read_url_content: "web",
+	ask_question: "question",
+	invoke_subagent: "delegate",
+	run_workflow: "delegate",
+	update_steps: "todo",
+}
+
+const TOOL_KINDS: Record<string, ActionKind> = { ...CLAUDE_TOOLS, ...TUMBLE_TOOLS, ...ANTIGRAVITY_TOOLS }
 
 /** Tumble tool names that appear as XML inside text when tool calls aren't native. */
 const XML_TOOL_NAMES = Object.keys(TUMBLE_TOOLS)
@@ -110,7 +129,7 @@ function fromToolUse(tool: string, input: unknown, messageIndex: number): ToolAc
 		action.paths = paths
 	}
 
-	const command = str(params.command)
+	const command = str(params.command) || str(params.CommandLine)
 
 	if (command) {
 		action.command = command
@@ -128,7 +147,7 @@ function fromToolUse(tool: string, input: unknown, messageIndex: number): ToolAc
 function collectPaths(params: Record<string, unknown>): string[] {
 	const paths: string[] = []
 
-	for (const key of ["file_path", "notebook_path", "path", "filePath"]) {
+	for (const key of ["file_path", "notebook_path", "path", "filePath", "Path", "TargetFile"]) {
 		const value = str(params[key])
 
 		if (value) {

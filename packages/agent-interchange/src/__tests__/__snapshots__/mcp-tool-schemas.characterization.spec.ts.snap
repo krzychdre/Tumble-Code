@@ -18,7 +18,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ],
         "description": "Which agent should pick this up."
       },
@@ -70,11 +71,12 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "minLength": 1
       },
       "agent": {
-        "description": "Only sessions from this agent. Omit for both.",
+        "description": "Only sessions from this agent. Omit for all.",
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "query": {
@@ -113,7 +115,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "limit": {
@@ -225,7 +228,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "limit": {
@@ -271,7 +275,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "picked_up_session_id": {
@@ -305,7 +310,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ],
         "description": "Which agent should pick this up."
       },
@@ -357,11 +363,12 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "minLength": 0
       },
       "agent": {
-        "description": "Only sessions from this agent. Omit for both.",
+        "description": "Only sessions from this agent. Omit for all.",
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "query": {
@@ -400,7 +407,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "limit": {
@@ -512,7 +520,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "limit": {
@@ -558,7 +567,8 @@ exports[`agent-interchange tool input schemas (characterization) > advertises st
         "type": "string",
         "enum": [
           "claude-code",
-          "tumble-code"
+          "tumble-code",
+          "antigravity"
         ]
       },
       "picked_up_session_id": {
