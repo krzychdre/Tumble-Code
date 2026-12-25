@@ -101,6 +101,31 @@ describe("completion usage mappers", () => {
 				}),
 			).toEqual({ inputTokens: 700, outputTokens: 9, cacheReadTokens: 256 })
 		})
+
+		it("maps thoughtsTokenCount to reasoningTokens", () => {
+			expect(
+				geminiCompletionUsage({
+					promptTokenCount: 700,
+					candidatesTokenCount: 9,
+					thoughtsTokenCount: 42,
+				}),
+			).toEqual({ inputTokens: 700, outputTokens: 9, reasoningTokens: 42 })
+		})
+
+		it("returns usage when only thoughtsTokenCount is present", () => {
+			expect(geminiCompletionUsage({ thoughtsTokenCount: 15 })).toEqual({
+				inputTokens: 0,
+				outputTokens: 0,
+				reasoningTokens: 15,
+			})
+		})
+
+		it.each([[null], [undefined], [{}], [{ thoughtsTokenCount: null }]])(
+			"returns undefined for %p rather than zeros",
+			(input) => {
+				expect(geminiCompletionUsage(input as any)).toBeUndefined()
+			},
+		)
 	})
 
 	describe("ollamaCompletionUsage", () => {

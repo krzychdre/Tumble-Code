@@ -6,6 +6,8 @@ import { parseMarkdown } from "../../../tree-sitter/markdownParser"
 import { readFile } from "fs/promises"
 import { Node } from "web-tree-sitter"
 
+import { TelemetryService } from "@tumble-code/telemetry"
+
 // Mock TelemetryService
 vi.mock("@tumble-code/telemetry", () => ({
 	TelemetryService: {
@@ -174,6 +176,114 @@ describe("CodeParser", () => {
 			;(loadRequiredLanguageParsers as any).mockResolvedValue({} as any)
 			const result = await parser["parseContent"]("test.js", "const test = 123", "hash")
 			expect(result).toEqual([])
+		})
+
+		it("should fall back to line chunking when parser.parse throws", async () => {
+			const content =
+				"const fallbackLine = 'This content is long enough to exceed the minimum block character limit for fallback chunking.';"
+			mockLanguageParser.js.parser.parse.mockImplementationOnce(() => {
+				throw new Error("WASM parse failure")
+			})
+
+			const result = await parser["parseContent"]("test.js", content, "hash")
+
+			expect(result.length).toBeGreaterThan(0)
+			expect(result[0].type).toBe("fallback_chunk")
+			expect(result[0].content).toBe(content)
+		})
+
+		it("should fall back to line chunking and delete the tree when query.captures throws", async () => {
+			const content =
+				"const queryFallback = 'This content is long enough to exceed the minimum block character limit for fallback chunking.';"
+			const mockDelete = vi.fn()
+			mockLanguageParser.js.parser.parse.mockReturnValueOnce({
+				rootNode: {
+					text: content,
+					startPosition: { row: 0 },
+					endPosition: { row: 0 },
+					children: [],
+					type: "program",
+				},
+				delete: mockDelete,
+			})
+			mockLanguageParser.js.query.captures.mockImplementationOnce(() => {
+				throw new Error("Query capture failure")
+			})
+
+			const result = await parser["parseContent"]("test.js", content, "hash")
+
+			expect(result.length).toBeGreaterThan(0)
+			expect(result[0].type).toBe("fallback_chunk")
+			expect(mockDelete).toHaveBeenCalledTimes(1)
+		})
+
+		it("should fall back to line chunking and delete the tree when _blocksFromCaptures throws", async () => {
+			const content =
+				"const blocksFallback = 'This content is long enough to exceed the minimum block character limit for fallback chunking.';"
+			const mockDelete = vi.fn()
+			mockLanguageParser.js.parser.parse.mockReturnValueOnce({
+				rootNode: {
+					text: content,
+					startPosition: { row: 0 },
+					endPosition: { row: 0 },
+					children: [],
+					type: "program",
+				},
+				delete: mockDelete,
+			})
+			const blocksSpy = vi.spyOn(parser as any, "_blocksFromCaptures").mockImplementationOnce(() => {
+				throw new Error("Block extraction failure")
+			})
+
+			try {
+				const result = await parser["parseContent"]("test.js", content, "hash")
+
+				expect(result.length).toBeGreaterThan(0)
+				expect(result[0].type).toBe("fallback_chunk")
+				expect(mockDelete).toHaveBeenCalledTimes(1)
+			} finally {
+				blocksSpy.mockRestore()
+			}
+		})
+	})
+
+	describe("_blocksFromCaptures", () => {
+		it("should handle a node with 150,000 children without throwing RangeError", () => {
+			const childCount = 150_000
+			const children: Array<Node | null> = new Array(childCount)
+			for (let i = 0; i < childCount; i++) {
+				children[i] =
+					i % 10 === 0
+						? null
+						: ({
+								text:
+									i === 1
+										? "const preserved = 'This child node is definitely long enough to exceed MIN_BLOCK_CHARS!';"
+										: "0,",
+								startPosition: { row: i },
+								endPosition: { row: i },
+								children: [],
+								type: "number_literal",
+								childForFieldName: () => null,
+							} as unknown as Node)
+			}
+
+			const oversizedNode = {
+				text: "x".repeat(2000),
+				startPosition: { row: 0 },
+				endPosition: { row: childCount },
+				children,
+				type: "initializer_list",
+				childForFieldName: () => null,
+			} as unknown as Node
+
+			const captures = [{ node: oversizedNode, name: "definition.variable" }] as any
+
+			const result = parser["_blocksFromCaptures"](captures, "bitmap.c", "x".repeat(2000), "hash", new Set())
+
+			expect(result).toHaveLength(1)
+			expect(result[0].content).toContain("const preserved")
+			expect(TelemetryService.instance.captureEvent).not.toHaveBeenCalled()
 		})
 	})
 

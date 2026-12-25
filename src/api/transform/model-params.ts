@@ -165,6 +165,10 @@ export function getModelParams({
 			// Whether tools are included is determined by whether the caller provided tool definitions.
 		}
 	} else if (format === "gemini") {
+		if (model.supportsTemperature === false) {
+			params.temperature = undefined
+		}
+
 		return {
 			format,
 			...params,

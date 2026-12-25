@@ -26,7 +26,14 @@ export class WebFetchError extends Error {
 }
 
 /** crawl4ai answered that it could not read the target. */
-class Crawl4aiReadError extends WebFetchError {}
+class Crawl4aiReadError extends WebFetchError {
+	constructor(
+		message: string,
+		readonly httpStatus?: number,
+	) {
+		super(message)
+	}
+}
 
 /** Result of a successful fetch. */
 export interface WebFetchResult {
@@ -85,6 +92,9 @@ const isNonHtmlText = (contentType: string): boolean =>
 
 /** Statuses that say the page does not exist, whoever asks for it. */
 const MISSING_PAGE_STATUSES = new Set([404, 410])
+
+/** crawl4ai error statuses for which a direct HTML read is tried as a fallback. */
+const CRAWL4AI_FALLBACK_STATUSES = new Set([502, 503, 504])
 
 /** The file extension that names the text extractor of each document type. */
 const DOCUMENT_EXTENSIONS: Record<string, string | undefined> = {
@@ -393,8 +403,17 @@ export class WebFetchService {
 		const { response, finalUrl } = await this.requestFollowingRedirects(url, signal).catch(() => {
 			throw pageError
 		})
-		if (response.ok && (documentTypeOf(response, finalUrl) || isNonHtmlText(mediaType(response)))) {
-			return this.readResponse(response, finalUrl)
+		if (response.ok) {
+			if (documentTypeOf(response, finalUrl) || isNonHtmlText(mediaType(response))) {
+				return this.readResponse(response, finalUrl)
+			}
+			if (pageError.httpStatus !== undefined && CRAWL4AI_FALLBACK_STATUSES.has(pageError.httpStatus)) {
+				const result = await this.readResponse(response, finalUrl)
+				if (result.markdown.trim().length > 0) {
+					return result
+				}
+				throw pageError
+			}
 		}
 		await response.body?.cancel()
 		throw MISSING_PAGE_STATUSES.has(response.status) ? httpStatusError(response.status, finalUrl) : pageError
@@ -467,6 +486,7 @@ export class WebFetchService {
 			const detail = firstDetailLine(reply.text)
 			throw new Crawl4aiReadError(
 				`web_fetch failed: the crawl4ai server at ${base} answered HTTP ${response.status} for ${url}${detail ? ` (${detail})` : ""}; tell the user or continue without the page contents`,
+				response.status,
 			)
 		}
 

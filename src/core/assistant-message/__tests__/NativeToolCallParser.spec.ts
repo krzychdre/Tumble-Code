@@ -1,4 +1,4 @@
-import { NativeToolCallParser } from "../NativeToolCallParser"
+import { NativeToolCallParser, escapeControlCharsInJsonStrings } from "../NativeToolCallParser"
 import { TOOL_DISPLAY_NAMES } from "@tumble-code/types"
 import type { ToolName } from "@tumble-code/types"
 
@@ -860,6 +860,109 @@ describe("NativeToolCallParser", () => {
 				type: "tool_call_end",
 				id: "call_regression_1",
 			})
+		})
+	})
+
+	describe("escapeControlCharsInJsonStrings and parseToolCall control-char fallback (C3)", () => {
+		it("escapes raw newlines, carriage returns, tabs, and other control chars inside strings only", () => {
+			const raw = '{\n  "path": "a\\tb.ts",\r\n  "content": "line1\nline2\rline3\tend\u0000\u0008\u001f"\n}'
+			const escaped = escapeControlCharsInJsonStrings(raw)
+
+			// Outside whitespace is untouched
+			expect(escaped.startsWith('{\n  "path":')).toBe(true)
+			expect(escaped.endsWith("\n}")).toBe(true)
+			// Already-escaped sequence is preserved verbatim (not double-escaped)
+			expect(escaped).toContain('"a\\tb.ts"')
+			// Raw control characters inside string values are escaped
+			expect(escaped).toContain('"line1\\nline2\\rline3\\tend\\u0000\\u0008\\u001f"')
+			expect(JSON.parse(escaped)).toEqual({
+				path: "a\tb.ts",
+				content: "line1\nline2\rline3\tend\u0000\u0008\u001f",
+			})
+		})
+
+		it("tracks escaped quotes and escaped backslashes correctly", () => {
+			const raw = '{"text":"quote \\" still in string\nnext\\\\"}\n'
+			const escaped = escapeControlCharsInJsonStrings(raw)
+
+			expect(escaped).toBe('{"text":"quote \\" still in string\\nnext\\\\"}\n')
+			expect(JSON.parse(escaped)).toEqual({
+				text: 'quote " still in string\nnext\\',
+			})
+		})
+
+		it("leaves valid JSON untouched and parses normally", () => {
+			const valid = JSON.stringify({ path: "src/x.ts", content: "a\nb\tc\r\n" }, null, 2)
+			const result = NativeToolCallParser.parseToolCall({
+				id: "toolu_valid_json",
+				name: "write_to_file",
+				arguments: valid,
+			})
+
+			expect(result?.type).toBe("tool_use")
+			if (result?.type === "tool_use") {
+				expect(result.nativeArgs).toEqual({
+					path: "src/x.ts",
+					content: "a\nb\tc\r\n",
+				})
+			}
+		})
+
+		it("recovers parseToolCall arguments containing unescaped control characters", () => {
+			const raw = '{"path":"src/x.ts","content":"line1\nline2\r\n\tindented\u0007"}'
+			expect(() => JSON.parse(raw)).toThrow()
+
+			const result = NativeToolCallParser.parseToolCall({
+				id: "toolu_ctrl_char",
+				name: "write_to_file",
+				arguments: raw,
+			})
+
+			expect(result).not.toBeNull()
+			expect(result?.type).toBe("tool_use")
+			if (result?.type === "tool_use") {
+				expect(result.nativeArgs).toEqual({
+					path: "src/x.ts",
+					content: "line1\nline2\r\n\tindented\u0007",
+				})
+			}
+		})
+
+		it("recovers dynamic MCP tool arguments containing unescaped control characters", () => {
+			const raw = '{"query":"select *\nfrom t\twhere x=1"}'
+			expect(() => JSON.parse(raw)).toThrow()
+
+			const result = NativeToolCallParser.parseDynamicMcpTool({
+				id: "toolu_mcp_ctrl",
+				name: "mcp--db--query",
+				arguments: raw,
+			})
+
+			expect(result).not.toBeNull()
+			expect(result?.type).toBe("mcp_tool_use")
+			if (result?.type === "mcp_tool_use") {
+				expect(result.arguments).toEqual({ query: "select *\nfrom t\twhere x=1" })
+			}
+		})
+
+		it("still returns null for structurally broken JSON with no control characters", () => {
+			const result = NativeToolCallParser.parseToolCall({
+				id: "toolu_truncated",
+				name: "write_to_file",
+				arguments: '{"path":"src/x.ts","content":"unterminated',
+			})
+
+			expect(result).toBeNull()
+		})
+
+		it("still returns null for structurally broken JSON even after escaping control characters", () => {
+			const result = NativeToolCallParser.parseToolCall({
+				id: "toolu_truncated_ctrl",
+				name: "write_to_file",
+				arguments: '{"path":"src/x.ts","content":"line1\nline2',
+			})
+
+			expect(result).toBeNull()
 		})
 	})
 })

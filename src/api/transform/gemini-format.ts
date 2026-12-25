@@ -22,10 +22,15 @@ const SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validator"
 
 export function convertAnthropicContentToGemini(
 	content: ExtendedAnthropicContent,
-	options?: { includeThoughtSignatures?: boolean; toolIdToName?: Map<string, string> },
+	options?: {
+		includeThoughtSignatures?: boolean
+		toolIdToName?: Map<string, string>
+		nativeToolCallIds?: Set<string>
+	},
 ): Part[] {
 	const includeThoughtSignatures = options?.includeThoughtSignatures ?? true
 	const toolIdToName = options?.toolIdToName
+	const nativeToolCallIds = options?.nativeToolCallIds
 
 	if (typeof content === "string") {
 		return [{ text: content }]
@@ -51,16 +56,18 @@ export function convertAnthropicContentToGemini(
 				// Each call goes back with exactly the signature it arrived with: in a parallel
 				// response only the first call has one, and copying it to a sibling is an HTTP 400.
 				const thoughtSignature = includeThoughtSignatures ? toolUseSignatures.get(block.id) : undefined
+				const nativeId = nativeToolCallIds?.has(block.id) ? block.id : undefined
 				return {
 					functionCall: {
+						...(nativeId ? { id: nativeId } : {}),
 						name: block.name,
-						args: block.input as Record<string, unknown>,
+						args: (block.input ?? {}) as Record<string, unknown>,
 					},
 					...(thoughtSignature ? { thoughtSignature } : {}),
 				}
 			}
 			case "tool_result": {
-				if (!block.content) {
+				if (block.content == null) {
 					return []
 				}
 
@@ -76,9 +83,15 @@ export function convertAnthropicContentToGemini(
 					)
 				}
 
+				const nativeId = nativeToolCallIds?.has(block.tool_use_id) ? block.tool_use_id : undefined
+
 				if (typeof block.content === "string") {
 					return {
-						functionResponse: { name: toolName, response: { name: toolName, content: block.content } },
+						functionResponse: {
+							...(nativeId ? { id: nativeId } : {}),
+							name: toolName,
+							response: { name: toolName, content: block.content },
+						},
 					}
 				}
 
@@ -104,7 +117,13 @@ export function convertAnthropicContentToGemini(
 
 				// Return function response followed by any images
 				return [
-					{ functionResponse: { name: toolName, response: { name: toolName, content: contentText } } },
+					{
+						functionResponse: {
+							...(nativeId ? { id: nativeId } : {}),
+							name: toolName,
+							response: { name: toolName, content: contentText },
+						},
+					},
 					...imageParts,
 				]
 			}
@@ -138,7 +157,11 @@ export function convertAnthropicContentToGemini(
 
 export function convertAnthropicMessageToGemini(
 	message: Anthropic.Messages.MessageParam,
-	options?: { includeThoughtSignatures?: boolean; toolIdToName?: Map<string, string> },
+	options?: {
+		includeThoughtSignatures?: boolean
+		toolIdToName?: Map<string, string>
+		nativeToolCallIds?: Set<string>
+	},
 ): Content[] {
 	const parts = convertAnthropicContentToGemini(message.content, options)
 
@@ -152,4 +175,17 @@ export function convertAnthropicMessageToGemini(
 			parts,
 		},
 	]
+}
+
+export function mergeConsecutiveGeminiContents(contents: Content[]): Content[] {
+	const merged: Content[] = []
+	for (const content of contents) {
+		const previous = merged[merged.length - 1]
+		if (previous && previous.role === content.role) {
+			previous.parts = [...(previous.parts ?? []), ...(content.parts ?? [])]
+		} else {
+			merged.push({ ...content, parts: [...(content.parts ?? [])] })
+		}
+	}
+	return merged
 }

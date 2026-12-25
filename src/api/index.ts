@@ -27,12 +27,17 @@ import {
  * total. `cacheReadTokens`/`cacheWriteTokens` follow the same convention as the
  * streaming path: for OpenAI-protocol providers the cached part is already
  * inside `inputTokens`.
+ *
+ * `reasoningTokens` mirrors the streaming path: Gemini reports thinking tokens
+ * separately from `candidatesTokenCount` (`outputTokens`) and bills them at
+ * the output rate (`outputTokens + reasoningTokens`).
  */
 export interface CompletionUsage {
 	inputTokens: number
 	outputTokens: number
 	cacheReadTokens?: number
 	cacheWriteTokens?: number
+	reasoningTokens?: number
 	totalCost?: number
 }
 
@@ -60,7 +65,10 @@ export interface SingleCompletionHandler {
 	 * through `runCompletion`, which falls back and reports the usage as
 	 * unknown rather than as zero.
 	 */
-	completePromptWithUsage?(prompt: string): Promise<CompletionResult>
+	completePromptWithUsage?(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult>
 }
 
 export interface ApiHandlerCreateMessageMetadata {

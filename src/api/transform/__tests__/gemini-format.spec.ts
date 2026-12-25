@@ -2,7 +2,7 @@
 
 import { Anthropic } from "@anthropic-ai/sdk"
 
-import { convertAnthropicMessageToGemini } from "../gemini-format"
+import { convertAnthropicMessageToGemini, mergeConsecutiveGeminiContents } from "../gemini-format"
 
 describe("convertAnthropicMessageToGemini", () => {
 	it("should convert a simple text message", () => {
@@ -233,8 +233,116 @@ describe("convertAnthropicMessageToGemini", () => {
 
 		const result = convertAnthropicMessageToGemini(anthropicMessage)
 
-		// Should skip the empty tool result
+		// Should skip null/undefined tool result
 		expect(result).toEqual([])
+	})
+
+	it.each([
+		["empty string", ""],
+		["empty array", []],
+	])("preserves functionResponse for %s tool_result content", (_label, content) => {
+		const toolIdToName = new Map([["calc-1", "calculator"]])
+		const result = convertAnthropicMessageToGemini(
+			{
+				role: "user",
+				content: [{ type: "tool_result", tool_use_id: "calc-1", content }],
+			},
+			{ toolIdToName },
+		)
+
+		expect(result).toEqual([
+			{
+				role: "user",
+				parts: [
+					{
+						functionResponse: {
+							name: "calculator",
+							response: { name: "calculator", content: "" },
+						},
+					},
+				],
+			},
+		])
+	})
+
+	it.each([
+		["empty string", ""],
+		["empty array", []],
+	])("still requires toolName for %s tool_result content", (_label, content) => {
+		expect(() =>
+			convertAnthropicMessageToGemini({
+				role: "user",
+				content: [{ type: "tool_result", tool_use_id: "missing-id", content }],
+			}),
+		).toThrow('Unable to find tool name for tool_use_id "missing-id"')
+	})
+
+	it("defaults tool_use args to empty object when input is undefined", () => {
+		const result = convertAnthropicMessageToGemini({
+			role: "assistant",
+			content: [{ type: "tool_use", id: "t-1", name: "ping", input: undefined as any }],
+		})
+
+		expect(result[0].parts).toEqual([
+			{
+				functionCall: { name: "ping", args: {} },
+				thoughtSignature: "skip_thought_signature_validator",
+			},
+		])
+	})
+
+	it("round-trips native function call ids when listed in nativeToolCallIds", () => {
+		const toolIdToName = new Map([
+			["native-1", "read_file"],
+			["synthetic-0", "list_files"],
+		])
+		const nativeToolCallIds = new Set(["native-1"])
+
+		const assistant = convertAnthropicMessageToGemini(
+			{
+				role: "assistant",
+				content: [
+					{ type: "tool_use", id: "native-1", name: "read_file", input: { path: "a.ts" } },
+					{ type: "tool_use", id: "synthetic-0", name: "list_files", input: {} },
+				],
+			},
+			{ toolIdToName, nativeToolCallIds },
+		)
+		expect(assistant[0].parts![0].functionCall).toEqual({
+			id: "native-1",
+			name: "read_file",
+			args: { path: "a.ts" },
+		})
+		expect(assistant[0].parts![1].functionCall).toEqual({
+			name: "list_files",
+			args: {},
+		})
+
+		const user = convertAnthropicMessageToGemini(
+			{
+				role: "user",
+				content: [
+					{ type: "tool_result", tool_use_id: "native-1", content: "ok" },
+					{ type: "tool_result", tool_use_id: "synthetic-0", content: "files" },
+				],
+			},
+			{ toolIdToName, nativeToolCallIds },
+		)
+		expect(user[0].parts).toEqual([
+			{
+				functionResponse: {
+					id: "native-1",
+					name: "read_file",
+					response: { name: "read_file", content: "ok" },
+				},
+			},
+			{
+				functionResponse: {
+					name: "list_files",
+					response: { name: "list_files", content: "files" },
+				},
+			},
+		])
 	})
 
 	it("should convert a message with tool result as array with text only", () => {
@@ -504,5 +612,27 @@ describe("convertAnthropicMessageToGemini", () => {
 				parts: [{ text: "Here's my answer" }],
 			},
 		])
+	})
+})
+
+describe("mergeConsecutiveGeminiContents", () => {
+	it("merges consecutive entries with the same role by concatenating parts without mutating input", () => {
+		const first = { role: "user", parts: [{ text: "a" }] }
+		const second = { role: "user", parts: [{ text: "b" }] }
+		const third = { role: "model", parts: [{ text: "c" }] }
+		const fourth = { role: "model", parts: [{ text: "d" }] }
+
+		const merged = mergeConsecutiveGeminiContents([first, second, third, fourth])
+
+		expect(merged).toEqual([
+			{ role: "user", parts: [{ text: "a" }, { text: "b" }] },
+			{ role: "model", parts: [{ text: "c" }, { text: "d" }] },
+		])
+		expect(first.parts).toEqual([{ text: "a" }])
+		expect(third.parts).toEqual([{ text: "c" }])
+	})
+
+	it("returns an empty array for empty input", () => {
+		expect(mergeConsecutiveGeminiContents([])).toEqual([])
 	})
 })

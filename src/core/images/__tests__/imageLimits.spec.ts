@@ -123,16 +123,35 @@ describe("learnFromImageRefusal", () => {
 		expect(maxImagesForModel({ ...VISION, supportsImages: false }, profile)).toBe(0)
 	})
 
-	it("learns that the server takes no images, without a limit for the history", async () => {
+	it.each([
+		NO_IMAGES_TEXT,
+		"400 prepared model does not support image inputs",
+		"image inputs are not supported",
+		"vision is not supported",
+	])("learns that the server takes no images from %j, without a limit for the history", async (message) => {
 		expect(modelSeesImages(VISION, profile)).toBe(true)
 
-		expect(await learnFromImageRefusal(refusal(NO_IMAGES_TEXT), [imageMessage(10, 10)], VISION, profile)).toBe(true)
+		expect(await learnFromImageRefusal(refusal(message), [imageMessage(10, 10)], VISION, profile)).toBe(true)
 
 		expect(modelSeesImages(VISION, profile)).toBe(false)
 		expect(maxImagesForModel(VISION, profile)).toBe(0)
 		expect(imageLimitsForModel(VISION, profile, 5)).toEqual({})
 		// Another server running a model of the same name is not affected.
 		expect(modelSeesImages(VISION, { ...profile, openAiBaseUrl: "http://other:8000/v1" })).toBe(true)
+	})
+
+	it("still learns noImages when model settings set maxImagesPerRequest", async () => {
+		expect(
+			await learnFromImageRefusal(
+				refusal("400 prepared model does not support image inputs"),
+				[imageMessage(10, 10)],
+				{ ...VISION, maxImagesPerRequest: 4 },
+				profile,
+			),
+		).toBe(true)
+
+		expect(modelSeesImages({ ...VISION, maxImagesPerRequest: 4 }, profile)).toBe(false)
+		expect(maxImagesForModel({ ...VISION, maxImagesPerRequest: 4 }, profile)).toBe(0)
 	})
 
 	it.each([

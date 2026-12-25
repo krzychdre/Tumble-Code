@@ -40,6 +40,11 @@ describe("RetryHandler.calculateBackoffDelay requestDelaySeconds (D2)", () => {
 		const { handler } = makeHandler()
 		expect(handler.calculateBackoffDelay(0, undefined, {})).toBe(5)
 	})
+
+	it("enforces a 10 s floor for HTTP 423 even when requestDelaySeconds is 0", () => {
+		const { handler } = makeHandler()
+		expect(handler.calculateBackoffDelay(0, { status: 423 }, { requestDelaySeconds: 0 })).toBe(10)
+	})
 })
 
 describe("RetryHandler.maybeWaitForProviderRateLimit abort (D1)", () => {

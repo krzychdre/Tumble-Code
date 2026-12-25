@@ -34,6 +34,9 @@ export const LEARNED_IMAGE_LIMIT_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const ENCODER_CACHE_REFUSAL = /(\d+) embedding tokens, which exceeds the pre-allocated encoder cache size (\d+)/
 /** vLLM and others: at most this many images per request, 0 when the model is served without image input. */
 const IMAGE_COUNT_REFUSAL = /At most (\d+) image\(s\)/
+/** OpenAI-compatible servers: the model is served without image/vision support. */
+const NO_IMAGES_REFUSAL =
+	/(?:does not support image|image inputs? (?:are |is )?not supported|vision (?:is )?not supported)/i
 
 /** The token cell of Qwen-VL and most local vision models: 14 px patches merged 2x2. */
 const DEFAULT_IMAGE_PATCH_SIZE = 28
@@ -148,20 +151,21 @@ export async function learnFromImageRefusal(
 	const message = error instanceof Error ? error.message : ""
 	const encoderCache = message.match(ENCODER_CACHE_REFUSAL)
 	const imageCount = message.match(IMAGE_COUNT_REFUSAL)
+	const noImagesRefusal = NO_IMAGES_REFUSAL.test(message)
 	const maxImages = imageCount ? Number(imageCount[1]) : undefined
 	const pixels = imagePixels(sent)
 	if (
 		getApiErrorStatus(error) !== 400 ||
-		(!encoderCache && !imageCount) ||
+		(!encoderCache && !imageCount && !noImagesRefusal) ||
 		pixels.length === 0 ||
-		(encoderCache && hasSizeLimit(info)) ||
-		(!!maxImages && info.maxImagesPerRequest !== undefined)
+		(!noImagesRefusal && encoderCache && hasSizeLimit(info)) ||
+		(!noImagesRefusal && !!maxImages && info.maxImagesPerRequest !== undefined)
 	) {
 		return false
 	}
 	const previous = learnedFor(apiConfiguration)
 	const limit: LearnedImageLimit = { ...previous, learnedAt: Date.now() }
-	if (maxImages === 0) {
+	if (noImagesRefusal || maxImages === 0) {
 		limit.noImages = true
 	} else if (maxImages !== undefined) {
 		limit.maxImagesPerRequest = maxImages

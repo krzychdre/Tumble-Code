@@ -19,32 +19,34 @@ describe("GeminiHandler backend support", () => {
 		mockCaptureException.mockClear()
 	})
 
-	it("createMessage uses function declarations (URL context and grounding are only for completePrompt)", async () => {
-		// URL context and grounding are mutually exclusive with function declarations
-		// in Gemini API, so createMessage only uses function declarations.
-		// URL context/grounding are only added in completePrompt.
-		const options = {
-			apiProvider: "gemini",
-			enableUrlContext: true,
-			enableGrounding: true,
-		} as ApiHandlerOptions
-		const handler = new GeminiHandler(options)
+	it("createMessage omits tools when none are provided and sends function declarations when provided", async () => {
+		const handler = new GeminiHandler({ apiProvider: "gemini" } as ApiHandlerOptions)
 		const stub = vi.fn().mockReturnValue((async function* () {})())
 		handler["client"].models.generateContentStream = stub
+
 		await handler.createMessage("instr", [] as any).next()
-		const config = stub.mock.calls[0][0].config
-		// createMessage always uses function declarations only
-		// (tools are always present from ALWAYS_AVAILABLE_TOOLS)
-		expect(config.tools).toEqual([{ functionDeclarations: expect.any(Array) }])
+		expect(stub.mock.calls[0][0].config.tools).toBeUndefined()
+
+		await handler
+			.createMessage("instr", [] as any, {
+				taskId: "t1",
+				tools: [
+					{
+						type: "function",
+						function: {
+							name: "ping",
+							description: "ping",
+							parameters: { type: "object", properties: {} },
+						},
+					},
+				],
+			})
+			.next()
+		expect(stub.mock.calls[1][0].config.tools).toEqual([{ functionDeclarations: expect.any(Array) }])
 	})
 
-	it("completePrompt passes config overrides without tools when URL context and grounding disabled", async () => {
-		const options = {
-			apiProvider: "gemini",
-			enableUrlContext: false,
-			enableGrounding: false,
-		} as ApiHandlerOptions
-		const handler = new GeminiHandler(options)
+	it("completePrompt passes config overrides without tools", async () => {
+		const handler = new GeminiHandler({ apiProvider: "gemini" } as ApiHandlerOptions)
 		const stub = vi.fn().mockResolvedValue({ text: "ok" })
 		handler["client"].models.generateContent = stub
 		const res = await handler.completePrompt("hi")
@@ -55,11 +57,7 @@ describe("GeminiHandler backend support", () => {
 
 	describe("error scenarios", () => {
 		it("should handle grounding metadata extraction failure gracefully", async () => {
-			const options = {
-				apiProvider: "gemini",
-				enableGrounding: true,
-			} as ApiHandlerOptions
-			const handler = new GeminiHandler(options)
+			const handler = new GeminiHandler({ apiProvider: "gemini" } as ApiHandlerOptions)
 
 			const mockStream = async function* () {
 				yield {
@@ -89,11 +87,7 @@ describe("GeminiHandler backend support", () => {
 		})
 
 		it("should handle malformed grounding metadata", async () => {
-			const options = {
-				apiProvider: "gemini",
-				enableGrounding: true,
-			} as ApiHandlerOptions
-			const handler = new GeminiHandler(options)
+			const handler = new GeminiHandler({ apiProvider: "gemini" } as ApiHandlerOptions)
 
 			const mockStream = async function* () {
 				yield {
@@ -139,12 +133,7 @@ describe("GeminiHandler backend support", () => {
 		})
 
 		it("should handle API errors when tools are enabled", async () => {
-			const options = {
-				apiProvider: "gemini",
-				enableUrlContext: true,
-				enableGrounding: true,
-			} as ApiHandlerOptions
-			const handler = new GeminiHandler(options)
+			const handler = new GeminiHandler({ apiProvider: "gemini" } as ApiHandlerOptions)
 
 			const mockError = new Error("API rate limit exceeded")
 			const stub = vi.fn().mockRejectedValue(mockError)
@@ -506,6 +495,72 @@ describe("GeminiHandler backend support", () => {
 					next: {},
 				},
 				required: ["value"],
+			})
+		})
+
+		it("should strip expanded JSON Schema compatibility keys while preserving matching property names", async () => {
+			const handler = new GeminiHandler({ apiProvider: "gemini" } as ApiHandlerOptions)
+			const stub = vi.fn().mockReturnValue((async function* () {})())
+			handler["client"].models.generateContentStream = stub
+
+			await handler
+				.createMessage("test", [] as any, {
+					taskId: "test-task",
+					tools: [
+						{
+							type: "function",
+							function: {
+								name: "extended_schema_tool",
+								description: "Tool with JSON Schema Draft 2020-12 keywords",
+								parameters: {
+									type: "object",
+									const: "x",
+									examples: [{}],
+									$comment: "note",
+									exclusiveMinimum: 0,
+									exclusiveMaximum: 10,
+									patternProperties: { "^x-": { type: "string" } },
+									propertyNames: { type: "string" },
+									if: { properties: { kind: { const: "a" } } },
+									then: { required: ["a"] },
+									else: { required: ["b"] },
+									unevaluatedProperties: false,
+									properties: {
+										const: { type: "string", const: "v" },
+										examples: { type: "array", examples: [["a"]] },
+										$comment: { type: "string" },
+										exclusiveMinimum: { type: "number" },
+										exclusiveMaximum: { type: "number" },
+										patternProperties: { type: "object" },
+										propertyNames: { type: "string" },
+										if: { type: "string" },
+										then: { type: "string" },
+										else: { type: "string" },
+										unevaluatedProperties: { type: "boolean" },
+									},
+								},
+							},
+						},
+					],
+				})
+				.next()
+
+			const schema = stub.mock.calls[0][0].config.tools[0].functionDeclarations[0].parametersJsonSchema
+			expect(schema).toEqual({
+				type: "object",
+				properties: {
+					const: { type: "string" },
+					examples: { type: "array" },
+					$comment: { type: "string" },
+					exclusiveMinimum: { type: "number" },
+					exclusiveMaximum: { type: "number" },
+					patternProperties: { type: "object" },
+					propertyNames: { type: "string" },
+					if: { type: "string" },
+					then: { type: "string" },
+					else: { type: "string" },
+					unevaluatedProperties: { type: "boolean" },
+				},
 			})
 		})
 
