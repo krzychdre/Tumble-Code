@@ -113,6 +113,7 @@
     <form method="post" action="/app/logout"><button type="submit" class="l-sheet-btn">Sign out</button></form>
   </section>
   {% endif %}
+  {% if user %}
   {# Shared confirmation dialog wired to [data-confirm] forms/buttons in app.js. #}
   <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-dialog-title">
     <form method="dialog" id="confirm-dialog-form">
@@ -124,6 +125,7 @@
       </div>
     </form>
   </dialog>
+  {% endif %}
   {# Page-wide behaviour (data-confirm forms, copy buttons). No page carries
      inline script, so the panel can run under script-src 'self'. #}
   <script src="/static/app.js?v={{ asset_v }}" defer></script>
