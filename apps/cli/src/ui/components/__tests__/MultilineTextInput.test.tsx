@@ -222,6 +222,19 @@ describe("MultilineTextInput Readline shortcuts and modifier guards", () => {
 		expect(value()).toBe("hello")
 	})
 
+	// Terminals that send AltGr as Alt+ESC prefix the composed non-ASCII
+	// character with ESC, which ink reports as meta + that character.
+	it("inserts AltGr-composed non-ASCII characters sent with an ESC prefix", async () => {
+		const { stdin, value } = renderEditable("")
+
+		stdin.write("\x1bł") // AltGr+l on a Polish layout
+		await flush()
+		stdin.write("\x1bż") // AltGr+z
+		await flush()
+
+		expect(value()).toBe("łż")
+	})
+
 	it("only treats CSI-u codepoint 13 with shift modifier as Shift+Enter", async () => {
 		const { stdin, value } = renderEditable("ab")
 
