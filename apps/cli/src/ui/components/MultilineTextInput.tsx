@@ -452,7 +452,7 @@ export function MultilineTextInput({
 			// AltGr-composed characters (Polish "ł" etc.) reach us as an ESC
 			// prefix plus the character, which ink reports as meta + a
 			// printable non-ASCII character; those are text, not shortcuts.
-			if (key.ctrl || (key.meta && !/^[^\x00-\x7f\p{C}]+$/u.test(input))) {
+			if (key.ctrl || (key.meta && !/^[^\p{ASCII}\p{C}]+$/u.test(input))) {
 				return
 			}
 

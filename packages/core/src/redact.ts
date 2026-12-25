@@ -18,10 +18,10 @@ const REDACTED = "[redacted]"
  * sent either.
  */
 function scrubSecrets(text: string): string {
+	// Basic credentials are base64 of "user:pass", not a word like
+	// "authentication": require a digit, symbol or capital after the first character.
 	return text
 		.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer [redacted]")
-		// Basic credentials are base64 of "user:pass", not a word like
-		// "authentication": require a digit, symbol or capital after the first character.
 		.replace(
 			/\b[Bb]asic\s+(?=[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=]))(?=[A-Za-z0-9+/][A-Za-z0-9+/]*[A-Z0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g,
 			"Basic [redacted]",
