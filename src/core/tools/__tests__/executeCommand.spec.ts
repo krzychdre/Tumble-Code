@@ -52,6 +52,7 @@ describe("executeCommand", () => {
 				deref: vitest.fn().mockResolvedValue(mockProvider),
 			},
 			say: vitest.fn().mockResolvedValue(undefined),
+			supersedePendingAsk: vitest.fn(),
 			terminalProcess: undefined,
 		}
 
@@ -396,6 +397,63 @@ describe("executeCommand", () => {
 			expect(rejected).toBe(false)
 			expect(result).toContain("Process terminated by signal SIGINT")
 			expect(result).toContain("within working directory '/test/project'")
+		})
+	})
+
+	describe("Timeout after Backgrounding", () => {
+		const createPendingProcess = () => {
+			let resolveProcess!: () => void
+			const process = new Promise<void>((resolve) => {
+				resolveProcess = resolve
+			}) as any
+			process.continue = vitest.fn(() => resolveProcess())
+			process.abort = vitest.fn()
+			return process
+		}
+
+		it("still aborts the command when the user timeout expires after the agent timeout backgrounded it", async () => {
+			const process = createPendingProcess()
+			mockTerminal.runCommand.mockReturnValue(process)
+
+			const [, result] = await executeCommandInTerminal(mockTask, {
+				executionId: "test-123",
+				command: "sleep 60",
+				commandExecutionTimeout: 100,
+				agentTimeout: 10,
+			})
+
+			expect(result).toContain("still running in terminal")
+			expect(process.continue).toHaveBeenCalled()
+			expect(process.abort).not.toHaveBeenCalled()
+
+			const deadline = Date.now() + 500
+			while (process.abort.mock.calls.length === 0 && Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, 10))
+			}
+
+			expect(process.abort).toHaveBeenCalledTimes(1)
+		})
+
+		it("clears the user timeout when a backgrounded command completes on its own", async () => {
+			const process = createPendingProcess()
+			let callbacks!: RooTerminalCallbacks
+			mockTerminal.runCommand.mockImplementation((_command: string, cb: RooTerminalCallbacks) => {
+				callbacks = cb
+				return process
+			})
+
+			const [, result] = await executeCommandInTerminal(mockTask, {
+				executionId: "test-123",
+				command: "sleep 60",
+				commandExecutionTimeout: 150,
+				agentTimeout: 10,
+			})
+
+			expect(result).toContain("still running in terminal")
+			await callbacks.onCompleted("done", process)
+			await new Promise((resolve) => setTimeout(resolve, 250))
+
+			expect(process.abort).not.toHaveBeenCalled()
 		})
 	})
 

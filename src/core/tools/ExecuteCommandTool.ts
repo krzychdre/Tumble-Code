@@ -278,6 +278,9 @@ export async function executeCommandInTerminal(
 	let message: { text?: string; images?: string[] } | undefined
 	let runInBackground = false
 	let completed = false
+	let agentTimeoutId: NodeJS.Timeout | undefined
+	let userTimeoutId: NodeJS.Timeout | undefined
+	let isUserTimedOut = false
 	let result: string = ""
 	let persistedResult: PersistedCommandOutput | undefined
 	let exitDetails: ExitCodeDetails | undefined
@@ -418,6 +421,8 @@ export async function executeCommandInTerminal(
 		},
 		onCompleted: async (output: string | undefined) => {
 			try {
+				// The command is finished for good, so the user timeout no longer protects anything.
+				clearTimeout(userTimeoutId)
 				clearTimeout(pendingCommandOutputEmitTimer)
 				pendingCommandOutputEmitTimer = undefined
 
@@ -477,12 +482,9 @@ export async function executeCommandInTerminal(
 	// Dual-timeout logic:
 	// - Agent timeout: transitions the command to background (continues running)
 	// - User timeout: aborts the command (kills it)
-	// Both timers run independently — the user timeout remains active as a safety net
-	// even after the agent timeout moves the command to the background.
-	let agentTimeoutId: NodeJS.Timeout | undefined
-	let userTimeoutId: NodeJS.Timeout | undefined
-	let isUserTimedOut = false
-
+	// Both timers run independently: the user timeout remains active as a safety net
+	// even after the agent timeout moves the command to the background, and is only
+	// cleared when the command itself completes (onCompleted) or never backgrounds.
 	try {
 		const racers: Promise<void>[] = [process]
 
@@ -513,10 +515,6 @@ export async function executeCommandInTerminal(
 					}, commandExecutionTimeout)
 				}),
 			)
-			// Clear the user timeout once the backgrounded process actually settles.
-			void process.finally(() => {
-				clearTimeout(userTimeoutId)
-			})
 		}
 
 		await Promise.race(racers)
