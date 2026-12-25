@@ -56,8 +56,7 @@ async def get_extension_settings(
     org_cloud_settings = OrganizationCloudSettings(
         enable_task_sharing=app_settings.enable_task_sharing,
         allow_public_task_sharing=(
-            app_settings.enable_task_sharing
-            and app_settings.allow_public_task_sharing
+            app_settings.enable_task_sharing and app_settings.allow_public_task_sharing
         ),
     )
     org_settings_response = OrganizationSettingsResponse(

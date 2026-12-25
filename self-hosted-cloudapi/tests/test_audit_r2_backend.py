@@ -6,7 +6,6 @@ import hashlib
 import json
 import threading
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import event, func, select
@@ -18,7 +17,7 @@ from src.models.event import TelemetryEvent
 from src.models.llm_exchange import DatasetSettings, LlmExchange
 from src.models.oauth import AuthentikStateStore
 from src.models.organization import Membership, Organization
-from src.models.project import Project, ProjectBinding
+from src.models.project import Project
 from src.models.recall import RecallDirty
 from src.models.settings import OrganizationSettings, UserSettings
 from src.models.task import Task, TaskMessage, TaskShare
@@ -27,7 +26,7 @@ from src.realtime import sio as sio_module
 from src.realtime.hub import registry
 from src.services import exchange_ingest, exchange_reconstruction, organizations
 from src.services.auth_service import get_oauth_state
-from src.services.problem_brief import _conversation_contexts, load_evidence
+from src.services.problem_brief import _conversation_contexts
 from src.services.projects import (
     _default_name,
     _free_name,
@@ -36,7 +35,6 @@ from src.services.projects import (
 from src.services.recall_search import _author, _text
 from src.services.retention_service import RetentionPolicy, apply_sweep, plan_sweep
 from src.services.settings_service import get_extension_settings
-from src.services.share_service import delete_tasks
 from src.services.task_tree import TASK_ID_MAX, ancestors, lock_for_delete
 from src.services.user_service import (
     get_or_create_org_settings,
@@ -45,7 +43,6 @@ from src.services.user_service import (
 
 from tests.web_helpers import (
     _add_message,
-    _backfill_files,
     _msgs,
     _override_current_user,
     _override_web_user,
@@ -136,9 +133,7 @@ async def test_get_or_create_settings_are_idempotent(db_session):
     os2 = await get_or_create_org_settings(db_session, "org-set")
     assert os1.id == os2.id
 
-    assert (
-        await db_session.scalar(select(func.count()).select_from(UserSettings)) == 1
-    )
+    assert await db_session.scalar(select(func.count()).select_from(UserSettings)) == 1
     assert (
         await db_session.scalar(select(func.count()).select_from(OrganizationSettings))
         == 1
@@ -155,12 +150,20 @@ async def test_get_or_create_settings_are_idempotent(db_session):
         ({"taskId": ""}, None),
         ({"taskId": "x" * (TASK_ID_MAX + 1)}, None),
         ({"taskId": "t-ok", "file": "plain-string-not-upload"}, None),
-        ({"taskId": "t-ok"}, {"file": ("task.json", b'{"not": "a list"}', "application/json")}),
-        ({"taskId": "t-ok"}, {"file": ("task.json", b'"just a string"', "application/json")}),
+        (
+            {"taskId": "t-ok"},
+            {"file": ("task.json", b'{"not": "a list"}', "application/json")},
+        ),
+        (
+            {"taskId": "t-ok"},
+            {"file": ("task.json", b'"just a string"', "application/json")},
+        ),
         ({"taskId": "t-ok"}, {"file": ("task.json", b"123", "application/json")}),
     ],
 )
-async def test_backfill_rejects_invalid_inputs_with_400(client, db_session, data, files):
+async def test_backfill_rejects_invalid_inputs_with_400(
+    client, db_session, data, files
+):
     await _seed_user(db_session)
     _override_current_user(client.app)
     try:
@@ -514,17 +517,13 @@ async def test_bind_folder_bulk_inserts_recall_dirty(db_session):
     db_session.add(project)
     await db_session.flush()
     for i in range(5):
-        db_session.add(
-            Task(id=f"td-{i}", user_id="u-dirty", workspace_path=path)
-        )
+        db_session.add(Task(id=f"td-{i}", user_id="u-dirty", workspace_path=path))
     await db_session.commit()
 
     from src.services.projects import _bind_folder
 
     await _bind_folder(db_session, "u-dirty", None, path, project.id)
-    dirty_count = await db_session.scalar(
-        select(func.count()).select_from(RecallDirty)
-    )
+    dirty_count = await db_session.scalar(select(func.count()).select_from(RecallDirty))
     assert dirty_count == 5
 
 
@@ -715,7 +714,9 @@ async def test_problem_brief_batches_conversation_contexts(db_session, test_engi
             TaskMessage(
                 task_id=tid,
                 message_ts=10,
-                message_data=json.dumps({"type": "say", "say": "text", "text": f"msg-{tid}"}),
+                message_data=json.dumps(
+                    {"type": "say", "say": "text", "text": f"msg-{tid}"}
+                ),
             )
         )
     await db_session.commit()

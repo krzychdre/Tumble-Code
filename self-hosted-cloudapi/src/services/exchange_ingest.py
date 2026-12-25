@@ -237,7 +237,11 @@ def _build_outcome_values(
 
 
 async def _tools_text_of(
-    db: AsyncSession, user_id: str, task_id: str, sha: Optional[str], sent: dict[str, str]
+    db: AsyncSession,
+    user_id: str,
+    task_id: str,
+    sha: Optional[str],
+    sent: dict[str, str],
 ) -> Optional[str]:
     """The tools JSON text the request offered: from this upload's blobs or an earlier one's."""
     text = sent.get(sha) if sha is not None else None

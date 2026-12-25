@@ -186,9 +186,7 @@ def _cookie_from_environ(environ: dict) -> Optional[str]:
     return None
 
 
-async def _owned_task(
-    user_id: str, task_id
-) -> tuple[Optional[dict], Optional[str]]:
+async def _owned_task(user_id: str, task_id) -> tuple[Optional[dict], Optional[str]]:
     """``(refusal, folder)``: the reply refusing a browser ``task_id``, None
     when ``user_id`` owns it, and the folder the task ran in."""
     if not isinstance(task_id, str) or not task_id:

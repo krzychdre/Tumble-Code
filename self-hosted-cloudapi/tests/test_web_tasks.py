@@ -347,7 +347,13 @@ async def test_a_phone_gets_its_list_and_the_sections_at_the_bottom(
         # The full list's column heads; the phone's rows have none.
         assert ('class="task-head"' in body) is not phone_list
         # What tasklist.js binds to is on both.
-        for hook in ('id="filter-form"', 'id="task-results"', 'id="bulk-form"', 'class="task-node"', "live-slot"):
+        for hook in (
+            'id="filter-form"',
+            'id="task-results"',
+            'id="bulk-form"',
+            'class="task-node"',
+            "live-slot",
+        ):
             assert hook in body, hook
 
 
@@ -368,7 +374,9 @@ async def test_the_live_strip_matches_the_list_it_refreshes(
     body = await _task_page(client, session_factory, "/app/attention", user_agent)
 
     assert f'class="{strip_class}"' in body
-    assert 'class="attention-card" data-task-id="task-live" data-state="running"' in body
+    assert (
+        'class="attention-card" data-task-id="task-live" data-state="running"' in body
+    )
     assert 'class="state-pill">Working<' in body
 
 

@@ -212,7 +212,9 @@ async def delete_tasks(
             )
         )
         await db.execute(
-            delete(LlmBlob).where(LlmBlob.task_id.in_(chunk), LlmBlob.user_id == user_id)
+            delete(LlmBlob).where(
+                LlmBlob.task_id.in_(chunk), LlmBlob.user_id == user_id
+            )
         )
         await db.execute(delete(TaskShare).where(TaskShare.task_id.in_(chunk)))
         await db.execute(delete(Task).where(Task.id.in_(chunk)))

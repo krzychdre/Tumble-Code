@@ -122,7 +122,9 @@ async def task_list(
     view = ListView.parse(**{name: source.get(name) for name in _VIEW_FIELDS})
     user_id = web["user"]["user_id"]
     snapshots = registry.live_tasks(user_id)
-    session_error = _SESSION_ERROR_CODES.get(request.query_params.get("session_error", ""))
+    session_error = _SESSION_ERROR_CODES.get(
+        request.query_params.get("session_error", "")
+    )
     response = render_page(
         request,
         web,
