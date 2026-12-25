@@ -186,6 +186,12 @@ describe("mode-validator", () => {
 			)
 		})
 
+		it("appends a delegation hint for disallowed tools in orchestrator mode", () => {
+			expect(() => validateToolUse("execute_command", "orchestrator", [])).toThrow(
+				'Tool "execute_command" is not allowed in orchestrator mode. Delegate this work to a subtask with new_task or run_parallel_tasks.',
+			)
+		})
+
 		it("blocks mode-disallowed tools even if a provider declared them", () => {
 			// Gemini may receive all tool declarations for history compatibility, so
 			// execution-time validation must remain the final mode restriction guard.

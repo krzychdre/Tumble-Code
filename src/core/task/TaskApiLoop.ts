@@ -84,6 +84,24 @@ const MODE_BUDGET_GRACE_REQUESTS = 2
 const MAX_IMAGE_RETRIES = 3
 
 /**
+ * Matches mid-stream provider errors caused by unescaped control characters
+ * (such as raw newlines or tabs) inside JSON tool call arguments.
+ */
+const CONTROL_CHAR_TOOL_ARGS_ERROR_PATTERN = /tool arguments are not valid JSON:.*control character/i
+
+/** Concise retry hint injected once when tool call JSON arguments contain unescaped control characters. */
+export const CONTROL_CHAR_TOOL_ARGS_RETRY_HINT =
+	"[ERROR] Your previous tool call was rejected because its JSON arguments contained an unescaped control character. " +
+	"When calling tools, always escape newlines as \\n, carriage returns as \\r, tabs as \\t, and other control characters as \\u00XX inside JSON string values."
+
+function isControlCharToolArgsError(error: unknown): boolean {
+	if (error === undefined || error === null) {
+		return false
+	}
+	return CONTROL_CHAR_TOOL_ARGS_ERROR_PATTERN.test(apiErrorDisplayText(error))
+}
+
+/**
  * Interface for Task access needed by TaskApiLoop.
  * This is a narrow interface to minimize coupling between modules.
  */
@@ -1448,6 +1466,36 @@ export class TaskApiLoop {
 	}
 
 	/**
+	 * A copy of `content` ending with one control-character tool-args retry hint,
+	 * popping the trailing `user` message from history (when present) so the retry
+	 * replaces it without creating consecutive user messages or breaking any
+	 * preceding `tool_use`/`tool_result` pairing.
+	 */
+	private prepareControlCharRetryContent(currentUserContent: Anthropic.Messages.ContentBlockParam[]): {
+		retryUserContent: Anthropic.Messages.ContentBlockParam[]
+		userMessageWasRemoved: boolean
+	} {
+		const withoutEarlierHint = currentUserContent.filter(
+			(block) => !(block.type === "text" && block.text === CONTROL_CHAR_TOOL_ARGS_RETRY_HINT),
+		)
+		const retryUserContent: Anthropic.Messages.ContentBlockParam[] = [
+			...withoutEarlierHint,
+			{ type: "text", text: CONTROL_CHAR_TOOL_ARGS_RETRY_HINT },
+		]
+
+		let userMessageWasRemoved = false
+		if (this.access.apiConversationHistory.length > 0) {
+			const lastMessage = this.access.apiConversationHistory[this.access.apiConversationHistory.length - 1]
+			if (lastMessage.role === "user") {
+				this.access.apiConversationHistory.pop()
+				userMessageWasRemoved = true
+			}
+		}
+
+		return { retryUserContent, userMessageWasRemoved }
+	}
+
+	/**
 	 * Handle stream errors
 	 */
 	private async handleStreamError(
@@ -1494,14 +1542,36 @@ export class TaskApiLoop {
 					return "return_true"
 				}
 
+				const isControlCharError = isControlCharToolArgsError(error)
+				const isRepeatedControlCharError =
+					isControlCharError && isControlCharToolArgsError(currentItem.previousError)
+
+				// Immediate recurrence of unescaped control characters in JSON tool args
+				// won't fix itself via blind auto-retries: stop background tasks cleanly,
+				// and ask the user in foreground tasks.
+				if (isRepeatedControlCharError && this.access.isBackground) {
+					this.access.apiFailureMessage = `Stopped retrying after repeated invalid JSON tool arguments (unescaped control character): ${rawErrorMessage}`
+					logger.error(
+						`[Task#${this.access.taskId}.${this.access.instanceId}] Background task stopped after repeated control-character tool argument error: ${rawErrorMessage}`,
+					)
+					this.access.abortReason = "streaming_failed"
+					await this.access.abortTask()
+					return "return_true"
+				}
+
 				logger.error(
 					`[Task#${this.access.taskId}.${this.access.instanceId}] Stream failed, will retry: ${streamingFailedMessage}`,
 				)
 
-				// 401, 403, 404 and a repeated 400 never fix themselves: ask the
-				// user instead of retrying, with or without auto-approval (same ask as
-				// the first-chunk path in RetryHandler.handleApiRequestError).
-				if (!isAutoRetryableApiError(error) || isRepeatedBadRequest(error, currentItem.previousError)) {
+				// 401, 403, 404, a repeated 400, and a repeated control-character tool
+				// args error never fix themselves: ask the user instead of retrying,
+				// with or without auto-approval (same ask as the first-chunk path in
+				// RetryHandler.handleApiRequestError).
+				if (
+					!isAutoRetryableApiError(error) ||
+					isRepeatedBadRequest(error, currentItem.previousError) ||
+					isRepeatedControlCharError
+				) {
 					const { response } = await this.access.askSay.ask("api_req_failed", rawErrorMessage)
 
 					if (response !== "yesButtonClicked") {
@@ -1509,11 +1579,22 @@ export class TaskApiLoop {
 					}
 
 					await this.access.askSay.say("api_req_retried")
-					stack.push({
-						userContent: currentUserContent,
-						includeFileDetails: false,
-						retryAttempt: (currentItem.retryAttempt ?? 0) + 1,
-					})
+					if (isControlCharError) {
+						const { retryUserContent, userMessageWasRemoved } =
+							this.prepareControlCharRetryContent(currentUserContent)
+						stack.push({
+							userContent: retryUserContent,
+							includeFileDetails: false,
+							retryAttempt: (currentItem.retryAttempt ?? 0) + 1,
+							userMessageWasRemoved,
+						})
+					} else {
+						stack.push({
+							userContent: currentUserContent,
+							includeFileDetails: false,
+							retryAttempt: (currentItem.retryAttempt ?? 0) + 1,
+						})
+					}
 
 					return "continue"
 				}
@@ -1535,13 +1616,26 @@ export class TaskApiLoop {
 					}
 				}
 
-				stack.push({
-					userContent: currentUserContent,
-					includeFileDetails: false,
-					retryAttempt: midStreamAttempt + 1,
-					rateLimitRetries: midStreamRateLimitRetries + (isRateLimitError(error) ? 1 : 0),
-					previousError: error,
-				})
+				if (isControlCharError) {
+					const { retryUserContent, userMessageWasRemoved } =
+						this.prepareControlCharRetryContent(currentUserContent)
+					stack.push({
+						userContent: retryUserContent,
+						includeFileDetails: false,
+						retryAttempt: midStreamAttempt + 1,
+						rateLimitRetries: midStreamRateLimitRetries,
+						previousError: error,
+						userMessageWasRemoved,
+					})
+				} else {
+					stack.push({
+						userContent: currentUserContent,
+						includeFileDetails: false,
+						retryAttempt: midStreamAttempt + 1,
+						rateLimitRetries: midStreamRateLimitRetries + (isRateLimitError(error) ? 1 : 0),
+						previousError: error,
+					})
+				}
 
 				return "continue"
 			}

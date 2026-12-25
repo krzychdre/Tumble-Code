@@ -43,7 +43,9 @@ export function validateToolUse(
 
 	// Then check if the tool is allowed for the current mode
 	if (!isToolAllowedForMode(toolName, mode, customModes ?? [], toolRequirements, toolParams, includedTools, cwd)) {
-		throw new Error(`Tool "${toolName}" is not allowed in ${mode} mode.`)
+		const hint =
+			mode === "orchestrator" ? " Delegate this work to a subtask with new_task or run_parallel_tasks." : ""
+		throw new Error(`Tool "${toolName}" is not allowed in ${mode} mode.${hint}`)
 	}
 }
 

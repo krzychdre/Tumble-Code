@@ -52,6 +52,72 @@ export const PARTIAL_ARGS_ALWAYS_PARSE_LENGTH = 4_096
 export const PARTIAL_ARGS_PARSE_INTERVAL_MS = 100
 
 /**
+ * Escape raw control characters (U+0000..U+001F) that appear inside JSON string
+ * literals. Intended only as a fallback when standard `JSON.parse` throws so
+ * valid JSON is never altered.
+ */
+export function escapeControlCharsInJsonStrings(raw: string): string {
+	let result = ""
+	let inString = false
+	let escaped = false
+
+	for (let i = 0; i < raw.length; i++) {
+		const ch = raw[i]
+		const code = raw.charCodeAt(i)
+
+		if (inString) {
+			if (escaped) {
+				result += ch
+				escaped = false
+				continue
+			}
+			if (ch === "\\") {
+				result += ch
+				escaped = true
+				continue
+			}
+			if (ch === '"') {
+				result += ch
+				inString = false
+				continue
+			}
+			if (code < 0x20) {
+				if (code === 0x0a) {
+					result += "\\n"
+				} else if (code === 0x0d) {
+					result += "\\r"
+				} else if (code === 0x09) {
+					result += "\\t"
+				} else {
+					result += `\\u${code.toString(16).padStart(4, "0")}`
+				}
+				continue
+			}
+			result += ch
+		} else {
+			if (ch === '"') {
+				inString = true
+			}
+			result += ch
+		}
+	}
+
+	return result
+}
+
+function parseJsonWithControlCharFallback(raw: string): unknown {
+	try {
+		return JSON.parse(raw)
+	} catch (firstError) {
+		const repaired = escapeControlCharsInJsonStrings(raw)
+		if (repaired === raw) {
+			throw firstError
+		}
+		return JSON.parse(repaired)
+	}
+}
+
+/**
  * Parser for native tool calls (OpenAI-style function calling).
  * Converts native tool call format to ToolUse format for compatibility
  * with existing tool execution infrastructure.
@@ -445,7 +511,7 @@ export class NativeToolCallParser {
 		try {
 			// Parse the arguments JSON string, then put back an argument a GLM server glued
 			// onto the previous one, before any required-parameter check sees the call.
-			const parsedArgs = toolCall.arguments === "" ? {} : JSON.parse(toolCall.arguments)
+			const parsedArgs = toolCall.arguments === "" ? {} : parseJsonWithControlCharFallback(toolCall.arguments)
 			const recoveredArgs = recoverGluedToolArgs(resolvedName, parsedArgs) as Record<string, unknown>
 			if (recoveredArgs !== parsedArgs) {
 				logger.warn(`Recovered tool arguments glued onto another argument for tool '${resolvedName}'`)
@@ -524,7 +590,7 @@ export class NativeToolCallParser {
 	public static parseDynamicMcpTool(toolCall: { id: string; name: string; arguments: string }): McpToolUse | null {
 		try {
 			// Parse the arguments - these are the actual tool arguments passed directly
-			const args = JSON.parse(toolCall.arguments || "{}")
+			const args = parseJsonWithControlCharFallback(toolCall.arguments || "{}") as Record<string, unknown>
 
 			// Normalize the tool name to handle models that output underscores instead of hyphens
 			// e.g., mcp__serverName__toolName -> mcp--serverName--toolName
