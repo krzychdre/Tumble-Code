@@ -22,6 +22,7 @@ import { getModelMaxOutputTokens } from "@tumble-code/core/browser"
 import { McpServerManager } from "../../services/mcp/McpServerManager"
 import { McpHub } from "../../services/mcp/McpHub"
 import { type ContextManagementResult, manageContext, willManageContext } from "../context-management"
+import { isInPreCondensePruneBand } from "../context-management/preCondensePrune"
 import { resolveGlobalCondensePercent } from "../context-management/compactProfile"
 import { shouldTrimOldReasoning } from "../context-management/reasoningTrim"
 import { getEnvironmentDetails } from "../environment/getEnvironmentDetails"
@@ -294,14 +295,13 @@ export class TaskContextManager {
 		// Get condensing configuration
 		const state = await this.access.providerRef.deref()?.getState()
 		const customCondensingPrompt = state?.customSupportPrompts?.CONDENSE
-		const { apiConfiguration } = state ?? {}
 
 		const { contextTokens: prevContextTokens } = this.access.getTokenUsage()
 
-		// Build tools for condensing metadata (same tools used for normal API calls)
+		// Build tools for condensing metadata using this task's own profile
 		const metadata = await this.buildCondensingMetadata(
 			state?.customModes,
-			apiConfiguration,
+			this.access.apiConfiguration,
 			state?.disabledTools,
 			state?.webToolsEnabled,
 		)
@@ -420,7 +420,7 @@ export class TaskContextManager {
 	 */
 	public async handleContextWindowExceededError(): Promise<void> {
 		const state = await this.access.providerRef.deref()?.getState()
-		const { profileThresholds = {}, apiConfiguration } = state ?? {}
+		const { profileThresholds = {} } = state ?? {}
 
 		const { contextTokens } = this.access.getTokenUsage()
 		const modelInfo = this.access.api.getModel().info
@@ -448,15 +448,15 @@ export class TaskContextManager {
 			.deref()
 			?.postMessageForTask(this.access.taskId, { type: "condenseTaskContextStarted", text: this.access.taskId })
 
-		// Build tools for condensing metadata
-		const metadata = await this.buildCondensingMetadata(
-			state?.customModes,
-			apiConfiguration,
-			state?.disabledTools,
-			state?.webToolsEnabled,
-		)
-
 		try {
+			// Build tools for condensing metadata using this task's own profile
+			const metadata = await this.buildCondensingMetadata(
+				state?.customModes,
+				this.access.apiConfiguration,
+				state?.disabledTools,
+				state?.webToolsEnabled,
+			)
+
 			// Generate environment details to include in the condensed summary
 			const environmentDetails = await getEnvironmentDetails(this.task, true)
 
@@ -571,6 +571,21 @@ export class TaskContextManager {
 			lastMessageTokens,
 		})
 
+		// Soft pre-condense band: silently resolve the artifact store so old bulky
+		// tool outputs can be pruned at $0 cost before the full condense threshold.
+		const preCondensePruneWillRun =
+			!contextManagementWillRun &&
+			isInPreCondensePruneBand({
+				totalTokens: contextTokens,
+				contextWindow,
+				maxTokens,
+				autoCondenseContext,
+				autoCondenseContextPercent: condensePercent,
+				profileThresholds,
+				currentProfileId,
+				lastMessageTokens,
+			})
+
 		// Send condenseTaskContextStarted BEFORE manageContext to show in-progress indicator.
 		// Skip when the breaker is open: condense will not run, so a condense spinner would mislead.
 		const willShowCondenseSpinner = contextManagementWillRun && autoCondenseContext && !condenseCircuitOpen
@@ -580,26 +595,6 @@ export class TaskContextManager {
 				text: this.access.taskId,
 			})
 		}
-
-		// Build tools for condensing metadata
-		const { apiConfiguration } = state ?? {}
-		const metadata = await this.buildCondensingMetadata(
-			state?.customModes,
-			apiConfiguration,
-			state?.disabledTools,
-			state?.webToolsEnabled,
-		)
-
-		// Only generate environment details / folded files when a condense could
-		// actually run — both are condense-only inputs, wasted when the breaker is open.
-		const environmentDetails =
-			contextManagementWillRun && !condenseCircuitOpen ? await getEnvironmentDetails(this.task, true) : undefined
-
-		// Get files read by Roo for code folding - only when condense could run
-		const filesReadByRoo =
-			contextManagementWillRun && autoCondenseContext && !condenseCircuitOpen
-				? await this.getFilesReadByRooSafely("attemptApiRequest")
-				: undefined
 
 		// Track whether a condense was attempted this pass so a thrown
 		// summarizeConversation still increments the circuit breaker (Claim 1:
@@ -612,6 +607,27 @@ export class TaskContextManager {
 		// subset. Type as the full return so the post-call code compiles.
 		let truncateResult: Awaited<ReturnType<typeof manageContext>> | undefined
 		try {
+			// Build tools for condensing metadata using this task's own profile
+			const metadata = await this.buildCondensingMetadata(
+				state?.customModes,
+				this.access.apiConfiguration,
+				state?.disabledTools,
+				state?.webToolsEnabled,
+			)
+
+			// Only generate environment details / folded files when a condense could
+			// actually run — both are condense-only inputs, wasted when the breaker is open.
+			const environmentDetails =
+				contextManagementWillRun && !condenseCircuitOpen
+					? await getEnvironmentDetails(this.task, true)
+					: undefined
+
+			// Get files read by Roo for code folding - only when condense could run
+			const filesReadByRoo =
+				contextManagementWillRun && autoCondenseContext && !condenseCircuitOpen
+					? await this.getFilesReadByRooSafely("attemptApiRequest")
+					: undefined
+
 			// A condense is attempted iff manageContext will reach its condense
 			// branch: context management will run, auto-condense is on, and the
 			// breaker is not already open. Mirror the gate in manageContext
@@ -630,11 +646,13 @@ export class TaskContextManager {
 				: this.access.api
 
 			// The deterministic prune pass runs inside manageContext, between the
-			// microcompaction pre-pass and the LLM summary. It is gated on
-			// `contextManagementWillRun` for the same reason the environment
-			// details are: below the thresholds nothing in manageContext reaches
-			// the pruner, so resolving its store would be wasted I/O.
-			const pruneOptions = await this.resolvePruneOptions(state, contextManagementWillRun)
+			// microcompaction pre-pass and the LLM summary. Resolve its store when
+			// either full context management or the soft pre-condense prune band
+			// is active; below both, resolving the store would be wasted I/O.
+			const pruneOptions = await this.resolvePruneOptions(
+				state,
+				contextManagementWillRun || preCondensePruneWillRun,
+			)
 
 			truncateResult = await manageContext({
 				messages: this.access.apiConversationHistory,
@@ -883,6 +901,7 @@ export class TaskContextManager {
 		// focused task's mode that provider state holds.
 		const mode = await this.access.getTaskMode()
 
+		const effectiveApiConfiguration = this.access.apiConfiguration ?? apiConfiguration
 		let allTools: OpenAI.Chat.ChatCompletionTool[] = []
 		if (provider) {
 			const toolsResult = await buildNativeToolsArrayWithRestrictions({
@@ -890,14 +909,14 @@ export class TaskContextManager {
 				cwd: this.access.cwd,
 				mode,
 				customModes,
-				apiConfiguration,
+				apiConfiguration: effectiveApiConfiguration,
 				disabledTools,
 				modelInfo,
 				webToolsEnabled,
 				includeAllToolsWithRestrictions: false,
 				// The same compact toolset as the task's requests: the condense call runs on the same
 				// small window and must not carry the full tool array.
-				compactProfile: isCompactProfile(this.access.apiConfiguration),
+				compactProfile: isCompactProfile(effectiveApiConfiguration),
 			})
 			allTools = toolsResult.tools
 		}
@@ -910,7 +929,7 @@ export class TaskContextManager {
 						tools: allTools,
 						tool_choice: "auto",
 						// One tool call per message under the compact profile, as in the task's requests.
-						parallelToolCalls: resolveParallelToolCalls(this.access.apiConfiguration),
+						parallelToolCalls: resolveParallelToolCalls(effectiveApiConfiguration),
 					}
 				: {}),
 		}

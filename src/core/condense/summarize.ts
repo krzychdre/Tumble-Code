@@ -519,14 +519,31 @@ ${commandBlocks}
 	// Generate a unique condenseId for this summary
 	const condenseId = crypto.randomUUID()
 
-	// Use the last message's timestamp + 1 to ensure unique timestamp for summary.
-	// The summary goes at the end of all messages.
-	const lastMsgTs = messages[messages.length - 1]?.ts ?? Date.now()
+	// Place summaryMessage.ts monotonically at the keepBoundary seam:
+	// when a recent raw tail is kept, sit strictly between the last condensed
+	// message and the first kept tail message (never past the tail end).
+	let summaryTs: number
+	if (recentTail.length > 0) {
+		const prevTs = keepBoundary > 0 ? messages[keepBoundary - 1]?.ts : undefined
+		const nextTs = messages[keepBoundary]?.ts
+		if (prevTs !== undefined && nextTs !== undefined && prevTs < nextTs) {
+			summaryTs = nextTs - prevTs > 1 ? prevTs + 1 : (prevTs + nextTs) / 2
+		} else if (nextTs !== undefined) {
+			summaryTs = nextTs - 1
+		} else if (prevTs !== undefined) {
+			summaryTs = prevTs + 1
+		} else {
+			summaryTs = Date.now()
+		}
+	} else {
+		const lastMsgTs = messages[messages.length - 1]?.ts ?? Date.now()
+		summaryTs = lastMsgTs + 1
+	}
 
 	const summaryMessage: ApiMessage = {
 		role: "user", // Fresh start model: summary is a user message
 		content: summaryContent,
-		ts: lastMsgTs + 1, // Unique timestamp after last message
+		ts: summaryTs,
 		isSummary: true,
 		condenseId, // Unique ID for this summary, used to track which messages it replaces
 	}

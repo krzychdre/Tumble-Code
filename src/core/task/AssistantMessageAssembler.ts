@@ -155,15 +155,15 @@ export class AssistantMessageAssembler {
 			}
 
 			// Enforce new_task isolation: if new_task is called alongside other tools,
-			// truncate any tools that come after it and inject error tool_results.
-			// This prevents orphaned tools when delegation disposes the parent task.
+			// truncate any tools that come after it from both history and execution
+			// without injecting orphan tool_results, so new_task's own tool_use stays
+			// paired 1-to-1 with its real result.
 			const newTaskIndex = assistantContent.findIndex(
 				(block) => block.type === "tool_use" && block.name === "new_task",
 			)
 
 			if (newTaskIndex !== -1 && newTaskIndex < assistantContent.length - 1) {
 				// new_task found but not last - truncate subsequent tools
-				const truncatedTools = assistantContent.slice(newTaskIndex + 1)
 				assistantContent.length = newTaskIndex + 1 // Truncate API history array
 
 				// ALSO truncate the execution array (assistantMessageContent) to prevent
@@ -175,19 +175,6 @@ export class AssistantMessageAssembler {
 				)
 				if (executionNewTaskIndex !== -1) {
 					this.access.assistantMessageContent.length = executionNewTaskIndex + 1
-				}
-
-				// Pre-inject error tool_results for truncated tools
-				for (const tool of truncatedTools) {
-					if (tool.type === "tool_use" && (tool as Anthropic.ToolUseBlockParam).id) {
-						this.access.pushToolResultToUserContent({
-							type: "tool_result",
-							tool_use_id: (tool as Anthropic.ToolUseBlockParam).id,
-							content:
-								"This tool was not executed because new_task was called in the same message turn. The new_task tool must be the last tool in a message.",
-							is_error: true,
-						})
-					}
 				}
 			}
 

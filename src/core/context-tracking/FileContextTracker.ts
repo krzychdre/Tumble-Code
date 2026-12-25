@@ -208,6 +208,23 @@ export class FileContextTracker {
 	}
 
 	/**
+	 * Read-only check for whether a file was modified externally since Roo last
+	 * read or edited it, without clearing the tracker set.
+	 */
+	hasRecentlyModifiedFile(filePath: string): boolean {
+		if (this.recentlyModifiedFiles.has(filePath)) {
+			return true
+		}
+		const normalized = path.posix.normalize(filePath.replace(/\\/g, "/"))
+		for (const modified of this.recentlyModifiedFiles) {
+			if (path.posix.normalize(modified.replace(/\\/g, "/")) === normalized) {
+				return true
+			}
+		}
+		return false
+	}
+
+	/**
 	 * Gets a list of unique file paths that Roo has read during this task.
 	 * Files are sorted by most recently read first, so if there's a character
 	 * budget during folded context generation, the most relevant (recent) files

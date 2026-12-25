@@ -318,6 +318,14 @@ describe("isToolAllowedForMode with an edit fileRegex", () => {
 		["edit_file", "architect", replace("a.js"), ["edit_file"], "Got: a.js"],
 		// An invalid pattern matches nothing rather than crashing the validation.
 		["write_to_file", "broken-regex", { path: "a.md", content: "x" }, undefined, "Got: a.md"],
+		["write_to_file", "markdown-editor", { path: "empty.ts", content: "" }, undefined, "Got: empty.ts"],
+		[
+			"apply_patch",
+			"markdown-editor",
+			{ patch: "  *** Update File: indented.ts\n@@\n-a\n+b" },
+			["apply_patch"],
+			"Got: indented.ts",
+		],
 	])("refuses %s in %s for %j", (tool, mode, params, included, message) => {
 		expect(() => isToolAllowedForMode(tool, mode, customModes, undefined, params, included)).toThrow(
 			expect.objectContaining({ name: "FileRestrictionError", message: expect.stringContaining(message) }),

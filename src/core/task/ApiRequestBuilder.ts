@@ -246,8 +246,9 @@ export class ApiRequestBuilder {
 			throw new Error("Provider reference lost during tool building")
 		}
 
+		const effectiveApiConfiguration = this.access.apiConfiguration ?? apiConfiguration
 		const supportsAllowedFunctionNames = getRuntimeProviderCapabilities(
-			apiConfiguration?.apiProvider,
+			effectiveApiConfiguration?.apiProvider,
 		).allowedFunctionNames
 
 		// Shared with the system prompt, so TOOLS IN THIS MODE never suggests
@@ -260,13 +261,13 @@ export class ApiRequestBuilder {
 			mode,
 			customModes: state?.customModes,
 			customModePrompts: state?.customModePrompts,
-			apiConfiguration,
+			apiConfiguration: effectiveApiConfiguration,
 			disabledTools,
 			modelInfo,
 			webToolsEnabled: state?.webToolsEnabled,
 			// From the task's own profile, like the system prompt's flag (see
 			// buildSystemPrompt); `apiConfiguration` above is the active one.
-			compactProfile: isCompactProfile(this.access.apiConfiguration),
+			compactProfile: isCompactProfile(effectiveApiConfiguration),
 			includeAllToolsWithRestrictions: supportsAllowedFunctionNames,
 			materializedDeferredTools: this.access.materializedDeferredTools,
 		})

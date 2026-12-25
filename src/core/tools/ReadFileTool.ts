@@ -290,7 +290,7 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 					imageMemoryTracker,
 					updateFileResult,
 				)
-				charsLeft -= fileResult.nativeContent?.length ?? 0
+				charsLeft = Math.max(0, charsLeft - (fileResult.nativeContent?.length ?? 0))
 			}
 
 			const hasErrors = fileResults.some((r) => r.status === "error" || r.status === "blocked")

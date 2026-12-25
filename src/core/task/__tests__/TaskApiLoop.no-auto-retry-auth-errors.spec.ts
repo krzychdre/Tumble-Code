@@ -904,4 +904,57 @@ describe("TaskApiLoop: no automatic retry for 401, 403 and 404", () => {
 			expect(access.abortTask).toHaveBeenCalledTimes(1)
 		})
 	})
+
+	describe("mid-stream retry requires user confirmation when auto-approve is off", () => {
+		it("asks api_req_failed and stops on No without backing off or pushing a retry", async () => {
+			const { loop, access, backoff } = makeLoop(apiError(500), false)
+			const abortStream = vi.fn().mockResolvedValue(undefined)
+			const stack: any[] = []
+
+			const result = await (loop as any).handleStreamError(
+				apiError(500),
+				abortStream,
+				{ retryAttempt: 0 },
+				[],
+				stack,
+			)
+
+			expect(result).toBe("return_true")
+			expect(stack).toEqual([])
+			expect(backoff).not.toHaveBeenCalled()
+			expect(access.askSay.ask).toHaveBeenCalledWith("api_req_failed", "Provider error 500")
+		})
+
+		it("pushes a retry when the user clicks Retry", async () => {
+			const { loop, access, backoff } = makeLoop(apiError(500), false)
+			access.askSay.ask.mockResolvedValueOnce({ response: "yesButtonClicked" })
+			const abortStream = vi.fn().mockResolvedValue(undefined)
+			const stack: any[] = []
+
+			const result = await (loop as any).handleStreamError(
+				apiError(500),
+				abortStream,
+				{ retryAttempt: 0 },
+				[],
+				stack,
+			)
+
+			expect(result).toBe("continue")
+			expect(stack).toHaveLength(1)
+			expect(backoff).not.toHaveBeenCalled()
+			expect(access.askSay.say).toHaveBeenCalledWith("api_req_retried")
+		})
+
+		it("passes live getters for api and apiConfiguration to RetryHandler", () => {
+			const { loop, access } = makeLoop(apiError(500), true)
+			const nextApi = { ...access.api, id: "switched" }
+			const nextConfig = { apiProvider: "openai" }
+
+			access.api = nextApi
+			access.apiConfiguration = nextConfig
+
+			expect((loop as any).retryHandler.access.api).toBe(nextApi)
+			expect((loop as any).retryHandler.access.apiConfiguration).toBe(nextConfig)
+		})
+	})
 })

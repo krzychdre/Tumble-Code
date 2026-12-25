@@ -76,7 +76,8 @@ function extractFilePathsFromPatch(patchContent: string): string[] {
 	const filePaths: string[] = []
 	const lines = patchContent.split("\n")
 
-	for (const line of lines) {
+	for (const rawLine of lines) {
+		const line = rawLine.trim()
 		for (const marker of PATCH_FILE_MARKERS) {
 			if (line.startsWith(marker)) {
 				const path = line.substring(marker.length).trim()
@@ -193,8 +194,10 @@ export function isToolAllowedForMode(
 			if (cwd && typeof filePath === "string" && isAutoMemPath(filePath, cwd)) {
 				return true
 			}
-			// Check if this is an actual edit operation (not just path-only for streaming)
-			const isEditOperation = EDIT_OPERATION_PARAMS.some((param) => toolParams?.[param])
+			// Check if this is an actual edit operation (not just path-only for streaming).
+			// Use !== undefined so empty strings (e.g. write_to_file({ path, content: "" }))
+			// cannot bypass fileRegex checks.
+			const isEditOperation = EDIT_OPERATION_PARAMS.some((param) => toolParams?.[param] !== undefined)
 
 			// Handle single file path validation
 			if (filePath && isEditOperation && !doesFileMatchRegex(filePath, options.fileRegex)) {

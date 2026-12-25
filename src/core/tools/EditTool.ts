@@ -138,11 +138,14 @@ export async function runStringReplace(
 			return
 		}
 
+		let rawFileContent: string
 		let fileContent: string
+		let originalEol: "\r\n" | "\n" = "\n"
 		try {
-			fileContent = await fs.readFile(absolutePath, "utf8")
+			rawFileContent = await fs.readFile(absolutePath, "utf8")
+			originalEol = rawFileContent.includes("\r\n") ? "\r\n" : "\n"
 			// Normalize line endings to LF for consistent matching
-			fileContent = fileContent.replace(/\r\n/g, "\n")
+			fileContent = rawFileContent.replace(/\r\n/g, "\n")
 		} catch (error) {
 			host.recordFailure()
 			const errorMessage = `Failed to read file '${relPath}'. Please verify file permissions and try again.`
@@ -160,7 +163,19 @@ export async function runStringReplace(
 
 		if (matchCount === 0) {
 			host.recordFailure({ error: "no_match" })
-			pushToolResult(formatResponse.toolError(profile.noMatch(relPath)))
+			let message = profile.noMatch(relPath)
+			if (task.fileContextTracker?.hasRecentlyModifiedFile?.(relPath)) {
+				message = `Note: this file was modified externally since you last read it.\n\n${message}`
+			}
+			const snippet = findClosestSnippet(fileContent, normalizedOld)
+			if (snippet) {
+				const endLine = snippet.startLine + snippet.lines.length - 1
+				const range =
+					snippet.lines.length > 1 ? `lines ${snippet.startLine}-${endLine}` : `line ${snippet.startLine}`
+				const numbered = snippet.lines.map((line, i) => `${snippet.startLine + i} | ${line}`).join("\n")
+				message += `\n\nClosest matching lines (${range}):\n${numbered}`
+			}
+			pushToolResult(formatResponse.toolError(message))
 			return
 		}
 
@@ -171,9 +186,10 @@ export async function runStringReplace(
 			return
 		}
 
-		const newContent = replaceLiteral(fileContent, normalizedOld, normalizedNew, { all: !!replaceAll })
+		const replacedLF = replaceLiteral(fileContent, normalizedOld, normalizedNew, { all: !!replaceAll })
+		const newContent = originalEol === "\r\n" ? replacedLF.replace(/\n/g, "\r\n") : replacedLF
 
-		if (newContent === fileContent) {
+		if (newContent === rawFileContent) {
 			pushToolResult(`No changes needed for '${relPath}'`)
 			return
 		}
@@ -181,13 +197,12 @@ export async function runStringReplace(
 		task.consecutiveMistakeCount = 0
 
 		const outcome = await applyComputedEdit(task, relPath, newContent, callbacks, {
-			originalContent: fileContent,
+			originalContent: rawFileContent,
 		})
 		if (outcome !== "saved") {
 			return
 		}
 
-		task.recordToolUsage(toolName)
 		await task.diffViewProvider.reset()
 		host.resetPartialState()
 
@@ -363,7 +378,6 @@ async function runCompactEdit(
 			return
 		}
 
-		task.recordToolUsage(toolName)
 		await task.diffViewProvider.reset()
 		host.resetPartialState()
 

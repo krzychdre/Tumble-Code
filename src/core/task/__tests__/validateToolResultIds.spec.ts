@@ -100,10 +100,11 @@ describe("validateAndFixToolResultIds", () => {
 		],
 		[
 			// PostHog incident: 2 tool_results (call_08230257, call_55577629), 1 tool_use (call_55577629).
-			"an invalid id before the valid one (the valid one becomes the duplicate)",
+			// Pre-collecting exact matches prevents the earlier invalid block from stealing the valid ID.
+			"an invalid id before the valid one (exact match keeps its ID)",
 			user(result("call_08230257", "first"), result("call_55577629", "second")),
 			["call_55577629"],
-			["call_55577629:first"],
+			["call_55577629:second"],
 		],
 		[
 			// GitHub #10465: the terminal fallback race produced two results with the same valid id.

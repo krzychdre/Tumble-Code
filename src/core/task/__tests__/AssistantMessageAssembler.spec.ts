@@ -12,9 +12,6 @@ vi.mock("@tumble-code/telemetry", () => ({
 	TelemetryService: { instance: { capture: vi.fn() } },
 }))
 
-const NEW_TASK_ERROR =
-	"This tool was not executed because new_task was called in the same message turn. The new_task tool must be the last tool in a message."
-
 const tool = (name: string, id: string | undefined, extra: Partial<ToolUse> = {}): ToolUse =>
 	({ type: "tool_use", name, id, params: { path: `${name}.txt` }, partial: false, ...extra }) as ToolUse
 const mcpTool = (id: string): McpToolUse => ({
@@ -145,18 +142,16 @@ describe("AssistantMessageAssembler.assembleAndSave", () => {
 			expect(access.pushToolResultToUserContent).not.toHaveBeenCalled()
 		})
 
-		it("cuts a single call right after new_task", async () => {
+		it("cuts a single call right after new_task without injecting orphan tool_results", async () => {
 			const { access, assembler, saved } = assemble([tool("new_task", "nt"), tool("read_file", "r1")])
 
 			await assembler.assembleAndSave(draft())
 
 			expect(saved().map((b) => (b as Anthropic.ToolUseBlockParam).id)).toEqual(["nt"])
-			expect(access.pushToolResultToUserContent).toHaveBeenCalledWith(
-				expect.objectContaining({ tool_use_id: "r1" }),
-			)
+			expect(access.pushToolResultToUserContent).not.toHaveBeenCalled()
 		})
 
-		it("cuts every call after the first new_task from history and execution, and answers each with an error", async () => {
+		it("cuts every call after the first new_task from history and execution without injecting orphan tool_results", async () => {
 			const { access, assembler, saved } = assemble([
 				{ type: "text", content: "delegating", partial: false },
 				tool("read_file", "r1"),
@@ -169,14 +164,7 @@ describe("AssistantMessageAssembler.assembleAndSave", () => {
 
 			expect(saved().map((b) => (b.type === "tool_use" ? b.id : b.type))).toEqual(["text", "r1", "nt1"])
 			expect(access.assistantMessageContent.map((b) => b.type)).toEqual(["text", "tool_use", "tool_use"])
-			expect(access.pushToolResultToUserContent.mock.calls.map(([result]) => result)).toEqual(
-				["l1", "nt2"].map((id) => ({
-					type: "tool_result",
-					tool_use_id: id,
-					content: NEW_TASK_ERROR,
-					is_error: true,
-				})),
-			)
+			expect(access.pushToolResultToUserContent).not.toHaveBeenCalled()
 		})
 	})
 })
