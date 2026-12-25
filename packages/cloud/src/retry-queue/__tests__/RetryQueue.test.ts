@@ -362,6 +362,19 @@ describe("RetryQueue", () => {
 			expect(fetchMock).toHaveBeenCalledTimes(1)
 		})
 
+		it("discards a request answered with a bare 429 once maxRetries is reached", async () => {
+			fetchMock.mockResolvedValue(response(429))
+			const queue = makeQueue({ maxRetries: 2 })
+			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+
+			await queue.retryAll()
+			expect(queue.getStats().totalQueued).toBe(1)
+
+			await queue.retryAll()
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.data.get(STORAGE_KEY)).toEqual([])
+		})
+
 		it("does not re-insert or persist in-flight items after clear()", async () => {
 			let resolveFetch!: (value: ReturnType<typeof response>) => void
 			fetchMock.mockImplementationOnce(

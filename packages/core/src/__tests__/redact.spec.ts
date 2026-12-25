@@ -34,6 +34,8 @@ describe("redactSecrets patterns", () => {
 		"POST https://llm.example:8443/v1/chat/completions -> 500",
 		"git@github.com:org/repo.git and a task-1234567890 id",
 		"sk-short",
+		"This endpoint uses basic authentication for access.",
+		"Basic settings are required.",
 	])("leaves %j alone", (text) => {
 		expect(redactSecrets(text, [])).toBe(text)
 	})
