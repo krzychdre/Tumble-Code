@@ -11,14 +11,16 @@ interface CloudUpsellDialogProps {
 }
 
 // Reusable method to render cloud benefits content
-export const renderCloudBenefitsContent = (t: any, options?: { compact?: boolean; hideHeading?: boolean }) => {
+export const renderCloudBenefitsContent = (t: any, options?: { compact?: boolean; hideHeader?: boolean }) => {
 	const compact = options?.compact ?? false
 	return (
 		<div className="text-left cursor-default">
-			<div className={compact ? "w-11" : "w-15"}>
-				<RooHero />
-			</div>
-			{!options?.hideHeading && (
+			{!options?.hideHeader && (
+				<div className={compact ? "w-11" : "w-15"}>
+					<RooHero />
+				</div>
+			)}
+			{!options?.hideHeader && (
 				<h1 className={compact ? "text-lg font-bold text-vscode-foreground my-0" : "text-xl font-bold text-vscode-foreground"}>
 					{t("cloud:cloudBenefitsTitle")}
 				</h1>
@@ -59,7 +61,7 @@ export const CloudUpsellDialog = ({ open, onOpenChange, onConnect }: CloudUpsell
 				</DialogHeader>
 
 				<div className="text-left space-y-6">
-					{renderCloudBenefitsContent(t, { hideHeading: true, compact: false })}
+					{renderCloudBenefitsContent(t, { hideHeader: true, compact: false })}
 
 					<div className="flex flex-col gap-4">
 						<Button variant="primary" onClick={onConnect} className="w-full">
