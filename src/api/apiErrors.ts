@@ -68,6 +68,7 @@ export function getApiErrorStatus(error: unknown): number | undefined {
  * handler). Covers:
  * - Network connectivity: ECONNRESET, ETIMEDOUT, ENOTFOUND, EAI_AGAIN.
  * - Rate limiting: 429.
+ * - Model locked by another request: 423.
  * - Service unavailable: 503.
  * - Generic 5xx server errors.
  *
@@ -87,13 +88,18 @@ export function isRetryableApiError(error: unknown): boolean {
 
 	const status = getApiErrorStatus(error)
 
-	// Rate limit / service unavailable.
-	if (status === 429 || status === 503) return true
+	// Rate limit / model locked / service unavailable.
+	if (status === 429 || status === 423 || status === 503) return true
 
 	// Generic 5xx server errors.
 	if (status !== undefined && status >= 500 && status < 600) return true
 
 	return false
+}
+
+/** HTTP 423: model is temporarily locked by another request. */
+export function isModelLockedError(error: unknown): boolean {
+	return getApiErrorStatus(error) === 423
 }
 
 /**
@@ -131,11 +137,12 @@ export function isRepeatedBadRequest(error: unknown, previousError: unknown): bo
 	return text !== undefined && text === refusal(previousError)
 }
 
-/** What each never-auto-retried status means, in words a weak model can act on. */
-const NON_RETRYABLE_STATUS_REASONS: Record<number, string> = {
+/** What known HTTP statuses mean, in words a weak model can act on. */
+const STATUS_REASONS: Record<number, string> = {
 	401: "invalid or missing API key",
 	403: "access forbidden",
 	404: "model or endpoint not found",
+	423: "model locked by another request",
 }
 
 /** Longest provider message quoted in {@linkcode describeBackgroundApiFailure}. */
@@ -156,7 +163,7 @@ export function describeBackgroundApiFailure(
 	source: { provider?: string; model?: string; attempts?: number },
 ): string {
 	const status = getApiErrorStatus(error)
-	const reason = status !== undefined ? NON_RETRYABLE_STATUS_REASONS[status] : undefined
+	const reason = status !== undefined ? STATUS_REASONS[status] : undefined
 	const head = status !== undefined ? `API error ${status}${reason ? ` (${reason})` : ""}` : "API request failed"
 	const from = [
 		source.provider ? `from provider "${source.provider}"` : undefined,

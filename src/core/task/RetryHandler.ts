@@ -21,6 +21,7 @@ import {
 	describeBackgroundApiFailure,
 	getApiErrorStatus,
 	isAutoRetryableApiError,
+	isModelLockedError,
 	isRepeatedBadRequest,
 } from "../../api/apiErrors"
 import { checkContextWindowExceededError } from "../context/context-management/context-error-handling"
@@ -46,6 +47,9 @@ type BackoffState = Partial<Pick<ProviderState, "apiConfiguration" | "requestDel
  * Module-level constant for exponential backoff limit
  */
 const MAX_EXPONENTIAL_BACKOFF_SECONDS = 600 // 10 minutes
+const MODEL_LOCKED_MIN_BACKOFF_SECONDS = 10
+const GOOGLE_RETRY_INFO_TYPE = "type.googleapis.com/google.rpc.RetryInfo"
+const GOOGLE_RETRY_DELAY_PATTERN = /^(\d+(?:\.\d+)?)s$/
 
 /**
  * Interface for access needed by RetryHandler.
@@ -85,7 +89,59 @@ export interface RetryHandlerAccess
 /** The fields of a Google API error that carry a RetryInfo delay on a 429. */
 type GoogleRetryInfoError = {
 	status?: unknown
-	errorDetails?: Array<{ "@type"?: string; retryDelay?: string }>
+	message?: unknown
+	errorDetails?: unknown
+}
+
+function findRetryDelaySeconds(details: unknown): number | undefined {
+	if (!Array.isArray(details)) return undefined
+	const retryInfo = details.find(
+		(d): d is { "@type"?: unknown; retryDelay?: unknown } =>
+			d != null && typeof d === "object" && (d as { "@type"?: unknown })["@type"] === GOOGLE_RETRY_INFO_TYPE,
+	)
+	if (typeof retryInfo?.retryDelay !== "string") return undefined
+	const match = retryInfo.retryDelay.match(GOOGLE_RETRY_DELAY_PATTERN)
+	if (!match) return undefined
+	const seconds = Number(match[1])
+	return Number.isFinite(seconds) ? Math.ceil(seconds) + 1 : undefined
+}
+
+function tryParseJson(text: string): unknown {
+	try {
+		return JSON.parse(text)
+	} catch {
+		return undefined
+	}
+}
+
+/**
+ * Extract the RetryInfo delay (in whole seconds, rounded up plus a 1s buffer)
+ * from a Google API error. Checks `error.errorDetails` first, then falls back
+ * to JSON embedded in `error.message` (full string or first `{` to last `}`),
+ * inspecting `parsed?.error?.details ?? parsed?.details`.
+ * Never throws on malformed JSON or unexpected shapes.
+ */
+export function extractGoogleRetryDelaySeconds(error: unknown): number | undefined {
+	if (error == null || typeof error !== "object") return undefined
+	const e = error as GoogleRetryInfoError
+
+	const fromDetails = findRetryDelaySeconds(e.errorDetails)
+	if (fromDetails !== undefined) return fromDetails
+
+	if (typeof e.message !== "string") return undefined
+
+	let parsed = tryParseJson(e.message)
+	if (parsed === undefined) {
+		const start = e.message.indexOf("{")
+		const end = e.message.lastIndexOf("}")
+		if (start !== -1 && end > start) {
+			parsed = tryParseJson(e.message.slice(start, end + 1))
+		}
+	}
+	if (parsed == null || typeof parsed !== "object") return undefined
+
+	const p = parsed as { error?: { details?: unknown }; details?: unknown }
+	return findRetryDelaySeconds(p.error?.details ?? p.details)
 }
 
 /**
@@ -211,18 +267,17 @@ export class RetryHandler {
 		const rateLimitDelay = this.providerRateLimitDelaySeconds(state)
 
 		// Prefer RetryInfo on 429 if present
-		const googleError = error as GoogleRetryInfoError | null | undefined
-		if (googleError?.status === 429) {
-			const retryInfo = googleError?.errorDetails?.find(
-				(d) => d["@type"] === "type.googleapis.com/google.rpc.RetryInfo",
-			)
-			const match = retryInfo?.retryDelay?.match?.(/^(\d+)s$/)
-			if (match) {
-				exponentialDelay = Number(match[1]) + 1
+		if (getApiErrorStatus(error) === 429) {
+			const retryDelaySeconds = extractGoogleRetryDelaySeconds(error)
+			if (retryDelaySeconds !== undefined) {
+				exponentialDelay = retryDelaySeconds
 			}
 		}
 
-		return Math.max(exponentialDelay, rateLimitDelay)
+		// Enforce a minimum backoff floor when the model is locked (HTTP 423)
+		const modelLockedFloor = isModelLockedError(error) ? MODEL_LOCKED_MIN_BACKOFF_SECONDS : 0
+
+		return Math.max(exponentialDelay, rateLimitDelay, modelLockedFloor)
 	}
 
 	/**
