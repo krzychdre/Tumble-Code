@@ -504,6 +504,7 @@ body:has(.bottom-nav) .mainnav {
 
 /* Who is signed in: an initial in a disc, then the name, set like the data. */
 .user {
+	--user-mark: 22px;
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s2);
@@ -515,7 +516,8 @@ body:has(.bottom-nav) .mainnav {
 	font-size: var(--t-micro);
 	color: var(--text-dim);
 	white-space: nowrap;
-	min-width: 0;
+	/* The name gives way; the disc never shrinks below its own width. */
+	min-width: calc(var(--user-mark) + var(--s1) + 2 * var(--s2));
 }
 /* Cut with an ellipsis; the whole name is in the .user tooltip. */
 .user-name {
@@ -528,8 +530,8 @@ body:has(.bottom-nav) .mainnav {
 	flex-shrink: 0;
 	display: inline-grid;
 	place-items: center;
-	width: 22px;
-	height: 22px;
+	width: var(--user-mark);
+	height: var(--user-mark);
 	margin-left: var(--s2);
 	border-radius: 50%;
 	background: var(--surface-3);
@@ -4690,6 +4692,13 @@ table.diag-table th.diag-num {
 	border-color: color-mix(in srgb, var(--d-cache) 40%, transparent);
 	color: var(--d-cache);
 }
+/* The account name needs the bar's room more than the count does; the dot and
+   the summary's aria-label still carry the status. */
+@media (max-width: 1024px) {
+	.bridge-count {
+		display: none;
+	}
+}
 .bridge-dot {
 	width: 7px;
 	height: 7px;
@@ -4962,6 +4971,10 @@ table.diag-table th.diag-num {
 	align-items: center;
 	gap: var(--s2);
 	flex-wrap: wrap;
+	/* Its period control scrolls inside the phone screen; without this the
+	   group keeps the whole run's width and pushes the nav past the edge. */
+	min-width: 0;
+	max-width: 100%;
 }
 .chart-crosshair {
 	stroke: var(--signal);
