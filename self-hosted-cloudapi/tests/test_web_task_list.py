@@ -942,10 +942,6 @@ async def test_the_list_is_grouped_by_project_by_default(
                 ("claude-opus-5", ["clean"]),
             ],
         ),
-        (
-            "user",
-            [("t@example.com", ["unfinished", "kid", "repeats", "friction", "clean"])],
-        ),
     ],
 )
 async def test_each_grouping_keys_a_run_by_its_own_value(
@@ -1221,7 +1217,6 @@ async def test_group_none_is_the_flat_list_and_switching_drops_the_narrowing(
     assert _hrefs(nav) == [
         "/app?scope=roots&sort=cost&dir=asc",
         "/app?scope=roots&group=model&sort=cost&dir=asc",
-        "/app?scope=roots&group=user&sort=cost&dir=asc",
         "/app?scope=roots&group=none&sort=cost&dir=asc",
     ]
 

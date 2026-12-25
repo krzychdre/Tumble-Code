@@ -25,7 +25,8 @@ from src.routers.web_page import (
 from src.routers.task_images import TS_MAX, TS_MIN, image_response
 from src.services.client_kind import CLIENT_LABELS
 from src.services.recall_cards import rebuild_card
-from src.services.share_service import delete_tasks, unshare_task
+from src.services.share_policy import sharing_policy
+from src.services.share_service import delete_tasks, share_task, unshare_task
 from src.services.task_access import share_expired, task_owner
 from src.services.task_images import load_task_image
 from src.services.task_summary import derive_title
@@ -48,6 +49,19 @@ from src.web.presenters.task_rows import _workspace_label
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["web"])
+
+_SHARE_ERROR_MESSAGES = {
+    "disabled": "Task sharing is disabled by policy.",
+    "public_disabled": "Public task sharing is disabled by policy.",
+    "failed": "Could not create a share link.",
+}
+
+_SESSION_ERROR_CODES = {
+    "no_project": "Choose a project before starting a session.",
+    "no_prompt": "Write what the new session should do.",
+    "no_window": "No VS Code window has that project open right now. Open one of its folders in VS Code and try again.",
+    "not_started": "The VS Code window did not start the session in time. It may still start: refresh Tasks to check.",
+}
 
 
 @router.get("/", include_in_schema=False)
@@ -108,6 +122,7 @@ async def task_list(
     view = ListView.parse(**{name: source.get(name) for name in _VIEW_FIELDS})
     user_id = web["user"]["user_id"]
     snapshots = registry.live_tasks(user_id)
+    session_error = _SESSION_ERROR_CODES.get(request.query_params.get("session_error", ""))
     response = render_page(
         request,
         web,
@@ -116,6 +131,7 @@ async def task_list(
         view=view,
         query=view.q,
         scope=view.scope,
+        session_error=session_error,
         # What the empty state tells the reader to point the extension at.
         api_url=settings.api_base_url,
         attention=await attention_items(web["db"], user_id, snapshots),
@@ -190,6 +206,8 @@ async def task_detail(
     tree = await subtrees(db, [task_id], user["user_id"])
     spend = _spend_summary(task, tree)
     share = await db.scalar(select(TaskShare).where(TaskShare.task_id == task_id))
+    policy = await sharing_policy(db, task)
+    share_error = _SHARE_ERROR_MESSAGES.get(request.query_params.get("share_error", ""))
     live_config = {"taskId": task_id, "bridgePath": settings.bridge_path}
     if spend["subtasks"]:
         rest = spend["subtasks"]
@@ -223,6 +241,8 @@ async def task_detail(
         # The owner's view of the task's link: what it is, until when, and
         # the button that revokes it.
         owner_share=_owner_share(share),
+        share_policy=policy,
+        share_error=share_error,
         live=live,
         can_delete=True,
         delete_blocked=_delete_blocked(user["user_id"], task_id),
@@ -305,6 +325,41 @@ async def delete_task(
     return RedirectResponse(url="/app", status_code=303)
 
 
+@router.post("/app/tasks/{task_id}/share")
+async def share_task_page(
+    task_id: str,
+    request: Request,
+    web: WebPage = Depends(require_web_page),
+):
+    """Create or re-issue a share link for a task the user owns.
+
+    Respects server and organization sharing policy via ``share_task`` /
+    ``share_policy``. Redirects back to the task page.
+    """
+    db = web["db"]
+    user_id = web["user"]["user_id"]
+    task = await db.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        return not_found_page(request, web["user"])
+    form = await request.form()
+    requested = str(form.get("visibility") or "organization")
+    visibility = "public" if requested == "public" else "organization"
+    result = await share_task(db, task_id, user_id, visibility=visibility)
+    if not result.success:
+        err = (result.error or "").lower()
+        if "public" in err:
+            code = "public_disabled"
+        elif "disabled" in err:
+            code = "disabled"
+        else:
+            code = "failed"
+        return RedirectResponse(
+            url=f"/app/tasks/{task_id}?share_error={code}", status_code=303
+        )
+    await db.commit()
+    return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+
+
 @router.post("/app/tasks/{task_id}/unshare")
 async def unshare_task_page(
     task_id: str,
@@ -355,7 +410,12 @@ async def bulk_delete_tasks(
     Always redirects back to the list, so the POST is refresh-safe.
     """
     form = await request.form()
-    task_ids = [t for t in form.getlist("task_ids") if isinstance(t, str) and t]
+    user_id = web["user"]["user_id"]
+    task_ids = [
+        t
+        for t in form.getlist("task_ids")
+        if isinstance(t, str) and t and not _delete_blocked(user_id, t)
+    ]
     include_subtasks = form.get("include_subtasks") == "1"
 
     deleted = 0
@@ -363,13 +423,13 @@ async def bulk_delete_tasks(
         deleted = await delete_tasks(
             web["db"],
             task_ids,
-            web["user"]["user_id"],
+            user_id,
             include_subtasks=include_subtasks,
         )
         logger.info(
             "[web] bulk delete: %s task(s) removed for %s",
             deleted,
-            web["user"]["user_id"],
+            user_id,
         )
 
     # Back to the same view (scope, search, filters, sort), which the form
@@ -398,6 +458,8 @@ _VIEW_FIELDS = (
     "since",
     "until",
     "subtasks",
+    "live",
+    "shared",
     "sort",
     "dir",
 )

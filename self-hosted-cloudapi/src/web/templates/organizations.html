@@ -11,7 +11,7 @@
 </p>
 
 {% if rows or q %}
-<form class="list-filter" method="get" action="/app/organizations" role="search" aria-label="Filter organizations">
+<form class="list-filter" method="get" action="/app/organizations" role="search" aria-label="Filter organizations" data-autosubmit>
   <label class="diag-field diag-field-q"><span class="field-label">Search</span>
     <input type="search" name="q" value="{{ q }}" placeholder="Name"></label>
   <button type="submit" class="btn ghost filter-apply">Apply</button>
@@ -19,6 +19,7 @@
 {% endif %}
 
 {% if rows %}
+<section class="panel table-panel">
 <div class="diag-table-wrap">
   <table class="breakdown diag-table" id="table-organizations">
     <caption class="sr-only">Organizations you are a member of{% if page_count > 1 %}, page {{ page }} of {{ page_count }}{% endif %}</caption>
@@ -34,10 +35,17 @@
     </tbody>
   </table>
 </div>
+</section>
 {% if page_count > 1 %}{{ pager.pager(page, page_count, pages, page_url, "Organizations", prev_label="← Previous", next_label="Next →") }}{% endif %}
 {% elif q %}
-<p class="settings-lead">No organization matches this filter. <a href="/app/organizations">Clear the filter</a>.</p>
+<div class="empty">
+  <p class="empty-lead">No organization matches this filter.</p>
+  <p class="empty-hint"><a href="/app/organizations">Clear the filter</a> to see all organizations.</p>
+</div>
 {% else %}
-<p class="settings-lead">You are not a member of any organization. Your tasks belong to your personal space.</p>
+<div class="empty">
+  <p class="empty-lead">You are not a member of any organization.</p>
+  <p class="empty-hint">Your tasks belong to your personal space.</p>
+</div>
 {% endif %}
 {% endblock %}

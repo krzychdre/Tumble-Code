@@ -4,9 +4,9 @@
 {% block content %}
 {{ head.settings_head("retention") }}
 
-{% if error %}<div class="notice" role="alert">{{ error }}</div>{% endif %}
+{% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
 {% if ran %}
-<div class="notice">Retention ran. {{ ran }} task{{ '' if ran == '1' else 's' }} removed.</div>
+<div class="notice notice-success">Retention ran. {{ ran }} task{{ '' if ran == '1' else 's' }} removed.</div>
 {% endif %}
 
 <section class="panel settings-panel">

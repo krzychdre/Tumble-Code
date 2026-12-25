@@ -65,11 +65,69 @@
 		location.reload()
 	})()
 
+	function confirmDialog(question, onConfirm) {
+		var dialog = document.getElementById("confirm-dialog")
+		var msg = document.getElementById("confirm-dialog-message")
+		var ok = document.getElementById("confirm-dialog-ok")
+		var cancel = document.getElementById("confirm-dialog-cancel")
+		if (!dialog || !msg || !ok || !cancel || typeof dialog.showModal !== "function") {
+			if (window.confirm(question)) onConfirm()
+			return
+		}
+		msg.textContent = question
+		function cleanup() {
+			dialog.removeEventListener("close", onClose)
+			cancel.removeEventListener("click", onCancel)
+		}
+		function onCancel() {
+			dialog.close("cancel")
+		}
+		function onClose() {
+			var accepted = dialog.returnValue === "confirm"
+			cleanup()
+			if (accepted) onConfirm()
+		}
+		dialog.returnValue = ""
+		dialog.addEventListener("close", onClose)
+		cancel.addEventListener("click", onCancel)
+		dialog.showModal()
+		ok.focus()
+	}
+	window.TumbleConfirm = confirmDialog
+
+	var confirmedForms = typeof WeakSet === "function" ? new WeakSet() : null
 	document.addEventListener("submit", function (e) {
 		var form = e.target
 		if (!form || typeof form.getAttribute !== "function") return
+		if (confirmedForms && confirmedForms.has(form)) {
+			confirmedForms.delete(form)
+			return
+		}
 		var question = form.getAttribute("data-confirm")
-		if (question && !window.confirm(question)) e.preventDefault()
+		if (!question) return
+		e.preventDefault()
+		var submitter = e.submitter || null
+		confirmDialog(question, function () {
+			if (confirmedForms) confirmedForms.add(form)
+			if (typeof form.requestSubmit === "function") form.requestSubmit(submitter)
+			else form.submit()
+		})
+	})
+
+	// Generic modal dialog openers/closers ([data-open-dialog="<id>"]).
+	Array.prototype.slice.call(document.querySelectorAll("[data-open-dialog]")).forEach(function (btn) {
+		var target = document.getElementById(btn.getAttribute("data-open-dialog"))
+		if (!target || typeof target.showModal !== "function") return
+		btn.hidden = false
+		btn.addEventListener("click", function () {
+			target.showModal()
+		})
+	})
+	document.addEventListener("click", function (e) {
+		var closeBtn = e.target.closest("[data-close-dialog]")
+		if (!closeBtn) return
+		var dlg = closeBtn.closest("dialog")
+		if (dlg && dlg.open) dlg.close()
 	})
 
 	function plural(n, word) {
@@ -221,6 +279,64 @@
 			)
 		})
 	})
+
+	;(function bindChartCrosshair() {
+		function show(mark, lock) {
+			var svg = mark.closest(".chart-daily")
+			var plot = svg && svg.closest(".chart-plot")
+			if (!svg || !plot) return
+			var info = mark.getAttribute("data-chart-info")
+			var sx = parseFloat(mark.getAttribute("data-slot-x"))
+			var sw = parseFloat(mark.getAttribute("data-slot-w"))
+			var line = svg.querySelector(".chart-crosshair")
+			var readout = plot.querySelector(".chart-readout")
+			if (line && !isNaN(sx) && !isNaN(sw)) {
+				var cx = String(sx + sw / 2)
+				line.setAttribute("x1", cx)
+				line.setAttribute("x2", cx)
+				line.removeAttribute("hidden")
+			}
+			if (readout && info) {
+				readout.textContent = info
+				readout.hidden = false
+				if (lock) readout.setAttribute("data-locked", "1")
+			}
+		}
+
+		function hide(plot, force) {
+			if (!plot) return
+			var readout = plot.querySelector(".chart-readout")
+			if (readout && !force && readout.hasAttribute("data-locked")) return
+			var line = plot.querySelector(".chart-crosshair")
+			if (line) line.setAttribute("hidden", "")
+			if (readout) {
+				readout.removeAttribute("data-locked")
+				readout.hidden = true
+			}
+		}
+
+		document.addEventListener("pointerover", function (e) {
+			var mark = e.target.closest && e.target.closest(".chart-daily .chart-mark[data-chart-info]")
+			if (mark) show(mark, false)
+		})
+		document.addEventListener("click", function (e) {
+			var mark = e.target.closest && e.target.closest(".chart-daily .chart-mark[data-chart-info]")
+			if (mark) {
+				show(mark, true)
+				return
+			}
+			var locked = document.querySelectorAll('.chart-readout[data-locked="1"]')
+			Array.prototype.slice.call(locked).forEach(function (el) {
+				hide(el.closest(".chart-plot"), true)
+			})
+		})
+		document.addEventListener("pointerout", function (e) {
+			var svg = e.target.closest && e.target.closest(".chart-daily")
+			if (!svg) return
+			if (e.relatedTarget && svg.contains(e.relatedTarget)) return
+			hide(svg.closest(".chart-plot"), false)
+		})
+	})()
 
 	;(function autoRefresh() {
 		var region = document.querySelector("[data-refresh][id]")

@@ -17,8 +17,11 @@ from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.settings import settings
 from src.auth.web_session import WebUser, require_web_user
 from src.database import get_db
+from src.realtime.hub import registry
+from src.services.client_kind import CLIENT_LABELS
 from src.utils.clientzone import client_zone
 from src.web.templating import templates
 
@@ -52,6 +55,29 @@ def is_phone(request: Request) -> bool:
     return "Mobi" in request.headers.get("user-agent", "")
 
 
+def _bridge_summary(user_id: str) -> dict:
+    """Compact online-bridge summary for the shell topbar."""
+    if not settings.bridge_enabled:
+        return {"bridge_enabled": False, "live_count": 0, "bridge_windows": []}
+    windows = []
+    for _sid, inst in registry.windows(user_id):
+        path = inst.get("workspacePath") or ""
+        label = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or path or "No folder"
+        kind = inst.get("clientKind") or ""
+        windows.append(
+            {
+                "label": label,
+                "path": path,
+                "client": CLIENT_LABELS.get(kind, kind or "VS Code"),
+            }
+        )
+    return {
+        "bridge_enabled": True,
+        "live_count": len(registry.live_tasks(user_id)),
+        "bridge_windows": windows,
+    }
+
+
 def render_page(
     request: Request,
     page: WebPage,
@@ -72,6 +98,7 @@ def render_page(
             "nav_active": nav_active,
             "page_zone": page["zone"].key,
             "phone": is_phone(request),
+            **_bridge_summary(page["user"]["user_id"]),
             **context,
         },
     )

@@ -10,17 +10,37 @@
      before the first paint, so a light choice never flashes dark. #}
   <script src="/static/theme.js?v={{ asset_v }}"></script>
   <link rel="stylesheet" href="/static/app.css?v={{ asset_v }}">
+  {% if phone and user %}<link rel="stylesheet" href="/static/phonelist.css?v={{ asset_v }}">{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body{% if self.body_class() %} class="{% block body_class %}{% endblock %}"{% endif %}{% if page_zone %} data-tz="{{ page_zone }}"{% endif %}>
   {# First thing a keyboard reaches: past the top bar straight to the page. #}
   <a class="skip-link" href="#main">Skip to content</a>
   {% block topbar %}
+  {% if phone and user %}
+  {%- set section_titles = {
+    'tasks': 'Tasks',
+    'metrics': 'Metrics',
+    'diagnostics': 'Problems',
+    'dataset': 'Dataset',
+    'settings': 'Settings',
+  } -%}
+  <header class="l-bar">
+    <span class="l-title">{{ section_titles.get(nav_active, 'Tumble Code') }}</span>
+    {% if bridge_enabled and bridge_windows %}
+    <span class="l-bridge-pill" aria-label="{{ bridge_windows|length }} VS Code window{{ '' if bridge_windows|length == 1 else 's' }} online">
+      <span class="bridge-dot is-online" aria-hidden="true"></span>{{ bridge_windows|length }}
+    </span>
+    {% endif %}
+    <button type="button" class="l-avatar" data-sheet="l-account" aria-haspopup="dialog" aria-controls="l-account"
+            aria-label="Account: {{ user.name }}"><span aria-hidden="true">{{ (user.name or '?')[:1] | upper }}</span></button>
+  </header>
+  {% else %}
   <header class="topbar">
     <a class="brand" href="/app">Tumble&nbsp;Code <span class="brand-sub">Cloud</span></a>
     {% if user %}
       <nav class="mainnav" aria-label="Sections">
-        <a href="/app"{% if nav_active == 'tasks' %} class="active" aria-current="page"{% endif %}>Tasks</a>
+        <a href="/app"{% if nav_active == 'tasks' %} class="active" aria-current="page"{% endif %}>Tasks{% if live_count %}<span class="nav-live-badge" aria-label="{{ live_count }} live">{{ live_count }}</span>{% endif %}</a>
         <a href="/app/metrics"{% if nav_active == 'metrics' %} class="active" aria-current="page"{% endif %}>Metrics</a>
         <a href="/app/diagnostics"{% if nav_active == 'diagnostics' %} class="active" aria-current="page"{% endif %}>Problems</a>
         <a href="/app/dataset"{% if nav_active == 'dataset' %} class="active" aria-current="page"{% endif %}>Dataset</a>
@@ -28,9 +48,33 @@
       </nav>
     {% endif %}
     <div class="spacer"></div>
-    {# One cluster at the right end, every control the same height: the theme
-       (an icon; its name is in aria-label), who is signed in, and Sign out. #}
+    {# One cluster at the right end, every control the same height: bridge
+       status, the theme (an icon; its name is in aria-label), who is signed
+       in, and Sign out. #}
     <div class="topbar-end">
+      {% if user and bridge_enabled %}
+      <details class="bridge-status">
+        <summary class="bridge-pill{{ ' is-online' if bridge_windows else '' }}" aria-label="Bridge: {{ bridge_windows|length }} window{{ '' if bridge_windows|length == 1 else 's' }} online">
+          <span class="bridge-dot{{ ' is-online' if bridge_windows else '' }}" aria-hidden="true"></span>
+          <span class="bridge-count">{{ bridge_windows|length }} online</span>
+        </summary>
+        <div class="bridge-popover panel">
+          <div class="bridge-pop-title">Connected windows</div>
+          {% if bridge_windows %}
+          <ul class="bridge-win-list">
+            {% for w in bridge_windows %}
+            <li class="bridge-win-item" title="{{ w.path or w.label }}">
+              <span class="bridge-win-name">{{ w.label }}</span>
+              <span class="bridge-win-client">{{ w.client }}</span>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="bridge-pop-empty">No editor windows connected right now.</p>
+          {% endif %}
+        </div>
+      </details>
+      {% endif %}
       {# Auto, dark, light; revealed and wired by theme.js. #}
       <button type="button" id="theme-toggle" class="btn ghost small icon-btn theme-toggle" hidden>Theme</button>
       {% if user %}
@@ -43,6 +87,7 @@
       {% endif %}
     </div>
   </header>
+  {% endif %}
   {% endblock %}
   {# tabindex="-1" so the skip link moves focus here, not only the scroll. #}
   <main id="main" tabindex="-1" class="content{% if read_measure %} read{% endif %}">
@@ -50,9 +95,39 @@
   </main>
   {# On a phone the sections sit at the thumb instead of in the top bar. #}
   {% block bottom_nav %}{% if phone %}{% include "_bottom_nav.html" %}{% endif %}{% endblock %}
+  {% if phone and user %}
+  <div class="l-scrim" id="l-scrim" hidden></div>
+  {% block sheets %}{% endblock %}
+  <section class="l-sheet" id="l-account" role="dialog" aria-modal="true" aria-labelledby="l-account-title" hidden>
+    <div class="l-grab" aria-hidden="true"></div>
+    <h2 id="l-account-title">{{ user.name }}</h2>
+    {% if bridge_enabled %}
+    <div class="l-theme-row">
+      <span>Bridge</span>
+      <span class="bridge-pill{{ ' is-online' if bridge_windows else '' }}"><span class="bridge-dot{{ ' is-online' if bridge_windows else '' }}" aria-hidden="true"></span>{{ bridge_windows|length }} online</span>
+    </div>
+    {% endif %}
+    <div class="l-theme-row"><span>Theme</span>
+      {# Revealed and wired by theme.js. #}
+      <button type="button" id="theme-toggle" class="btn ghost icon-btn theme-toggle" hidden>Theme</button></div>
+    <form method="post" action="/app/logout"><button type="submit" class="l-sheet-btn">Sign out</button></form>
+  </section>
+  {% endif %}
+  {# Shared confirmation dialog wired to [data-confirm] forms/buttons in app.js. #}
+  <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-dialog-title">
+    <form method="dialog" id="confirm-dialog-form">
+      <h2 id="confirm-dialog-title">Confirm action</h2>
+      <p id="confirm-dialog-message" class="confirm-what"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn ghost" id="confirm-dialog-cancel">Cancel</button>
+        <button type="submit" class="btn btn-danger" id="confirm-dialog-ok" value="confirm">Confirm</button>
+      </div>
+    </form>
+  </dialog>
   {# Page-wide behaviour (data-confirm forms, copy buttons). No page carries
      inline script, so the panel can run under script-src 'self'. #}
   <script src="/static/app.js?v={{ asset_v }}" defer></script>
+  {% if phone and user %}<script src="/static/phonelist.js?v={{ asset_v }}" defer></script>{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

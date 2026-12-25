@@ -99,6 +99,33 @@
 			nav.hidden = entries.length === 0
 			track.scrollTop = atEnd && top > 0 ? track.scrollHeight : top
 			track.scrollLeft = atEnd && left > 0 ? track.scrollWidth : left
+
+			var errorCount = entries.filter(function (e) {
+				return e.kind === "error"
+			}).length
+			var userCount = entries.filter(function (e) {
+				return e.kind === "user"
+			}).length
+			function setJumpLabel(btn, keyCls, label) {
+				btn.textContent = ""
+				var key = document.createElement("span")
+				key.className = "tl-jump-key " + keyCls
+				key.setAttribute("aria-hidden", "true")
+				btn.appendChild(key)
+				btn.appendChild(document.createTextNode(label))
+			}
+			if (nextError) {
+				nextError.disabled = errorCount === 0
+				setJumpLabel(nextError, "tl-key-error", errorCount ? "Next error (" + errorCount + ")" : "Errors (0)")
+			}
+			if (nextUser) {
+				nextUser.disabled = userCount === 0
+				setJumpLabel(
+					nextUser,
+					"tl-key-user",
+					userCount ? "Next message of yours (" + userCount + ")" : "Your messages (0)",
+				)
+			}
 		}
 
 		// Scrolls the track, and only the track (scrollIntoView would move the

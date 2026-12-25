@@ -7,30 +7,45 @@
 {# A page of the daily table: same view, table opened and scrolled to. #}
 {% macro day_url(n) %}{{ view.url() }}&amp;day_page={{ n }}#daily-table{% endmacro %}
 <div class="metrics-head">
-  <h1 class="page-title">Usage metrics</h1>
+  <div class="metrics-title-row">
+    <h1 class="page-title">Usage metrics</h1>
+    <span class="live-refresh-badge" title="Updates automatically every 30 seconds"><span class="bridge-dot is-online" aria-hidden="true"></span>Live · 30s</span>
+  </div>
   <div class="metrics-controls">
   {% if spaces|length > 1 %}
-  <nav class="period-control" aria-label="Space">
-    {% for key, label in spaces %}
-    <a class="period-opt{{ ' active' if view.space == key else '' }}" href="{{ view.space_url(key) }}">{{ label }}</a>
-    {% endfor %}
-  </nav>
+  <div class="control-group">
+    <span class="group-control-label" aria-hidden="true">Space</span>
+    <nav class="period-control" aria-label="Space">
+      {% for key, label in spaces %}
+      <a class="period-opt{{ ' active' if view.space == key else '' }}" href="{{ view.space_url(key) }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
   {% endif %}
-  <nav class="period-control" aria-label="Group">
-    {% for key, label in group_options %}
-    <a class="period-opt{{ ' active' if view.group == key else '' }}" href="{{ view.group_url(key) }}">{{ label }}</a>
-    {% endfor %}
-  </nav>
-  <nav class="period-control" aria-label="Client">
-    {% for c in clients %}
-    <a class="period-opt{{ ' active' if c.active else '' }}" href="{{ view.url(client=c.key) }}">{{ c.label }}</a>
-    {% endfor %}
-  </nav>
-  <nav class="period-control" aria-label="Time period">
-    {% for p in periods %}
-    <a class="period-opt{{ ' active' if p.active else '' }}" href="{{ view.url(period=p.key) }}">{{ p.label }}</a>
-    {% endfor %}
-  </nav>
+  <div class="control-group">
+    <span class="group-control-label" aria-hidden="true">Client</span>
+    <nav class="period-control" aria-label="Client">
+      {% for c in clients %}
+      <a class="period-opt{{ ' active' if c.active else '' }}" href="{{ view.url(client=c.key) }}">{{ c.label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+  <div class="control-group">
+    <span class="group-control-label" aria-hidden="true">Group by</span>
+    <nav class="period-control" aria-label="Group">
+      {% for key, label in group_options %}
+      <a class="period-opt{{ ' active' if view.group == key else '' }}" href="{{ view.group_url(key) }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+  <div class="control-group">
+    <span class="group-control-label" aria-hidden="true">Period</span>
+    <nav class="period-control" aria-label="Time period">
+      {% for p in periods %}
+      <a class="period-opt{{ ' active' if p.active else '' }}" href="{{ view.url(period=p.key) }}">{{ p.label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
   </div>
 </div>
 
@@ -201,11 +216,13 @@
       {% endfor %}
       <line class="chart-axis" x1="0" y1="{{ c.height }}" x2="{{ c.width }}" y2="{{ c.height }}" vector-effect="non-scaling-stroke"></line>
       {% for s in c.slots %}
-      <g class="chart-mark"><title>{{ s.title }}</title><rect class="chart-hit" x="{{ s.slot_x }}" y="0" width="{{ c.slot }}" height="{{ c.height }}"></rect><path class="chart-dot chart-dot-tokens series-tokens" d="M{{ s.tokens[0] }},{{ s.tokens[1] }}h0" vector-effect="non-scaling-stroke"></path><path class="chart-dot chart-dot-cost series-cost" d="M{{ s.cost[0] }},{{ s.cost[1] }}h0" vector-effect="non-scaling-stroke"></path></g>
+      <g class="chart-mark" data-chart-info="{{ s.title }}" data-slot-x="{{ s.slot_x }}" data-slot-w="{{ c.slot }}"><title>{{ s.title }}</title><rect class="chart-hit" x="{{ s.slot_x }}" y="0" width="{{ c.slot }}" height="{{ c.height }}"></rect><path class="chart-dot chart-dot-tokens series-tokens" d="M{{ s.tokens[0] }},{{ s.tokens[1] }}h0" vector-effect="non-scaling-stroke"></path><path class="chart-dot chart-dot-cost series-cost" d="M{{ s.cost[0] }},{{ s.cost[1] }}h0" vector-effect="non-scaling-stroke"></path></g>
       {% endfor %}
+      <line class="chart-crosshair" x1="0" y1="0" x2="0" y2="{{ c.height }}" vector-effect="non-scaling-stroke" hidden></line>
     </svg>
     <div class="chart-yaxis axis-cost" aria-hidden="true">{% for t in c.cost_ticks %}<span>{{ t }}</span>{% endfor %}</div>
     <div class="chart-days" aria-hidden="true">{% for s in c.slots %}<span{{ ' class="day-minor"'|safe if s.minor else '' }}>{{ s.label }}</span>{% endfor %}</div>
+    <div class="chart-readout" aria-live="polite" hidden></div>
   </div>
 {% endmacro %}
 {% macro ranked_chart(c, cls, table_id) %}
