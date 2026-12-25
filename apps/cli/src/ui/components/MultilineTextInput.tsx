@@ -448,8 +448,11 @@ export function MultilineTextInput({
 				return
 			}
 
-			// Never insert literal characters for unhandled Ctrl/Alt combos
-			if (key.ctrl || key.meta) {
+			// Never insert literal characters for unhandled Ctrl/Alt combos.
+			// AltGr-composed characters (Polish "ł" etc.) reach us as an ESC
+			// prefix plus the character, which ink reports as meta + a
+			// printable non-ASCII character; those are text, not shortcuts.
+			if (key.ctrl || (key.meta && !/^[^\x00-\x7f\p{C}]+$/u.test(input))) {
 				return
 			}
 
