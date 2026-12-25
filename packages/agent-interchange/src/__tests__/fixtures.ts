@@ -1,6 +1,8 @@
 import * as fs from "node:fs"
+import { createRequire } from "node:module"
 import * as os from "node:os"
 import * as path from "node:path"
+import { pathToFileURL } from "node:url"
 
 /**
  * Fixture builders that write the two stores exactly as the real tools do —
@@ -158,6 +160,104 @@ export function writeTumbleTask(storageDir: string, spec: TumbleTaskSpec): strin
 	}
 
 	return dir
+}
+
+export interface AntigravitySessionSpec {
+	id: string
+	workspace: string
+	title?: string
+	preview?: string
+	lastModifiedTime?: string
+	status?: string
+	steps?: unknown[]
+}
+
+/** Lay out `<root>/conversation_summaries.db` + `brain/<id>/.system_generated/logs/transcript.jsonl`. */
+export function writeAntigravitySession(agDir: string, spec: AntigravitySessionSpec): string {
+	fs.mkdirSync(agDir, { recursive: true })
+	const dbPath = path.join(agDir, "conversation_summaries.db")
+	const req = createRequire(import.meta.url)
+	const { DatabaseSync } = req("node:sqlite") as {
+		DatabaseSync: new (file: string) => {
+			exec(sql: string): void
+			prepare(sql: string): { run(...params: unknown[]): void }
+			close(): void
+		}
+	}
+
+	const db = new DatabaseSync(dbPath)
+	try {
+		db.exec(`
+			CREATE TABLE IF NOT EXISTS conversation_summaries (
+				conversation_id TEXT PRIMARY KEY,
+				title TEXT NOT NULL DEFAULT "",
+				preview TEXT NOT NULL DEFAULT "",
+				step_count INTEGER NOT NULL DEFAULT 0,
+				last_modified_time DATETIME NOT NULL,
+				workspace_uris TEXT NOT NULL,
+				status TEXT NOT NULL DEFAULT "",
+				agent_name TEXT NOT NULL DEFAULT "",
+				parent_conversation_id TEXT NOT NULL DEFAULT "",
+				non_top_level NUMERIC NOT NULL DEFAULT false
+			);
+		`)
+		db.prepare(
+			`INSERT OR REPLACE INTO conversation_summaries
+			 (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, agent_name, parent_conversation_id, non_top_level)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, '', '', 0)`,
+		).run(
+			spec.id,
+			spec.title ?? "Antigravity task",
+			spec.preview ?? spec.title ?? "Antigravity task",
+			spec.steps?.length ?? 3,
+			spec.lastModifiedTime ?? "2026-12-25 12:00:00+00:00",
+			JSON.stringify([pathToFileURL(spec.workspace).href]),
+			spec.status ?? "CASCADE_RUN_STATUS_IDLE",
+		)
+	} finally {
+		db.close()
+	}
+
+	const logsDir = path.join(agDir, "brain", spec.id, ".system_generated", "logs")
+	fs.mkdirSync(logsDir, { recursive: true })
+	const transcriptFile = path.join(logsDir, "transcript.jsonl")
+
+	const steps = spec.steps ?? [
+		{
+			step_index: 0,
+			source: "USER_EXPLICIT",
+			type: "USER_INPUT",
+			status: "DONE",
+			created_at: "2026-12-25T12:00:00Z",
+			content: `<USER_REQUEST>\n${spec.title ?? "Antigravity task"}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nignored\n</ADDITIONAL_METADATA>`,
+		},
+		{
+			step_index: 1,
+			source: "MODEL",
+			type: "PLANNER_RESPONSE",
+			status: "DONE",
+			created_at: "2026-12-25T12:00:05Z",
+			model: "gemini-4-neon-medium",
+			thinking: "Checking the implementation",
+			response: "Updated the handler and ran tests.",
+			tool_calls: [
+				{ name: "edit_file", arguments: { Path: `"${path.join(spec.workspace, "src/handler.ts")}"` } },
+				{ name: "run_command", arguments: { CommandLine: "pnpm test" } },
+			],
+		},
+		{
+			step_index: 2,
+			source: "MODEL",
+			type: "GENERIC",
+			status: "DONE",
+			exit_code: 0,
+			created_at: "2026-12-25T12:00:06Z",
+			content: "All tests passed.",
+		},
+	]
+
+	fs.writeFileSync(transcriptFile, steps.map((s) => JSON.stringify(s)).join("\n") + "\n", "utf8")
+	return transcriptFile
 }
 
 const HOME_VARIABLES = ["HOME", "USERPROFILE", "APPDATA"] as const

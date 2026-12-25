@@ -667,14 +667,20 @@ function appendToLog(body: string, entry: string): string {
 
 function handoffId(from: AgentKind, to: AgentKind, isoTime: string): string {
 	const stamp = isoTime.replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-")
-	const shortFrom = from === "claude-code" ? "cc" : "tc"
-	const shortTo = to === "claude-code" ? "cc" : "tc"
+	const shortFrom = shortAgentCode(from)
+	const shortTo = shortAgentCode(to)
 
 	return `${stamp}-${shortFrom}2${shortTo}-${randomUUID().slice(0, 4)}`
 }
 
+function shortAgentCode(agent: AgentKind): string {
+	if (agent === "claude-code") return "cc"
+	if (agent === "antigravity") return "ag"
+	return "tc"
+}
+
 function asAgent(value: string | undefined): AgentKind | undefined {
-	return value === "claude-code" || value === "tumble-code" ? value : undefined
+	return value === "claude-code" || value === "tumble-code" || value === "antigravity" ? value : undefined
 }
 
 function asStatus(value: string | undefined): HandoffStatus {
