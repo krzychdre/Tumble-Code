@@ -284,3 +284,21 @@ async def test_the_owner_sees_the_link_and_stops_sharing_from_the_task_page(
     assert await _stored_share(session_factory) is None
     assert client.get("/shared/tok-t-1").status_code == 404
     assert "/unshare" not in after.text
+
+
+async def test_the_owner_opening_the_shared_page_sees_no_share_controls(
+    client, db_session, session_factory
+):
+    await _shared(session_factory, db_session)
+    from src.main import app
+
+    _override_web_user(app, user_id="owner", email="owner@example.com")
+    try:
+        page = client.get("/shared/tok-t-1")
+    finally:
+        app.dependency_overrides.pop(get_web_user_optional, None)
+
+    assert page.status_code == 200
+    assert "Build me a feature" in page.text
+    assert "Sharing disabled" not in page.text
+    assert "detail-share-controls" not in page.text

@@ -84,7 +84,7 @@
     {% endif %}
     {% if share_url and not live %}<span class="share-note">Shared link · read-only</span>{% endif %}
   </div>
-  {% if task.project_id or can_delete %}
+  {% if task.project_id or (can_delete and not share_url) %}
   <div class="meta-row meta-row-controls">
     {% if task.project_id %}
     {# Recall reaches this session only when its project allows it (Settings, Projects). #}
@@ -94,7 +94,8 @@
       </button>
     </form>
     {% endif %}
-    {% if can_delete %}
+    {# A shared link is the link itself; its page has no share controls. #}
+    {% if can_delete and not share_url %}
     <div class="detail-share-controls">
       {% if owner_share %}
         {% if owner_share.expired %}
