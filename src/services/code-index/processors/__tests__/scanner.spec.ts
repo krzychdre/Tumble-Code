@@ -2,9 +2,11 @@
 
 import * as vscode from "vscode"
 
-import { DirectoryScanner } from "../scanner"
+import { DirectoryScanner, MAX_CONSECUTIVE_EMBEDDING_FAILURES } from "../scanner"
 import { stat } from "fs/promises"
 import { RooIgnoreController } from "../../../../core/ignore/RooIgnoreController"
+import { TelemetryService } from "@tumble-code/telemetry"
+import { MAX_BATCH_RETRIES } from "../../constants"
 
 // Mock TelemetryService
 vi.mock("@tumble-code/telemetry", () => ({
@@ -536,6 +538,174 @@ describe("DirectoryScanner", () => {
 
 			// Deleted file cleanup should not have run
 			expect(mockVectorStore.deletePointsByFilePath).not.toHaveBeenCalled()
+		})
+	})
+
+	describe("embedding failure circuit breaker", () => {
+		beforeEach(() => {
+			vi.useFakeTimers()
+			vi.mocked(TelemetryService.instance.captureEvent).mockClear()
+		})
+
+		afterEach(() => {
+			vi.useRealTimers()
+		})
+
+		const makeDeferred = () => {
+			let resolve!: () => void
+			const promise = new Promise<void>((r) => {
+				resolve = r
+			})
+			return { promise, resolve }
+		}
+
+		const makeBlocks = (filePath: string, count: number) =>
+			Array.from({ length: count }, (_, i) => ({
+				file_path: filePath,
+				content: `block ${filePath} #${i}`,
+				start_line: i + 1,
+				end_line: i + 1,
+				identifier: null,
+				type: "chunk",
+				fileHash: `hash-${filePath}`,
+				segmentHash: `seg-${filePath}-${i}`,
+			}))
+
+		const flushMicrotasks = async (rounds = 10) => {
+			for (let i = 0; i < rounds; i++) {
+				await Promise.resolve()
+			}
+		}
+
+		it("stops dispatching remaining batches after 3 consecutive embedding batch failures", async () => {
+			const filePaths = Array.from({ length: 10 }, (_, i) => `test/file${i}.js`)
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([filePaths, false])
+			;(mockCacheManager.getAllHashes as any).mockReturnValue({ "old/file.js": "old-hash" })
+
+			const gates = filePaths.map(() => makeDeferred())
+			;(mockCodeParser.parseFile as any).mockImplementation(async (filePath: string) => {
+				const idx = filePaths.indexOf(filePath)
+				await gates[idx].promise
+				return makeBlocks(filePath, 2)
+			})
+
+			mockEmbedder.createEmbeddings.mockRejectedValue(new Error("Connection error."))
+
+			const circuitScanner = new DirectoryScanner(
+				mockEmbedder,
+				mockVectorStore,
+				mockCodeParser,
+				mockCacheManager,
+				mockIgnoreInstance,
+				2,
+			)
+			const onError = vi.fn()
+			const scanPromise = circuitScanner.scanDirectory("/test", onError)
+
+			for (let i = 0; i < 10; i++) {
+				gates[i].resolve()
+				await flushMicrotasks()
+				await vi.runAllTimersAsync()
+			}
+
+			await scanPromise
+
+			expect(mockEmbedder.createEmbeddings).toHaveBeenCalledTimes(
+				MAX_CONSECUTIVE_EMBEDDING_FAILURES * MAX_BATCH_RETRIES,
+			)
+			expect(onError).toHaveBeenCalledTimes(MAX_CONSECUTIVE_EMBEDDING_FAILURES)
+			expect(mockCacheManager.updateHash).not.toHaveBeenCalled()
+			expect(mockVectorStore.deletePointsByFilePath).not.toHaveBeenCalled()
+
+			const circuitBreakerEvents = vi
+				.mocked(TelemetryService.instance.captureEvent)
+				.mock.calls.filter(([, props]) => (props as any)?.circuitBreakerOpen === true)
+			expect(circuitBreakerEvents).toHaveLength(1)
+		})
+
+		it("resets the consecutive failure counter after a successful batch", async () => {
+			const filePaths = Array.from({ length: 6 }, (_, i) => `test/file${i}.js`)
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([filePaths, false])
+
+			const gates = filePaths.map(() => makeDeferred())
+			;(mockCodeParser.parseFile as any).mockImplementation(async (filePath: string) => {
+				const idx = filePaths.indexOf(filePath)
+				await gates[idx].promise
+				return makeBlocks(filePath, 2)
+			})
+
+			// Batch 0 fails (count=1), batch 1 fails (count=2), batch 2 succeeds (count=0),
+			// batch 3 fails (count=1), batch 4 fails (count=2), batch 5 succeeds (count=0).
+			const failingBatches = new Set([0, 1, 3, 4])
+			mockEmbedder.createEmbeddings.mockImplementation(async (texts: string[]) => {
+				const match = texts[0]?.match(/file(\d+)\.js/)
+				const batchIndex = match ? Number(match[1]) : -1
+				if (failingBatches.has(batchIndex)) {
+					throw new Error("Connection error.")
+				}
+				return { embeddings: texts.map(() => [0.1, 0.2]) }
+			})
+
+			const circuitScanner = new DirectoryScanner(
+				mockEmbedder,
+				mockVectorStore,
+				mockCodeParser,
+				mockCacheManager,
+				mockIgnoreInstance,
+				2,
+			)
+			const onError = vi.fn()
+			const scanPromise = circuitScanner.scanDirectory("/test", onError)
+
+			for (let i = 0; i < 6; i++) {
+				gates[i].resolve()
+				await flushMicrotasks()
+				await vi.runAllTimersAsync()
+			}
+
+			await scanPromise
+
+			// 4 failing batches * MAX_BATCH_RETRIES attempts + 2 succeeding batches * 1 attempt
+			expect(mockEmbedder.createEmbeddings).toHaveBeenCalledTimes(4 * MAX_BATCH_RETRIES + 2)
+			expect(onError).toHaveBeenCalledTimes(4)
+			expect(mockCacheManager.updateHash).toHaveBeenCalled()
+
+			const circuitBreakerEvents = vi
+				.mocked(TelemetryService.instance.captureEvent)
+				.mock.calls.filter(([, props]) => (props as any)?.circuitBreakerOpen === true)
+			expect(circuitBreakerEvents).toHaveLength(0)
+		})
+
+		it("does not suppress AbortError or open the circuit breaker on user abort", async () => {
+			const filePaths = ["test/file0.js", "test/file1.js"]
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([filePaths, false])
+
+			const controller = new AbortController()
+			;(mockCodeParser.parseFile as any).mockImplementation(async (filePath: string) => {
+				controller.abort()
+				return makeBlocks(filePath, 2)
+			})
+
+			const circuitScanner = new DirectoryScanner(
+				mockEmbedder,
+				mockVectorStore,
+				mockCodeParser,
+				mockCacheManager,
+				mockIgnoreInstance,
+				2,
+			)
+
+			await expect(
+				circuitScanner.scanDirectory("/test", undefined, undefined, undefined, controller.signal),
+			).rejects.toThrow("Indexing aborted")
+
+			const circuitBreakerEvents = vi
+				.mocked(TelemetryService.instance.captureEvent)
+				.mock.calls.filter(([, props]) => (props as any)?.circuitBreakerOpen === true)
+			expect(circuitBreakerEvents).toHaveLength(0)
 		})
 	})
 })
