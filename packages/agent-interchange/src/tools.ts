@@ -315,7 +315,7 @@ function fromXml(text: string, messageIndex: number): ToolAction[] {
  * Empty/whitespace-only captures are dropped, identical to the old `matchAll`
  * wrapper which called `.trim()` and skipped falsy values.
  */
-function extractTagContents(input: string, openTag: string, closeTag: string): string[] {
+export function extractTagContents(input: string, openTag: string, closeTag: string): string[] {
 	const results: string[] = []
 	const openLen = openTag.length
 	const closeLen = closeTag.length

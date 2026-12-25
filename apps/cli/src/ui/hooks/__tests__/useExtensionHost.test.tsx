@@ -54,7 +54,11 @@ describe("useExtensionHost", () => {
 		render(<Harness />)
 		await pWaitFor(() => createExtensionHost.mock.calls.length > 0, { timeout: 2000 })
 
-		expect(createExtensionHost).toHaveBeenCalledWith({ ...options, disableOutput: true })
+		expect(createExtensionHost).toHaveBeenCalledWith({
+			...options,
+			disableOutput: true,
+			disableAskDispatcher: true,
+		})
 	})
 })
 

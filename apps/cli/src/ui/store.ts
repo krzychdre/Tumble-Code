@@ -1,6 +1,13 @@
 import { create } from "zustand"
 
-import type { IndexingStatus, TokenUsage, ProviderSettings, TodoItem, McpServer } from "@tumble-code/types"
+import type {
+	IndexingStatus,
+	TokenUsage,
+	ProviderSettings,
+	QueuedMessage,
+	TodoItem,
+	McpServer,
+} from "@tumble-code/types"
 
 import type { ProfilesState } from "../lib/utils/model-command.js"
 
@@ -173,6 +180,9 @@ interface CLIState {
 
 	// The provider profiles (/model, the mode-switch toast). Process-wide too.
 	profiles: ProfilesState | null
+
+	// User messages queued while the current task is running (from state.messageQueue).
+	messageQueue: QueuedMessage[]
 }
 
 interface CLIActions {
@@ -226,6 +236,8 @@ interface CLIActions {
 	setCodeIndexStatus: (status: IndexingStatus) => void
 
 	setProfiles: (profiles: ProfilesState) => void
+
+	setMessageQueue: (queue: QueuedMessage[]) => void
 }
 
 const initialState: CLIState = {
@@ -254,6 +266,7 @@ const initialState: CLIState = {
 	cloudStatus: null,
 	codeIndexStatus: null,
 	profiles: null,
+	messageQueue: [],
 }
 
 export const useCLIStore = create<CLIState & CLIActions>((set, get) => ({
@@ -337,6 +350,7 @@ export const useCLIStore = create<CLIState & CLIActions>((set, get) => ({
 			tokenUsage: null,
 			currentTodos: [],
 			previousTodos: [],
+			messageQueue: [],
 			// currentTaskId is preserved - will be updated to new task ID by caller
 			currentTaskId: state.currentTaskId,
 			// PRESERVE global state - don't clear these
@@ -382,4 +396,5 @@ export const useCLIStore = create<CLIState & CLIActions>((set, get) => ({
 	},
 	setCodeIndexStatus: (status) => set({ codeIndexStatus: status }),
 	setProfiles: (profiles) => set({ profiles }),
+	setMessageQueue: (queue) => set({ messageQueue: queue }),
 }))

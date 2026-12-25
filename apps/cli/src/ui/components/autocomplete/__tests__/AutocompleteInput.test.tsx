@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Box } from "ink"
 import { render } from "ink-testing-library"
 
+import { loadHistory } from "../../../../lib/storage/history.js"
 import { TerminalSizeProvider } from "../../../hooks/TerminalSizeContext.js"
+import { useUIStateStore } from "../../../stores/uiStateStore.js"
 import { AutocompleteInput, type AutocompleteInputHandle } from "../AutocompleteInput.js"
 import { PickerSelect } from "../PickerSelect.js"
 import { createSlashCommandTrigger, type SlashCommandResult } from "../triggers/SlashCommandTrigger.js"
@@ -233,5 +235,36 @@ describe("AutocompleteInput with an external PickerSelect", () => {
 
 		await until(() => expect(lastState().isOpen).toBe(false))
 		expect(plain(lastFrame())).toContain("/perm")
+	})
+
+	it("moves the cursor to the end when recalling history with Up/Down", async () => {
+		vi.mocked(loadHistory).mockResolvedValueOnce(["previous command"])
+		const { stdin, lastFrame, submitted } = renderHarness()
+
+		await flush(30)
+		// Recall "previous command" with Up arrow.
+		stdin.write("\x1b[A")
+		await until(() => expect(plain(lastFrame())).toContain("previous command"))
+		// Allow React passive effects to swap useInput listeners after key remount.
+		await flush(20)
+
+		// Typing immediately appends at the end of the recalled line.
+		stdin.write("!")
+		await until(() => expect(plain(lastFrame())).toContain("previous command!"))
+
+		stdin.write("\r")
+		await until(() => expect(submitted).toEqual(["previous command!"]))
+	})
+
+	it("tracks draft presence in uiStateStore for 2-stage Escape", async () => {
+		useUIStateStore.setState(useUIStateStore.getInitialState())
+		const { stdin } = renderHarness()
+
+		expect(useUIStateStore.getState().hasInputDraft).toBe(false)
+		await type(stdin, "draft")
+		await until(() => expect(useUIStateStore.getState().hasInputDraft).toBe(true))
+
+		stdin.write("\x1b")
+		await until(() => expect(useUIStateStore.getState().hasInputDraft).toBe(false))
 	})
 })

@@ -175,7 +175,7 @@ export function renderBriefing(session: Session, options: BriefingOptions = {}):
 		lines.push(`- Session id: \`${session.id}\``)
 		lines.push(`- Store: \`${session.path}\``)
 		lines.push(
-			`- Full transcript: \`read_session\` with \`format: "transcript"\` — ${session.messages.length} messages` +
+			`- Full transcript: \`read_agent_session\` with \`format: "transcript"\` — ${session.messages.length} messages` +
 				(session.sidechainMessages?.length ? `, plus ${session.sidechainMessages.length} subagent turns` : "") +
 				".",
 		)
@@ -371,7 +371,7 @@ function stripTaggedBlocks(text: string): string {
 }
 
 /** Linear equivalent of `text.replace(/<open>[\s\S]*?<\/close>/g, "")`. */
-function stripOneTag(text: string, open: string, close: string): string {
+export function stripOneTag(text: string, open: string, close: string): string {
 	if (text.length === 0) {
 		return text
 	}

@@ -49,6 +49,13 @@ interface UIState {
 	 * for "#", which opens the task history picker.
 	 */
 	requestedInput: string | null
+
+	/**
+	 * Whether the prompt input currently contains draft text. Used by 2-stage
+	 * Escape so pressing Escape with a draft clears the draft instead of
+	 * cancelling an active task.
+	 */
+	hasInputDraft: boolean
 }
 
 interface UIActions {
@@ -83,6 +90,8 @@ interface UIActions {
 	setPickerState: (state: AutocompletePickerState<any>) => void
 
 	requestInput: (text: string | null) => void
+
+	setHasInputDraft: (hasDraft: boolean) => void
 }
 
 const initialState: UIState = {
@@ -106,6 +115,7 @@ const initialState: UIState = {
 		triggerInfo: null,
 	},
 	requestedInput: null,
+	hasInputDraft: false,
 }
 
 export const useUIStateStore = create<UIState & UIActions>((set) => ({
@@ -141,4 +151,5 @@ export const useUIStateStore = create<UIState & UIActions>((set) => ({
 		})),
 	setPickerState: (state) => set({ pickerState: state }),
 	requestInput: (text) => set({ requestedInput: text }),
+	setHasInputDraft: (hasDraft) => set({ hasInputDraft: hasDraft }),
 }))
