@@ -211,8 +211,15 @@ export class RetryQueue {
 						// Pause the entire queue
 						this.queuePausedUntil = Date.now() + delayMs
 						this.log(`[RetryQueue] Rate limited, pausing entire queue for ${delayMs}ms`)
-						// Keep the request in the queue for later retry
-						this.queue.set(request.id, request)
+						if (this.config.maxRetries > 0 && request.retryCount >= this.config.maxRetries) {
+							this.log(
+								`[RetryQueue] Max retries (${this.config.maxRetries}) reached for request: ${request.url}`,
+							)
+							this.queue.delete(request.id)
+						} else {
+							// Keep the request in the queue for later retry
+							this.queue.set(request.id, request)
+						}
 						// Stop processing further requests since the queue is paused
 						break
 					}
