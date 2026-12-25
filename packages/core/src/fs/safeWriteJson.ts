@@ -1,6 +1,7 @@
 import * as fs from "fs/promises"
 import * as fsSync from "fs"
 import * as path from "path"
+import { pipeline } from "stream/promises"
 import * as lockfile from "proper-lockfile"
 import { JsonStreamStringify } from "json-stream-stringify"
 
@@ -221,12 +222,7 @@ async function _streamDataToFile(
 		prettyPrint ? "\t" : undefined, // spaces for indentation
 	)
 
-	return new Promise<void>((resolve, reject) => {
-		stringifyStream.on("error", reject)
-		fileWriteStream.on("error", reject)
-		fileWriteStream.on("finish", resolve)
-		stringifyStream.pipe(fileWriteStream)
-	})
+	await pipeline(stringifyStream, fileWriteStream)
 }
 
 export { safeWriteJson }

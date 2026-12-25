@@ -53,6 +53,7 @@ const REMOVED_SECRET_KEYS = ["openRouterImageApiKey"] as const
 const globalSettingsExportSchema = globalSettingsSchema.omit({
 	listApiConfigMeta: true,
 	currentApiConfigName: true,
+	crawl4aiApiToken: true,
 })
 
 export class ContextProxy {
@@ -290,6 +291,11 @@ export class ContextProxy {
 		return this.secretCache[key]
 	}
 
+	/** Reads an arbitrary secret directly from VS Code secret storage (e.g. OAuth blobs). */
+	getRawSecret(key: string): Promise<string | undefined> {
+		return Promise.resolve(this.originalContext.secrets.get(key))
+	}
+
 	storeSecret(key: SecretStateKey, value?: string) {
 		// Update cache.
 		this.secretCache[key] = value
@@ -336,7 +342,7 @@ export class ContextProxy {
 		try {
 			return globalSettingsSchema.parse(values)
 		} catch (error) {
-			if (error instanceof ZodError) {
+			if (error instanceof ZodError && TelemetryService.hasInstance()) {
 				TelemetryService.instance.capture(TelemetryEventName.SCHEMA_VALIDATION_ERROR, {
 					schemaName: "GlobalSettings",
 					error: error.format(),
@@ -363,7 +369,7 @@ export class ContextProxy {
 		try {
 			return providerSettingsSchema.parse(sanitizedValues)
 		} catch (error) {
-			if (error instanceof ZodError) {
+			if (error instanceof ZodError && TelemetryService.hasInstance()) {
 				TelemetryService.instance.capture(TelemetryEventName.SCHEMA_VALIDATION_ERROR, {
 					schemaName: "ProviderSettings",
 					error: error.format(),
@@ -485,7 +491,7 @@ export class ContextProxy {
 
 			return Object.fromEntries(Object.entries(globalSettings).filter(([_, value]) => value !== undefined))
 		} catch (error) {
-			if (error instanceof ZodError) {
+			if (error instanceof ZodError && TelemetryService.hasInstance()) {
 				TelemetryService.instance.capture(TelemetryEventName.SCHEMA_VALIDATION_ERROR, {
 					schemaName: "GlobalSettings",
 					error: error.format(),

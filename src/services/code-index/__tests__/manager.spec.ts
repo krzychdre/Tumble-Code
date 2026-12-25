@@ -197,6 +197,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			const mockCacheManager = {
 				initialize: vi.fn(),
 				clearCacheFile: vi.fn(),
+				dispose: vi.fn(),
 			}
 			;(manager as any)._cacheManager = mockCacheManager
 
@@ -267,6 +268,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			const mockCacheManager = {
 				initialize: vi.fn(),
 				clearCacheFile: vi.fn(),
+				dispose: vi.fn(),
 			}
 			;(manager as any)._cacheManager = mockCacheManager
 
@@ -462,7 +464,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 				mockServiceFactoryInstance.validateEmbedder.mockReturnValue(
 					new Promise((resolve) => (releaseValidation = resolve)),
 				)
-				;(manager as any)._cacheManager = { initialize: vi.fn() }
+				;(manager as any)._cacheManager = { initialize: vi.fn(), dispose: vi.fn() }
 				const { CodeIndexOrchestrator } = await import("../orchestrator")
 				const startIndexing = vi.spyOn(CodeIndexOrchestrator.prototype, "startIndexing")
 
@@ -592,6 +594,7 @@ describe("CodeIndexManager - handleSettingsChange regression", () => {
 			mockCacheManager = {
 				initialize: vi.fn(),
 				clearCacheFile: vi.fn(),
+				dispose: vi.fn(),
 			}
 			;(manager as any)._cacheManager = mockCacheManager
 

@@ -178,4 +178,48 @@ describe("RefreshTimer", () => {
 		// Callback should only have been called once (the initial call)
 		expect(mockCallback).toHaveBeenCalledTimes(1)
 	})
+
+	it("ignores stale in-flight callbacks after stop() and restart()", async () => {
+		let resolveFirst!: (value: boolean) => void
+		let resolveSecond!: (value: boolean) => void
+		mockCallback
+			.mockImplementationOnce(
+				() =>
+					new Promise<boolean>((resolve) => {
+						resolveFirst = resolve
+					}),
+			)
+			.mockImplementationOnce(
+				() =>
+					new Promise<boolean>((resolve) => {
+						resolveSecond = resolve
+					}),
+			)
+			.mockResolvedValue(true)
+
+		refreshTimer = new RefreshTimer({
+			callback: mockCallback,
+			successInterval: 1000,
+			initialBackoffMs: 100,
+		})
+
+		refreshTimer.start()
+		refreshTimer.stop()
+		refreshTimer.start()
+
+		// Resolving the stale first run must not schedule a duplicate timer
+		resolveFirst(false)
+		await Promise.resolve()
+		await Promise.resolve()
+
+		vi.advanceTimersByTime(1000)
+		expect(mockCallback).toHaveBeenCalledTimes(2)
+
+		resolveSecond(true)
+		await Promise.resolve()
+		await Promise.resolve()
+
+		vi.advanceTimersByTime(1000)
+		expect(mockCallback).toHaveBeenCalledTimes(3)
+	})
 })

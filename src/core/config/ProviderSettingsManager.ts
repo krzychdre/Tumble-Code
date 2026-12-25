@@ -782,6 +782,7 @@ export class ProviderSettingsManager {
 							activeProfileId = "" // Clear the active profile ID since it's being deleted
 						}
 						delete providerProfiles.apiConfigs[name]
+						await this.deleteProfileSecrets(profile.id)
 						changedProfiles.push(name)
 						existingNames.delete(name)
 					}
@@ -832,6 +833,9 @@ export class ProviderSettingsManager {
 								if (conflictingProfile.id !== cloudProfile.id) {
 									const newName = this.findUniqueProfileName(cloudName, existingNames)
 									providerProfiles.apiConfigs[newName] = conflictingProfile
+									if (providerProfiles.currentApiConfigName === cloudName) {
+										providerProfiles.currentApiConfigName = newName
+									}
 									existingNames.add(newName)
 									changedProfiles.push(newName)
 								}
@@ -841,6 +845,9 @@ export class ProviderSettingsManager {
 
 							// Add updated profile with new name
 							providerProfiles.apiConfigs[finalName] = updatedProfile
+							if (providerProfiles.currentApiConfigName === existingName) {
+								providerProfiles.currentApiConfigName = finalName
+							}
 							existingNames.add(finalName)
 							changedProfiles.push(finalName)
 							if (existingName !== finalName) {
@@ -875,6 +882,9 @@ export class ProviderSettingsManager {
 								// Rename the existing profile
 								const newName = this.findUniqueProfileName(cloudName, existingNames)
 								providerProfiles.apiConfigs[newName] = existingProfile
+								if (providerProfiles.currentApiConfigName === cloudName) {
+									providerProfiles.currentApiConfigName = newName
+								}
 								existingNames.add(newName)
 								changedProfiles.push(newName)
 

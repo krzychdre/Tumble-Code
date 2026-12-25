@@ -58,9 +58,13 @@ export async function extractTextFromXLSX(filePathOrWorkbook: string | ExcelJS.W
 
 		excelText += `--- Sheet: ${worksheet.name} ---\n`
 
+		let truncated = false
 		worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
 			if (rowNumber > ROW_LIMIT) {
-				excelText += `[... truncated at row ${rowNumber} ...]\n`
+				if (!truncated) {
+					excelText += `[... truncated at row ${rowNumber} ...]\n`
+					truncated = true
+				}
 				return false
 			}
 

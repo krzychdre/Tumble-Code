@@ -403,6 +403,9 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 		if (this.authService) {
 			this.authService.off("auth-state-changed", this.authStateListener)
 			this.authService.off("user-info", this.authUserInfoListener)
+			if (this.authService instanceof WebAuthService) {
+				this.authService.dispose()
+			}
 		}
 
 		if (this.settingsService) {

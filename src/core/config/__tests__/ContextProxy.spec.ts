@@ -386,6 +386,7 @@ describe("ContextProxy", () => {
 			const { proxy } = await startProxy(
 				{
 					mode: "code",
+					crawl4aiApiToken: "secret-crawl-token",
 					currentApiConfigName: "default",
 					listApiConfigMeta: [{ id: "x", name: "default" }],
 					customModes: [customMode("g", "global"), customMode("p", "project")],
@@ -395,6 +396,14 @@ describe("ContextProxy", () => {
 
 			expect(await proxy.export()).toEqual({ mode: "code", customModes: [customMode("g", "global")] })
 			expect(proxy.getGlobalSettings().mode).toBe("code")
+		})
+
+		it("does not throw when TelemetryService is uninitialized on schema errors", async () => {
+			vi.spyOn(TelemetryService, "hasInstance").mockReturnValue(false)
+			const { proxy } = await startProxy({ autoApprovalEnabled: "yes" })
+
+			expect(proxy.getGlobalSettings()).toMatchObject({ autoApprovalEnabled: "yes" })
+			expect(await proxy.export()).toBeUndefined()
 		})
 
 		it("exports nothing and reports to telemetry when a global setting fails the schema", async () => {

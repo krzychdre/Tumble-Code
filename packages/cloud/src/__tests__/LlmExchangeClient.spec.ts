@@ -81,6 +81,32 @@ describe("LlmExchangeClient", () => {
 			expect(client.getRecordingState()).toBeUndefined()
 		})
 
+		it("caches the recording switch across JWT refreshes for the same user and org, and clears on logout or identity change", async () => {
+			authService.getUserInfo = vi.fn().mockReturnValue({ id: "user-1", organizationId: "org-1" })
+			authService.getStoredOrganizationId = vi.fn().mockReturnValue("org-1")
+			mockFetch.mockResolvedValue(ok({ enabled: true }))
+
+			expect(await client.resolveRecordingEnabled()).toBe(true)
+			expect(mockFetch).toHaveBeenCalledTimes(1)
+
+			// Rotating the JWT keeps the cached value for the same user/org
+			authService.getSessionToken.mockReturnValue("refreshed-jwt-token")
+			expect(client.getRecordingState()).toBe(true)
+			expect(await client.resolveRecordingEnabled()).toBe(true)
+			expect(mockFetch).toHaveBeenCalledTimes(1)
+
+			// Switching organization invalidates the cache
+			authService.getStoredOrganizationId.mockReturnValue("org-2")
+			expect(client.getRecordingState()).toBeUndefined()
+
+			// Re-fetch under org-2, then verify logout clears it
+			expect(await client.resolveRecordingEnabled()).toBe(true)
+			authService.isAuthenticated.mockReturnValue(false)
+			expect(client.getRecordingState()).toBe(false)
+			authService.isAuthenticated.mockReturnValue(true)
+			expect(client.getRecordingState()).toBeUndefined()
+		})
+
 		it("reads once for concurrent callers", async () => {
 			mockFetch.mockResolvedValue(ok({ enabled: true }))
 

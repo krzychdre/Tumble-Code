@@ -162,7 +162,14 @@ export class BridgeOrchestrator {
 		if (this.started) return
 		this.started = true
 
-		const config = await this.options.getBridgeConfig()
+		let config: BridgeConfig
+		try {
+			config = await this.options.getBridgeConfig()
+		} catch (error) {
+			this.started = false
+			throw error
+		}
+		if (!this.started) return
 		this.userId = config.userId
 
 		const factory = this.options.ioFactory ?? io

@@ -27,7 +27,9 @@ vitest.mock("vscode", () => ({
 }))
 
 // Mock debounce to execute immediately
-vitest.mock("lodash.debounce", () => ({ default: vitest.fn((fn) => fn) }))
+vitest.mock("lodash.debounce", () => ({
+	default: vitest.fn((fn) => Object.assign(fn, { cancel: vitest.fn(), flush: vitest.fn() })),
+}))
 
 // Mock TelemetryService
 vitest.mock("@tumble-code/telemetry", () => ({
@@ -182,11 +184,22 @@ describe("CacheManager", () => {
 			const loggerErrorSpy = vitest.spyOn(logger, "error").mockImplementation(() => {})
 			;(safeWriteJson as Mock).mockRejectedValue(new Error("Save failed"))
 
+			cacheManager.updateHash("test.ts", "hash")
 			await cacheManager.clearCacheFile()
 
+			expect(cacheManager.getAllHashes()).toEqual({})
 			expect(loggerErrorSpy).toHaveBeenCalledWith("Failed to clear cache file:", expect.any(Error), mockCachePath)
 
 			loggerErrorSpy.mockRestore()
+		})
+
+		it("cancels pending debounced saves in clearCacheFile(), flush(), and dispose()", async () => {
+			const cancel = (cacheManager as any)._debouncedSaveCache.cancel as Mock
+			await cacheManager.clearCacheFile()
+			await cacheManager.flush()
+			cacheManager.dispose()
+
+			expect(cancel).toHaveBeenCalledTimes(3)
 		})
 	})
 })

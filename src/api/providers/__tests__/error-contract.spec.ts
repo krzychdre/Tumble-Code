@@ -35,6 +35,7 @@ vi.mock("../fetchers/modelEndpointCache", () => ({
 }))
 vi.mock("../fetchers/ollama", () => ({
 	getOllamaModels: vi.fn(async () => ({})),
+	getOllamaModelInfo: vi.fn(async () => null),
 }))
 
 // The real AnthropicVertex constructor starts a Google credential lookup.

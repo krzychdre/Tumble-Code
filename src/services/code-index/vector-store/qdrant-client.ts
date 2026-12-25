@@ -612,7 +612,7 @@ export class QdrantVectorStore implements IVectorStore {
 			const workspaceRoot = this.workspacePath
 
 			// Build filters using pathSegments to match the indexed fields
-			const filters = filePaths.map((filePath) => {
+			const filters = filePaths.flatMap((filePath) => {
 				// IMPORTANT: Use the relative path to match what's stored in upsertPoints
 				// upsertPoints stores the relative filePath, not the absolute path
 				const relativePath = path.isAbsolute(filePath) ? path.relative(workspaceRoot, filePath) : filePath
@@ -621,17 +621,29 @@ export class QdrantVectorStore implements IVectorStore {
 				const normalizedRelativePath = path.normalize(relativePath)
 
 				// Split the path into segments like we do in upsertPoints
-				const segments = normalizedRelativePath.split(path.sep).filter(Boolean)
+				const segments = normalizedRelativePath.split(path.sep).filter((segment) => segment && segment !== ".")
+				if (segments.length === 0) {
+					return []
+				}
 
-				// Create a filter that matches all segments of the path
-				// This ensures we only delete points that match the exact file path
-				const mustConditions = segments.map((segment, index) => ({
-					key: `pathSegments.${index}`,
-					match: { value: segment },
-				}))
+				// Create a filter that matches all segments and the exact relative path
+				const mustConditions = [
+					...segments.map((segment, index) => ({
+						key: `pathSegments.${index}`,
+						match: { value: segment },
+					})),
+					{
+						key: "filePath",
+						match: { value: normalizedRelativePath },
+					},
+				]
 
-				return { must: mustConditions }
+				return [{ must: mustConditions }]
 			})
+
+			if (filters.length === 0) {
+				return
+			}
 
 			// Use 'should' to match any of the file paths (OR condition)
 			const filter = filters.length === 1 ? filters[0] : { should: filters }

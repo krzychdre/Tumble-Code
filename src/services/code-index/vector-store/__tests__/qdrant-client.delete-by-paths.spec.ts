@@ -80,21 +80,35 @@ describe.each(flavours)("QdrantVectorStore.deletePointsByMultipleFilePaths ($nam
 		expect(client.delete).not.toHaveBeenCalled()
 	})
 
-	it("matches one relative path segment by segment, without a should wrapper", async () => {
-		await store.deletePointsByFilePath(impl.join("src", "utils", "a.ts"))
+	it("matches one relative path segment by segment plus filePath, without a should wrapper", async () => {
+		const rel = impl.join("src", "utils", "a.ts")
+		await store.deletePointsByFilePath(rel)
 
 		expect(client.delete).toHaveBeenCalledTimes(1)
 		expect(client.delete).toHaveBeenCalledWith(collectionName(), {
-			filter: { must: [seg(0, "src"), seg(1, "utils"), seg(2, "a.ts")] },
+			filter: {
+				must: [
+					seg(0, "src"),
+					seg(1, "utils"),
+					seg(2, "a.ts"),
+					{ key: "filePath", match: { value: rel } },
+				],
+			},
 			wait: true,
 		})
 	})
 
-	it("turns an absolute path inside the workspace into workspace-relative segments", async () => {
+	it("turns an absolute path inside the workspace into workspace-relative segments plus filePath", async () => {
 		await store.deletePointsByMultipleFilePaths([impl.join(workspace, "src", "a.ts")])
 
 		expect(client.delete).toHaveBeenCalledWith(collectionName(), {
-			filter: { must: [seg(0, "src"), seg(1, "a.ts")] },
+			filter: {
+				must: [
+					seg(0, "src"),
+					seg(1, "a.ts"),
+					{ key: "filePath", match: { value: impl.join("src", "a.ts") } },
+				],
+			},
 			wait: true,
 		})
 	})
@@ -103,9 +117,21 @@ describe.each(flavours)("QdrantVectorStore.deletePointsByMultipleFilePaths ($nam
 		await store.deletePointsByMultipleFilePaths([impl.join(".", "src", "..", "lib", ".", "b.ts")])
 
 		expect(client.delete).toHaveBeenCalledWith(collectionName(), {
-			filter: { must: [seg(0, "lib"), seg(1, "b.ts")] },
+			filter: {
+				must: [
+					seg(0, "lib"),
+					seg(1, "b.ts"),
+					{ key: "filePath", match: { value: impl.join("lib", "b.ts") } },
+				],
+			},
 			wait: true,
 		})
+	})
+
+	it("skips empty segments without issuing an unfiltered delete", async () => {
+		await store.deletePointsByMultipleFilePaths([workspace])
+
+		expect(client.delete).not.toHaveBeenCalled()
 	})
 
 	it("sends several paths in ONE delete call as a should (OR) of per-file must filters, no batching", async () => {
@@ -118,11 +144,23 @@ describe.each(flavours)("QdrantVectorStore.deletePointsByMultipleFilePaths ($nam
 		const { filter, wait } = client.delete.mock.calls[0][1]
 		expect(wait).toBe(true)
 		expect(filter.should).toHaveLength(251)
-		expect(filter.should[0]).toEqual({ must: [seg(0, "src"), seg(1, "a.ts")] })
-		expect(filter.should[250]).toEqual({ must: [seg(0, "pkg"), seg(1, "f249.ts")] })
+		expect(filter.should[0]).toEqual({
+			must: [
+				seg(0, "src"),
+				seg(1, "a.ts"),
+				{ key: "filePath", match: { value: impl.join("src", "a.ts") } },
+			],
+		})
+		expect(filter.should[250]).toEqual({
+			must: [
+				seg(0, "pkg"),
+				seg(1, "f249.ts"),
+				{ key: "filePath", match: { value: impl.join("pkg", "f249.ts") } },
+			],
+		})
 	})
 
-	it("builds exactly the pathSegments that upsertPoints stores for the same file", async () => {
+	it("builds exactly the pathSegments and filePath that upsertPoints stores for the same file", async () => {
 		const relativeFile = impl.join("src", "deep", "nested", "file.ts")
 
 		await store.upsertPoints([{ id: "1", vector: [0, 0, 0, 1], payload: { filePath: relativeFile } }])
@@ -130,6 +168,9 @@ describe.each(flavours)("QdrantVectorStore.deletePointsByMultipleFilePaths ($nam
 
 		const stored = client.upsert.mock.calls[0][1].points[0].payload.pathSegments as Record<string, string>
 		const { filter } = client.delete.mock.calls[0][1]
-		expect(filter.must).toEqual(Object.entries(stored).map(([index, value]) => seg(Number(index), value)))
+		expect(filter.must).toEqual([
+			...Object.entries(stored).map(([index, value]) => seg(Number(index), value)),
+			{ key: "filePath", match: { value: relativeFile } },
+		])
 	})
 })
