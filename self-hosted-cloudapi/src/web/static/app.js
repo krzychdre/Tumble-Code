@@ -65,14 +65,15 @@
 		location.reload()
 	})()
 
+	// Returns the answer at once when window.confirm answered, or null when the
+	// modal will call onConfirm later, once the reader closes it.
 	function confirmDialog(question, onConfirm) {
 		var dialog = document.getElementById("confirm-dialog")
 		var msg = document.getElementById("confirm-dialog-message")
 		var ok = document.getElementById("confirm-dialog-ok")
 		var cancel = document.getElementById("confirm-dialog-cancel")
 		if (!dialog || !msg || !ok || !cancel || typeof dialog.showModal !== "function") {
-			if (window.confirm(question)) onConfirm()
-			return
+			return window.confirm(question)
 		}
 		msg.textContent = question
 		function cleanup() {
@@ -92,6 +93,7 @@
 		cancel.addEventListener("click", onCancel)
 		dialog.showModal()
 		ok.focus()
+		return null
 	}
 	window.TumbleConfirm = confirmDialog
 
@@ -105,13 +107,15 @@
 		}
 		var question = form.getAttribute("data-confirm")
 		if (!question) return
-		e.preventDefault()
 		var submitter = e.submitter || null
-		confirmDialog(question, function () {
+		// A synchronous yes lets the event through: Chrome drops a re-submission
+		// requested from inside the form's own submit dispatch.
+		var answer = confirmDialog(question, function () {
 			if (confirmedForms) confirmedForms.add(form)
 			if (typeof form.requestSubmit === "function") form.requestSubmit(submitter)
 			else form.submit()
 		})
+		if (answer !== true) e.preventDefault()
 	})
 
 	// Generic modal dialog openers/closers ([data-open-dialog="<id>"]).

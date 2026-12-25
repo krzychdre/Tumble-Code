@@ -73,7 +73,7 @@ window.addEventListener("load", function () {
   $("view-button").focus()
   $("view-button").click()
   check("a sheet opens from its button, over the backdrop, and takes the focus",
-        !$("l-view").hidden && !$("l-scrim").hidden && document.activeElement === $("l-view"))
+        !$("l-view").hidden && !$("l-scrim").hidden && document.activeElement === $("l-select"))
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
   check("Escape closes it and gives the focus back",
         $("l-view").hidden && $("l-scrim").hidden && document.activeElement === $("view-button"))

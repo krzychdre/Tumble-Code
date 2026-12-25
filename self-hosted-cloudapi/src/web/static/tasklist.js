@@ -340,12 +340,16 @@
 			if (extra) what += " and " + extra + " subtask" + (extra === 1 ? "" : "s")
 			var question = "Delete " + what + " permanently, with every conversation? This cannot be undone."
 			if (typeof window.TumbleConfirm === "function") {
-				e.preventDefault()
-				window.TumbleConfirm(question, function () {
+				var answer = window.TumbleConfirm(question, function () {
 					bulkConfirmed = true
 					if (typeof form.requestSubmit === "function") form.requestSubmit(deleteBtn || undefined)
 					else form.submit()
 				})
+				if (answer === true) {
+					if (deleteBtn) deleteBtn.disabled = true
+					return
+				}
+				e.preventDefault()
 				return
 			}
 			if (!window.confirm(question)) {
