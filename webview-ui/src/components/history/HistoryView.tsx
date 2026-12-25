@@ -54,8 +54,17 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 	const [deleteTaskId, setDeleteTaskId] = useState<string | null>(null)
 	const [deleteSubtaskCount, setDeleteSubtaskCount] = useState<number>(0)
 	const [isSelectionMode, setIsSelectionMode] = useState(false)
-	const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([])
+	const [rawSelectedTaskIds, setSelectedTaskIds] = useState<string[]>([])
 	const [showBatchDeleteDialog, setShowBatchDeleteDialog] = useState<boolean>(false)
+
+	const visibleTaskIds = useMemo(() => new Set(tasks.map((task) => task.id)), [tasks])
+	// Derive the visible selection so stale ids disappear immediately when tasks change.
+	const selectedTaskIds = useMemo(
+		() => rawSelectedTaskIds.filter((id) => visibleTaskIds.has(id)),
+		[rawSelectedTaskIds, visibleTaskIds],
+	)
+	const selectedSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds])
+	const allVisibleSelected = tasks.length > 0 && tasks.every((task) => selectedSet.has(task.id))
 
 	// Get subtask count for a task (recursive total)
 	const getSubtaskCount = useMemo(() => {
@@ -82,11 +91,13 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 
 	// Toggle selection for a single task
 	const toggleTaskSelection = (taskId: string, isSelected: boolean) => {
-		if (isSelected) {
-			setSelectedTaskIds((prev) => [...prev, taskId])
-		} else {
-			setSelectedTaskIds((prev) => prev.filter((id) => id !== taskId))
-		}
+		setSelectedTaskIds((prev) => {
+			const visible = prev.filter((id) => visibleTaskIds.has(id))
+			if (isSelected) {
+				return visible.includes(taskId) ? visible : [...visible, taskId]
+			}
+			return visible.filter((id) => id !== taskId)
+		})
 	}
 
 	// Toggle select all tasks
@@ -236,17 +247,15 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 						<div className="flex items-center py-1">
 							<div className="flex items-center gap-2">
 								<LabeledCheckbox
-									checked={tasks.length > 0 && selectedTaskIds.length === tasks.length}
+									checked={allVisibleSelected}
 									onCheckedChange={(checked) => toggleSelectAll(checked === true)}
 								/>
 								<span className="text-vscode-foreground">
-									{selectedTaskIds.length === tasks.length
-										? t("history:deselectAll")
-										: t("history:selectAll")}
+									{allVisibleSelected ? t("history:deselectAll") : t("history:selectAll")}
 								</span>
 								<span className="ml-auto text-vscode-descriptionForeground text-xs">
 									{t("history:selectedItems", {
-										selected: selectedTaskIds.length,
+										selected: selectedSet.size,
 										total: tasks.length,
 									})}
 								</span>

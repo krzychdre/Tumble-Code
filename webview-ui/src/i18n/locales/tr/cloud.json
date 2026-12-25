@@ -19,5 +19,25 @@
 	"startOver": "Baştan başla",
 	"personalAccount": "Kişisel Hesap",
 	"createTeamAccount": "Takım Hesabı Oluştur",
-	"cloudUrlPillLabel": "Tumble Code Cloud URL'si"
+	"cloudUrlPillLabel": "Tumble Code Cloud URL'si",
+	"or": "veya",
+	"remoteControl": "Uzaktan kontrol",
+	"remoteControlStatus": {
+		"connected": "Bağlı",
+		"connecting": "Bağlanıyor",
+		"offline": "Çevrimdışı",
+		"off": "Kapalı"
+	},
+	"copyUrl": "URL’yi kopyala",
+	"copiedUrl": "Kopyalandı",
+	"quickLinks": {
+		"tasks": "Görevler",
+		"metrics": "Metrikler",
+		"problems": "Sorunlar"
+	},
+	"openDashboard": "Cloud panelini aç",
+	"manualConnect": "Bağlan",
+	"invalidCallbackUrl": "/auth/clerk/callback içeren geçerli bir geri dönüş URL’si girin.",
+	"authError": "Kimlik doğrulama başarısız oldu. Tekrar deneyin veya geri dönüş URL’sini manuel olarak yapıştırın.",
+	"retry": "Yeniden dene"
 }

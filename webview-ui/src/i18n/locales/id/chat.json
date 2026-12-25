@@ -564,7 +564,17 @@
 			"cancelled": "Dibatalkan"
 		},
 		"apiConfig": "Profil API: {{name}} (disematkan ke mode sub-tugas; ubah di Pengaturan → Mode)",
-		"permissionNeeded": "Sub-tugas ini butuh izin untuk lanjut"
+		"permissionNeeded": "Sub-tugas ini butuh izin untuk lanjut",
+		"steer": "Arahkan",
+		"steerPlaceholder": "Kirim arahan ke subagen ini…",
+		"worktree": {
+			"diff": "Lihat Diff",
+			"apply": "Terapkan",
+			"discard": "Buang",
+			"confirmDiscard": "Buang worktree?",
+			"confirmDiscardYes": "Buang",
+			"confirmDiscardNo": "Batal"
+		}
 	},
 	"webSearch": {
 		"title": "Pencarian web",

@@ -558,7 +558,17 @@
 			"cancelled": "रद्द"
 		},
 		"apiConfig": "API प्रोफ़ाइल: {{name}} (उपकार्य के मोड पर लगाय गया; सेटिंग्स → मोड्स में बदलें)",
-		"permissionNeeded": "इस उपकार्य को आगे बढ़ने के लिए अनुमति चाहिए"
+		"permissionNeeded": "इस उपकार्य को आगे बढ़ने के लिए अनुमति चाहिए",
+		"steer": "निर्देशित करें",
+		"steerPlaceholder": "इस सबएजेंट को मार्गदर्शन भेजें…",
+		"worktree": {
+			"diff": "Diff देखें",
+			"apply": "लागू करें",
+			"discard": "हटाएँ",
+			"confirmDiscard": "Worktree हटाएँ?",
+			"confirmDiscardYes": "हटाएँ",
+			"confirmDiscardNo": "रद्द करें"
+		}
 	},
 	"webSearch": {
 		"title": "वेब खोज",

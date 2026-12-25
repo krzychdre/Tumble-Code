@@ -225,4 +225,45 @@ describe("SubagentsPanel rows", () => {
 
 		expect(screen.queryByTestId("subagent-row-detail")).not.toBeInTheDocument()
 	})
+
+	it("supports inline steering on a running subagent", async () => {
+		const { vscode } = await import("@src/utils/vscode")
+		vi.mocked(vscode.postMessage).mockClear()
+		renderWithOpen([summary({ taskId: "run-1", status: "running" })])
+
+		fireEvent.click(screen.getByRole("button", { name: "chat:subagents.steer" }))
+		const input = screen.getByPlaceholderText("chat:subagents.steerPlaceholder")
+		fireEvent.change(input, { target: { value: "focus on tests" } })
+		fireEvent.submit(screen.getByTestId("subagent-steer-form"))
+
+		expect(vscode.postMessage).toHaveBeenCalledWith({
+			type: "queueSubagentMessage",
+			taskId: "run-1",
+			text: "focus on tests",
+		})
+	})
+
+	it("renders worktree diff, apply, and confirmable discard actions on a completed subagent with worktreePath", async () => {
+		const { vscode } = await import("@src/utils/vscode")
+		vi.mocked(vscode.postMessage).mockClear()
+		renderWithOpen([
+			summary({
+				taskId: "wt-1",
+				status: "completed",
+				worktreePath: "/home/u/.roo/worktrees/parallel-1",
+				worktreeBranch: "worktree/parallel-1",
+			}),
+		])
+
+		fireEvent.click(screen.getByRole("button", { name: "chat:subagents.worktree.diff" }))
+		expect(vscode.postMessage).toHaveBeenCalledWith({ type: "subagentWorktreeDiff", taskId: "wt-1" })
+
+		fireEvent.click(screen.getByRole("button", { name: "chat:subagents.worktree.apply" }))
+		expect(vscode.postMessage).toHaveBeenCalledWith({ type: "subagentWorktreeApply", taskId: "wt-1" })
+
+		fireEvent.click(screen.getByRole("button", { name: "chat:subagents.worktree.discard" }))
+		expect(vscode.postMessage).not.toHaveBeenCalledWith({ type: "subagentWorktreeDiscard", taskId: "wt-1" })
+		fireEvent.click(screen.getByRole("button", { name: "chat:subagents.worktree.confirmDiscardYes" }))
+		expect(vscode.postMessage).toHaveBeenCalledWith({ type: "subagentWorktreeDiscard", taskId: "wt-1" })
+	})
 })

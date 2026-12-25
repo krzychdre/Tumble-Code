@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { useMemo, useState } from "react"
 
 import type { McpServer } from "@tumble-code/types"
 
@@ -77,10 +77,14 @@ export const ServerRow = ({ server, alwaysAllowMcp }: { server: McpServer; alway
 	const { t } = useAppTranslation()
 	const [isExpanded, setIsExpanded] = useState(false)
 	const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-	const [timeoutValue, setTimeoutValue] = useState(() => {
-		const configTimeout = JSON.parse(server.config)?.timeout
-		return configTimeout ?? 60 // Default 1 minute (60 seconds)
-	})
+	const timeoutValue = useMemo(() => {
+		try {
+			const configTimeout = JSON.parse(server.config)?.timeout
+			return typeof configTimeout === "number" ? configTimeout : 60
+		} catch {
+			return 60 // Default 1 minute (60 seconds)
+		}
+	}, [server.config])
 
 	// Only connected, enabled servers have tools to show.
 	const isExpandable = server.status === "connected" && !server.disabled
@@ -101,8 +105,7 @@ export const ServerRow = ({ server, alwaysAllowMcp }: { server: McpServer; alway
 	}
 
 	const handleTimeoutChange = (value: string) => {
-		const seconds = parseInt(value)
-		setTimeoutValue(seconds)
+		const seconds = parseInt(value, 10)
 		vscode.postMessage({ type: "updateMcpTimeout", serverName: server.name, source, timeout: seconds })
 	}
 
@@ -172,19 +175,21 @@ export const ServerRow = ({ server, alwaysAllowMcp }: { server: McpServer; alway
 					/>
 					<span className="text-xs text-vscode-descriptionForeground">{t(statusLabelKey(server))}</span>
 				</div>
-				<ToggleSwitch
-					checked={!server.disabled}
-					onChange={() => {
-						vscode.postMessage({
-							type: "toggleMcpServer",
-							serverName: server.name,
-							source,
-							disabled: !server.disabled,
-						})
-					}}
-					size="medium"
-					aria-label={t("mcp:serverStatus.toggle", { serverName: server.name })}
-				/>
+				<div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+					<ToggleSwitch
+						checked={!server.disabled}
+						onChange={() => {
+							vscode.postMessage({
+								type: "toggleMcpServer",
+								serverName: server.name,
+								source,
+								disabled: !server.disabled,
+							})
+						}}
+						size="medium"
+						aria-label={t("mcp:serverStatus.toggle", { serverName: server.name })}
+					/>
+				</div>
 			</div>
 
 			{isExpandable

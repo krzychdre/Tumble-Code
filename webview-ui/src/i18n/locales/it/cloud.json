@@ -19,5 +19,25 @@
 	"startOver": "Ricomincia",
 	"personalAccount": "Account Personale",
 	"createTeamAccount": "Crea Account del Team",
-	"cloudUrlPillLabel": "URL di Tumble Code Cloud"
+	"cloudUrlPillLabel": "URL di Tumble Code Cloud",
+	"or": "o",
+	"remoteControl": "Controllo remoto",
+	"remoteControlStatus": {
+		"connected": "Connesso",
+		"connecting": "Connessione",
+		"offline": "Offline",
+		"off": "Spento"
+	},
+	"copyUrl": "Copia URL",
+	"copiedUrl": "Copiato",
+	"quickLinks": {
+		"tasks": "Attività",
+		"metrics": "Metriche",
+		"problems": "Problemi"
+	},
+	"openDashboard": "Apri dashboard Cloud",
+	"manualConnect": "Connetti",
+	"invalidCallbackUrl": "Inserisci un URL di callback valido contenente /auth/clerk/callback.",
+	"authError": "Autenticazione non riuscita. Riprova o incolla manualmente l’URL di callback.",
+	"retry": "Riprova"
 }

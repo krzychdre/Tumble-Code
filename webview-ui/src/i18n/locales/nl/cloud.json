@@ -19,5 +19,25 @@
 	"startOver": "Opnieuw beginnen",
 	"personalAccount": "Persoonlijk Account",
 	"createTeamAccount": "Teamaccount aanmaken",
-	"cloudUrlPillLabel": "Tumble Code Cloud URL"
+	"cloudUrlPillLabel": "Tumble Code Cloud URL",
+	"or": "of",
+	"remoteControl": "Bediening op afstand",
+	"remoteControlStatus": {
+		"connected": "Verbonden",
+		"connecting": "Verbinden",
+		"offline": "Offline",
+		"off": "Uit"
+	},
+	"copyUrl": "URL kopiëren",
+	"copiedUrl": "Gekopieerd",
+	"quickLinks": {
+		"tasks": "Taken",
+		"metrics": "Metrieken",
+		"problems": "Problemen"
+	},
+	"openDashboard": "Cloud-dashboard openen",
+	"manualConnect": "Verbinden",
+	"invalidCallbackUrl": "Voer een geldige callback-URL in met /auth/clerk/callback.",
+	"authError": "Authenticatie mislukt. Probeer het opnieuw of plak de callback-URL handmatig.",
+	"retry": "Opnieuw"
 }

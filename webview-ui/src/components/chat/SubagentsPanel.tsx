@@ -1,10 +1,10 @@
 import { memo, useCallback, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Bot, ChevronDown, ChevronRight, Square } from "lucide-react"
+import { Bot, Check, ChevronDown, ChevronRight, FileDiff, MessageSquare, Send, Square, Trash2 } from "lucide-react"
 
 import type { SubagentSummary } from "@tumble-code/types"
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger, StandardTooltip } from "@/components/ui"
+import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, StandardTooltip } from "@/components/ui"
 import { cn } from "@/lib/utils"
 import { vscode } from "@src/utils/vscode"
 import { formatTimestamp } from "@src/utils/format"
@@ -28,6 +28,9 @@ interface SubagentsPanelProps {
 const SubagentRow = ({ summary }: { summary: SubagentSummary }) => {
 	const { t } = useTranslation()
 	const openTranscript = useOpenSubagentTranscript()
+	const [isSteering, setIsSteering] = useState(false)
+	const [steerText, setSteerText] = useState("")
+	const [confirmingDiscard, setConfirmingDiscard] = useState(false)
 
 	const cancel = useCallback(
 		(e: React.MouseEvent) => {
@@ -37,10 +40,28 @@ const SubagentRow = ({ summary }: { summary: SubagentSummary }) => {
 		[summary.taskId],
 	)
 
+	const toggleSteer = useCallback((e: React.MouseEvent) => {
+		e.stopPropagation()
+		setIsSteering((prev) => !prev)
+	}, [])
+
+	const submitSteer = useCallback(
+		(e: React.FormEvent) => {
+			e.preventDefault()
+			const text = steerText.trim()
+			if (!text) return
+			vscode.postMessage({ type: "queueSubagentMessage", taskId: summary.taskId, text })
+			setSteerText("")
+			setIsSteering(false)
+		},
+		[steerText, summary.taskId],
+	)
+
 	const tokens = summary.tokensIn + summary.tokensOut
 	const showCost = summary.totalCost > 0
 	const queued = isQueuedPlaceholder(summary)
 	const cancellable = isLive(summary) && !queued
+	const hasWorktreeActions = summary.status === "completed" && Boolean(summary.worktreePath)
 	// While it works the row says what it does; once it stopped without
 	// finishing, why.
 	const detail = isLive(summary)
@@ -112,20 +133,132 @@ const SubagentRow = ({ summary }: { summary: SubagentSummary }) => {
 					)}
 				</button>
 				{cancellable && (
-					<StandardTooltip content={t("chat:subagents.cancel")}>
-						<button
-							aria-label={t("chat:subagents.cancel")}
-							type="button"
-							onClick={cancel}
-							className={cn(
-								"flex items-center justify-center size-[22px] p-0 mr-1 border-0 rounded-control cursor-pointer bg-transparent shrink-0",
-								"text-vscode-descriptionForeground hover:text-vscode-errorForeground hover:bg-surface-hover focus-ring",
-							)}>
-							<Square className="size-3.5" aria-hidden />
-						</button>
-					</StandardTooltip>
+					<div className="flex items-center shrink-0">
+						<StandardTooltip content={t("chat:subagents.steer")}>
+							<button
+								aria-label={t("chat:subagents.steer")}
+								aria-expanded={isSteering}
+								type="button"
+								onClick={toggleSteer}
+								className={cn(
+									"flex items-center justify-center size-[22px] p-0 mr-0.5 border-0 rounded-control cursor-pointer bg-transparent shrink-0",
+									isSteering
+										? "text-vscode-foreground bg-surface-hover"
+										: "text-vscode-descriptionForeground hover:text-vscode-foreground hover:bg-surface-hover",
+									"focus-ring",
+								)}>
+								<MessageSquare className="size-3.5" aria-hidden />
+							</button>
+						</StandardTooltip>
+						<StandardTooltip content={t("chat:subagents.cancel")}>
+							<button
+								aria-label={t("chat:subagents.cancel")}
+								type="button"
+								onClick={cancel}
+								className={cn(
+									"flex items-center justify-center size-[22px] p-0 mr-1 border-0 rounded-control cursor-pointer bg-transparent shrink-0",
+									"text-vscode-descriptionForeground hover:text-vscode-errorForeground hover:bg-surface-hover focus-ring",
+								)}>
+								<Square className="size-3.5" aria-hidden />
+							</button>
+						</StandardTooltip>
+					</div>
 				)}
 			</div>
+			{cancellable && isSteering && (
+				<form
+					onSubmit={submitSteer}
+					className="flex items-center gap-1.5 px-2 py-1.5 border-t border-frame"
+					data-testid="subagent-steer-form">
+					<Input
+						value={steerText}
+						onChange={(e) => setSteerText(e.target.value)}
+						placeholder={t("chat:subagents.steerPlaceholder")}
+						className="h-6 text-xs flex-1 min-w-0"
+						autoFocus
+						onKeyDown={(e) => {
+							if (e.key === "Escape") {
+								setIsSteering(false)
+							}
+						}}
+					/>
+					<Button
+						type="submit"
+						variant="primary"
+						size="sm"
+						className="h-6 px-2 text-xs shrink-0"
+						disabled={!steerText.trim()}
+						aria-label={t("chat:subagents.send")}>
+						<Send className="size-3" aria-hidden />
+					</Button>
+				</form>
+			)}
+			{hasWorktreeActions && (
+				<div
+					className="flex items-center gap-1.5 px-2 py-1 border-t border-frame flex-wrap"
+					data-testid="subagent-worktree-actions">
+					{confirmingDiscard ? (
+						<>
+							<span className="text-xs text-vscode-descriptionForeground mr-auto">
+								{t("chat:subagents.worktree.confirmDiscard")}
+							</span>
+							<Button
+								type="button"
+								variant="secondary"
+								size="sm"
+								className="h-5 px-2 text-xs"
+								onClick={() => setConfirmingDiscard(false)}>
+								{t("chat:subagents.worktree.confirmDiscardNo")}
+							</Button>
+							<Button
+								type="button"
+								variant="primary"
+								size="sm"
+								className="h-5 px-2 text-xs"
+								onClick={() => {
+									setConfirmingDiscard(false)
+									vscode.postMessage({ type: "subagentWorktreeDiscard", taskId: summary.taskId })
+								}}>
+								{t("chat:subagents.worktree.confirmDiscardYes")}
+							</Button>
+						</>
+					) : (
+						<>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="h-5 px-1.5 text-xs"
+								onClick={() =>
+									vscode.postMessage({ type: "subagentWorktreeDiff", taskId: summary.taskId })
+								}>
+								<FileDiff className="size-3" aria-hidden />
+								{t("chat:subagents.worktree.diff")}
+							</Button>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="h-5 px-1.5 text-xs"
+								onClick={() =>
+									vscode.postMessage({ type: "subagentWorktreeApply", taskId: summary.taskId })
+								}>
+								<Check className="size-3" aria-hidden />
+								{t("chat:subagents.worktree.apply")}
+							</Button>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="h-5 px-1.5 text-xs text-vscode-descriptionForeground hover:text-vscode-errorForeground"
+								onClick={() => setConfirmingDiscard(true)}>
+								<Trash2 className="size-3" aria-hidden />
+								{t("chat:subagents.worktree.discard")}
+							</Button>
+						</>
+					)}
+				</div>
+			)}
 		</div>
 	)
 }

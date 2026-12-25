@@ -253,4 +253,46 @@ describe("CloudView", () => {
 		expect(screen.queryByPlaceholderText(/auth\/clerk\/callback/)).not.toBeInTheDocument()
 		expect(screen.queryByText("cloud:havingTrouble")).not.toBeInTheDocument()
 	})
+
+	it("stops the spinner and shows an inline error when cloudAuthResult reports failure", () => {
+		render(<CloudView userInfo={null} isAuthenticated={false} cloudApiUrl="https://app.tumblecode.dev" />)
+		fireEvent.click(screen.getByRole("button", { name: "Get started" }))
+		expect(screen.getByText("cloud:authWaiting")).toBeInTheDocument()
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: { type: "cloudAuthResult", text: "rooCloudSignIn", success: false, error: "Sign-in failed" },
+				}),
+			)
+		})
+
+		expect(screen.queryByText("cloud:authWaiting")).not.toBeInTheDocument()
+		expect(screen.getByTestId("cloud-auth-error")).toHaveTextContent("Sign-in failed")
+		expect(screen.getByRole("button", { name: "cloud:retry" })).toBeInTheDocument()
+	})
+
+	it("validates manual callback URLs when Connect is clicked", () => {
+		const postMessage = vi.mocked(vscode.postMessage)
+		postMessage.mockClear()
+		render(<CloudView userInfo={null} isAuthenticated={false} cloudApiUrl="https://app.tumblecode.dev" />)
+		fireEvent.click(screen.getByRole("button", { name: "Get started" }))
+		fireEvent.click(screen.getByText("cloud:havingTrouble"))
+
+		const input = screen.getByPlaceholderText(/auth\/clerk\/callback/)
+		fireEvent.input(input, { target: { value: "https://invalid.example.com" } })
+		fireEvent.click(screen.getByRole("button", { name: "cloud:manualConnect" }))
+
+		expect(screen.getByText("cloud:invalidCallbackUrl")).toBeInTheDocument()
+		expect(postMessage.mock.calls.filter(([m]) => (m as any).type === "rooCloudManualUrl")).toEqual([])
+	})
+
+	it("renders a neutral server icon (not a warning triangle) for self-hosted URLs", () => {
+		const { container } = render(
+			<CloudView userInfo={{ name: "A", email: "a@b.c" }} isAuthenticated={true} cloudApiUrl="https://self.example.com" />,
+		)
+
+		expect(container.querySelector(".lucide-triangle-alert")).not.toBeInTheDocument()
+		expect(container.querySelector(".lucide-server")).toBeInTheDocument()
+	})
 })

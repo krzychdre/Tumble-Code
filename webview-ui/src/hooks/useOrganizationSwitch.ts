@@ -5,6 +5,9 @@ import type { ExtensionMessage } from "@tumble-code/types"
 import { vscode } from "@src/utils/vscode"
 import { onExtensionMessage } from "@src/utils/extensionBus"
 
+/** Mirrors PRODUCTION_TUMBLE_CODE_API_URL in packages/cloud/src/config.ts (the webview may not import @tumble-code/cloud). */
+export const PRODUCTION_TUMBLE_CODE_API_URL = "https://app.tumblecode.dev"
+
 /** Select values that are not organization ids. */
 export const PERSONAL_ACCOUNT_VALUE = "personal"
 export const CREATE_TEAM_VALUE = "create-team"
@@ -55,7 +58,12 @@ export function useOrganizationSwitch({
 		(value: string) => {
 			if (value === CREATE_TEAM_VALUE) {
 				if (cloudApiUrl) {
-					vscode.postMessage({ type: "openExternal", url: `${cloudApiUrl}/billing` })
+					const baseUrl = cloudApiUrl.replace(/\/+$/, "")
+					const targetUrl =
+						baseUrl !== PRODUCTION_TUMBLE_CODE_API_URL
+							? `${baseUrl}/app/organizations`
+							: `${baseUrl}/billing`
+					vscode.postMessage({ type: "openExternal", url: targetUrl })
 				}
 				return
 			}

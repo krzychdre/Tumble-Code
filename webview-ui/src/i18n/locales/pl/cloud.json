@@ -19,5 +19,25 @@
 	"startOver": "Zacznij od nowa",
 	"personalAccount": "Konto Osobiste",
 	"createTeamAccount": "Utwórz Konto Zespołu",
-	"cloudUrlPillLabel": "URL Tumble Code Cloud"
+	"cloudUrlPillLabel": "URL Tumble Code Cloud",
+	"or": "lub",
+	"remoteControl": "Zdalne sterowanie",
+	"remoteControlStatus": {
+		"connected": "Połączono",
+		"connecting": "Łączenie",
+		"offline": "Offline",
+		"off": "Wyłączone"
+	},
+	"copyUrl": "Kopiuj URL",
+	"copiedUrl": "Skopiowano",
+	"quickLinks": {
+		"tasks": "Zadania",
+		"metrics": "Metryki",
+		"problems": "Problemy"
+	},
+	"openDashboard": "Otwórz panel Cloud",
+	"manualConnect": "Połącz",
+	"invalidCallbackUrl": "Wprowadź prawidłowy adres zwrotny zawierający /auth/clerk/callback.",
+	"authError": "Uwierzytelnianie nie powiodło się. Spróbuj ponownie lub wklej adres zwrotny ręcznie.",
+	"retry": "Ponów"
 }

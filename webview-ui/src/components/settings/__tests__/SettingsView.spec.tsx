@@ -263,9 +263,9 @@ const EDITS: { tab: string; edit: () => void; immediate: unknown[]; changed: Rec
 	},
 	{
 		tab: "prompts",
-		edit: () => fireEvent.click(checkbox("prompts:supportPrompts.enhance.includeTaskHistory")),
-		immediate: [{ type: "updateSettings", updatedSettings: { includeTaskHistoryInEnhance: true } }],
-		changed: { includeTaskHistoryInEnhance: true },
+		edit: () => fireEvent.change(screen.getAllByRole("textbox")[1], { target: { value: "be concise" } }),
+		immediate: [],
+		changed: { customSupportPrompts: { ENHANCE: "be concise" } },
 	},
 	{
 		tab: "ui",

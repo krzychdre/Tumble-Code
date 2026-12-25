@@ -232,6 +232,9 @@ type ExpectedWebviewMessageType =
 	| "planReviewSubmit"
 	| "planReviewClose"
 	| "planReviewDraftsChanged"
+	| "subagentWorktreeDiff"
+	| "subagentWorktreeApply"
+	| "subagentWorktreeDiscard"
 
 describe("extension host message type names", () => {
 	it("ExtensionMessage['type'] is exactly the pinned set", () => {

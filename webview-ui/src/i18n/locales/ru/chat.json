@@ -577,7 +577,17 @@
 			"cancelled": "Отменено"
 		},
 		"apiConfig": "Профиль API: {{name}} (закреплён за режимом подзадачи; измените в Настройки → Режимы)",
-		"permissionNeeded": "Этой подзадаче требуется разрешение для продолжения"
+		"permissionNeeded": "Этой подзадаче требуется разрешение для продолжения",
+		"steer": "Направить",
+		"steerPlaceholder": "Отправить указание этому субагенту…",
+		"worktree": {
+			"diff": "Показать diff",
+			"apply": "Применить",
+			"discard": "Удалить",
+			"confirmDiscard": "Удалить worktree?",
+			"confirmDiscardYes": "Удалить",
+			"confirmDiscardNo": "Отмена"
+		}
 	},
 	"webSearch": {
 		"title": "Поиск в интернете",

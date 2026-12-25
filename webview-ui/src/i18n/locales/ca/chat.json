@@ -566,7 +566,17 @@
 			"cancelled": "Cancel·lat"
 		},
 		"apiConfig": "Perfil d'API: {{name}} (fixat al mode de la subtasca; canvia-ho a Configuració → Modes)",
-		"permissionNeeded": "Aquesta subtasca necessita permís per continuar"
+		"permissionNeeded": "Aquesta subtasca necessita permís per continuar",
+		"steer": "Guia",
+		"steerPlaceholder": "Envia indicacions a aquest subagent…",
+		"worktree": {
+			"diff": "Mostra el diff",
+			"apply": "Aplica",
+			"discard": "Descarta",
+			"confirmDiscard": "Descartar el worktree?",
+			"confirmDiscardYes": "Descarta",
+			"confirmDiscardNo": "Cancel·la"
+		}
 	},
 	"webSearch": {
 		"title": "Cerca web",

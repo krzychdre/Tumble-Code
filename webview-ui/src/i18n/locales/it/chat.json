@@ -566,7 +566,17 @@
 			"cancelled": "Annullato"
 		},
 		"apiConfig": "Profilo API: {{name}} (bloccato sul modo della sotto-attività; cambialo in Impostazioni → Modi)",
-		"permissionNeeded": "Questa sotto-attività richiede un'autorizzazione per procedere"
+		"permissionNeeded": "Questa sotto-attività richiede un'autorizzazione per procedere",
+		"steer": "Guida",
+		"steerPlaceholder": "Invia indicazioni a questo sotto-agente…",
+		"worktree": {
+			"diff": "Mostra diff",
+			"apply": "Applica",
+			"discard": "Scarta",
+			"confirmDiscard": "Scartare il worktree?",
+			"confirmDiscardYes": "Scarta",
+			"confirmDiscardNo": "Annulla"
+		}
 	},
 	"webSearch": {
 		"title": "Ricerca web",

@@ -81,15 +81,24 @@ describe("useOrganizationSwitch", () => {
 		expect(result.current.isLoading).toBe(false)
 	})
 
-	it("opens the billing page for create-team, and does nothing without a cloud URL", () => {
-		const withUrl = renderHook(() => useOrganizationSwitch({ cloudApiUrl: "https://cloud.example.com" }))
-		act(() => withUrl.result.current.handleOrganizationChange("create-team"))
+	it("opens /billing on production and /app/organizations on self-hosted for create-team, and does nothing without a cloud URL", () => {
+		const selfHosted = renderHook(() => useOrganizationSwitch({ cloudApiUrl: "https://cloud.example.com" }))
+		act(() => selfHosted.result.current.handleOrganizationChange("create-team"))
 
 		expect(vscode.postMessage).toHaveBeenCalledWith({
 			type: "openExternal",
-			url: "https://cloud.example.com/billing",
+			url: "https://cloud.example.com/app/organizations",
 		})
-		expect(withUrl.result.current.selectedOrgId).toBeNull()
+		expect(selfHosted.result.current.selectedOrgId).toBeNull()
+
+		vi.mocked(vscode.postMessage).mockClear()
+		const prod = renderHook(() => useOrganizationSwitch({ cloudApiUrl: "https://app.tumblecode.dev" }))
+		act(() => prod.result.current.handleOrganizationChange("create-team"))
+
+		expect(vscode.postMessage).toHaveBeenCalledWith({
+			type: "openExternal",
+			url: "https://app.tumblecode.dev/billing",
+		})
 
 		vi.mocked(vscode.postMessage).mockClear()
 		const withoutUrl = renderHook(() => useOrganizationSwitch({}))
