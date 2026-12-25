@@ -256,6 +256,10 @@ export function responsesApiCompletionUsage(
 /**
  * Map Gemini's `usageMetadata`, whose `promptTokenCount` includes the cached
  * portion (so the cache figure is a subset, as in the OpenAI protocol).
+ *
+ * `thoughtsTokenCount` is reported separately as `reasoningTokens`, matching
+ * the streaming path in `GeminiHandler` where Gemini bills
+ * `outputTokens + reasoningTokens` at the output rate.
  */
 export function geminiCompletionUsage(
 	usage:
@@ -263,6 +267,7 @@ export function geminiCompletionUsage(
 				promptTokenCount?: number | null
 				candidatesTokenCount?: number | null
 				cachedContentTokenCount?: number | null
+				thoughtsTokenCount?: number | null
 		  }
 		| null
 		| undefined,
@@ -273,8 +278,9 @@ export function geminiCompletionUsage(
 
 	const inputTokens = numberOrUndefined(usage.promptTokenCount)
 	const outputTokens = numberOrUndefined(usage.candidatesTokenCount)
+	const reasoningTokens = numberOrUndefined(usage.thoughtsTokenCount)
 
-	if (inputTokens === undefined && outputTokens === undefined) {
+	if (inputTokens === undefined && outputTokens === undefined && reasoningTokens === undefined) {
 		return undefined
 	}
 
@@ -284,6 +290,7 @@ export function geminiCompletionUsage(
 		inputTokens: inputTokens ?? 0,
 		outputTokens: outputTokens ?? 0,
 		...(cacheReadTokens !== undefined && { cacheReadTokens }),
+		...(reasoningTokens !== undefined && { reasoningTokens }),
 	}
 }
 

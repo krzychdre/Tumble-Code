@@ -14,10 +14,15 @@ import { calculateApiCost, selectTierPrices } from "@tumble-code/core/browser"
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
-import { convertAnthropicMessageToGemini, type ThoughtSignatureContentBlock } from "../transform/gemini-format"
+import {
+	convertAnthropicMessageToGemini,
+	mergeConsecutiveGeminiContents,
+	type ThoughtSignatureContentBlock,
+} from "../transform/gemini-format"
 import { t } from "i18next"
 import type { ApiStream, GroundingSource } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
+import type { GeminiThinkingLevel } from "../transform/reasoning"
 
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { geminiCompletionUsage } from "./utils/completion-usage"
@@ -41,7 +46,37 @@ const GEMINI_SCHEMA_COMPATIBILITY_DROP_KEYS = new Set([
 	"additionalProperties",
 	"default",
 	"definitions",
+	"const",
+	"examples",
+	"$comment",
+	"exclusiveMinimum",
+	"exclusiveMaximum",
+	"patternProperties",
+	"propertyNames",
+	"if",
+	"then",
+	"else",
+	"unevaluatedProperties",
 ])
+
+const ABNORMAL_GEMINI_FINISH_REASONS = new Set([
+	"MALFORMED_FUNCTION_CALL",
+	"SAFETY",
+	"RECITATION",
+	"PROHIBITED_CONTENT",
+	"BLOCKLIST",
+	"SPII",
+])
+
+const GEMINI_REASONING_ORDER: readonly GeminiThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh"]
+
+function pickLowestGeminiThinkingLevel(info: ModelInfo): GeminiThinkingLevel | undefined {
+	const supported = info.supportsReasoningEffort
+	if (!Array.isArray(supported)) {
+		return undefined
+	}
+	return GEMINI_REASONING_ORDER.find((level) => supported.includes(level))
+}
 
 function sanitizeSchemaForGemini(
 	schema: unknown,
@@ -176,12 +211,17 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 	private client: GoogleGenAI
 	private thoughtSignatures: ThoughtSignatureContentBlock[] = []
 	private lastResponseId?: string
-	private readonly providerName = "Gemini"
+	private toolCallSequence = 0
+	private readonly nativeToolCallIds = new Set<string>()
+	protected readonly providerName: string
+	protected readonly isVertex: boolean
 
 	constructor({ isVertex, ...options }: GeminiHandlerOptions) {
 		super()
 
 		this.options = options
+		this.isVertex = Boolean(isVertex)
+		this.providerName = this.isVertex ? "Vertex" : "Gemini"
 
 		const project = this.options.vertexProjectId ?? "not-provided"
 		const location = this.options.vertexRegion ?? "not-provided"
@@ -255,9 +295,15 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			}
 		}
 
-		const contents = geminiMessages
-			.map((message) => convertAnthropicMessageToGemini(message, { includeThoughtSignatures, toolIdToName }))
-			.flat()
+		const contents = mergeConsecutiveGeminiContents(
+			geminiMessages.flatMap((message) =>
+				convertAnthropicMessageToGemini(message, {
+					includeThoughtSignatures,
+					toolIdToName,
+					nativeToolCallIds: this.nativeToolCallIds,
+				}),
+			),
+		)
 
 		// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS).
 		// Google built-in tools (Grounding, URL Context) are mutually exclusive
@@ -274,11 +320,14 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		})
 		const availableFunctionNameSet = new Set(functionDeclarations.map((declaration) => declaration.name))
 
-		const tools: GenerateContentConfig["tools"] = [
-			{
-				functionDeclarations,
-			},
-		]
+		const tools: GenerateContentConfig["tools"] =
+			functionDeclarations.length > 0
+				? [
+						{
+							functionDeclarations,
+						},
+					]
+				: []
 
 		const config: GenerateContentConfig = {
 			systemInstruction,
@@ -338,6 +387,8 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			let lastUsageMetadata: GenerateContentResponseUsageMetadata | undefined
 			let pendingGroundingMetadata: GroundingMetadata | undefined
 			let finalResponse: { responseId?: string } | undefined
+			let lastFinishReason: string | undefined
+			let emittedContent = false
 
 			let toolCallCounter = 0
 
@@ -345,6 +396,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 				// Track the final structured response (per SDK pattern: candidate.finishReason)
 				if (chunk.candidates && chunk.candidates[0]?.finishReason) {
 					finalResponse = chunk as { responseId?: string }
+					lastFinishReason = chunk.candidates[0].finishReason
 				}
 				// Process candidates and their parts to separate thoughts from content
 				if (chunk.candidates && chunk.candidates.length > 0) {
@@ -359,9 +411,15 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 							thought?: boolean
 							text?: string
 							thoughtSignature?: string
-							functionCall?: { name: string; args: Record<string, unknown> }
+							functionCall?: { id?: string; name: string; args?: Record<string, unknown> }
 						}>) {
-							const callId = part.functionCall && `${part.functionCall.name}-${toolCallCounter}`
+							const nativeCallId = part.functionCall?.id
+							if (nativeCallId) {
+								this.nativeToolCallIds.add(nativeCallId)
+							}
+							const callId = part.functionCall
+								? nativeCallId || `${part.functionCall.name}-${this.toolCallSequence++}`
+								: undefined
 
 							// Kept for API history with the part it came on: a function call's signature
 							// goes back on that call only (Gemini 3 and later reject a call without it).
@@ -381,7 +439,8 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 							} else if (part.functionCall) {
 								// Gemini sends complete function calls in a single chunk
 								// Emit as partial chunks for consistent handling with NativeToolCallParser
-								const args = JSON.stringify(part.functionCall.args)
+								const args = JSON.stringify(part.functionCall.args ?? {})
+								emittedContent = true
 
 								// Emit name first
 								yield {
@@ -405,6 +464,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 							} else {
 								// This is regular content
 								if (part.text) {
+									emittedContent = true
 									yield { type: "text", text: part.text }
 								}
 							}
@@ -414,12 +474,17 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 
 				// Fallback to the original text property if no candidates structure
 				else if (chunk.text) {
+					emittedContent = true
 					yield { type: "text", text: chunk.text }
 				}
 
 				if (chunk.usageMetadata) {
 					lastUsageMetadata = chunk.usageMetadata
 				}
+			}
+
+			if (!emittedContent && lastFinishReason && ABNORMAL_GEMINI_FINISH_REASONS.has(lastFinishReason)) {
+				throw new Error(`Stream finished without output (finishReason: ${lastFinishReason})`)
 			}
 
 			if (finalResponse?.responseId) {
@@ -499,7 +564,10 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			: info.defaultTemperature
 
 		return {
-			httpOptions: this.options.googleGeminiBaseUrl ? { baseUrl: this.options.googleGeminiBaseUrl } : undefined,
+			httpOptions:
+				!this.isVertex && this.options.googleGeminiBaseUrl
+					? { baseUrl: this.options.googleGeminiBaseUrl }
+					: undefined,
 			// The lowercase thinking level goes on the wire as before; the SDK's
 			// enum type is the only difference (see GeminiReasoningParams).
 			thinkingConfig: reasoning as GenerateContentConfig["thinkingConfig"],
@@ -546,14 +614,32 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const { id: model } = this.getModel()
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
+		const { id: model, info } = this.getModel()
 
 		try {
+			const baseConfig = this.generationConfig()
+			const lowLevel = options?.reasoning === "low" ? pickLowestGeminiThinkingLevel(info) : undefined
+			const config: GenerateContentConfig = {
+				...baseConfig,
+				...(lowLevel && baseConfig.thinkingConfig
+					? {
+							thinkingConfig: {
+								...baseConfig.thinkingConfig,
+								thinkingLevel: lowLevel,
+							} as unknown as GenerateContentConfig["thinkingConfig"],
+						}
+					: {}),
+				...(options?.signal ? { abortSignal: options.signal } : {}),
+			}
+
 			const request = {
 				model,
 				contents: [{ role: "user", parts: [{ text: prompt }] }],
-				config: this.generationConfig(),
+				config,
 			}
 
 			const result = await this.client.models.generateContent(request)

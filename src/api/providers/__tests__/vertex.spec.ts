@@ -126,6 +126,25 @@ describe("VertexHandler", () => {
 			await expect(handler.completePrompt("Test prompt")).rejects.toThrow(
 				t("common:errors.gemini.generate_complete_prompt", { error: "Vertex API error" }),
 			)
+			expect(mockCaptureException.mock.calls[0][0]).toMatchObject({
+				provider: "Vertex",
+				operation: "completePrompt",
+			})
+		})
+
+		it("ignores googleGeminiBaseUrl for Vertex requests", async () => {
+			const vertexWithBaseUrl = new VertexHandler({
+				apiModelId: "gemini-3-flash-preview",
+				vertexProjectId: "test-project",
+				vertexRegion: "us-central1",
+				googleGeminiBaseUrl: "https://proxy.example.com",
+			})
+			const stub = vitest.fn().mockResolvedValue({ text: "ok" })
+			vertexWithBaseUrl["client"] = { models: { generateContent: stub } } as any
+
+			await vertexWithBaseUrl.completePrompt("hi")
+
+			expect(stub.mock.calls[0][0].config.httpOptions).toBeUndefined()
 		})
 
 		it("should handle empty response for Gemini", async () => {

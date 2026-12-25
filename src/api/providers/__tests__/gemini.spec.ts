@@ -184,6 +184,153 @@ describe("createMessage", () => {
 			operation: "createMessage",
 		})
 	})
+
+	it("uses monotonic fallback tool call ids across turns and prefers native ids with round-trip", async () => {
+		const { handler, models } = handlerFor()
+		models.generateContentStream
+			.mockResolvedValueOnce(
+				(async function* () {
+					yield {
+						candidates: [
+							{
+								content: {
+									parts: [
+										{ functionCall: { name: "read_file", args: undefined } },
+										{ functionCall: { id: "native-42", name: "list_files", args: { path: "." } } },
+									],
+								},
+							},
+						],
+					}
+				})(),
+			)
+			.mockResolvedValueOnce(
+				(async function* () {
+					yield {
+						candidates: [
+							{
+								content: {
+									parts: [{ functionCall: { name: "read_file", args: { path: "b.ts" } } }],
+								},
+							},
+						],
+					}
+				})(),
+			)
+
+		const turn1 = []
+		for await (const chunk of handler.createMessage("s", [{ role: "user", content: "go" }])) {
+			turn1.push(chunk)
+		}
+		expect(turn1).toEqual([
+			{ type: "tool_call_partial", index: 0, id: "read_file-0", name: "read_file", arguments: undefined },
+			{ type: "tool_call_partial", index: 0, id: "read_file-0", name: undefined, arguments: "{}" },
+			{ type: "tool_call_partial", index: 1, id: "native-42", name: "list_files", arguments: undefined },
+			{ type: "tool_call_partial", index: 1, id: "native-42", name: undefined, arguments: '{"path":"."}' },
+		])
+
+		const turn2 = []
+		for await (const chunk of handler.createMessage("s", [
+			{ role: "user", content: "go" },
+			{
+				role: "assistant",
+				content: [
+					{ type: "tool_use", id: "read_file-0", name: "read_file", input: {} },
+					{ type: "tool_use", id: "native-42", name: "list_files", input: { path: "." } },
+				],
+			},
+			{
+				role: "user",
+				content: [
+					{ type: "tool_result", tool_use_id: "read_file-0", content: "a" },
+					{ type: "tool_result", tool_use_id: "native-42", content: "b" },
+				],
+			},
+		])) {
+			turn2.push(chunk)
+		}
+
+		expect(turn2).toEqual([
+			{ type: "tool_call_partial", index: 0, id: "read_file-1", name: "read_file", arguments: undefined },
+			{ type: "tool_call_partial", index: 0, id: "read_file-1", name: undefined, arguments: '{"path":"b.ts"}' },
+		])
+
+		const sentContents = models.generateContentStream.mock.calls[1][0].contents
+		expect(sentContents[1].parts[0].functionCall.id).toBeUndefined()
+		expect(sentContents[1].parts[1].functionCall.id).toBe("native-42")
+		expect(sentContents[2].parts[0].functionResponse.id).toBeUndefined()
+		expect(sentContents[2].parts[1].functionResponse.id).toBe("native-42")
+	})
+
+	it("merges consecutive messages with the same role", async () => {
+		const { handler, models } = handlerFor()
+		models.generateContentStream.mockResolvedValue((async function* () {})())
+
+		for await (const _chunk of handler.createMessage("s", [
+			{ role: "user", content: "first" },
+			{ role: "user", content: "second" },
+			{ role: "assistant", content: "reply1" },
+			{ role: "assistant", content: "reply2" },
+		])) {
+			// drain
+		}
+
+		expect(models.generateContentStream.mock.calls[0][0].contents).toEqual([
+			{ role: "user", parts: [{ text: "first" }, { text: "second" }] },
+			{ role: "model", parts: [{ text: "reply1" }, { text: "reply2" }] },
+		])
+	})
+
+	it.each([
+		"MALFORMED_FUNCTION_CALL",
+		"SAFETY",
+		"RECITATION",
+		"PROHIBITED_CONTENT",
+		"BLOCKLIST",
+		"SPII",
+	])("throws when stream emits no text or tool calls and finishes with %s", async (finishReason) => {
+		const { handler, models } = handlerFor()
+		models.generateContentStream.mockResolvedValue(
+			(async function* () {
+				yield {
+					candidates: [{ content: { parts: [{ text: "hmm", thought: true }] }, finishReason }],
+				}
+			})(),
+		)
+
+		await expect(async () => {
+			for await (const _chunk of handler.createMessage("s", [])) {
+				// drain
+			}
+		}).rejects.toThrow(
+			t("common:errors.gemini.generate_stream", {
+				error: `Stream finished without output (finishReason: ${finishReason})`,
+			}),
+		)
+		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
+			message: `Stream finished without output (finishReason: ${finishReason})`,
+			provider: "Gemini",
+			modelId: geminiDefaultModelId,
+			operation: "createMessage",
+		})
+	})
+
+	it("does not throw when stream emits text before an abnormal finishReason", async () => {
+		const { handler, models } = handlerFor()
+		models.generateContentStream.mockResolvedValue(
+			(async function* () {
+				yield {
+					candidates: [{ content: { parts: [{ text: "partial" }] }, finishReason: "SAFETY" }],
+				}
+			})(),
+		)
+
+		const chunks = []
+		for await (const chunk of handler.createMessage("s", [])) {
+			chunks.push(chunk)
+		}
+		expect(chunks).toEqual([{ type: "text", text: "partial" }])
+	})
 })
 
 describe("completePrompt", () => {
@@ -250,5 +397,55 @@ describe("completePrompt", () => {
 			t("common:errors.gemini.generate_complete_prompt", { error: "Gemini completion error" }),
 		)
 		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({ operation: "completePrompt" })
+	})
+
+	it("forwards abortSignal and picks the lowest supported thinking level when reasoning is low", async () => {
+		const { handler, models } = handlerFor({
+			apiModelId: "gemini-3.1-pro-preview",
+			reasoningEffort: "high",
+		})
+		models.generateContent.mockResolvedValue({ text: "ok" })
+		const signal = new AbortController().signal
+
+		await handler.completePromptWithUsage("p", { signal, reasoning: "low" })
+
+		expect(models.generateContent).toHaveBeenCalledWith({
+			model: "gemini-3.1-pro-preview",
+			contents: [{ role: "user", parts: [{ text: "p" }] }],
+			config: {
+				httpOptions: undefined,
+				thinkingConfig: { thinkingLevel: "low", includeThoughts: true },
+				maxOutputTokens: 65_536,
+				temperature: 1,
+				abortSignal: signal,
+			},
+		})
+	})
+
+	it("picks minimal when supported and reasoning is low", async () => {
+		const { handler, models } = handlerFor({
+			apiModelId: "gemini-3.1-flash-lite",
+			reasoningEffort: "high",
+		})
+		models.generateContent.mockResolvedValue({ text: "ok" })
+
+		await handler.completePromptWithUsage("p", { reasoning: "low" })
+
+		expect(models.generateContent.mock.calls[0][0].config.thinkingConfig).toEqual({
+			thinkingLevel: "minimal",
+			includeThoughts: true,
+		})
+	})
+
+	it("keeps thinking off when reasoning is low but thinking is disabled", async () => {
+		const { handler, models } = handlerFor({
+			apiModelId: "gemini-3.1-pro-preview",
+			reasoningEffort: "disable",
+		})
+		models.generateContent.mockResolvedValue({ text: "ok" })
+
+		await handler.completePromptWithUsage("p", { reasoning: "low" })
+
+		expect(models.generateContent.mock.calls[0][0].config.thinkingConfig).toBeUndefined()
 	})
 })
