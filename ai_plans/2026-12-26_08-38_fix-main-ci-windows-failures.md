@@ -3,6 +3,7 @@
 **Status:** implemented on `fix/main-ci-green` (PR #1507).
 **Touched:** `src/services/code-index/vector-store/__tests__/qdrant-client.spec.ts`,
 `apps/cli/src/commands/cli/run.ts`, `apps/cli/src/commands/cli/__tests__/run.test.ts`,
+`apps/cli/src/ui/components/autocomplete/__tests__/AutocompleteInput.test.tsx`,
 `.changeset/cli-print-prompt-waits-no-stdin.md`, `packages/agent-interchange/src/__tests__/antigravity.spec.ts`
 
 ## Symptom
@@ -94,3 +95,44 @@ unmatched open tag, so their time is the quadratic reference. The input is 2500 
 - The Windows runner was not observed directly. Whether the CLI change ends the 41 timeouts, which requires fd 0 in
   the Windows vitest worker to be neither a FIFO nor a regular file, and whether the reference comparison survives the
   runner's jitter, is confirmed only by the next CI run.
+
+## 4. AutocompleteInput history recall test
+
+CI run 51919533572 on `a97d486eb3` failed `platform-unit-test (windows-latest)` on
+`apps/cli/src/ui/components/autocomplete/__tests__/AutocompleteInput.test.tsx`, "moves the cursor to the end when
+recalling history with Up/Down": `expected '' to contain 'previous command'`, 10179 ms. Run 51862739983 on
+`c1846c3a0571` failed the same test the same way (10110 ms); run 51917517572 on `5b8ab234aa4d` passed it. Main's
+Windows jobs 160331083875 and 160324239907 passed it with the same file and dependencies. The branch changes nothing
+under `apps/cli/src/ui`.
+
+### Cause
+
+The test slept 30 ms after the mount and then sent Up. The input asks for the history in a mount effect
+(`useInputHistory.ts:38`) and stores it in a commit that React's scheduler runs afterwards. On the Windows runner that
+commit had not landed when the key arrived, so `navigateUp` found no entry to recall (`useInputHistory.ts:52`) and the
+prompt stayed empty. Ink trims the trailing whitespace of a frame (`ink/build/output.js:262`), so an empty prompt gives
+the frame `""`: the `''` in the message is the empty prompt, not a missing frame. That the runner was descheduled for
+longer than the sleep is a hypothesis; nobody can observe the runner.
+
+Reproduced here by running the test body with every task React's scheduler queues on `setImmediate` delayed by 200 ms
+and timers on time. The old body fails with the CI message. The same body also loses the `!` typed after the second
+sleep: it reaches the key listener of the text input that the recall replaced, and the prompt reads `!`.
+
+### Fix
+
+The test waits for what the component produces instead of sleeping:
+
+- Before Up: `frames` grows after the mount. That frame comes from the commit that stores the history; an empty prompt
+  shows nothing else.
+- After the recall: `useUIStateStore.getState().hasInputDraft` is `true`. The input reports it in the passive effects of
+  the commit that re-mounts the text input, after the new text input has subscribed its key listener.
+
+No component change, no changeset.
+
+### Tests
+
+- `cd apps/cli && npx vitest run src/ui/components/autocomplete/__tests__/AutocompleteInput.test.tsx`: 8 passed, eleven
+  consecutive runs at normal load and three runs with twelve busy-loop processes (load average up to 7.2).
+- The same file with the delayed scheduler tasks: 8 passed.
+- `cd apps/cli && npx vitest run`: 1642 passed, 1 skipped.
+- `eslint` and `tsc --noEmit` in `apps/cli`: clean.
