@@ -64,28 +64,6 @@ row differs from the behaviour before commit 531b13ab18. `.changeset/cli-print-p
 
 ### 3. Antigravity timing test
 
-The test asserted that `readAntigravitySession` on a 430 KB adversarial input finishes in under 100 ms. The reader takes
-about 3 ms for that input on a developer machine, and 302 ms on the Windows runner during one run. The bound measured
-the machine, not the algorithm.
-
-## Fix
-
-### 1. Qdrant delete test
-
-The two expectations are built with `path.join("src", "a.ts")` and `path.join("lib", "b.ts")`, the way the test builds
-its input paths. No production change.
-
-### 2. CLI `run`
-
-The idle timeout (50 ms) is passed whenever a prompt argument is present (`run.ts`). `isStdinSocket` is removed; nothing
-else used it. A prompt on the command line is now enough to start, whatever kind of handle fd 0 is.
-
-Behaviour change for users: a run with `--print` and a prompt argument no longer waits for stdin when the first bytes
-arrive later than 50 ms. Before, a real pipe was read to EOF. Input that is already there when the run starts is still
-combined with the prompt. `.changeset/cli-print-prompt-waits-no-stdin.md` describes the fix.
-
-### 3. Antigravity timing test
-
 The absolute bound is replaced by a comparison the test computes itself. It reads the adversarial input three times and
 keeps the fastest time, then times the two regexes the reader used before `stripOneTag`
 (`/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g` and the `USER_SETTINGS_CHANGE` one) on the same input, and
