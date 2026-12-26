@@ -111,19 +111,11 @@ interface PromptAndSession {
 	isResumeRequested: boolean
 }
 
-function isStdinSocket(): boolean {
-	try {
-		return fs.fstatSync(0).isSocket()
-	} catch {
-		return false
-	}
-}
-
 /**
  * Read piped stdin when `--print` runs non-interactively. Resolves immediately
  * with `""` when stdin is a TTY, already ended, destroyed, or unreadable.
  * When `idleTimeoutMs` is set, resolves with `""` if no chunk arrives before
- * the timeout (used for idle socket fds when a prompt argument is already set).
+ * the timeout (used when a prompt argument is already set).
  */
 export async function readPipedStdin(
 	stdin: NodeJS.ReadableStream & {
@@ -221,13 +213,13 @@ async function readPromptAndSession(
 	const isResumeRequested = Boolean(requestedSessionId || shouldContinueSession)
 
 	if (flagOptions.print && !process.stdin.isTTY && !flagOptions.promptFile && !isResumeRequested) {
-		// On Linux, process runners (e.g. Vitest, CI, agent tools) often pass an
-		// idle Unix domain socket on fd 0 that never sends EOF. Bound the wait
-		// for first bytes only when a prompt argument is already present and fd 0
-		// is a socket; real pipes/files always read to EOF.
+		// Process runners (Vitest, CI, agent tools) can pass an fd 0 that never
+		// sends EOF: an idle socket, or a handle of another kind on Windows. A
+		// prompt argument is enough to start, so bound the wait for first bytes
+		// whenever one is present.
 		const stdinContent = await readPipedStdin(
 			process.stdin,
-			prompt !== undefined && isStdinSocket() ? { idleTimeoutMs: 50 } : undefined,
+			prompt !== undefined ? { idleTimeoutMs: 50 } : undefined,
 		)
 		prompt = combinePromptAndStdin(prompt, stdinContent)
 	}

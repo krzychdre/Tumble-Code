@@ -1,4 +1,4 @@
-import { Readable } from "stream"
+import { PassThrough, Readable } from "stream"
 import fs from "fs"
 import path from "path"
 import os from "os"
@@ -167,6 +167,20 @@ describe("run start provider", () => {
 
 		expect((await start()).failed).toBe(false)
 		expect(mockHost.lastOptions).toMatchObject({ mode: "architect", providerOverride: undefined })
+	})
+
+	it("starts on the prompt argument without waiting for a stdin that never sends EOF", async () => {
+		writeSettings()
+		// The stdin a process runner can pass: no TTY, and nothing ever ends it.
+		const stdinSpy = vi
+			.spyOn(process, "stdin", "get")
+			.mockReturnValue(new PassThrough() as unknown as typeof process.stdin)
+
+		try {
+			expect((await start()).failed).toBe(false)
+		} finally {
+			stdinSpy.mockRestore()
+		}
 	})
 
 	it.each([
