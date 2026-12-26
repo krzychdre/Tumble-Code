@@ -4,11 +4,7 @@ import crypto from "crypto"
 import { TelemetryService } from "@tumble-code/telemetry"
 
 import { ApiHandler, ApiHandlerCreateMessageMetadata } from "../../api"
-import {
-	computeCondenseKeepBoundary,
-	summarizeConversation,
-	SummarizeResponse,
-} from "../condense"
+import { computeCondenseKeepBoundary, summarizeConversation, SummarizeResponse } from "../condense"
 import { pruneToolResults } from "../condense/toolResultPruner"
 import type { ArtifactStore } from "../artifacts/ArtifactStore"
 import { ApiMessage } from "../task-persistence/apiMessages"
@@ -22,14 +18,10 @@ import {
 } from "./microcompact"
 import { selectReasoningTrims } from "./reasoningTrim"
 import { allowedContextTokens, TOKEN_BUFFER_PERCENTAGE } from "./contextAllowance"
-import {
-	isInPreCondensePruneBand,
-	PRE_CONDENSE_PRUNE_RATIO,
-	resolveCondenseThreshold,
-} from "./preCondensePrune"
+import { isInPreCondensePruneBand, resolveCondenseThreshold } from "./preCondensePrune"
 import { buildContextLedger, type ContextLedger } from "./ledger"
 
-export { isInPreCondensePruneBand, PRE_CONDENSE_PRUNE_RATIO, resolveCondenseThreshold }
+export { isInPreCondensePruneBand, resolveCondenseThreshold }
 
 /**
  * Context Management

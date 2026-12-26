@@ -282,10 +282,11 @@ describe("MermaidButton", () => {
 		// The dismiss listener is registered on the next tick after opening.
 		await new Promise((resolve) => setTimeout(resolve, 0))
 		// A primary-button press dismisses on the click that ends it, not on pointerdown.
+		// Radix defers that click to a microtask (deferPointerDownOutside).
 		const overlay = document.querySelector('[data-slot="dialog-overlay"]')!
 		fireEvent.pointerDown(overlay)
 		fireEvent.click(overlay)
-		expect(modal()).toBeNull()
+		await waitFor(() => expect(modal()).toBeNull())
 
 		openModal(container)
 		fireEvent.keyDown(modal()!, { key: "Escape" })

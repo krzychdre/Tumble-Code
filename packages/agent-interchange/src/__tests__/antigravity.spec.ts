@@ -1,6 +1,7 @@
 import * as fs from "node:fs"
 import { createRequire } from "node:module"
 import * as path from "node:path"
+import { performance } from "node:perf_hooks"
 import { pathToFileURL } from "node:url"
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -261,7 +262,7 @@ describe("Antigravity session integration", () => {
 	})
 
 	it("strips Antigravity wrapper tags in linear time on adversarial unmatched opens", async () => {
-		const adversarial = "KEEP_ME" + "<ADDITIONAL_METADATA>".repeat(10000) + "<USER_SETTINGS_CHANGE>".repeat(10000)
+		const adversarial = "KEEP_ME" + "<ADDITIONAL_METADATA>".repeat(2500) + "<USER_SETTINGS_CHANGE>".repeat(2500)
 		const logsDir = path.join(agDir, "brain", "ag-redos", ".system_generated", "logs")
 		fs.mkdirSync(logsDir, { recursive: true })
 		fs.writeFileSync(
@@ -274,12 +275,25 @@ describe("Antigravity session integration", () => {
 			"utf8",
 		)
 
-		const before = Date.now()
-		const session = await readAntigravitySession("ag-redos")
-		const elapsed = Date.now() - before
+		// The fastest of a few reads: one slow run says something about the machine, not the reader.
+		let session: Awaited<ReturnType<typeof readAntigravitySession>> | undefined
+		let fastestMs = Infinity
+		for (let i = 0; i < 3; i++) {
+			const before = performance.now()
+			session = await readAntigravitySession("ag-redos")
+			fastestMs = Math.min(fastestMs, performance.now() - before)
+		}
+
+		// The regexes the reader used before stripOneTag scan to the end of the input once per
+		// unmatched open tag, so they take quadratic time on this input.
+		const before = performance.now()
+		adversarial
+			.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, "")
+			.replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, "")
+		const quadraticMs = performance.now() - before
 
 		expect(session?.messages[0]?.blocks[0]).toMatchObject({ type: "text" })
 		expect((session?.messages[0]?.blocks[0] as { text: string }).text).toContain("KEEP_ME")
-		expect(elapsed).toBeLessThan(100)
+		expect(fastestMs).toBeLessThan(quadraticMs / 2)
 	})
 })

@@ -239,14 +239,20 @@ describe("AutocompleteInput with an external PickerSelect", () => {
 
 	it("moves the cursor to the end when recalling history with Up/Down", async () => {
 		vi.mocked(loadHistory).mockResolvedValueOnce(["previous command"])
-		const { stdin, lastFrame, submitted } = renderHarness()
+		const { stdin, lastFrame, submitted, frames } = renderHarness()
+		const framesAtMount = frames.length
 
-		await flush(30)
+		// Up recalls nothing until the history has loaded. The load starts in a
+		// mount effect; an empty prompt shows no change, but the commit that
+		// stores the entries paints a frame.
+		await until(() => expect(frames.length).toBeGreaterThan(framesAtMount))
 		// Recall "previous command" with Up arrow.
 		stdin.write("\x1b[A")
 		await until(() => expect(plain(lastFrame())).toContain("previous command"))
-		// Allow React passive effects to swap useInput listeners after key remount.
-		await flush(20)
+		// The recall re-mounts the text input. Its new key listener is subscribed
+		// in the passive effects of that commit, before the parent reports the
+		// recalled text as a draft.
+		await until(() => expect(useUIStateStore.getState().hasInputDraft).toBe(true))
 
 		// Typing immediately appends at the end of the recalled line.
 		stdin.write("!")

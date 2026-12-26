@@ -28,8 +28,6 @@ import webSearch from "./web_search"
 import writeToFile from "./write_to_file"
 
 export { getMcpServerTools } from "./mcp_server"
-export { convertOpenAIToolToAnthropic, convertOpenAIToolsToAnthropic } from "./converters"
-export type { ReadFileToolOptions } from "./read_file"
 
 /**
  * Options for customizing the native tools array.

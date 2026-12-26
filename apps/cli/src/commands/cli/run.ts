@@ -111,9 +111,14 @@ interface PromptAndSession {
 	isResumeRequested: boolean
 }
 
-function isStdinSocket(): boolean {
+/**
+ * Whether stdin is a FIFO or a regular file. A pipe or a redirection is fed
+ * until EOF, so its content is read to the end.
+ */
+function isStdinPipeOrFile(): boolean {
 	try {
-		return fs.fstatSync(0).isSocket()
+		const stats = fs.fstatSync(process.stdin.fd)
+		return stats.isFIFO() || stats.isFile()
 	} catch {
 		return false
 	}
@@ -123,7 +128,8 @@ function isStdinSocket(): boolean {
  * Read piped stdin when `--print` runs non-interactively. Resolves immediately
  * with `""` when stdin is a TTY, already ended, destroyed, or unreadable.
  * When `idleTimeoutMs` is set, resolves with `""` if no chunk arrives before
- * the timeout (used for idle socket fds when a prompt argument is already set).
+ * the timeout (used when a prompt argument is already set and stdin is neither
+ * a FIFO nor a regular file).
  */
 export async function readPipedStdin(
 	stdin: NodeJS.ReadableStream & {
@@ -221,13 +227,13 @@ async function readPromptAndSession(
 	const isResumeRequested = Boolean(requestedSessionId || shouldContinueSession)
 
 	if (flagOptions.print && !process.stdin.isTTY && !flagOptions.promptFile && !isResumeRequested) {
-		// On Linux, process runners (e.g. Vitest, CI, agent tools) often pass an
-		// idle Unix domain socket on fd 0 that never sends EOF. Bound the wait
-		// for first bytes only when a prompt argument is already present and fd 0
-		// is a socket; real pipes/files always read to EOF.
+		// Process runners (Vitest, CI, agent tools) can pass an fd 0 that never
+		// sends EOF: an idle socket, or a handle of another kind on Windows. A
+		// prompt argument is enough to start there, so bound the wait for first
+		// bytes then. A pipe or a redirection is excluded by isStdinPipeOrFile.
 		const stdinContent = await readPipedStdin(
 			process.stdin,
-			prompt !== undefined && isStdinSocket() ? { idleTimeoutMs: 50 } : undefined,
+			prompt !== undefined && !isStdinPipeOrFile() ? { idleTimeoutMs: 50 } : undefined,
 		)
 		prompt = combinePromptAndStdin(prompt, stdinContent)
 	}
