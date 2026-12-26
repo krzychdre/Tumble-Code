@@ -48,6 +48,35 @@ its input paths. No production change.
 
 ### 2. CLI `run`
 
+`readPromptAndSession` passes the idle timeout (50 ms) only when a prompt argument is present and fd 0 is neither a
+FIFO nor a regular file (`isStdinPipeOrFile`, `run.ts`). What a `--print` run does with stdin, per kind of fd 0:
+
+| fd 0                                                           | Prompt argument | No prompt argument |
+| -------------------------------------------------------------- | --------------- | ------------------ |
+| Terminal                                                       | Not read        | Not read           |
+| FIFO (a pipe)                                                  | Read to EOF     | Read to EOF        |
+| Regular file                                                   | Read to EOF     | Read to EOF        |
+| Socket                                                         | Idle timeout    | Read to EOF        |
+| Other kind (a Windows handle of a process runner, for example) | Idle timeout    | Read to EOF        |
+
+A pipe or a redirection is fed until EOF, so `slow-command | tumble --print "prompt"` gets all of stdin. Only the last
+row differs from the behaviour before commit 531b13ab18. `.changeset/cli-print-prompt-waits-no-stdin.md` describes it.
+
+### 3. Antigravity timing test
+
+The test asserted that `readAntigravitySession` on a 430 KB adversarial input finishes in under 100 ms. The reader takes
+about 3 ms for that input on a developer machine, and 302 ms on the Windows runner during one run. The bound measured
+the machine, not the algorithm.
+
+## Fix
+
+### 1. Qdrant delete test
+
+The two expectations are built with `path.join("src", "a.ts")` and `path.join("lib", "b.ts")`, the way the test builds
+its input paths. No production change.
+
+### 2. CLI `run`
+
 The idle timeout (50 ms) is passed whenever a prompt argument is present (`run.ts`). `isStdinSocket` is removed; nothing
 else used it. A prompt on the command line is now enough to start, whatever kind of handle fd 0 is.
 
@@ -67,12 +96,15 @@ unmatched open tag, so their time is the quadratic reference. The input is 2500 
 ## Tests
 
 - `cd src && npx vitest run services/code-index/vector-store/__tests__/qdrant-client.spec.ts`: 58 passed.
-- `cd apps/cli && npx vitest run src/commands/cli/__tests__/run.test.ts`: 56 passed. The new test "starts on the prompt
-  argument without waiting for a stdin that never sends EOF" replaces `process.stdin` with a `PassThrough` that nothing
-  ends and asserts that `run()` settles.
-    - Red without the fix, confirmed with the production change reverted and `fs.fstatSync` stubbed to report a non-socket:
-      the test timed out (120 s). Without the stub it passed on the developer machine, because fd 0 in the local vitest
-      worker is a socket and the old gate let the timeout through.
+- `cd apps/cli && npx vitest run src/commands/cli/__tests__/run.test.ts`: 57 passed. The block "with a stdin that
+  nothing ever ends" replaces `process.stdin` with a `PassThrough` that nothing ever ends and stubs `fs.fstatSync` for
+  fd 0.
+    - "starts on the prompt argument without waiting for a stdin of an unknown kind": with a handle of neither FIFO nor
+      file kind, `run()` settles.
+    - "keeps waiting for EOF on a FIFO even with a prompt argument": with a FIFO, `run()` is still pending after 300 ms;
+      the test then ends the stream.
+    - Mutation checks, each reverted: with the timeout passed for every handle when a prompt is present, the FIFO test
+      fails (`expected true to be false`); with no timeout ever passed, the unknown-kind test times out.
 - `cd packages/agent-interchange && npx vitest run src/__tests__/antigravity.spec.ts`: 6 passed.
     - Red with the quadratic regexes put back in `cleanUserInput`, confirmed: `expected 101 to be less than 53.8`.
     - With the fix the fastest read is about 1.3 ms against a reference of about 100 ms.
@@ -81,5 +113,6 @@ unmatched open tag, so their time is the quadratic reference. The input is 2500 
 ## Caveats
 
 - A run with `--print` and no prompt argument still waits for EOF on a stdin that never closes. Not solved here.
-- The Windows runner was not observed directly. Whether the CLI change ends the 41 timeouts, and whether the reference
-  comparison survives the runner's jitter, is confirmed only by the next CI run.
+- The Windows runner was not observed directly. Whether the CLI change ends the 41 timeouts, which requires fd 0 in
+  the Windows vitest worker to be neither a FIFO nor a regular file, and whether the reference comparison survives the
+  runner's jitter, is confirmed only by the next CI run.

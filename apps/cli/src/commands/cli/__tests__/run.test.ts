@@ -169,18 +169,55 @@ describe("run start provider", () => {
 		expect(mockHost.lastOptions).toMatchObject({ mode: "architect", providerOverride: undefined })
 	})
 
-	it("starts on the prompt argument without waiting for a stdin that never sends EOF", async () => {
-		writeSettings()
+	describe("with a stdin that nothing ever ends", () => {
 		// The stdin a process runner can pass: no TTY, and nothing ever ends it.
-		const stdinSpy = vi
-			.spyOn(process, "stdin", "get")
-			.mockReturnValue(new PassThrough() as unknown as typeof process.stdin)
+		const stdinFd = process.stdin.fd
+		let stdin: PassThrough
+		let stdinSpy: MockInstance<() => typeof process.stdin>
+		let fstatSpy: MockInstance<typeof fs.fstatSync>
 
-		try {
-			expect((await start()).failed).toBe(false)
-		} finally {
+		beforeEach(() => {
+			stdin = Object.assign(new PassThrough(), { fd: stdinFd })
+			stdinSpy = vi.spyOn(process, "stdin", "get").mockReturnValue(stdin as unknown as typeof process.stdin)
+		})
+
+		afterEach(() => {
+			fstatSpy.mockRestore()
 			stdinSpy.mockRestore()
+		})
+
+		/** Answers what the CLI asks `fs.fstatSync` about fd 0: a FIFO, or a handle of neither FIFO nor file kind. */
+		function reportStdinKind(kind: "fifo" | "other") {
+			const stats = { isFIFO: () => kind === "fifo", isFile: () => false } as fs.Stats
+			const fstatSync = fs.fstatSync
+			fstatSpy = vi
+				.spyOn(fs, "fstatSync")
+				.mockImplementation(((fd: number) => (fd === stdinFd ? stats : fstatSync(fd))) as typeof fs.fstatSync)
 		}
+
+		it("starts on the prompt argument without waiting for a stdin of an unknown kind", async () => {
+			writeSettings()
+			reportStdinKind("other")
+
+			expect((await start()).failed).toBe(false)
+		})
+
+		it("keeps waiting for EOF on a FIFO even with a prompt argument", async () => {
+			writeSettings()
+			reportStdinKind("fifo")
+			let settled = false
+			const pendingRun = start().then((result) => {
+				settled = true
+				return result
+			})
+
+			await new Promise((resolve) => setTimeout(resolve, 300))
+			expect(settled).toBe(false)
+
+			// End the read so the run finishes instead of leaking into the next test.
+			stdin.destroy()
+			await pendingRun
+		})
 	})
 
 	it.each([

@@ -112,10 +112,24 @@ interface PromptAndSession {
 }
 
 /**
+ * Whether stdin is a FIFO or a regular file. A pipe or a redirection is fed
+ * until EOF, so its content is read to the end.
+ */
+function isStdinPipeOrFile(): boolean {
+	try {
+		const stats = fs.fstatSync(process.stdin.fd)
+		return stats.isFIFO() || stats.isFile()
+	} catch {
+		return false
+	}
+}
+
+/**
  * Read piped stdin when `--print` runs non-interactively. Resolves immediately
  * with `""` when stdin is a TTY, already ended, destroyed, or unreadable.
  * When `idleTimeoutMs` is set, resolves with `""` if no chunk arrives before
- * the timeout (used when a prompt argument is already set).
+ * the timeout (used when a prompt argument is already set and stdin is neither
+ * a FIFO nor a regular file).
  */
 export async function readPipedStdin(
 	stdin: NodeJS.ReadableStream & {
@@ -215,11 +229,11 @@ async function readPromptAndSession(
 	if (flagOptions.print && !process.stdin.isTTY && !flagOptions.promptFile && !isResumeRequested) {
 		// Process runners (Vitest, CI, agent tools) can pass an fd 0 that never
 		// sends EOF: an idle socket, or a handle of another kind on Windows. A
-		// prompt argument is enough to start, so bound the wait for first bytes
-		// whenever one is present.
+		// prompt argument is enough to start there, so bound the wait for first
+		// bytes then. A pipe or a redirection is excluded by isStdinPipeOrFile.
 		const stdinContent = await readPipedStdin(
 			process.stdin,
-			prompt !== undefined ? { idleTimeoutMs: 50 } : undefined,
+			prompt !== undefined && !isStdinPipeOrFile() ? { idleTimeoutMs: 50 } : undefined,
 		)
 		prompt = combinePromptAndStdin(prompt, stdinContent)
 	}
