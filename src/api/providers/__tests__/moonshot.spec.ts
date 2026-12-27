@@ -96,4 +96,37 @@ describe("MoonshotHandler", () => {
 			expect(model).toHaveProperty("maxTokens")
 		})
 	})
+
+	describe("fallback output token estimation", () => {
+		it("counts text, reasoning, and tool_call_partial name/arguments when server omits usage", async () => {
+			const baseProto = Object.getPrototypeOf(MoonshotHandler.prototype)
+			const baseCreateSpy = vi.spyOn(baseProto, "createMessage").mockImplementation(async function* () {
+				yield { type: "reasoning", text: "plan " }
+				yield { type: "text", text: "reply " }
+				yield { type: "tool_call_partial", index: 0, id: "tc_1", name: "read_file" }
+				yield { type: "tool_call_partial", index: 0, arguments: '{"path":"a.ts"}' }
+			})
+			const countTokensSpy = vi
+				.spyOn(handler, "countTokens")
+				.mockResolvedValueOnce(10) // input tokens
+				.mockResolvedValueOnce(25) // output tokens
+
+			try {
+				const chunks: any[] = []
+				for await (const chunk of handler.createMessage("sys", [{ role: "user", content: "hi" }])) {
+					chunks.push(chunk)
+				}
+
+				expect(countTokensSpy).toHaveBeenNthCalledWith(2, [
+					{ type: "text", text: 'plan reply read_file{"path":"a.ts"}' },
+				])
+				expect(chunks.filter((c) => c.type === "usage")).toEqual([
+					{ type: "usage", inputTokens: 10, outputTokens: 25 },
+				])
+			} finally {
+				baseCreateSpy.mockRestore()
+				countTokensSpy.mockRestore()
+			}
+		})
+	})
 })

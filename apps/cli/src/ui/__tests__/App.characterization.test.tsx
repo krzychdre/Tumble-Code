@@ -308,6 +308,32 @@ describe("App characterization (recorded message sequences)", () => {
 		h.unmount()
 	})
 
+	it("shows local inference metrics in the footer for zero-cost requests", async () => {
+		const h = await start()
+
+		await h.emit("prompt echo", state([PROMPT_ECHO]))
+		await h.emit(
+			"completed zero-cost request",
+			updated(
+				say(
+					1001,
+					"api_req_started",
+					JSON.stringify({
+						tokensIn: 1000,
+						tokensOut: 126,
+						cacheReads: 940,
+						durationMs: 3600,
+						ttftMs: 600,
+						cost: 0,
+					}),
+				),
+			),
+		)
+
+		expect(h.frames.at(-1)!.frame).toContain("42 tok/s · 600ms · 94% cache")
+		h.unmount()
+	})
+
 	it("streams a plain answer", async () => {
 		const h = await start()
 		expect(h.host.runs).toEqual(["Say hi"])

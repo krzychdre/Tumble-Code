@@ -1,4 +1,11 @@
-import type { ExtensionMessage, McpServer, ProviderSettings, TodoItem, TokenUsage } from "@tumble-code/types"
+import type {
+	ClineApiReqInfo,
+	ExtensionMessage,
+	McpServer,
+	ProviderSettings,
+	TodoItem,
+	TokenUsage,
+} from "@tumble-code/types"
 
 import type { CloudStatus, PendingAsk, TUIMessage } from "../../ui/types.js"
 import { getStaticCount } from "../../ui/transcript.js"
@@ -29,6 +36,7 @@ interface TranscriptModel {
 	currentTodos: TodoItem[]
 	previousTodos: TodoItem[]
 	tokenUsage: TokenUsage | null
+	lastApiReqInfo: ClineApiReqInfo | null
 	mcpServers: McpServer[]
 	cloudStatus: CloudStatus | null
 	codeIndexStatus: unknown
@@ -55,6 +63,7 @@ function emptyModel(): TranscriptModel {
 		currentTodos: [],
 		previousTodos: [],
 		tokenUsage: null,
+		lastApiReqInfo: null,
 		mcpServers: [],
 		cloudStatus: null,
 		codeIndexStatus: null,
@@ -105,6 +114,9 @@ function apply(model: TranscriptModel, effect: TranscriptEffect): void {
 			break
 		case "setTokenUsage":
 			model.tokenUsage = effect.usage
+			break
+		case "setLastApiReqInfo":
+			model.lastApiReqInfo = effect.info
 			break
 		case "setMcpServers":
 			model.mcpServers = effect.servers
@@ -693,6 +705,44 @@ describe("transcript reducer", () => {
 	it("does not mark a step counted for text that is not JSON", () => {
 		sayUpdate(2_000, "api_req_started", "not json", false)
 		expect(model.stepCountedAt).toBeNull()
+	})
+
+	it("records lastApiReqInfo for completed api_req_started messages with inference metrics", () => {
+		// In-progress request without metrics does not emit lastApiReqInfo.
+		sayUpdate(2_000, "api_req_started", '{"apiProtocol":"openai"}', false)
+		expect(model.lastApiReqInfo).toBeNull()
+
+		// Partial delivery with metrics is ignored until completed.
+		sayUpdate(2_000, "api_req_started", '{"tokensOut":10,"durationMs":500}', true)
+		expect(model.lastApiReqInfo).toBeNull()
+
+		// Completed request with tokensOut / durationMs / ttftMs updates lastApiReqInfo.
+		sayUpdate(
+			2_000,
+			"api_req_started",
+			'{"tokensIn":1000,"tokensOut":126,"cacheReads":940,"durationMs":3600,"ttftMs":600}',
+			false,
+		)
+		expect(model.lastApiReqInfo).toEqual({
+			tokensIn: 1000,
+			tokensOut: 126,
+			cacheReads: 940,
+			durationMs: 3600,
+			ttftMs: 600,
+		})
+
+		// A replayed older request must not overwrite newer metrics.
+		sayUpdate(1_000, "api_req_started", '{"tokensOut":5,"durationMs":200}', false)
+		expect(model.lastApiReqInfo).toMatchObject({ tokensOut: 126, durationMs: 3600 })
+
+		// A newer request without metrics preserves the previous metrics until it completes.
+		sayUpdate(3_000, "api_req_started", '{"apiProtocol":"openai"}', false)
+		expect(model.lastApiReqInfo).toMatchObject({ tokensOut: 126, durationMs: 3600 })
+
+		// Resetting the cursor clears lastApiReqInfoTs so the next task starts fresh.
+		cursor = resetTranscriptCursor()
+		sayUpdate(500, "api_req_started", '{"ttftMs":320}', false)
+		expect(model.lastApiReqInfo).toEqual({ ttftMs: 320 })
 	})
 
 	describe("MCP calls", () => {

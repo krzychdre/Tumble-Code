@@ -49,6 +49,9 @@ function applyTranscriptEffects(effects: readonly TranscriptEffect[]): void {
 			case "setTokenUsage":
 				store.setTokenUsage(effect.usage)
 				break
+			case "setLastApiReqInfo":
+				store.setLastApiReqInfo(effect.info)
+				break
 			case "setMcpServers":
 				store.setMcpServers(effect.servers)
 				break

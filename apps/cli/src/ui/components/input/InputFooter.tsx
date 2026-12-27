@@ -1,7 +1,8 @@
 import { memo, type ReactNode } from "react"
 import { Box, Text } from "ink"
 
-import type { IndexingStatus } from "@tumble-code/types"
+import type { ClineApiReqInfo, IndexingStatus } from "@tumble-code/types"
+import { formatInferenceMetrics } from "@tumble-code/core/cli"
 
 import type { PermissionMode } from "../../../lib/utils/permissions.js"
 import * as theme from "../../theme.js"
@@ -33,6 +34,8 @@ interface InputFooterProps {
 	contextWindow?: number
 	/** Cumulative session cost in USD; shown when > 0 */
 	cost?: number
+	/** Latest completed API request info; shown when cost is absent or 0 */
+	lastApiReqInfo?: ClineApiReqInfo | null
 	/** Cloud session and bridge; shown only when signed in (UI plan §4) */
 	cloud?: CloudStatus | null
 	/** The code index of the workspace; shown unless the index is off */
@@ -142,6 +145,7 @@ function InputFooter({
 	contextTokens,
 	contextWindow,
 	cost,
+	lastApiReqInfo,
 	cloud,
 	codeIndex,
 }: InputFooterProps) {
@@ -210,6 +214,16 @@ function InputFooter({
 				{formatCost(cost)}
 			</Text>,
 		)
+	} else {
+		const inferenceMetrics = formatInferenceMetrics(lastApiReqInfo ?? undefined)
+		if (inferenceMetrics) {
+			if (added) rightParts.push(<DimDot key="sep-metrics" />)
+			rightParts.push(
+				<Text key="metrics" dimColor>
+					{inferenceMetrics.label}
+				</Text>,
+			)
+		}
 	}
 
 	return (

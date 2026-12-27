@@ -129,8 +129,15 @@ export class MoonshotHandler extends BaseOpenAiCompatibleProvider<string> {
 				}
 				continue
 			}
-			if (chunk.type === "text") {
+			if (chunk.type === "text" || chunk.type === "reasoning") {
 				assistantText += chunk.text
+			} else if (chunk.type === "tool_call_partial") {
+				if (chunk.name) {
+					assistantText += chunk.name
+				}
+				if (chunk.arguments) {
+					assistantText += chunk.arguments
+				}
 			}
 			yield chunk
 		}

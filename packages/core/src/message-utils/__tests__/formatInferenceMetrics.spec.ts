@@ -1,6 +1,4 @@
-import { describe, expect, it } from "vitest"
-
-import { formatInferenceMetrics } from "../formatInferenceMetrics"
+import { formatInferenceMetrics } from "../formatInferenceMetrics.js"
 
 describe("formatInferenceMetrics", () => {
 	it("returns undefined for missing or empty info", () => {
@@ -44,6 +42,57 @@ describe("formatInferenceMetrics", () => {
 		).toEqual({
 			label: "20 tok/s · 600ms",
 			tooltip: "20 tok/s · TTFT 600ms · Total 500ms · 10 out",
+		})
+	})
+
+	it("falls back to total durationMs when decodeMs (durationMs - ttftMs) is below 50ms", () => {
+		// Single-chunk / non-streaming turn: 100 tokens in 502ms with 500ms TTFT (2ms decode)
+		// must NOT spike to 50,000 tok/s.
+		expect(
+			formatInferenceMetrics({
+				tokensOut: 100,
+				durationMs: 502,
+				ttftMs: 500,
+			}),
+		).toEqual({
+			label: "199 tok/s · 500ms",
+			tooltip: "199 tok/s · TTFT 500ms · Total 502ms · 100 out",
+		})
+
+		// Exactly 49ms still falls back to total durationMs.
+		expect(
+			formatInferenceMetrics({
+				tokensOut: 100,
+				durationMs: 549,
+				ttftMs: 500,
+			}),
+		).toEqual({
+			label: "182 tok/s · 500ms",
+			tooltip: "182 tok/s · TTFT 500ms · Total 549ms · 100 out",
+		})
+
+		// At 50ms, decodeMs is used.
+		expect(
+			formatInferenceMetrics({
+				tokensOut: 10,
+				durationMs: 550,
+				ttftMs: 500,
+			}),
+		).toEqual({
+			label: "200 tok/s · 500ms",
+			tooltip: "200 tok/s · TTFT 500ms · Total 550ms · 10 out",
+		})
+	})
+
+	it("omits tok/s when resulting decodeMs is below 10ms", () => {
+		expect(formatInferenceMetrics({ tokensOut: 50, durationMs: 9 })).toBeUndefined()
+		expect(formatInferenceMetrics({ tokensOut: 50, durationMs: 5, ttftMs: 3 })).toEqual({
+			label: "3ms",
+			tooltip: "TTFT 3ms · Total 5ms · 50 out",
+		})
+		expect(formatInferenceMetrics({ tokensOut: 10, durationMs: 10, ttftMs: 10 })).toEqual({
+			label: "1000 tok/s · 10ms",
+			tooltip: "1000 tok/s · TTFT 10ms · Total 10ms · 10 out",
 		})
 	})
 

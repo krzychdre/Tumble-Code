@@ -17,12 +17,13 @@ export function formatInferenceMetrics(info: ClineApiReqInfo | undefined): Forma
 	const labelParts: string[] = []
 	const tooltipParts: string[] = []
 
-	const decodeMs =
-		info.ttftMs !== undefined && info.durationMs !== undefined && info.durationMs > info.ttftMs
-			? info.durationMs - info.ttftMs
-			: info.durationMs
+	const rawDecodeMs =
+		info.ttftMs !== undefined && info.durationMs !== undefined ? info.durationMs - info.ttftMs : undefined
+	// Single-chunk / non-streaming turns can have durationMs - ttftMs of 1–5 ms,
+	// which would produce bogus tok/s spikes; fall back to total durationMs below 50 ms.
+	const decodeMs = rawDecodeMs !== undefined && rawDecodeMs >= 50 ? rawDecodeMs : info.durationMs
 
-	if (info.tokensOut !== undefined && info.tokensOut > 0 && decodeMs !== undefined && decodeMs > 0) {
+	if (info.tokensOut !== undefined && info.tokensOut > 0 && decodeMs !== undefined && decodeMs >= 10) {
 		const speed = formatSpeed(info.tokensOut / (decodeMs / 1000))
 		labelParts.push(speed)
 		tooltipParts.push(speed)

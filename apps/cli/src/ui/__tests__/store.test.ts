@@ -86,6 +86,7 @@ describe("useCLIStore", () => {
 				totalCacheReads: 0,
 				totalCacheWrites: 0,
 			})
+			store.setLastApiReqInfo({ tokensOut: 50, durationMs: 1000, ttftMs: 200 })
 			store.setTodos([{ id: "1", content: "test todo", status: "pending" }])
 
 			// Reset for task switch
@@ -101,6 +102,7 @@ describe("useCLIStore", () => {
 			expect(resetState.error).toBeNull()
 			expect(resetState.isResumingTask).toBe(false)
 			expect(resetState.tokenUsage).toBeNull()
+			expect(resetState.lastApiReqInfo).toBeNull()
 			expect(resetState.currentTodos).toEqual([])
 			expect(resetState.previousTodos).toEqual([])
 		})
@@ -443,6 +445,23 @@ describe("useCLIStore", () => {
 			useCLIStore.getState().markStepStarted(2_000)
 			useCLIStore.getState().resetForTaskSwitch()
 			expect(useCLIStore.getState().stepStartedAt).toBeNull()
+		})
+	})
+
+	describe("lastApiReqInfo", () => {
+		it("starts null, stores info, and clears on reset and resetForTaskSwitch", () => {
+			expect(useCLIStore.getState().lastApiReqInfo).toBeNull()
+			const info = { tokensIn: 500, tokensOut: 100, durationMs: 2000, ttftMs: 400 }
+
+			useCLIStore.getState().setLastApiReqInfo(info)
+			expect(useCLIStore.getState().lastApiReqInfo).toEqual(info)
+
+			useCLIStore.getState().resetForTaskSwitch()
+			expect(useCLIStore.getState().lastApiReqInfo).toBeNull()
+
+			useCLIStore.getState().setLastApiReqInfo(info)
+			useCLIStore.getState().reset()
+			expect(useCLIStore.getState().lastApiReqInfo).toBeNull()
 		})
 	})
 })

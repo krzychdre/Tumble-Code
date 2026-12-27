@@ -21,6 +21,7 @@
 
 import {
 	parseFollowUpData,
+	type ClineApiReqInfo,
 	type ClineAsk,
 	type ClineMessage,
 	type ClineSay,
@@ -39,6 +40,7 @@ import {
 	consolidateCommands,
 	consolidateTokenUsage,
 	parseToolPayloadText,
+	safeJsonParse,
 } from "@tumble-code/core/cli"
 
 import type { CloudStatus, PendingAsk, TaskHistoryItem, TUIMessage, ToolData } from "../ui/types.js"
@@ -118,6 +120,12 @@ export interface TranscriptCursor {
 	 * from the `ask: use_mcp_server` that preceded it.
 	 */
 	readonly pendingMcp: McpAskDetails | undefined
+	/**
+	 * Timestamp of the latest `api_req_started` whose metrics were emitted via
+	 * `setLastApiReqInfo`, so a replayed older message never overwrites newer
+	 * metrics.
+	 */
+	readonly lastApiReqInfoTs: number | null
 }
 
 export function createTranscriptCursor(): TranscriptCursor {
@@ -129,6 +137,7 @@ export function createTranscriptCursor(): TranscriptCursor {
 		pendingCommand: null,
 		commandRowId: null,
 		pendingMcp: undefined,
+		lastApiReqInfoTs: null,
 	}
 }
 
@@ -164,6 +173,7 @@ export type TranscriptEffect =
 	| { type: "setIsResumingTask"; resuming: boolean }
 	| { type: "markStepStarted"; ts: number }
 	| { type: "markStepCounted"; ts: number }
+	| { type: "setLastApiReqInfo"; info: ClineApiReqInfo | null }
 	| { type: "setTodos"; todos: TodoItem[] }
 	| { type: "setTokenUsage"; usage: TokenUsage }
 	| { type: "setMcpServers"; servers: McpServer[] }
@@ -233,6 +243,7 @@ class Reduction {
 	pendingCommand: string | null
 	commandRowId: string | null
 	pendingMcp: McpAskDetails | undefined
+	lastApiReqInfoTs: number | null
 
 	messages: readonly TUIMessage[]
 	/**
@@ -259,6 +270,7 @@ class Reduction {
 		this.pendingCommand = cursor.pendingCommand
 		this.commandRowId = cursor.commandRowId
 		this.pendingMcp = cursor.pendingMcp
+		this.lastApiReqInfoTs = cursor.lastApiReqInfoTs
 
 		this.messages = view.messages
 		this.isLoading = view.isLoading
@@ -344,6 +356,7 @@ class Reduction {
 				pendingCommand: this.pendingCommand,
 				commandRowId: this.commandRowId,
 				pendingMcp: this.pendingMcp,
+				lastApiReqInfoTs: this.lastApiReqInfoTs,
 			},
 			view: {
 				messages: this.messages,
@@ -356,14 +369,15 @@ class Reduction {
 	}
 }
 
-/** Whether an `api_req_started` text already carries the request's token counts. */
-function hasReportedUsage(text: string): boolean {
-	try {
-		const info = JSON.parse(text) as { tokensIn?: unknown; tokensOut?: unknown }
-		return typeof info.tokensIn === "number" || typeof info.tokensOut === "number"
-	} catch {
-		return false
-	}
+/** Parse an `api_req_started` payload silently, returning undefined for non-JSON text. */
+function parseApiReqInfo(text: string): ClineApiReqInfo | undefined {
+	const info = safeJsonParse<ClineApiReqInfo>(text, undefined, false)
+	return info && typeof info === "object" ? info : undefined
+}
+
+/** Whether a parsed `ClineApiReqInfo` carries local inference metrics. */
+function hasInferenceMetrics(info: ClineApiReqInfo): boolean {
+	return typeof info.tokensOut === "number" || typeof info.durationMs === "number" || typeof info.ttftMs === "number"
 }
 
 /**
@@ -387,8 +401,15 @@ function reduceSay(r: Reduction, ts: number, say: ClineSay, text: string, partia
 		// The server reports a request's tokens only with its last chunk, and
 		// the core then writes them into this same message. Until then the
 		// spinner estimates the step's output from what has streamed in.
-		if (hasReportedUsage(text)) {
-			r.emit({ type: "markStepCounted", ts })
+		const info = parseApiReqInfo(text)
+		if (info) {
+			if (typeof info.tokensIn === "number" || typeof info.tokensOut === "number") {
+				r.emit({ type: "markStepCounted", ts })
+			}
+			if (!partial && hasInferenceMetrics(info) && (r.lastApiReqInfoTs === null || ts >= r.lastApiReqInfoTs)) {
+				r.lastApiReqInfoTs = ts
+				r.emit({ type: "setLastApiReqInfo", info })
+			}
 		}
 		return
 	}

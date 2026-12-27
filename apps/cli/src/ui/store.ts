@@ -1,6 +1,7 @@
 import { create } from "zustand"
 
 import type {
+	ClineApiReqInfo,
 	IndexingStatus,
 	TokenUsage,
 	ProviderSettings,
@@ -160,6 +161,9 @@ interface CLIState {
 	// Token usage metrics (from consolidateTokenUsage)
 	tokenUsage: TokenUsage | null
 
+	// Latest completed API request info (for local inference metrics in footer)
+	lastApiReqInfo: ClineApiReqInfo | null
+
 	// Model info for context window lookup
 	routerModels: RouterModels | null
 	apiConfiguration: ProviderSettings | null
@@ -221,6 +225,7 @@ interface CLIActions {
 
 	// Metrics actions
 	setTokenUsage: (usage: TokenUsage | null) => void
+	setLastApiReqInfo: (info: ClineApiReqInfo | null) => void
 	setRouterModels: (models: RouterModels | null) => void
 	setApiConfiguration: (config: ProviderSettings | null) => void
 
@@ -258,6 +263,7 @@ const initialState: CLIState = {
 	currentTaskId: null,
 	currentMode: null,
 	tokenUsage: null,
+	lastApiReqInfo: null,
 	routerModels: null,
 	apiConfiguration: null,
 	currentTodos: [],
@@ -348,6 +354,7 @@ export const useCLIStore = create<CLIState & CLIActions>((set, get) => ({
 			stepStartedAt: null,
 			stepCountedAt: null,
 			tokenUsage: null,
+			lastApiReqInfo: null,
 			currentTodos: [],
 			previousTodos: [],
 			messageQueue: [],
@@ -383,6 +390,7 @@ export const useCLIStore = create<CLIState & CLIActions>((set, get) => ({
 	setCurrentTaskId: (taskId) => set({ currentTaskId: taskId }),
 	setCurrentMode: (mode) => set({ currentMode: mode }),
 	setTokenUsage: (usage) => set({ tokenUsage: usage }),
+	setLastApiReqInfo: (info) => set({ lastApiReqInfo: info }),
 	setRouterModels: (models) => set({ routerModels: models }),
 	setApiConfiguration: (config) => set({ apiConfiguration: config }),
 	setTodos: (todos) => set((state) => ({ previousTodos: state.currentTodos, currentTodos: todos })),
