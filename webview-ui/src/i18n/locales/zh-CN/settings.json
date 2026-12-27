@@ -405,7 +405,14 @@
 					"description": "向缓存写入每百万Token的成本。这是首次缓存提示时收取的费用。"
 				}
 			},
-			"resetDefaults": "重置为默认值"
+			"resetDefaults": "重置为默认值",
+			"detectFromServer": {
+				"button": "从服务器检测",
+				"detecting": "正在检测...",
+				"detected": "已检测：{{details}}",
+				"noMetadata": "服务器已响应，但未返回上下文窗口或图像支持元数据。",
+				"failed": "检测失败：{{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "API 请求频率限制",

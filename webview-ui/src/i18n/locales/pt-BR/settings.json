@@ -405,7 +405,14 @@
 					"description": "Custo por milhão de tokens para escrita no cache. Este é o preço cobrado quando um prompt é armazenado em cache pela primeira vez."
 				}
 			},
-			"resetDefaults": "Restaurar Padrões"
+			"resetDefaults": "Restaurar Padrões",
+			"detectFromServer": {
+				"button": "Detectar do servidor",
+				"detecting": "Detectando...",
+				"detected": "Detectado: {{details}}",
+				"noMetadata": "O servidor respondeu, mas não retornou metadados de janela de contexto nem de suporte a imagens.",
+				"failed": "Falha na detecção: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Limite de taxa",

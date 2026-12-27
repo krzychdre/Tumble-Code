@@ -405,7 +405,14 @@
 					"description": "Biaya per juta token untuk menulis ke cache. Ini adalah harga yang dikenakan ketika prompt di-cache untuk pertama kalinya."
 				}
 			},
-			"resetDefaults": "Reset ke Default"
+			"resetDefaults": "Reset ke Default",
+			"detectFromServer": {
+				"button": "Deteksi dari server",
+				"detecting": "Mendeteksi...",
+				"detected": "Terdeteksi: {{details}}",
+				"noMetadata": "Server merespons, tetapi tidak mengembalikan metadata jendela konteks atau dukungan gambar.",
+				"failed": "Deteksi gagal: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Rate limit",

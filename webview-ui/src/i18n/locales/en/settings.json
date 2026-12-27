@@ -467,7 +467,14 @@
 					"description": "Cost per million tokens for writing to the cache. This is the price charged when a prompt is cached for the first time."
 				}
 			},
-			"resetDefaults": "Reset to Defaults"
+			"resetDefaults": "Reset to Defaults",
+			"detectFromServer": {
+				"button": "Detect from server",
+				"detecting": "Detecting...",
+				"detected": "Detected: {{details}}",
+				"noMetadata": "Server responded, but returned no context window or image support metadata.",
+				"failed": "Detection failed: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Rate limit",

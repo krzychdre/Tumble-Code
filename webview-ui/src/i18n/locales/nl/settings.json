@@ -405,7 +405,14 @@
 					"description": "Kosten per miljoen tokens voor het schrijven naar de cache. Dit is de prijs die wordt gerekend wanneer een prompt voor het eerst wordt gecachet."
 				}
 			},
-			"resetDefaults": "Standaardwaarden herstellen"
+			"resetDefaults": "Standaardwaarden herstellen",
+			"detectFromServer": {
+				"button": "Detecteren vanaf server",
+				"detecting": "Detecteren...",
+				"detected": "Gedetecteerd: {{details}}",
+				"noMetadata": "De server heeft gereageerd, maar heeft geen metadata over het contextvenster of afbeeldingsondersteuning geretourneerd.",
+				"failed": "Detectie mislukt: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Snelheidslimiet",

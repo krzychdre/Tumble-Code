@@ -20,9 +20,33 @@ export type ProviderProfilesWebviewMessageType =
 	| "loadApiConfigurationById"
 	| "deleteApiConfiguration"
 	| "startOpenRouterSignIn"
+	| "probeOpenAiCompatibleServer"
 
 /** Provider profile and model list replies. */
-export type ProviderProfilesExtensionMessageType = "listApiConfig" | "providerModels" | "cliSessionStarted"
+export type ProviderProfilesExtensionMessageType =
+	"listApiConfig" | "providerModels" | "cliSessionStarted" | "openAiCompatibleServerProbeResult"
+
+export interface OpenAiCompatibleServerProbeRequest {
+	requestId: string
+	baseUrl: string
+	apiKey?: string
+	modelId?: string
+	headers?: Record<string, string>
+}
+
+export type OpenAiCompatibleServerProbeResult =
+	| {
+			ok: true
+			contextWindow?: number
+			maxTokens?: number
+			supportsImages?: boolean
+			serverKind?: "llama.cpp" | "vllm" | "lmstudio" | "openai-compatible"
+			detectedModelId?: string
+	  }
+	| {
+			ok: false
+			error: string
+	  }
 
 export interface LanguageModelChatSelector {
 	vendor?: string

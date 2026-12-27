@@ -405,7 +405,14 @@
 					"description": "Chi phí cho mỗi triệu token khi ghi vào bộ nhớ đệm. Đây là giá được tính khi một lời nhắc được lưu vào bộ nhớ đệm lần đầu tiên."
 				}
 			},
-			"resetDefaults": "Đặt lại về mặc định"
+			"resetDefaults": "Đặt lại về mặc định",
+			"detectFromServer": {
+				"button": "Phát hiện từ máy chủ",
+				"detecting": "Đang phát hiện...",
+				"detected": "Đã phát hiện: {{details}}",
+				"noMetadata": "Máy chủ đã phản hồi nhưng không trả về siêu dữ liệu cửa sổ ngữ cảnh hoặc hỗ trợ hình ảnh.",
+				"failed": "Phát hiện thất bại: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Giới hạn tốc độ",

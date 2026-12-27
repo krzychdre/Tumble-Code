@@ -1,8 +1,15 @@
 import React from "react"
-import { render, screen, fireEvent } from "@/utils/test-utils"
+import { render, screen, fireEvent, act } from "@/utils/test-utils"
 import { OpenAICompatible } from "../OpenAICompatible"
 import { ProviderSettings } from "@tumble-code/types"
 import { Input as RealInput } from "@/components/ui/input"
+
+const mockPostMessage = vi.hoisted(() => vi.fn())
+vi.mock("@src/utils/vscode", () => ({
+	vscode: {
+		postMessage: mockPostMessage,
+	},
+}))
 
 // Mock the checkbox (LabeledCheckbox)
 vi.mock("@src/components/ui/labeled-checkbox", () => ({
@@ -34,7 +41,11 @@ vi.mock("@src/i18n/TranslationContext", () => ({
 vi.mock("@src/components/ui", () => ({
 	// The real text field (a native input), not a stub.
 	Input: (props: any) => <RealInput {...props} />,
-	Button: ({ children, onClick }: any) => <button onClick={onClick}>{children}</button>,
+	Button: ({ children, onClick, disabled }: any) => (
+		<button onClick={onClick} disabled={disabled}>
+			{children}
+		</button>
+	),
 	StandardTooltip: ({ children, content }: any) => <div title={content}>{children}</div>,
 }))
 
@@ -401,5 +412,97 @@ describe("OpenAICompatible Component - image limits", () => {
 
 		fireEvent.change(screen.getByLabelText(LABELS[0]), { target: { value: "0" } })
 		expect(setField).toHaveBeenLastCalledWith("openAiCustomModelInfo", { ...custom, maxImageTokens: undefined })
+	})
+})
+
+describe("OpenAICompatible Component - detect from server", () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+	})
+
+	it("disables the Detect button when openAiBaseUrl is empty", () => {
+		renderWith({ openAiBaseUrl: "   " })
+
+		expect(
+			screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }),
+		).toBeDisabled()
+	})
+
+	it("posts probeOpenAiCompatibleServer and merges contextWindow and supportsImages on matching result", () => {
+		const existing = {
+			contextWindow: 128_000,
+			maxTokens: 4096,
+			supportsPromptCache: true,
+			inputPrice: 1.5,
+		}
+
+		renderWith({
+			openAiBaseUrl: "http://localhost:8080/v1",
+			openAiApiKey: "secret",
+			openAiModelId: "qwen3-vl",
+			openAiHeaders: { "X-Team": "local" },
+			openAiCustomModelInfo: existing,
+		})
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }))
+
+		const probeCalls = mockPostMessage.mock.calls.filter(([msg]) => msg?.type === "probeOpenAiCompatibleServer")
+		expect(probeCalls).toHaveLength(1)
+		const posted = probeCalls[0][0]
+		expect(posted).toMatchObject({
+			type: "probeOpenAiCompatibleServer",
+			openAiServerProbeRequest: {
+				baseUrl: "http://localhost:8080/v1",
+				apiKey: "secret",
+				modelId: "qwen3-vl",
+				headers: { "X-Team": "local" },
+			},
+		})
+		const requestId = posted.openAiServerProbeRequest.requestId
+		expect(typeof requestId).toBe("string")
+		expect(requestId.length).toBeGreaterThan(0)
+
+		// Unrelated requestId should be ignored
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId: "other-id",
+							ok: true,
+							contextWindow: 999,
+							supportsImages: false,
+						},
+					},
+				}),
+			)
+		})
+		expect(setField).not.toHaveBeenCalled()
+
+		// Matching requestId merges into existing draft without overwriting other fields
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId,
+							ok: true,
+							contextWindow: 32768,
+							supportsImages: true,
+							serverKind: "llama.cpp",
+						},
+					},
+				}),
+			)
+		})
+
+		expect(setField).toHaveBeenCalledWith("openAiCustomModelInfo", {
+			...existing,
+			contextWindow: 32768,
+			supportsImages: true,
+		})
+		expect(screen.getByText("settings:providers.customModel.detectFromServer.detected")).toBeInTheDocument()
 	})
 })

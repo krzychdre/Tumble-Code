@@ -2,6 +2,7 @@
 
 import * as vscode from "vscode"
 import { fetchModelSource } from "../../../api/providers/fetchers/modelSourceRegistry"
+import { probeOpenAiCompatibleServer } from "../../../api/providers/openai-compat/serverProbe"
 import { t } from "../../../i18n"
 import { logAndToast, serializeError, type HandlerContext } from "./context"
 import type { DomainHandlerMap } from "./types"
@@ -54,6 +55,28 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 
 	startOpenRouterSignIn: async (ctx) => {
 		await ctx.provider.startOpenRouterSignIn()
+	},
+
+	probeOpenAiCompatibleServer: async (ctx, message) => {
+		const request = message.openAiServerProbeRequest
+		if (!request) {
+			return
+		}
+
+		const result = await probeOpenAiCompatibleServer({
+			baseUrl: request.baseUrl,
+			apiKey: request.apiKey,
+			modelId: request.modelId,
+			headers: request.headers,
+		})
+
+		await ctx.provider.postMessageToWebview({
+			type: "openAiCompatibleServerProbeResult",
+			openAiServerProbeResult: {
+				requestId: request.requestId,
+				...result,
+			},
+		})
 	},
 
 	lockApiConfigAcrossModes: async (ctx, message) => {

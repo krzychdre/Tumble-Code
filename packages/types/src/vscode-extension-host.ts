@@ -63,6 +63,8 @@ import type {
 import type {
 	ProviderProfilesWebviewMessageType,
 	ProviderProfilesExtensionMessageType,
+	OpenAiCompatibleServerProbeRequest,
+	OpenAiCompatibleServerProbeResult,
 } from "./vscode-extension-host/providerProfiles.js"
 import type {
 	MarketplaceWebviewMessageType,
@@ -231,6 +233,7 @@ export interface ExtensionMessage {
 	values?: Record<string, any>
 	requestId?: string
 	modelSourceResult?: ModelSourceResult
+	openAiServerProbeResult?: OpenAiCompatibleServerProbeResult & { requestId?: string }
 	promptText?: string
 	results?:
 		| { path: string; type: "file" | "folder"; label?: string }[]
@@ -376,6 +379,7 @@ export interface WebviewMessage {
 	newSkillModeSlugs?: string[] // For updateSkillModes (new mode restrictions)
 	requestId?: string
 	modelSourceRequest?: ModelSourceRequest
+	openAiServerProbeRequest?: OpenAiCompatibleServerProbeRequest
 	ids?: string[]
 	terminalOperation?: "continue" | "abort"
 	messageTs?: number

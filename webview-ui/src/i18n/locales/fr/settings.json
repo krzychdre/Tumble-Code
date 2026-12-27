@@ -405,7 +405,14 @@
 					"description": "Coût par million de tokens pour l'écriture dans le cache. C'est le prix facturé lors de la première mise en cache d'un prompt."
 				}
 			},
-			"resetDefaults": "Réinitialiser les valeurs par défaut"
+			"resetDefaults": "Réinitialiser les valeurs par défaut",
+			"detectFromServer": {
+				"button": "Détecter depuis le serveur",
+				"detecting": "Détection...",
+				"detected": "Détecté : {{details}}",
+				"noMetadata": "Le serveur a répondu, mais n’a renvoyé aucune métadonnée de fenêtre de contexte ni de prise en charge des images.",
+				"failed": "Échec de la détection : {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Limite de débit",
