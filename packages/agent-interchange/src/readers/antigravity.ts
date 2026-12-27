@@ -511,7 +511,7 @@ function unquoteWrappedString(value: string): string {
 	return value
 }
 
-function cleanUserInput(content: string): string {
+export function cleanUserInput(content: string): string {
 	const userRequest = extractTagContents(content, "<USER_REQUEST>", "</USER_REQUEST>")[0]
 	if (userRequest) {
 		return userRequest

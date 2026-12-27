@@ -19,6 +19,7 @@ import {
 	updateHandoff,
 } from "../index.js"
 import { createInterchangeServer } from "../mcp/server.js"
+import { cleanUserInput } from "../readers/antigravity.js"
 import { isolateHome, makeTempDir, writeAntigravitySession, writeTumbleTask } from "./fixtures.js"
 
 describe("Antigravity session integration", () => {
@@ -275,12 +276,18 @@ describe("Antigravity session integration", () => {
 			"utf8",
 		)
 
-		// The fastest of a few reads: one slow run says something about the machine, not the reader.
-		let session: Awaited<ReturnType<typeof readAntigravitySession>> | undefined
+		const session = await readAntigravitySession("ag-redos")
+		expect(session?.messages[0]?.blocks[0]).toMatchObject({ type: "text" })
+		expect((session?.messages[0]?.blocks[0] as { text: string }).text).toContain("KEEP_ME")
+
+		// Measure the pure tag stripper without filesystem/SQLite/readline I/O,
+		// which dominates runtime on Windows CI runners under parallel test load.
+		// Take the fastest of a few runs to ignore transient scheduling jitter.
 		let fastestMs = Infinity
+		let cleaned = ""
 		for (let i = 0; i < 3; i++) {
 			const before = performance.now()
-			session = await readAntigravitySession("ag-redos")
+			cleaned = cleanUserInput(adversarial)
 			fastestMs = Math.min(fastestMs, performance.now() - before)
 		}
 
@@ -292,8 +299,7 @@ describe("Antigravity session integration", () => {
 			.replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, "")
 		const quadraticMs = performance.now() - before
 
-		expect(session?.messages[0]?.blocks[0]).toMatchObject({ type: "text" })
-		expect((session?.messages[0]?.blocks[0] as { text: string }).text).toContain("KEEP_ME")
+		expect(cleaned).toContain("KEEP_ME")
 		expect(fastestMs).toBeLessThan(quadraticMs / 2)
 	})
 })
