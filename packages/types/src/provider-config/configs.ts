@@ -49,6 +49,8 @@ export const ollamaConfigSchema = z
 		ollamaModelId: z.string().optional(),
 		ollamaBaseUrl: z.string().optional(),
 		ollamaNumCtx: z.number().int().min(128).optional(),
+		openAiPreserveReasoning: z.boolean().optional(),
+		openAiTrimOldReasoning: z.boolean().optional(),
 	})
 	.strict()
 

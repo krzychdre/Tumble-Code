@@ -426,6 +426,41 @@ describe("NativeOllamaHandler", () => {
 				maxTokens: 2048,
 			})
 		})
+
+		it("sets preserveReasoning when openAiPreserveReasoning is enabled", () => {
+			const models = {
+				llama2: {
+					contextWindow: 65536,
+					maxTokens: 8192,
+					supportsImages: false,
+					supportsPromptCache: false,
+				},
+			}
+
+			expect(resolveOllamaModel({ ollamaModelId: "llama2", openAiPreserveReasoning: true }, models).info).toEqual(
+				{
+					...models.llama2,
+					preserveReasoning: true,
+				},
+			)
+			expect(
+				resolveOllamaModel(
+					{ ollamaModelId: "llama2", ollamaNumCtx: 4096, openAiPreserveReasoning: true },
+					models,
+				).info,
+			).toEqual({
+				...models.llama2,
+				contextWindow: 4096,
+				maxTokens: 4096,
+				preserveReasoning: true,
+			})
+			expect(
+				resolveOllamaModel({ ollamaModelId: "llama2", openAiPreserveReasoning: false }, models).info
+					.preserveReasoning,
+			).toBeUndefined()
+			// Original cached metadata must not be mutated
+			expect(models.llama2).not.toHaveProperty("preserveReasoning")
+		})
 	})
 
 	describe("tool calling", () => {
@@ -795,12 +830,48 @@ describe("NativeOllamaHandler", () => {
 			expect(mockGetOllamaModels).not.toHaveBeenCalled()
 		})
 
-		it("scopes toolResultImages per tool result message", async () => {
+		it("sends tool results as role: 'tool' with tool_name and omits tool_name when unknown", async () => {
 			mockChat.mockImplementation(async function* () {
 				yield { message: { content: "ok" } }
 			})
 
 			const messages = [
+				{
+					role: "assistant" as const,
+					content: [
+						{ type: "text" as const, text: "Calling tool" },
+						{ type: "tool_use" as const, id: "t1", name: "read_file", input: { path: "a.ts" } },
+					],
+				},
+				{
+					role: "user" as const,
+					content: [
+						{ type: "tool_result" as const, tool_use_id: "t1", content: "file content" },
+						{ type: "tool_result" as const, tool_use_id: "unknown-id", content: "orphan result" },
+					],
+				},
+			]
+
+			for await (const _ of handler.createMessage("System", messages)) {
+				// consume
+			}
+
+			const sent = mockChat.mock.calls[0][0].messages
+			expect(sent[2]).toEqual({ role: "tool", tool_name: "read_file", content: "file content" })
+			expect(sent[3]).toEqual({ role: "tool", content: "orphan result" })
+			expect(sent[3]).not.toHaveProperty("tool_name")
+		})
+
+		it("moves tool_result images into a trailing user message when there are no non-tool blocks", async () => {
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			const messages = [
+				{
+					role: "assistant" as const,
+					content: [{ type: "tool_use" as const, id: "t1", name: "read_image", input: {} }],
+				},
 				{
 					role: "user" as const,
 					content: [
@@ -828,8 +899,117 @@ describe("NativeOllamaHandler", () => {
 			}
 
 			const sent = mockChat.mock.calls[0][0].messages
-			expect(sent[1].images).toEqual(["IMG1"])
+			expect(sent[2]).toEqual({
+				role: "tool",
+				tool_name: "read_image",
+				content: "(see following user message for image)",
+			})
 			expect(sent[2].images).toBeUndefined()
+			expect(sent[3]).toEqual({ role: "tool", content: "second result" })
+			expect(sent[3].images).toBeUndefined()
+			expect(sent[4]).toEqual({
+				role: "user",
+				content: "(see attached image from tool result)",
+				images: ["IMG1"],
+			})
+		})
+
+		it("merges tool_result images into the following user message when non-tool blocks are present", async () => {
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			const messages = [
+				{
+					role: "assistant" as const,
+					content: [{ type: "tool_use" as const, id: "t1", name: "capture", input: {} }],
+				},
+				{
+					role: "user" as const,
+					content: [
+						{
+							type: "tool_result" as const,
+							tool_use_id: "t1",
+							content: [
+								{ type: "text" as const, text: "captured" },
+								{
+									type: "image" as const,
+									source: {
+										type: "base64" as const,
+										media_type: "image/png" as const,
+										data: "TOOL_IMG",
+									},
+								},
+							],
+						},
+						{ type: "text" as const, text: "What do you see?" },
+						{
+							type: "image" as const,
+							source: { type: "base64" as const, media_type: "image/png" as const, data: "USER_IMG" },
+						},
+					],
+				},
+			]
+
+			for await (const _ of handler.createMessage("System", messages)) {
+				// consume
+			}
+
+			const sent = mockChat.mock.calls[0][0].messages
+			expect(sent[2]).toEqual({
+				role: "tool",
+				tool_name: "capture",
+				content: "captured\n(see following user message for image)",
+			})
+			expect(sent[2].images).toBeUndefined()
+			expect(sent[3]).toEqual({
+				role: "user",
+				content: "What do you see?",
+				images: ["TOOL_IMG", "USER_IMG"],
+			})
+		})
+
+		it("round-trips assistant reasoning as Message.thinking only when openAiPreserveReasoning is enabled", async () => {
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			const messages = [
+				{ role: "user" as const, content: "Solve it" },
+				{
+					role: "assistant" as const,
+					content: [
+						{ type: "reasoning", text: "first thought" },
+						{ type: "thinking", thinking: "second thought" },
+						{ type: "text", text: "done" },
+					] as unknown as Array<{ type: "text"; text: string }>,
+				},
+			]
+
+			const preservingHandler = new NativeOllamaHandler({
+				apiModelId: "llama2",
+				ollamaModelId: "llama2",
+				ollamaBaseUrl: "http://localhost:11434",
+				openAiPreserveReasoning: true,
+			})
+			for await (const _ of preservingHandler.createMessage("System", messages)) {
+				// consume
+			}
+			expect(mockChat.mock.calls[0][0].messages[2]).toEqual({
+				role: "assistant",
+				content: "done",
+				thinking: "first thought\nsecond thought",
+			})
+
+			mockChat.mockClear()
+			for await (const _ of handler.createMessage("System", messages)) {
+				// consume
+			}
+			expect(mockChat.mock.calls[0][0].messages[2]).toEqual({
+				role: "assistant",
+				content: "done",
+			})
+			expect(mockChat.mock.calls[0][0].messages[2]).not.toHaveProperty("thinking")
 		})
 
 		it("caps num_predict under compactProfile", async () => {

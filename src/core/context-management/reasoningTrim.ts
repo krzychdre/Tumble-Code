@@ -274,19 +274,21 @@ export function applyReasoningTrims(messages: ApiMessage[], ids: ReadonlySet<str
  * The one gate: trim only when the user enabled it AND reasoning is sent back at all. Without
  * "Return reasoning to the model" there is nothing to trim.
  *
- * Why the provider is checked: the setting belongs to the OpenAI Compatible and LM Studio profiles
- * only, but provider settings are one flat object, so a value set there outlives a switch to
- * another provider (the profile dropdown only changes `apiProvider`; the CLI merges its startup
- * settings key by key into the persisted state). Z.ai, DeepSeek, Moonshot, MiniMax and some
- * Bedrock models declare `preserveReasoning` themselves, so without this check a stale `true`
- * would trim their reasoning although no checkbox for it is shown there.
+ * Why the provider is checked: the setting belongs to the OpenAI Compatible, LM Studio and
+ * Ollama profiles only, but provider settings are one flat object, so a value set there outlives
+ * a switch to another provider (the profile dropdown only changes `apiProvider`; the CLI merges
+ * its startup settings key by key into the persisted state). Z.ai, DeepSeek, Moonshot, MiniMax
+ * and some Bedrock models declare `preserveReasoning` themselves, so without this check a stale
+ * `true` would trim their reasoning although no checkbox for it is shown there.
  */
 export function shouldTrimOldReasoning(
 	settings: Pick<ProviderSettings, "apiProvider" | "openAiTrimOldReasoning">,
 	modelInfo: Pick<ModelInfo, "preserveReasoning">,
 ): boolean {
 	return (
-		(settings.apiProvider === "openai" || settings.apiProvider === "lmstudio") &&
+		(settings.apiProvider === "openai" ||
+			settings.apiProvider === "lmstudio" ||
+			settings.apiProvider === "ollama") &&
 		settings.openAiTrimOldReasoning === true &&
 		modelInfo.preserveReasoning === true
 	)

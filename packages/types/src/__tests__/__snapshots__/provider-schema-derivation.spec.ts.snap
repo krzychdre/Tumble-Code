@@ -887,6 +887,12 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
           "minimum": 128,
           "type": "integer",
         },
+        "openAiPreserveReasoning": {
+          "type": "boolean",
+        },
+        "openAiTrimOldReasoning": {
+          "type": "boolean",
+        },
         "rateLimitSeconds": {
           "type": "number",
         },
@@ -3776,6 +3782,12 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
               "maximum": 9007199254740991,
               "minimum": 128,
               "type": "integer",
+            },
+            "openAiPreserveReasoning": {
+              "type": "boolean",
+            },
+            "openAiTrimOldReasoning": {
+              "type": "boolean",
             },
           },
           "type": "object",
