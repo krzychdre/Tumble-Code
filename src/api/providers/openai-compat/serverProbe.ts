@@ -2,8 +2,7 @@ import axios from "axios"
 
 import type { OpenAiCompatibleServerProbeRequest, OpenAiCompatibleServerProbeResult } from "@tumble-code/types"
 
-import { DEFAULT_HEADERS } from "../constants"
-import { CONTROL_REQUEST_TIMEOUT_MS } from "../utils/timeout-config"
+import { buildOpenAiCompatModelsUrl, buildOpenAiCompatRequestConfig } from "./httpConfig"
 
 type ProbeServerKind = Extract<OpenAiCompatibleServerProbeResult, { ok: true }>["serverKind"]
 
@@ -41,15 +40,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function buildProbeUrls(baseUrl: string): { modelsUrl: string; propsUrl: string } {
-	const modelsParsed = new URL(baseUrl)
-	modelsParsed.pathname = `${modelsParsed.pathname.replace(/\/+$/, "")}/models`
+	const modelsUrl = buildOpenAiCompatModelsUrl(baseUrl)
 
 	const propsParsed = new URL(baseUrl)
 	const strippedPath = propsParsed.pathname.replace(/\/+$/, "").replace(/\/v1$/i, "")
 	propsParsed.pathname = `${strippedPath}/props`
 
 	return {
-		modelsUrl: modelsParsed.toString(),
+		modelsUrl,
 		propsUrl: propsParsed.toString(),
 	}
 }
@@ -99,19 +97,7 @@ export async function probeOpenAiCompatibleServer(
 	}
 
 	const { modelsUrl, propsUrl } = buildProbeUrls(trimmedBaseUrl)
-	const headers: Record<string, string> = {
-		...DEFAULT_HEADERS,
-		...(request.headers ?? {}),
-	}
-
-	if (request.apiKey) {
-		headers["Authorization"] = `Bearer ${request.apiKey}`
-	}
-
-	const config = {
-		timeout: CONTROL_REQUEST_TIMEOUT_MS,
-		headers,
-	}
+	const config = buildOpenAiCompatRequestConfig(request.apiKey, request.headers)
 
 	const [modelsResult, propsResult] = await Promise.allSettled([
 		axios.get(modelsUrl, config),

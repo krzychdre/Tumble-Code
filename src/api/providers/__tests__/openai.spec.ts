@@ -228,28 +228,34 @@ describe("createMessage request", () => {
 		}
 	})
 
-	it("marks the system prompt and the last text of the last two user messages for caching", async () => {
-		const image = {
-			type: "image" as const,
-			source: { type: "base64" as const, media_type: "image/png" as const, data: "AA==" },
-		}
-		const { body } = await requestOf(
-			{ openAiCustomModelInfo: { contextWindow: 1000, supportsPromptCache: true } },
-			[
-				{ role: "user", content: "first" },
-				{ role: "assistant", content: "answer" },
-				{ role: "user", content: [{ type: "text", text: "second" }, image] },
-				{ role: "assistant", content: "answer" },
-				{ role: "user", content: [image] },
-			],
-		)
-		const ephemeral = { type: "ephemeral" }
-		expect(body.messages[0].content).toEqual([{ type: "text", text: "System", cache_control: ephemeral }])
-		expect(body.messages[1].content).toBe("first")
-		expect(body.messages[3].content[0]).toEqual({ type: "text", text: "second", cache_control: ephemeral })
-		// A message without text gets a placeholder text part to carry the breakpoint.
-		expect(body.messages[5].content.at(-1)).toEqual({ type: "text", text: "...", cache_control: ephemeral })
-	})
+	it.each([true, false])(
+		"marks the system prompt and the last text of the last two user messages for caching (streaming: %s)",
+		async (openAiStreamingEnabled) => {
+			const image = {
+				type: "image" as const,
+				source: { type: "base64" as const, media_type: "image/png" as const, data: "AA==" },
+			}
+			const { body } = await requestOf(
+				{
+					openAiStreamingEnabled,
+					openAiCustomModelInfo: { contextWindow: 1000, supportsPromptCache: true },
+				},
+				[
+					{ role: "user", content: "first" },
+					{ role: "assistant", content: "answer" },
+					{ role: "user", content: [{ type: "text", text: "second" }, image] },
+					{ role: "assistant", content: "answer" },
+					{ role: "user", content: [image] },
+				],
+			)
+			const ephemeral = { type: "ephemeral" }
+			expect(body.messages[0].content).toEqual([{ type: "text", text: "System", cache_control: ephemeral }])
+			expect(body.messages[1].content).toBe("first")
+			expect(body.messages[3].content[0]).toEqual({ type: "text", text: "second", cache_control: ephemeral })
+			// A message without text gets a placeholder text part to carry the breakpoint.
+			expect(body.messages[5].content.at(-1)).toEqual({ type: "text", text: "...", cache_control: ephemeral })
+		},
+	)
 
 	describe("returning reasoning to the model", () => {
 		// The history as the task sends it with reasoning kept: the stored reasoning block first in
@@ -356,6 +362,70 @@ describe("createMessage request", () => {
 			{ type: "text", text: "" },
 			expect.objectContaining({ type: "usage", inputTokens: 3, outputTokens: 4 }),
 		])
+	})
+
+	it.each([
+		["reasoning_content", { reasoning_content: "DeepSeek thoughts", content: "Answer" }, "DeepSeek thoughts"],
+		["reasoning", { reasoning: "OpenRouter thoughts", content: "Answer" }, "OpenRouter thoughts"],
+		[
+			"reasoning_content over empty reasoning_content fallback",
+			{ reasoning_content: null, reasoning: "Fallback thoughts", content: "Answer" },
+			"Fallback thoughts",
+		],
+	])("extracts non-streaming %s into a reasoning chunk", async (_label, message, expectedReasoning) => {
+		mocks.create.mockResolvedValueOnce({
+			choices: [{ message }],
+			usage: { prompt_tokens: 2, completion_tokens: 3 },
+		})
+		const chunks = await drain(
+			handlerFor({ openAiStreamingEnabled: false }).createMessage("System", [{ role: "user", content: "Hi" }]),
+		)
+		expect(chunks).toEqual([
+			{ type: "reasoning", text: expectedReasoning },
+			{ type: "text", text: "Answer" },
+			expect.objectContaining({ type: "usage", inputTokens: 2, outputTokens: 3 }),
+		])
+	})
+
+	it.each([
+		[
+			"think tag with trailing text",
+			"<think>step by step</think>\nFinal answer",
+			[
+				{ type: "reasoning", text: "step by step" },
+				{ type: "text", text: "\nFinal answer" },
+			],
+		],
+		[
+			"thought tag with trailing text",
+			"<thought>pondering</thought>Done",
+			[
+				{ type: "reasoning", text: "pondering" },
+				{ type: "text", text: "Done" },
+			],
+		],
+		["think tag only", "<think>only reasoning</think>", [{ type: "reasoning", text: "only reasoning" }]],
+	])("splits non-streaming inline %s into reasoning and text chunks", async (_label, content, expectedChunks) => {
+		mocks.create.mockResolvedValueOnce({
+			choices: [{ message: { content } }],
+			usage: { prompt_tokens: 4, completion_tokens: 5 },
+		})
+		const chunks = await drain(
+			handlerFor({ openAiStreamingEnabled: false }).createMessage("System", [{ role: "user", content: "Hi" }]),
+		)
+		expect(chunks).toEqual([
+			...expectedChunks,
+			expect.objectContaining({ type: "usage", inputTokens: 4, outputTokens: 5 }),
+		])
+	})
+
+	it("does not cache deepseek-reasoner's messages in non-streaming mode", async () => {
+		const { body } = await requestOf({
+			openAiModelId: "deepseek-reasoner",
+			openAiStreamingEnabled: false,
+			openAiCustomModelInfo: { contextWindow: 1000, supportsPromptCache: true },
+		})
+		expect(JSON.stringify(body.messages)).not.toContain("cache_control")
 	})
 
 	it.each([
@@ -544,6 +614,19 @@ describe("getOpenAiModels", () => {
 		get.mockResolvedValueOnce({ data: {} })
 		expect(await getOpenAiModels("https://api.example.com/v1")).toEqual([])
 		expect(get.mock.calls[0][1]!.headers).not.toHaveProperty("Authorization")
+	})
+
+	it.each([
+		["https://api.example.com/v1/", "https://api.example.com/v1/models"],
+		["https://api.example.com/v1///", "https://api.example.com/v1/models"],
+		["http://localhost:8080/api/v1/?token=abc", "http://localhost:8080/api/v1/models?token=abc"],
+	])("normalizes %s to %s without duplicate slashes", async (baseUrl, expectedUrl) => {
+		get.mockResolvedValueOnce({ data: { data: [{ id: "local-model" }] } })
+		expect(await getOpenAiModels(baseUrl, "key")).toEqual(["local-model"])
+		expect(get).toHaveBeenCalledWith(expectedUrl, {
+			timeout: 30_000,
+			headers: { ...DEFAULT_HEADERS, Authorization: "Bearer key" },
+		})
 	})
 
 	it("returns no models when the request fails", async () => {
