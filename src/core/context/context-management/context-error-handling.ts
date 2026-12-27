@@ -1,4 +1,61 @@
-import { APIError } from "openai"
+import { getApiErrorStatus } from "../../../api/apiErrors"
+
+/**
+ * Messages that say the request did not fit the model's context window, across providers:
+ * OpenAI and every server that copies its wording (vLLM, llama.cpp, LM Studio, SGLang,
+ * LiteLLM, OpenRouter), Anthropic, Gemini, Bedrock and Mistral. The phrases are specific
+ * on purpose, so unrelated 400/413/422 errors and rate-limit messages about
+ * "tokens per minute" / TPM do not match.
+ */
+export const CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [
+	/\bmaximum\s+context(?:\s+(?:length|window|size))?\b/i,
+	/\bmaximum\s+model\s+length\b/i,
+	/\bcontext[_ ]length[_ ]exceeded\b/i,
+	/\bcontext\s+(?:window|length|size)\s+(?:is\s+|was\s+|has\s+been\s+)?(?:exceeded|full)\b/i,
+	/\bcontext\s+(?:is\s+)?too\s+long\b/i,
+	/\bcontext\s+(?:the\s+)?overflows?\b/i,
+	/\bcontext\s+length\s+of\s+only\s+\d+\s+tokens?\b/i,
+	/\bexceeds?\s+(?:the\s+)?(?:available\s+|model'?s?\s+)?(?:maximum\s+)?context(?:\s+(?:window|length|size))?\b/i,
+	/\b(?:longer|greater)\s+than\s+(?:the\s+)?(?:model'?s?\s+)?(?:maximum\s+)?context\s+(?:window|length|size)\b/i,
+	/\bexceeds?\s+n_ctx\b/i,
+	/\bn_keep\s*\([^)]+\)\s*>=\s*n_ctx\b/i,
+	/\bprompt\s+is\s+too\s+long\b/i,
+	/\binput\s+is\s+too\s+long\b/i,
+	/\binput\s+token\s+count\b.*exceeds?\b/i,
+	/\b(?:input\s*)?tokens?\s+exceed/i,
+	/\bexceeds?\s+(?:the\s+)?maximum\s+number\s+of\s+tokens\b/i,
+	/\btoo\s+large\s+for\s+model\s+with\s+\d+\s+maximum\s+context\s+length\b/i,
+	/\breduce\s+the\s+length\s+of\s+the\s+(?:messages|prompt|input)\b/i,
+	/\brequested\s+\d+\s+tokens?\b.*(?:context|maximum)/i,
+	/\btoo\s+many\s+(?:input\s+)?tokens?\b/i,
+]
+
+export const RATE_LIMIT_PATTERN = /rate.?limit|per min(?:ute)?|\bTPM\b|quota/i
+
+export const CONTEXT_OVERFLOW_STATUSES: ReadonlySet<number> = new Set([400, 413, 422])
+
+function getErrorStatus(err: Record<string, any>): number | undefined {
+	const raw =
+		getApiErrorStatus(err) ??
+		err.error?.status ??
+		err.response?.status ??
+		(typeof err.code === "number" || (typeof err.code === "string" && /^\d{3}$/.test(err.code))
+			? Number(err.code)
+			: undefined)
+	if (typeof raw === "number") {
+		return raw
+	}
+	if (typeof raw === "string" && /^\d{3}$/.test(raw)) {
+		return Number(raw)
+	}
+	return undefined
+}
+
+function getErrorMessage(err: Record<string, any>): string {
+	return [err.message, err.error?.message, err.error?.error?.message]
+		.filter((part): part is string => typeof part === "string" && part.length > 0)
+		.join("\n")
+}
 
 export function checkContextWindowExceededError(error: unknown): boolean {
 	return (
@@ -14,20 +71,18 @@ function checkIsOpenRouterContextWindowError(error: unknown): boolean {
 			return false
 		}
 
-		// Use Record<string, any> for proper type narrowing
 		const err = error as Record<string, any>
-		const status = err.status ?? err.code ?? err.error?.status ?? err.response?.status
-		const message: string = String(err.message || err.error?.message || "")
+		const status = getErrorStatus(err)
+		if (status === undefined || !CONTEXT_OVERFLOW_STATUSES.has(status)) {
+			return false
+		}
 
-		// Known OpenAI/OpenRouter-style signal (code 400 and message includes "context length")
-		const CONTEXT_ERROR_PATTERNS = [
-			/\bcontext\s*(?:length|window)\b/i,
-			/\bmaximum\s*context\b/i,
-			/\b(?:input\s*)?tokens?\s*exceed/i,
-			/\btoo\s*many\s*tokens?\b/i,
-		] as const
+		const message = getErrorMessage(err)
+		if (!message || RATE_LIMIT_PATTERN.test(message)) {
+			return false
+		}
 
-		return String(status) === "400" && CONTEXT_ERROR_PATTERNS.some((pattern) => pattern.test(message))
+		return CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(message))
 	} catch {
 		return false
 	}
@@ -36,18 +91,35 @@ function checkIsOpenRouterContextWindowError(error: unknown): boolean {
 // Docs: https://platform.openai.com/docs/guides/error-codes/api-errors
 function checkIsOpenAIContextWindowError(error: unknown): boolean {
 	try {
+		if (!error || typeof error !== "object") {
+			return false
+		}
+
+		const err = error as Record<string, any>
+
 		// Check for LengthFinishReasonError
-		if (error && typeof error === "object" && "name" in error && error.name === "LengthFinishReasonError") {
+		if (err.name === "LengthFinishReasonError") {
 			return true
 		}
 
-		const KNOWN_CONTEXT_ERROR_SUBSTRINGS = ["token", "context length"] as const
+		const status = getErrorStatus(err)
+		if (status !== undefined && !CONTEXT_OVERFLOW_STATUSES.has(status)) {
+			return false
+		}
+
+		const message = getErrorMessage(err)
+		if (RATE_LIMIT_PATTERN.test(message)) {
+			return false
+		}
+
+		if (err.code === "context_length_exceeded" || err.error?.code === "context_length_exceeded") {
+			return true
+		}
 
 		return (
-			Boolean(error) &&
-			error instanceof APIError &&
-			error.code?.toString() === "400" &&
-			KNOWN_CONTEXT_ERROR_SUBSTRINGS.some((substring) => error.message.includes(substring))
+			status !== undefined &&
+			Boolean(message) &&
+			CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(message))
 		)
 	} catch {
 		return false

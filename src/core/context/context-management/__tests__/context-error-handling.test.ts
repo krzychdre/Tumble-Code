@@ -4,11 +4,11 @@ import { checkContextWindowExceededError } from "../context-error-handling"
 
 describe("checkContextWindowExceededError", () => {
 	describe("OpenAI errors", () => {
-		it("should detect OpenAI context window error with APIError instance", () => {
+		it("should detect real OpenAI APIError with status 400 and code context_length_exceeded", () => {
 			const error = Object.create(APIError.prototype)
 			Object.assign(error, {
 				status: 400,
-				code: "400",
+				code: "context_length_exceeded",
 				message: "This model's maximum context length is 4096 tokens",
 				error: {
 					message: "This model's maximum context length is 4096 tokens",
@@ -17,6 +17,55 @@ describe("checkContextWindowExceededError", () => {
 					code: "context_length_exceeded",
 				},
 			})
+
+			expect(checkContextWindowExceededError(error)).toBe(true)
+		})
+
+		it("should detect OpenAI APIError when code is null and message matches", () => {
+			const error = Object.create(APIError.prototype)
+			Object.assign(error, {
+				status: 400,
+				code: null,
+				message: "This model's maximum context length is 4096 tokens",
+			})
+
+			expect(checkContextWindowExceededError(error)).toBe(true)
+		})
+
+		it("should detect nested error.code context_length_exceeded", () => {
+			const error = {
+				status: 400,
+				message: "Request rejected by upstream",
+				error: {
+					code: "context_length_exceeded",
+				},
+			}
+
+			expect(checkContextWindowExceededError(error)).toBe(true)
+		})
+
+		it("should detect plain Error wrapped by handleProviderError with status and code", () => {
+			const error = Object.assign(
+				new Error("OpenAI completion error: This model's maximum context length is 32768 tokens"),
+				{
+					status: 400,
+					code: "context_length_exceeded",
+				},
+			)
+
+			expect(checkContextWindowExceededError(error)).toBe(true)
+		})
+
+		it("should detect plain Error wrapped by handleProviderError with status 400 and null code", () => {
+			const error = Object.assign(
+				new Error(
+					"OpenAI completion error: request (45000 tokens) exceeds the available context size (32768 tokens)",
+				),
+				{
+					status: 400,
+					code: null,
+				},
+			)
 
 			expect(checkContextWindowExceededError(error)).toBe(true)
 		})
@@ -34,7 +83,7 @@ describe("checkContextWindowExceededError", () => {
 			const error = Object.create(APIError.prototype)
 			Object.assign(error, {
 				status: 400,
-				code: "400",
+				code: "invalid_api_key",
 				message: "Invalid API key",
 				error: {
 					message: "Invalid API key",
@@ -45,6 +94,61 @@ describe("checkContextWindowExceededError", () => {
 			})
 
 			expect(checkContextWindowExceededError(error)).toBe(false)
+		})
+	})
+
+	describe("Local model server errors (llama.cpp, vLLM, LM Studio, SGLang)", () => {
+		it.each([
+			[400, "the request exceeds the available context size, try increasing it"],
+			[400, "request (45000 tokens) exceeds the available context size (32768 tokens)"],
+			[400, "Cannot truncate prompt with n_keep (2048) >= n_ctx (1024)"],
+			[400, "prompt size (5000) exceeds n_ctx (4096)"],
+			[400, "decoder prompt (length 45000) is longer than the maximum model length of 32768"],
+			[
+				400,
+				"Trying to keep the first 1000 tokens when context the overflows. However, the model is loaded with context length of only 4096 tokens, which is not enough.",
+			],
+			[400, "The number of tokens to keep from the initial prompt is greater than the context length"],
+			[400, "The input (45000 tokens) is longer than the model's context length (32768 tokens)."],
+			[413, "request (45000 tokens) exceeds the available context size (32768 tokens)"],
+			[422, "decoder prompt (length 45000) is longer than the maximum model length of 32768"],
+		])("should detect status %s: %s", (status, message) => {
+			const error = Object.assign(new Error(message), { status })
+			expect(checkContextWindowExceededError(error)).toBe(true)
+		})
+
+		it.each([
+			[429, "Rate limit reached: too many tokens per minute"],
+			[400, "Rate limit reached for gpt-4 on TPM: Limit 30000, Requested 45000"],
+			[400, "You exceeded your current quota: too many tokens"],
+			[401, "context length exceeded"],
+			[403, "context length exceeded"],
+			[500, "context length exceeded"],
+			[400, "Invalid token in JSON body"],
+			[400, "Invalid parameter 'context_length'"],
+			[413, "Request entity too large"],
+			[422, "Unprocessable entity: invalid temperature"],
+		])("should not detect status %s: %s", (status, message) => {
+			const error = Object.assign(new Error(message), { status })
+			expect(checkContextWindowExceededError(error)).toBe(false)
+		})
+
+		it("should not detect rate-limit errors even with context_length_exceeded code", () => {
+			const error = Object.assign(new Error("Rate limit reached: TPM limit exceeded"), {
+				status: 400,
+				code: "context_length_exceeded",
+			})
+			expect(checkContextWindowExceededError(error)).toBe(false)
+		})
+
+		it("should not detect non-overflow status codes even with context_length_exceeded code", () => {
+			for (const status of [401, 403, 429, 500]) {
+				const error = Object.assign(new Error("upstream error"), {
+					status,
+					code: "context_length_exceeded",
+				})
+				expect(checkContextWindowExceededError(error)).toBe(false)
+			}
 		})
 	})
 
@@ -253,7 +357,7 @@ describe("checkContextWindowExceededError", () => {
 			// Error that could match multiple providers
 			const error = {
 				status: 400,
-				code: "400",
+				code: "context_length_exceeded",
 				message: "context length exceeded",
 				error: {
 					error: {
