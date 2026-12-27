@@ -1,8 +1,9 @@
 // npx vitest run api/providers/__tests__/native-ollama.spec.ts
 
-import { NativeOllamaHandler } from "../native-ollama"
+import { NativeOllamaHandler, resolveOllamaModel } from "../native-ollama"
 import { ApiHandlerOptions } from "@tumble-code/core/browser"
 import { getOllamaModelInfo, getOllamaModels } from "../fetchers/ollama"
+import { getModelsFromCache } from "../fetchers/modelCache"
 
 // Mock the ollama package
 const mockChat = vitest.fn()
@@ -23,14 +24,20 @@ vitest.mock("../fetchers/ollama", () => ({
 	getOllamaModelInfo: vitest.fn(),
 }))
 
+vitest.mock("../fetchers/modelCache", () => ({
+	getModelsFromCache: vitest.fn(),
+}))
+
 const mockGetOllamaModels = vitest.mocked(getOllamaModels)
 const mockGetOllamaModelInfo = vitest.mocked(getOllamaModelInfo)
+const mockGetModelsFromCache = vitest.mocked(getModelsFromCache)
 
 describe("NativeOllamaHandler", () => {
 	let handler: NativeOllamaHandler
 
 	beforeEach(() => {
 		vitest.clearAllMocks()
+		mockGetModelsFromCache.mockReturnValue(undefined)
 
 		// Default mocks for ollama fetchers
 		mockGetOllamaModels.mockResolvedValue({
@@ -310,6 +317,113 @@ describe("NativeOllamaHandler", () => {
 			const model = handler.getModel()
 			expect(model.id).toBe("llama2")
 			expect(model.info).toBeDefined()
+		})
+
+		it("reads warm getModelsFromCache('ollama') before fetchModel() runs", () => {
+			mockGetModelsFromCache.mockReturnValue({
+				llama2: {
+					contextWindow: 32768,
+					maxTokens: 4096,
+					supportsImages: true,
+					supportsPromptCache: false,
+				},
+			})
+
+			const model = handler.getModel()
+
+			expect(mockGetModelsFromCache).toHaveBeenCalledWith("ollama")
+			expect(mockGetOllamaModelInfo).not.toHaveBeenCalled()
+			expect(mockGetOllamaModels).not.toHaveBeenCalled()
+			expect(model).toEqual({
+				id: "llama2",
+				info: {
+					contextWindow: 32768,
+					maxTokens: 4096,
+					supportsImages: true,
+					supportsPromptCache: false,
+				},
+			})
+		})
+
+		it("prefers fetched model metadata over warm cache entries", async () => {
+			mockGetModelsFromCache.mockReturnValue({
+				llama2: {
+					contextWindow: 16384,
+					maxTokens: 2048,
+					supportsImages: false,
+					supportsPromptCache: false,
+				},
+			})
+			mockGetOllamaModelInfo.mockResolvedValue({
+				contextWindow: 65536,
+				maxTokens: 8192,
+				supportsImages: true,
+				supportsPromptCache: false,
+			})
+
+			await handler.fetchModel()
+			const model = handler.getModel()
+
+			expect(model.info.contextWindow).toBe(65536)
+			expect(model.info.maxTokens).toBe(8192)
+		})
+
+		it("overrides contextWindow and caps maxTokens when ollamaNumCtx is lower than maxTokens", () => {
+			const models = {
+				llama2: {
+					contextWindow: 128000,
+					maxTokens: 16384,
+					supportsImages: false,
+					supportsPromptCache: false,
+				},
+			}
+
+			const model = resolveOllamaModel({ ollamaModelId: "llama2", ollamaNumCtx: 8192 }, models)
+
+			expect(model.info.contextWindow).toBe(8192)
+			expect(model.info.maxTokens).toBe(8192)
+			// Original cached metadata must not be mutated
+			expect(models.llama2.contextWindow).toBe(128000)
+			expect(models.llama2.maxTokens).toBe(16384)
+		})
+
+		it("preserves fetched contextWindow when ollamaNumCtx is unset", () => {
+			const models = {
+				llama2: {
+					contextWindow: 65536,
+					maxTokens: 8192,
+					supportsImages: false,
+					supportsPromptCache: false,
+				},
+			}
+
+			expect(resolveOllamaModel({ ollamaModelId: "llama2" }, models).info).toEqual(models.llama2)
+		})
+
+		it("does not overwrite maxTokens -1 or smaller values when ollamaNumCtx is set", () => {
+			const models = {
+				unlimited: {
+					contextWindow: 128000,
+					maxTokens: -1,
+					supportsImages: false,
+					supportsPromptCache: false,
+				},
+				smaller: {
+					contextWindow: 4096,
+					maxTokens: 2048,
+					supportsImages: false,
+					supportsPromptCache: false,
+				},
+			}
+
+			expect(resolveOllamaModel({ ollamaModelId: "unlimited", ollamaNumCtx: 8192 }, models).info).toMatchObject({
+				contextWindow: 8192,
+				maxTokens: -1,
+			})
+			expect(resolveOllamaModel({ ollamaModelId: "smaller", ollamaNumCtx: 8192 }, models).info).toMatchObject({
+				contextWindow: 8192,
+				maxTokens: 2048,
+			})
 		})
 	})
 

@@ -101,4 +101,28 @@ describe("resolvePortableProviderModel", () => {
 		expect(resolvePortableProviderModel({ apiProvider: "groq" as never })).toBeUndefined()
 		expect(resolvePortableProviderModel({})).toBeUndefined()
 	})
+
+	it("applies ollamaNumCtx to resolveProviderModel contextWindow and maxTokens", () => {
+		const base: ProviderSettings = { apiProvider: "ollama", ollamaModelId: "fetched-model" }
+
+		expect(resolveProviderModel(base).info).toMatchObject({ contextWindow: 33_333, maxTokens: 4096 })
+		expect(resolveProviderModel({ ...base, ollamaNumCtx: 2048 }).info).toMatchObject({
+			contextWindow: 2048,
+			maxTokens: 2048,
+		})
+		expect(resolveProviderModel({ ...base, ollamaNumCtx: 16384 }).info).toMatchObject({
+			contextWindow: 16384,
+			maxTokens: 4096,
+		})
+
+		fetched.ollama["unlimited-model"] = { contextWindow: 65_536, supportsPromptCache: false, maxTokens: -1 }
+		try {
+			expect(
+				resolveProviderModel({ apiProvider: "ollama", ollamaModelId: "unlimited-model", ollamaNumCtx: 8192 })
+					.info,
+			).toMatchObject({ contextWindow: 8192, maxTokens: -1 })
+		} finally {
+			delete fetched.ollama["unlimited-model"]
+		}
+	})
 })
