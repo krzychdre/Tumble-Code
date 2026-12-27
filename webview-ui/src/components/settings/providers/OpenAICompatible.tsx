@@ -6,6 +6,7 @@ import {
 	type ModelInfo,
 	type ReasoningEffort,
 	type OrganizationAllowList,
+	type ProviderSettingsWithId,
 	openAiModelInfoSaneDefaults,
 } from "@tumble-code/types"
 
@@ -74,6 +75,10 @@ const IMAGE_LIMIT_FIELDS = [
 	{ key: "maxImagesPerRequest", placeholder: "" },
 ] as const
 
+/** Canonical key for comparing header maps regardless of key order or object identity. */
+const serializeHeaders = (headers?: Record<string, string>): string =>
+	JSON.stringify(Object.entries(headers || {}).sort(([a], [b]) => a.localeCompare(b)))
+
 type ProbeStatus =
 	| { kind: "idle" }
 	| { kind: "probing" }
@@ -109,18 +114,27 @@ export const OpenAICompatible = ({
 		[openAiModelIds],
 	)
 
+	const profileId = (apiConfiguration as ProviderSettingsWithId | undefined)?.id
+	const openAiBaseUrl = apiConfiguration?.openAiBaseUrl
+	const headersKey = serializeHeaders(apiConfiguration?.openAiHeaders)
+
 	const [customHeaders, setCustomHeaders] = useState<[string, string][]>(() => {
 		const headers = apiConfiguration?.openAiHeaders || {}
 		return Object.entries(headers)
 	})
+	const headersDirtyRef = useRef(false)
+	const prevProfileIdRef = useRef(profileId)
+	const lastHeadersKeyRef = useRef(headersKey)
 
 	const handleAddCustomHeader = useCallback(() => {
+		headersDirtyRef.current = true
 		// Only update the local state to show the new row in the UI.
 		setCustomHeaders((prev) => [...prev, ["", ""]])
 		// Do not update the main configuration yet, wait for user input.
 	}, [])
 
 	const handleUpdateHeaderKey = useCallback((index: number, newKey: string) => {
+		headersDirtyRef.current = true
 		setCustomHeaders((prev) => {
 			const updated = [...prev]
 
@@ -133,6 +147,7 @@ export const OpenAICompatible = ({
 	}, [])
 
 	const handleUpdateHeaderValue = useCallback((index: number, newValue: string) => {
+		headersDirtyRef.current = true
 		setCustomHeaders((prev) => {
 			const updated = [...prev]
 
@@ -145,31 +160,71 @@ export const OpenAICompatible = ({
 	}, [])
 
 	const handleRemoveCustomHeader = useCallback((index: number) => {
+		headersDirtyRef.current = true
 		setCustomHeaders((prev) => prev.filter((_, i) => i !== index))
 	}, [])
 
-	// Helper to convert array of tuples to object
-
-	// Add effect to update the parent component's state when local headers change
+	// Sync local header rows when switching profiles or receiving external openAiHeaders updates.
+	// Declared before the debounced flush effect so profile switches clear dirty state before it runs.
 	useEffect(() => {
+		const profileChanged = prevProfileIdRef.current !== profileId
+		const headersChanged = lastHeadersKeyRef.current !== headersKey
+		if (!profileChanged && !headersChanged) {
+			return
+		}
+
+		prevProfileIdRef.current = profileId
+		lastHeadersKeyRef.current = headersKey
+		headersDirtyRef.current = false
+		setCustomHeaders(Object.entries(apiConfiguration?.openAiHeaders || {}))
+	}, [profileId, headersKey, apiConfiguration?.openAiHeaders])
+
+	// Flush user-edited headers to the parent component's state after a short debounce.
+	useEffect(() => {
+		if (!headersDirtyRef.current) {
+			return
+		}
+
 		const timer = setTimeout(() => {
+			if (!headersDirtyRef.current) {
+				return
+			}
 			const headerObject = convertHeadersToObject(customHeaders)
+			lastHeadersKeyRef.current = serializeHeaders(headerObject)
+			headersDirtyRef.current = false
 			setApiConfigurationField("openAiHeaders", headerObject, false)
 		}, 300)
 
 		return () => clearTimeout(timer)
-	}, [customHeaders, setApiConfigurationField])
+	}, [customHeaders, profileId, headersKey, setApiConfigurationField])
 
 	const handleInputChange = useProviderField(setApiConfigurationField)
 
 	const [probeStatus, setProbeStatus] = useState<ProbeStatus>({ kind: "idle" })
 	const requestIdCounterRef = useRef(0)
 	const activeProbeRequestIdRef = useRef<string | null>(null)
+	const prevProbeScopeRef = useRef({ profileId, openAiBaseUrl })
 	const openAiCustomModelInfoRef = useRef(apiConfiguration?.openAiCustomModelInfo)
+	const openAiModelIdRef = useRef(apiConfiguration?.openAiModelId)
 
 	useEffect(() => {
 		openAiCustomModelInfoRef.current = apiConfiguration?.openAiCustomModelInfo
 	}, [apiConfiguration?.openAiCustomModelInfo])
+
+	useEffect(() => {
+		openAiModelIdRef.current = apiConfiguration?.openAiModelId
+	}, [apiConfiguration?.openAiModelId])
+
+	useEffect(() => {
+		const prev = prevProbeScopeRef.current
+		if (prev.profileId === profileId && prev.openAiBaseUrl === openAiBaseUrl) {
+			return
+		}
+
+		prevProbeScopeRef.current = { profileId, openAiBaseUrl }
+		activeProbeRequestIdRef.current = null
+		setProbeStatus({ kind: "idle" })
+	}, [profileId, openAiBaseUrl])
 
 	const handleDetectFromServer = () => {
 		const baseUrl = apiConfiguration?.openAiBaseUrl?.trim()
@@ -216,21 +271,34 @@ export const OpenAICompatible = ({
 				return
 			}
 
-			if (result.contextWindow === undefined && result.supportsImages === undefined) {
+			const hasMetadata = result.contextWindow !== undefined || result.supportsImages !== undefined
+			const detectedModelId = result.detectedModelId?.trim()
+			const shouldApplyModelId = Boolean(detectedModelId) && !openAiModelIdRef.current?.trim()
+
+			if (!hasMetadata && !shouldApplyModelId) {
 				setProbeStatus({ kind: "noMetadata" })
 				return
 			}
 
-			const current = openAiCustomModelInfoRef.current || openAiModelInfoSaneDefaults
-			setApiConfigurationField("openAiCustomModelInfo", {
-				...current,
-				...(result.contextWindow !== undefined ? { contextWindow: result.contextWindow } : {}),
-				...(result.supportsImages !== undefined ? { supportsImages: result.supportsImages } : {}),
-			})
+			if (shouldApplyModelId && detectedModelId) {
+				setApiConfigurationField("openAiModelId", detectedModelId)
+			}
+
+			if (hasMetadata) {
+				const current = openAiCustomModelInfoRef.current || openAiModelInfoSaneDefaults
+				setApiConfigurationField("openAiCustomModelInfo", {
+					...current,
+					...(result.contextWindow !== undefined ? { contextWindow: result.contextWindow } : {}),
+					...(result.supportsImages !== undefined ? { supportsImages: result.supportsImages } : {}),
+				})
+			}
 
 			const parts: string[] = []
 			if (result.serverKind) {
 				parts.push(result.serverKind)
+			}
+			if (shouldApplyModelId && detectedModelId) {
+				parts.push(detectedModelId)
 			}
 			if (result.contextWindow !== undefined) {
 				parts.push(`${result.contextWindow.toLocaleString()} ctx`)
