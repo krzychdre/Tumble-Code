@@ -3,19 +3,17 @@ import { Ignore } from "ignore"
 import { RooIgnoreController } from "../../../core/ignore/RooIgnoreController"
 import { stat } from "fs/promises"
 import * as path from "path"
-import { generateNormalizedAbsolutePath, generateRelativeFilePath } from "../shared/get-relative-path"
+import { generateRelativeFilePath } from "../shared/get-relative-path"
 import { getWorkspacePathForContext } from "../../../utils/path"
 import { scannerExtensions } from "../shared/supported-extensions"
 import * as vscode from "vscode"
 import { CodeBlock, ICodeParser, IEmbedder, IVectorStore, IDirectoryScanner } from "../interfaces"
 import { createHash } from "crypto"
-import { v5 as uuidv5 } from "uuid"
 import pLimit from "p-limit"
 import { Mutex } from "async-mutex"
 import { CacheManager } from "../cache-manager"
 import { t } from "../../../i18n"
 import {
-	QDRANT_CODE_BLOCK_NAMESPACE,
 	MAX_FILE_SIZE_BYTES,
 	MAX_LIST_FILES_LIMIT_CODE_INDEX,
 	MAX_BATCH_RETRIES,
@@ -32,6 +30,7 @@ import { sanitizeErrorMessage } from "../shared/validation-helpers"
 import { embeddingBatchSize } from "../shared/embedding-batch-size"
 import { reportEmbeddingUsage } from "../embedding-usage"
 import { logger } from "../../../utils/logging"
+import { buildCodeBlockPoints } from "./point-utils"
 
 export const MAX_CONSECUTIVE_EMBEDDING_FAILURES = 3
 
@@ -44,6 +43,28 @@ interface BatchState {
 	active: Set<Promise<void>>
 	consecutiveEmbeddingFailures: number
 	circuitBreakerOpen: boolean
+}
+
+/** Mutable counters and seen-file set updated during one directory scan. */
+interface ScanProgress {
+	processedFiles: Set<string>
+	processedCount: number
+	skippedCount: number
+	totalBlockCount: number
+}
+
+/** Shared state and callbacks passed across one directory scan's file processors. */
+interface ScanContext {
+	scanWorkspace: string
+	batchSegmentThreshold: number
+	batches: BatchState
+	progress: ScanProgress
+	batchLimiter: ReturnType<typeof pLimit>
+	mutex: Mutex
+	onError?: (error: Error) => void
+	onBlocksIndexed?: (indexedCount: number) => void
+	onFileParsed?: (fileBlockCount: number) => void
+	signal?: AbortSignal
 }
 
 export class DirectoryScanner implements IDirectoryScanner {
@@ -79,45 +100,10 @@ export class DirectoryScanner implements IDirectoryScanner {
 		const directoryPath = directory
 		// Capture workspace context at scan start
 		const scanWorkspace = getWorkspacePathForContext(directoryPath)
-
-		// Get all files recursively (handles .gitignore automatically)
-		const [allPaths, _] = await listFiles(directoryPath, true, MAX_LIST_FILES_LIMIT_CODE_INDEX)
-
-		// Filter out directories (marked with trailing '/')
-		const filePaths = allPaths.filter((p) => !p.endsWith("/"))
-
-		// Filter paths using .rooignore. The controller is only needed for this filtering, and it
-		// owns a FileSystemWatcher on .rooignore, so it is disposed right away.
-		const ignoreController = new RooIgnoreController(directoryPath)
-		let allowedPaths: string[]
-		try {
-			await ignoreController.initialize()
-			allowedPaths = ignoreController.filterPaths(filePaths)
-		} finally {
-			ignoreController.dispose()
-		}
-
-		// Filter by supported extensions, ignore patterns, and excluded directories
-		const supportedPaths = allowedPaths.filter((filePath) => {
-			const ext = path.extname(filePath).toLowerCase()
-			const relativeFilePath = generateRelativeFilePath(filePath, scanWorkspace)
-
-			// Check if file is in an ignored directory using the shared helper
-			// Use relative path to avoid matching parent directories outside the workspace
-			if (isPathInIgnoredDirectory(relativeFilePath)) {
-				return false
-			}
-
-			return scannerExtensions.includes(ext) && !this.ignoreInstance.ignores(relativeFilePath)
-		})
+		const supportedPaths = await this.collectSupportedFiles(directoryPath, scanWorkspace)
 
 		// Read the configurable batch size per pass so mid-session settings changes apply
 		const batchSegmentThreshold = this.batchSegmentThreshold ?? embeddingBatchSize()
-
-		// Initialize tracking variables
-		const processedFiles = new Set<string>()
-		let processedCount = 0
-		let skippedCount = 0
 
 		// Initialize parallel processing tools
 		const parseLimiter = pLimit(PARSING_CONCURRENCY) // Concurrency for file parsing
@@ -135,145 +121,29 @@ export class DirectoryScanner implements IDirectoryScanner {
 			circuitBreakerOpen: false,
 		}
 
-		// Initialize block counter
-		let totalBlockCount = 0
+		const progress: ScanProgress = {
+			processedFiles: new Set<string>(),
+			processedCount: 0,
+			skippedCount: 0,
+			totalBlockCount: 0,
+		}
+
+		const scanContext: ScanContext = {
+			scanWorkspace,
+			batchSegmentThreshold,
+			batches,
+			progress,
+			batchLimiter,
+			mutex,
+			onError,
+			onBlocksIndexed,
+			onFileParsed,
+			signal,
+		}
 
 		// Process all files in parallel with concurrency control
 		const parsePromises = supportedPaths.map((filePath) =>
-			parseLimiter(async () => {
-				// Check abort signal or circuit breaker before processing each file
-				if (signal?.aborted || batches.circuitBreakerOpen) return
-
-				try {
-					// Check file size
-					const stats = await stat(filePath)
-					if (stats.size > MAX_FILE_SIZE_BYTES) {
-						skippedCount++ // Skip large files
-						return
-					}
-
-					// Read file content
-					const content = await vscode.workspace.fs
-						.readFile(vscode.Uri.file(filePath))
-						.then((buffer) => Buffer.from(buffer).toString("utf-8"))
-
-					// Calculate current hash
-					const currentFileHash = createHash("sha256").update(content).digest("hex")
-					processedFiles.add(filePath)
-
-					// Check against cache
-					const cachedFileHash = this.cacheManager.getHash(filePath)
-					const isNewFile = !cachedFileHash
-					if (cachedFileHash === currentFileHash) {
-						// File is unchanged
-						skippedCount++
-						return
-					}
-
-					// File is new or changed - parse it using the injected parser function
-					const blocks = await this.codeParser.parseFile(filePath, { content, fileHash: currentFileHash })
-					const fileBlockCount = blocks.length
-					onFileParsed?.(fileBlockCount)
-					processedCount++
-
-					// Process embeddings if configured
-					if (this.embedder && this.qdrantClient && blocks.length > 0) {
-						// Add to batch accumulators
-						let addedBlocksFromFile = false
-						for (const block of blocks) {
-							const trimmedContent = block.content.trim()
-							if (trimmedContent) {
-								const release = await mutex.acquire()
-								try {
-									// Check abort signal before dispatching batch
-									if (signal?.aborted) {
-										throw new DOMException("Indexing aborted", "AbortError")
-									}
-									if (batches.circuitBreakerOpen) {
-										addedBlocksFromFile = false
-										break
-									}
-
-									batches.blocks.push(block)
-									batches.texts.push(trimmedContent)
-									addedBlocksFromFile = true
-
-									if (batches.blocks.length >= batchSegmentThreshold) {
-										// Wait if we've reached the maximum pending batches
-										while (batches.pendingCount >= MAX_PENDING_BATCHES) {
-											if (signal?.aborted) {
-												throw new DOMException("Indexing aborted", "AbortError")
-											}
-											if (batches.circuitBreakerOpen) {
-												addedBlocksFromFile = false
-												break
-											}
-											await Promise.race(batches.active)
-										}
-
-										if (batches.circuitBreakerOpen) {
-											addedBlocksFromFile = false
-											break
-										}
-
-										this.dispatchBatch(
-											batches,
-											batchLimiter,
-											scanWorkspace,
-											onError,
-											onBlocksIndexed,
-											signal,
-										)
-									}
-								} finally {
-									release()
-								}
-							}
-						}
-
-						// Add file info once per file (outside the block loop)
-						if (addedBlocksFromFile) {
-							const release = await mutex.acquire()
-							try {
-								if (!batches.circuitBreakerOpen) {
-									totalBlockCount += fileBlockCount
-									batches.fileInfos.push({
-										filePath,
-										fileHash: currentFileHash,
-										isNew: isNewFile,
-									})
-								}
-							} finally {
-								release()
-							}
-						}
-					} else if (!batches.circuitBreakerOpen) {
-						// Only update hash if not being processed in a batch
-						await this.cacheManager.updateHash(filePath, currentFileHash)
-					}
-				} catch (error) {
-					// Re-throw AbortError — it's not a file processing error, just a user-initiated stop
-					if (error instanceof DOMException && error.name === "AbortError") {
-						throw error
-					}
-					logger.error(`Error processing file ${filePath} in workspace ${scanWorkspace}:`, error)
-					TelemetryService.instance.captureEvent(TelemetryEventName.CODE_INDEX_ERROR, {
-						error: sanitizeErrorMessage(error instanceof Error ? error.message : String(error)),
-						stack: error instanceof Error ? sanitizeErrorMessage(error.stack || "") : undefined,
-						location: "scanDirectory:processFile",
-					})
-					if (onError) {
-						onError(
-							error instanceof Error
-								? new Error(`${error.message} (Workspace: ${scanWorkspace}, File: ${filePath})`)
-								: new Error(
-										t("embeddings:scanner.unknownErrorProcessingFile", { filePath }) +
-											` (Workspace: ${scanWorkspace})`,
-									),
-						)
-					}
-				}
-			}),
+			parseLimiter(() => this.processScannedFile(filePath, scanContext)),
 		)
 
 		// Wait for all parsing to complete
@@ -281,12 +151,12 @@ export class DirectoryScanner implements IDirectoryScanner {
 
 		// Check abort signal before processing remaining batch
 		if (signal?.aborted) {
-			return this.scanResult(processedCount, skippedCount, totalBlockCount)
+			return this.scanResult(progress.processedCount, progress.skippedCount, progress.totalBlockCount)
 		}
 
 		if (batches.circuitBreakerOpen) {
 			await Promise.all(batches.active)
-			return this.scanResult(processedCount, skippedCount, totalBlockCount)
+			return this.scanResult(progress.processedCount, progress.skippedCount, progress.totalBlockCount)
 		}
 
 		// Process any remaining items in batch
@@ -306,10 +176,212 @@ export class DirectoryScanner implements IDirectoryScanner {
 
 		// Check abort signal or circuit breaker before handling deleted files
 		if (signal?.aborted || batches.circuitBreakerOpen) {
-			return this.scanResult(processedCount, skippedCount, totalBlockCount)
+			return this.scanResult(progress.processedCount, progress.skippedCount, progress.totalBlockCount)
 		}
 
 		// Handle deleted files
+		await this.deleteRemovedFiles(progress.processedFiles, scanWorkspace, onError)
+
+		return this.scanResult(progress.processedCount, progress.skippedCount, progress.totalBlockCount)
+	}
+
+	/**
+	 * Lists all files in `directoryPath` and filters them by `.gitignore`, `.rooignore`,
+	 * excluded directories, supported extensions, and the configured ignore instance.
+	 */
+	private async collectSupportedFiles(directoryPath: string, scanWorkspace: string): Promise<string[]> {
+		// Get all files recursively (handles .gitignore automatically)
+		const [allPaths, _] = await listFiles(directoryPath, true, MAX_LIST_FILES_LIMIT_CODE_INDEX)
+
+		// Filter out directories (marked with trailing '/')
+		const filePaths = allPaths.filter((p) => !p.endsWith("/"))
+
+		// Filter paths using .rooignore. The controller is only needed for this filtering, and it
+		// owns a FileSystemWatcher on .rooignore, so it is disposed right away.
+		const ignoreController = new RooIgnoreController(directoryPath)
+		let allowedPaths: string[]
+		try {
+			await ignoreController.initialize()
+			allowedPaths = ignoreController.filterPaths(filePaths)
+		} finally {
+			ignoreController.dispose()
+		}
+
+		// Filter by supported extensions, ignore patterns, and excluded directories
+		return allowedPaths.filter((filePath) => {
+			const ext = path.extname(filePath).toLowerCase()
+			const relativeFilePath = generateRelativeFilePath(filePath, scanWorkspace)
+
+			// Check if file is in an ignored directory using the shared helper
+			// Use relative path to avoid matching parent directories outside the workspace
+			if (isPathInIgnoredDirectory(relativeFilePath)) {
+				return false
+			}
+
+			return scannerExtensions.includes(ext) && !this.ignoreInstance.ignores(relativeFilePath)
+		})
+	}
+
+	/**
+	 * Reads, hashes, parses, and queues a single file's blocks for batched embedding.
+	 */
+	private async processScannedFile(filePath: string, ctx: ScanContext): Promise<void> {
+		const {
+			scanWorkspace,
+			batchSegmentThreshold,
+			batches,
+			progress,
+			batchLimiter,
+			mutex,
+			onError,
+			onBlocksIndexed,
+			onFileParsed,
+			signal,
+		} = ctx
+
+		// Check abort signal or circuit breaker before processing each file
+		if (signal?.aborted || batches.circuitBreakerOpen) return
+
+		try {
+			// Check file size
+			const stats = await stat(filePath)
+			if (stats.size > MAX_FILE_SIZE_BYTES) {
+				progress.skippedCount++ // Skip large files
+				return
+			}
+
+			// Read file content
+			const content = await vscode.workspace.fs
+				.readFile(vscode.Uri.file(filePath))
+				.then((buffer) => Buffer.from(buffer).toString("utf-8"))
+
+			// Calculate current hash
+			const currentFileHash = createHash("sha256").update(content).digest("hex")
+			progress.processedFiles.add(filePath)
+
+			// Check against cache
+			const cachedFileHash = this.cacheManager.getHash(filePath)
+			const isNewFile = !cachedFileHash
+			if (cachedFileHash === currentFileHash) {
+				// File is unchanged
+				progress.skippedCount++
+				return
+			}
+
+			// File is new or changed - parse it using the injected parser function
+			const blocks = await this.codeParser.parseFile(filePath, { content, fileHash: currentFileHash })
+			const fileBlockCount = blocks.length
+			onFileParsed?.(fileBlockCount)
+			progress.processedCount++
+
+			// Process embeddings if configured
+			if (this.embedder && this.qdrantClient && blocks.length > 0) {
+				// Add to batch accumulators
+				let addedBlocksFromFile = false
+				for (const block of blocks) {
+					const trimmedContent = block.content.trim()
+					if (trimmedContent) {
+						const release = await mutex.acquire()
+						try {
+							// Check abort signal before dispatching batch
+							if (signal?.aborted) {
+								throw new DOMException("Indexing aborted", "AbortError")
+							}
+							if (batches.circuitBreakerOpen) {
+								addedBlocksFromFile = false
+								break
+							}
+
+							batches.blocks.push(block)
+							batches.texts.push(trimmedContent)
+							addedBlocksFromFile = true
+
+							if (batches.blocks.length >= batchSegmentThreshold) {
+								// Wait if we've reached the maximum pending batches
+								while (batches.pendingCount >= MAX_PENDING_BATCHES) {
+									if (signal?.aborted) {
+										throw new DOMException("Indexing aborted", "AbortError")
+									}
+									if (batches.circuitBreakerOpen) {
+										addedBlocksFromFile = false
+										break
+									}
+									await Promise.race(batches.active)
+								}
+
+								if (batches.circuitBreakerOpen) {
+									addedBlocksFromFile = false
+									break
+								}
+
+								this.dispatchBatch(
+									batches,
+									batchLimiter,
+									scanWorkspace,
+									onError,
+									onBlocksIndexed,
+									signal,
+								)
+							}
+						} finally {
+							release()
+						}
+					}
+				}
+
+				// Add file info once per file (outside the block loop)
+				if (addedBlocksFromFile) {
+					const release = await mutex.acquire()
+					try {
+						if (!batches.circuitBreakerOpen) {
+							progress.totalBlockCount += fileBlockCount
+							batches.fileInfos.push({
+								filePath,
+								fileHash: currentFileHash,
+								isNew: isNewFile,
+							})
+						}
+					} finally {
+						release()
+					}
+				}
+			} else if (!batches.circuitBreakerOpen) {
+				// Only update hash if not being processed in a batch
+				await this.cacheManager.updateHash(filePath, currentFileHash)
+			}
+		} catch (error) {
+			// Re-throw AbortError — it's not a file processing error, just a user-initiated stop
+			if (error instanceof DOMException && error.name === "AbortError") {
+				throw error
+			}
+			logger.error(`Error processing file ${filePath} in workspace ${scanWorkspace}:`, error)
+			TelemetryService.instance.captureEvent(TelemetryEventName.CODE_INDEX_ERROR, {
+				error: sanitizeErrorMessage(error instanceof Error ? error.message : String(error)),
+				stack: error instanceof Error ? sanitizeErrorMessage(error.stack || "") : undefined,
+				location: "scanDirectory:processFile",
+			})
+			if (onError) {
+				onError(
+					error instanceof Error
+						? new Error(`${error.message} (Workspace: ${scanWorkspace}, File: ${filePath})`)
+						: new Error(
+								t("embeddings:scanner.unknownErrorProcessingFile", { filePath }) +
+									` (Workspace: ${scanWorkspace})`,
+							),
+				)
+			}
+		}
+	}
+
+	/**
+	 * Deletes Qdrant points and cache hashes for files previously indexed that were not
+	 * seen in the current scan. Errors are logged and reported without stopping cleanup.
+	 */
+	private async deleteRemovedFiles(
+		processedFiles: Set<string>,
+		scanWorkspace: string,
+		onError?: (error: Error) => void,
+	): Promise<void> {
 		const oldHashes = this.cacheManager.getAllHashes()
 		for (const cachedFilePath of Object.keys(oldHashes)) {
 			if (!processedFiles.has(cachedFilePath)) {
@@ -354,8 +426,6 @@ export class DirectoryScanner implements IDirectoryScanner {
 				}
 			}
 		}
-
-		return this.scanResult(processedCount, skippedCount, totalBlockCount)
 	}
 
 	/**
@@ -487,24 +557,7 @@ export class DirectoryScanner implements IDirectoryScanner {
 				reportEmbeddingUsage(this.embedder, embeddingResponse, "index-scan")
 
 				// Prepare points for Qdrant
-				const points = batchBlocks.map((block, index) => {
-					const normalizedAbsolutePath = generateNormalizedAbsolutePath(block.file_path, scanWorkspace)
-
-					// Use segmentHash for unique ID generation to handle multiple segments from same line
-					const pointId = uuidv5(block.segmentHash, QDRANT_CODE_BLOCK_NAMESPACE)
-
-					return {
-						id: pointId,
-						vector: embeddings[index],
-						payload: {
-							filePath: generateRelativeFilePath(normalizedAbsolutePath, scanWorkspace),
-							codeChunk: block.content,
-							startLine: block.start_line,
-							endLine: block.end_line,
-							segmentHash: block.segmentHash,
-						},
-					}
-				})
+				const points = buildCodeBlockPoints(batchBlocks, embeddings, scanWorkspace)
 
 				// Upsert points to Qdrant
 				await this.qdrantClient.upsertPoints(points)
