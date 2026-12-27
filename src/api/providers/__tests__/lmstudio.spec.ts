@@ -108,6 +108,70 @@ describe("LmStudioHandler", () => {
 				expect.objectContaining({ type: "tool_use", name: "read_file", input: { path: "a.ts" } }),
 			)
 		})
+
+		it("counts content, reasoning, and tool call names/arguments in fallback output token estimation", async () => {
+			mockCreate.mockImplementationOnce(async () => ({
+				[Symbol.asyncIterator]: async function* () {
+					yield { choices: [{ delta: { reasoning_content: "think " }, index: 0 }] }
+					yield { choices: [{ delta: { reasoning: "more " }, index: 0 }] }
+					yield {
+						choices: [
+							{
+								delta: {
+									content: "answer ",
+									tool_calls: [
+										{ index: 0, function: { name: "read_file", arguments: '{"path":"a"}' } },
+									],
+								},
+								index: 0,
+							},
+						],
+					}
+					// If both reasoning_content and reasoning appear in one delta, prefer reasoning_content only.
+					yield {
+						choices: [
+							{
+								delta: {
+									reasoning_content: "primary ",
+									reasoning: "duplicate ",
+								},
+								index: 0,
+							},
+						],
+					}
+				},
+			}))
+
+			vi.spyOn(
+				handler as unknown as { countInputTokens: LmStudioHandler["countTokens"] },
+				"countInputTokens",
+			).mockResolvedValue(5)
+			const countTokensSpy = vi.spyOn(handler, "countTokens").mockResolvedValue(12)
+
+			const chunks: any[] = []
+			for await (const chunk of handler.createMessage("system", [{ role: "user", content: "hi" }])) {
+				chunks.push(chunk)
+			}
+
+			expect(countTokensSpy).toHaveBeenCalledWith([
+				{ type: "text", text: 'think more answer read_file{"path":"a"}primary ' },
+			])
+			expect(chunks.filter((c) => c.type === "usage")).toEqual([
+				{ type: "usage", inputTokens: 5, outputTokens: 12 },
+			])
+		})
+	})
+
+	describe("client timeout", () => {
+		it("uses inherited BaseProvider timeoutMs when creating the OpenAI client", async () => {
+			const OpenAI = (await import("openai")).default as unknown as ReturnType<typeof vi.fn>
+			OpenAI.mockClear()
+
+			const instance = new LmStudioHandler(mockOptions)
+			const expectedTimeout = (instance as unknown as { timeoutMs: number }).timeoutMs
+
+			expect(OpenAI).toHaveBeenCalledWith(expect.objectContaining({ timeout: expectedTimeout }))
+		})
 	})
 
 	describe("completePrompt", () => {

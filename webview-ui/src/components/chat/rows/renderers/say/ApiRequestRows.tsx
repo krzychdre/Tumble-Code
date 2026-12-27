@@ -3,7 +3,7 @@ import { Repeat2 } from "lucide-react"
 
 import type { ClineApiReqInfo } from "@tumble-code/types"
 
-import { safeJsonParse } from "@tumble-code/core/browser"
+import { formatInferenceMetrics, safeJsonParse } from "@tumble-code/core/browser"
 
 import { cn } from "@/lib/utils"
 import { ErrorRow } from "@src/components/chat/ErrorRow"
@@ -13,7 +13,6 @@ import { StandardTooltip } from "@src/components/ui"
 
 import { cancelledColor, errorColor, headerStyle, normalColor } from "../shared"
 import type { RowRendererProps } from "../types"
-import { formatInferenceMetrics } from "./formatInferenceMetrics"
 
 const iconSpan = (iconName: string, color: string) => (
 	<div

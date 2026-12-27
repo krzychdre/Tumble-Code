@@ -111,6 +111,7 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		taskHistory,
 		currentMode,
 		tokenUsage,
+		lastApiReqInfo,
 		routerModels,
 		apiConfiguration,
 		currentTodos,
@@ -617,6 +618,7 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 						contextTokens={tokenUsage?.contextTokens}
 						contextWindow={contextWindow}
 						cost={footerCost}
+						lastApiReqInfo={lastApiReqInfo}
 						cloud={cloudStatus}
 						codeIndex={codeIndexStatus}
 						toast={currentToast}

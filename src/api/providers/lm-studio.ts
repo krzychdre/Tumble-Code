@@ -23,7 +23,7 @@ import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessage
 import { openAiCompletionUsage, openAiUsageChunk } from "./utils/completion-usage"
 import { normalizeLmStudioBaseUrl } from "./fetchers/lmstudio"
 import { getModelsFromCache } from "./fetchers/modelCache"
-import { getApiRequestTimeout } from "./utils/timeout-config"
+import { extractReasoningFromDelta } from "./utils/extract-reasoning"
 import { handleProviderError } from "./utils/error-handler"
 import { createRequestAbortController } from "./utils/request-abort"
 import { logger } from "../../utils/logging"
@@ -57,7 +57,7 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 			baseURL: `${normalizeLmStudioBaseUrl(this.options.lmStudioBaseUrl)}/v1`,
 			// LM Studio uses "noop" as a placeholder API key.
 			apiKey: "noop",
-			timeout: getApiRequestTimeout(),
+			timeout: this.timeoutMs,
 			fetch: wireCaptureFetch,
 		})
 	}
@@ -159,11 +159,36 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 						sawServerUsage = true
 						return openAiUsageChunk(usage, { modelInfo })
 					},
-					// Output tokens are counted locally over the raw content only if the server omits usage.
+					// Output tokens are counted locally over raw content, reasoning, and tool calls
+					// only if the server omits usage.
 					onChunk: (chunk) => {
-						const content = chunk.choices?.[0]?.delta?.content
-						if (content) {
-							assistantText += content
+						const delta = chunk.choices?.[0]?.delta as
+							| {
+									content?: string | null
+									reasoning_content?: unknown
+									reasoning?: unknown
+									tool_calls?: unknown
+							  }
+							| undefined
+						if (!delta) {
+							return
+						}
+						if (delta.content) {
+							assistantText += delta.content
+						}
+						const reasoningText = extractReasoningFromDelta(delta)
+						if (reasoningText) {
+							assistantText += reasoningText
+						}
+						if (Array.isArray(delta.tool_calls)) {
+							for (const tc of delta.tool_calls) {
+								if (tc?.function?.name) {
+									assistantText += tc.function.name
+								}
+								if (tc?.function?.arguments) {
+									assistantText += tc.function.arguments
+								}
+							}
 						}
 					},
 				})

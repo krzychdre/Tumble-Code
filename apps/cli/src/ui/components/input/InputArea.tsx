@@ -8,7 +8,7 @@ import type { AutocompleteItem, AutocompleteTrigger, AutocompletePickerState } f
 import type { AutocompleteInputHandle } from "../autocomplete/AutocompleteInput.js"
 import InputFooter from "./InputFooter.js"
 import type { Toast } from "../../hooks/useToast.js"
-import type { IndexingStatus } from "@tumble-code/types"
+import type { ClineApiReqInfo, IndexingStatus } from "@tumble-code/types"
 
 import type { CloudStatus } from "../../types.js"
 import type { PermissionMode } from "../../../lib/utils/permissions.js"
@@ -44,6 +44,7 @@ export interface InputAreaProps {
 	/** Context window size in tokens (footer) */
 	contextWindow?: number
 	cost?: number
+	lastApiReqInfo?: ClineApiReqInfo | null
 	cloud?: CloudStatus | null
 	codeIndex?: IndexingStatus | null
 	toast?: Toast | null
@@ -80,6 +81,7 @@ function InputArea({
 	contextTokens,
 	contextWindow,
 	cost,
+	lastApiReqInfo,
 	cloud,
 	codeIndex,
 	toast,
@@ -119,6 +121,7 @@ function InputArea({
 				contextTokens={contextTokens}
 				contextWindow={contextWindow}
 				cost={cost}
+				lastApiReqInfo={lastApiReqInfo}
 				cloud={cloud}
 				codeIndex={codeIndex}
 			/>

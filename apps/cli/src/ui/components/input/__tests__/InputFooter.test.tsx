@@ -145,6 +145,25 @@ describe("InputFooter", () => {
 			expect(frame).toContain("50%")
 			expect(frame).toContain("$1.50")
 		})
+
+		it("renders local inference metrics in place of cost when cost is absent or 0", () => {
+			const info = { tokensIn: 1000, tokensOut: 126, cacheReads: 940, durationMs: 3600, ttftMs: 600 }
+			const noCost = render(<InputFooter mode="code" model="local-llm" lastApiReqInfo={info} />).lastFrame() ?? ""
+			expect(noCost).toContain("local-llm · 42 tok/s · 600ms · 94% cache")
+
+			const zeroCost =
+				render(<InputFooter mode="code" model="local-llm" cost={0} lastApiReqInfo={info} />).lastFrame() ?? ""
+			expect(zeroCost).toContain("42 tok/s · 600ms · 94% cache")
+			expect(zeroCost).not.toContain("$0.00")
+		})
+
+		it("prefers cost over local inference metrics when cost > 0", () => {
+			const info = { tokensIn: 1000, tokensOut: 126, cacheReads: 940, durationMs: 3600, ttftMs: 600 }
+			const frame =
+				render(<InputFooter mode="code" model="gpt-5" cost={0.42} lastApiReqInfo={info} />).lastFrame() ?? ""
+			expect(frame).toContain("$0.42")
+			expect(frame).not.toContain("tok/s")
+		})
 	})
 
 	describe("empty state", () => {
