@@ -21,7 +21,7 @@ describe("message handler registry", () => {
 
 	it("routes the 131 message types the old switch handled (137 minus showMdmAuthRequiredNotification, #709, telemetrySetting, consent setting removed, the custom command file messages openCommandFile, deleteCommand and createCommand, and refreshCustomTools), plus resyncClineMessages (#472), openDiff and reloadWindow (#791), setTaskPinned (#891), startOpenRouterSignIn, lockModeApiConfig, the CLI's cliSwitchProfile, and the subagent worktree actions, each to a function", () => {
 		const entries = Object.entries(messageHandlers)
-		expect(entries).toHaveLength(141)
+		expect(entries).toHaveLength(142)
 		for (const [, handler] of entries) {
 			expect(typeof handler).toBe("function")
 		}

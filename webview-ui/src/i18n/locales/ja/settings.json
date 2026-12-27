@@ -405,7 +405,14 @@
 					"description": "キャッシュへの書き込みの100万トークンあたりのコスト。これはプロンプトが初めてキャッシュされる際に課金される価格です。"
 				}
 			},
-			"resetDefaults": "デフォルトにリセット"
+			"resetDefaults": "デフォルトにリセット",
+			"detectFromServer": {
+				"button": "サーバーから検出",
+				"detecting": "検出中...",
+				"detected": "検出結果: {{details}}",
+				"noMetadata": "サーバーは応答しましたが、コンテキストウィンドウや画像サポートのメタデータは返されませんでした。",
+				"failed": "検出に失敗しました: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "レート制限",

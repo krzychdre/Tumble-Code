@@ -1,7 +1,8 @@
-import { useState, useCallback, useEffect, useMemo, type ReactNode } from "react"
+import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from "react"
 import { LabeledCheckbox } from "@src/components/ui/labeled-checkbox"
 
 import {
+	type ExtensionMessage,
 	type ModelInfo,
 	type ReasoningEffort,
 	type OrganizationAllowList,
@@ -12,6 +13,7 @@ import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { Button, StandardTooltip, Input } from "@src/components/ui"
 import { useTextDraft } from "@src/components/ui/hooks"
 import { useProviderModels } from "@src/hooks/models/useProviderModels"
+import { vscode } from "@src/utils/vscode"
 
 import { convertHeadersToObject } from "../utils/headers"
 import { noTransform } from "../transforms"
@@ -71,6 +73,13 @@ const IMAGE_LIMIT_FIELDS = [
 	{ key: "imagePatchSize", placeholder: "28" },
 	{ key: "maxImagesPerRequest", placeholder: "" },
 ] as const
+
+type ProbeStatus =
+	| { kind: "idle" }
+	| { kind: "probing" }
+	| { kind: "detected"; details: string }
+	| { kind: "noMetadata" }
+	| { kind: "failed"; error: string }
 
 type OpenAICompatibleProps = ProviderFormProps & {
 	organizationAllowList: OrganizationAllowList
@@ -152,6 +161,93 @@ export const OpenAICompatible = ({
 	}, [customHeaders, setApiConfigurationField])
 
 	const handleInputChange = useProviderField(setApiConfigurationField)
+
+	const [probeStatus, setProbeStatus] = useState<ProbeStatus>({ kind: "idle" })
+	const requestIdCounterRef = useRef(0)
+	const activeProbeRequestIdRef = useRef<string | null>(null)
+	const openAiCustomModelInfoRef = useRef(apiConfiguration?.openAiCustomModelInfo)
+
+	useEffect(() => {
+		openAiCustomModelInfoRef.current = apiConfiguration?.openAiCustomModelInfo
+	}, [apiConfiguration?.openAiCustomModelInfo])
+
+	const handleDetectFromServer = () => {
+		const baseUrl = apiConfiguration?.openAiBaseUrl?.trim()
+		if (!baseUrl) {
+			return
+		}
+
+		const requestId =
+			typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+				? crypto.randomUUID()
+				: `openai-probe-${Date.now()}-${++requestIdCounterRef.current}`
+
+		activeProbeRequestIdRef.current = requestId
+		setProbeStatus({ kind: "probing" })
+
+		vscode.postMessage({
+			type: "probeOpenAiCompatibleServer",
+			openAiServerProbeRequest: {
+				requestId,
+				baseUrl,
+				apiKey: apiConfiguration?.openAiApiKey,
+				modelId: apiConfiguration?.openAiModelId,
+				headers: convertHeadersToObject(customHeaders),
+			},
+		})
+	}
+
+	useEffect(() => {
+		const handleMessage = (event: MessageEvent<ExtensionMessage>) => {
+			const message = event.data
+			if (message?.type !== "openAiCompatibleServerProbeResult") {
+				return
+			}
+
+			const result = message.openAiServerProbeResult
+			if (!result || !activeProbeRequestIdRef.current || result.requestId !== activeProbeRequestIdRef.current) {
+				return
+			}
+
+			activeProbeRequestIdRef.current = null
+
+			if (!result.ok) {
+				setProbeStatus({ kind: "failed", error: result.error })
+				return
+			}
+
+			if (result.contextWindow === undefined && result.supportsImages === undefined) {
+				setProbeStatus({ kind: "noMetadata" })
+				return
+			}
+
+			const current = openAiCustomModelInfoRef.current || openAiModelInfoSaneDefaults
+			setApiConfigurationField("openAiCustomModelInfo", {
+				...current,
+				...(result.contextWindow !== undefined ? { contextWindow: result.contextWindow } : {}),
+				...(result.supportsImages !== undefined ? { supportsImages: result.supportsImages } : {}),
+			})
+
+			const parts: string[] = []
+			if (result.serverKind) {
+				parts.push(result.serverKind)
+			}
+			if (result.contextWindow !== undefined) {
+				parts.push(`${result.contextWindow.toLocaleString()} ctx`)
+			}
+			if (result.supportsImages !== undefined) {
+				parts.push(`vision: ${result.supportsImages ? "yes" : "no"}`)
+			}
+
+			setProbeStatus({ kind: "detected", details: parts.join(" · ") })
+		}
+
+		window.addEventListener("message", handleMessage)
+		return () => {
+			activeProbeRequestIdRef.current = null
+			window.removeEventListener("message", handleMessage)
+		}
+	}, [setApiConfigurationField])
 
 	return (
 		<>
@@ -303,9 +399,37 @@ export const OpenAICompatible = ({
 				)}
 			</div>
 			<div className="flex flex-col gap-3">
-				<div className="text-sm text-vscode-descriptionForeground whitespace-pre-line">
-					{t("settings:providers.customModel.capabilities")}
+				<div className="flex items-start justify-between gap-2">
+					<div className="text-sm text-vscode-descriptionForeground whitespace-pre-line">
+						{t("settings:providers.customModel.capabilities")}
+					</div>
+					<Button
+						variant="secondary"
+						className="shrink-0"
+						disabled={!apiConfiguration?.openAiBaseUrl?.trim() || probeStatus.kind === "probing"}
+						onClick={handleDetectFromServer}>
+						{probeStatus.kind === "probing"
+							? t("settings:providers.customModel.detectFromServer.detecting")
+							: t("settings:providers.customModel.detectFromServer.button")}
+					</Button>
 				</div>
+				{probeStatus.kind === "detected" && (
+					<div className="text-xs text-vscode-descriptionForeground">
+						{t("settings:providers.customModel.detectFromServer.detected", {
+							details: probeStatus.details,
+						})}
+					</div>
+				)}
+				{probeStatus.kind === "noMetadata" && (
+					<div className="text-xs text-vscode-descriptionForeground">
+						{t("settings:providers.customModel.detectFromServer.noMetadata")}
+					</div>
+				)}
+				{probeStatus.kind === "failed" && (
+					<div className="text-xs text-vscode-errorForeground">
+						{t("settings:providers.customModel.detectFromServer.failed", { error: probeStatus.error })}
+					</div>
+				)}
 
 				<div>
 					<ModelInfoNumberField

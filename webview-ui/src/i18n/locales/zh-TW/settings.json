@@ -421,7 +421,14 @@
 					"description": "每百萬 Token 的快取寫入費用。當提示首次被儲存至快取時，會收取此費用。"
 				}
 			},
-			"resetDefaults": "重設為預設值"
+			"resetDefaults": "重設為預設值",
+			"detectFromServer": {
+				"button": "從伺服器偵測",
+				"detecting": "正在偵測...",
+				"detected": "已偵測：{{details}}",
+				"noMetadata": "伺服器已回應，但未傳回上下文視窗或圖片支援中繼資料。",
+				"failed": "偵測失敗：{{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "速率限制",

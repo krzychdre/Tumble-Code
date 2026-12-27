@@ -405,7 +405,14 @@
 					"description": "Cost per milió de tokens per escriure a la caché. Aquest és el preu cobrat quan s'emmagatzema un prompt per primera vegada."
 				}
 			},
-			"resetDefaults": "Restablir als valors per defecte"
+			"resetDefaults": "Restablir als valors per defecte",
+			"detectFromServer": {
+				"button": "Detecta des del servidor",
+				"detecting": "Detectant...",
+				"detected": "Detectat: {{details}}",
+				"noMetadata": "El servidor ha respost, però no ha retornat metadades de finestra de context ni de suport d’imatges.",
+				"failed": "Ha fallat la detecció: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Límit de freqüència",

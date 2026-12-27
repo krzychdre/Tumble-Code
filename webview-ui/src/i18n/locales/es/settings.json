@@ -405,7 +405,14 @@
 					"description": "Costo por millón de tokens para escribir en el caché. Este es el precio que se cobra cuando se almacena un prompt en caché por primera vez."
 				}
 			},
-			"resetDefaults": "Restablecer valores predeterminados"
+			"resetDefaults": "Restablecer valores predeterminados",
+			"detectFromServer": {
+				"button": "Detectar desde el servidor",
+				"detecting": "Detectando...",
+				"detected": "Detectado: {{details}}",
+				"noMetadata": "El servidor respondió, pero no devolvió metadatos de ventana de contexto ni de soporte de imágenes.",
+				"failed": "Error en la detección: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Límite de tasa",

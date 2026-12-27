@@ -405,7 +405,14 @@
 					"description": "Kosten pro Million Tokens für das Schreiben in den Cache. Dies ist der Preis, der beim ersten Cachen eines Prompts berechnet wird."
 				}
 			},
-			"resetDefaults": "Auf Standardwerte zurücksetzen"
+			"resetDefaults": "Auf Standardwerte zurücksetzen",
+			"detectFromServer": {
+				"button": "Vom Server erkennen",
+				"detecting": "Wird erkannt...",
+				"detected": "Erkannt: {{details}}",
+				"noMetadata": "Der Server hat geantwortet, aber keine Metadaten zu Kontextfenster oder Bildunterstützung zurückgegeben.",
+				"failed": "Erkennung fehlgeschlagen: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Ratenbegrenzung",

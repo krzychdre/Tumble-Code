@@ -405,7 +405,14 @@
 					"description": "Costo per milione di token per scrivere nella cache. Questo prezzo viene applicato quando si memorizza un prompt nella cache per la prima volta."
 				}
 			},
-			"resetDefaults": "Ripristina valori predefiniti"
+			"resetDefaults": "Ripristina valori predefiniti",
+			"detectFromServer": {
+				"button": "Rileva dal server",
+				"detecting": "Rilevamento...",
+				"detected": "Rilevato: {{details}}",
+				"noMetadata": "Il server ha risposto, ma non ha restituito metadati sulla finestra di contesto o sul supporto immagini.",
+				"failed": "Rilevamento non riuscito: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Limite di frequenza",

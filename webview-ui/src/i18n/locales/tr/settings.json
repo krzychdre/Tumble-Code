@@ -405,7 +405,14 @@
 					"description": "Önbelleğe yazma başına milyon token maliyeti. Bu, bir istem ilk kez önbelleğe alındığında uygulanan fiyattır."
 				}
 			},
-			"resetDefaults": "Varsayılanlara Sıfırla"
+			"resetDefaults": "Varsayılanlara Sıfırla",
+			"detectFromServer": {
+				"button": "Sunucudan algıla",
+				"detecting": "Algılanıyor...",
+				"detected": "Algılandı: {{details}}",
+				"noMetadata": "Sunucu yanıt verdi ancak bağlam penceresi veya görsel desteği meta verisi döndürmedi.",
+				"failed": "Algılama başarısız: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "Hız sınırı",

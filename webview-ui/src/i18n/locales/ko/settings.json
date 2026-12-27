@@ -405,7 +405,14 @@
 					"description": "캐시에 쓰기의 백만 토큰당 비용입니다. 이는 프롬프트가 처음 캐시될 때 청구되는 가격입니다."
 				}
 			},
-			"resetDefaults": "기본값으로 재설정"
+			"resetDefaults": "기본값으로 재설정",
+			"detectFromServer": {
+				"button": "서버에서 감지",
+				"detecting": "감지 중...",
+				"detected": "감지됨: {{details}}",
+				"noMetadata": "서버가 응답했지만 컨텍스트 창 또는 이미지 지원 메타데이터를 반환하지 않았습니다.",
+				"failed": "감지 실패: {{error}}"
+			}
 		},
 		"rateLimitSeconds": {
 			"label": "속도 제한",
