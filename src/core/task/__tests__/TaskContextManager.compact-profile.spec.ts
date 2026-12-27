@@ -6,14 +6,13 @@
 
 import { TaskContextManager, type TaskContextManagerAccess } from "../TaskContextManager"
 import type { ProviderState } from "../../webview/ProviderStateBuilder"
+import * as planContextAction from "../../context-management/planContextAction"
 
 const manageContextMock = vi.hoisted(() => vi.fn())
-const willManageContextMock = vi.hoisted(() => vi.fn())
 const buildToolsMock = vi.hoisted(() => vi.fn())
 
 vi.mock("../../context-management", () => ({
 	manageContext: manageContextMock,
-	willManageContext: willManageContextMock,
 }))
 vi.mock("../../environment/getEnvironmentDetails", () => ({
 	getEnvironmentDetails: vi.fn().mockResolvedValue(""),
@@ -73,18 +72,24 @@ const FLAG_OFF: Array<[string, Record<string, unknown>]> = [
 ]
 
 describe("TaskContextManager under the compact profile", () => {
+	const planSpy = vi.spyOn(planContextAction, "planContextManagementAction")
+
 	beforeEach(() => {
 		vi.clearAllMocks()
 		manageContextMock.mockResolvedValue({ messages: [], summary: "", cost: 0, prevContextTokens: 30_000 })
-		willManageContextMock.mockReturnValue(true)
 		buildToolsMock.mockResolvedValue({ tools: [{ type: "function", function: { name: "read_file" } }] })
+	})
+
+	afterAll(() => {
+		planSpy.mockRestore()
 	})
 
 	describe("condense threshold", () => {
 		it("regular pass: the global 100 percent becomes 70, for the pre-check and the pass alike", async () => {
 			await new TaskContextManager(buildAccess(COMPACT)).manageContextIfNeeded(params)
 
-			expect(willManageContextMock.mock.calls[0][0].autoCondenseContextPercent).toBe(70)
+			expect(planSpy).toHaveBeenCalledTimes(1)
+			expect(planSpy.mock.results[0].value.effectiveThreshold).toBe(70)
 			expect(manageContextMock.mock.calls[0][0].autoCondenseContextPercent).toBe(70)
 			// The per-profile thresholds still travel, so a valid one wins inside resolveCondenseThreshold.
 			expect(manageContextMock.mock.calls[0][0].profileThresholds).toEqual({ local: 85 })
@@ -95,6 +100,7 @@ describe("TaskContextManager under the compact profile", () => {
 				...params,
 				autoCondenseContextPercent: 50,
 			})
+			expect(planSpy.mock.results[0].value.effectiveThreshold).toBe(50)
 			expect(manageContextMock.mock.calls[0][0].autoCondenseContextPercent).toBe(50)
 		})
 
@@ -106,7 +112,8 @@ describe("TaskContextManager under the compact profile", () => {
 
 		it.each(FLAG_OFF)("flag %s: today's percents and reservation", async (_label, apiConfiguration) => {
 			await new TaskContextManager(buildAccess(apiConfiguration)).manageContextIfNeeded(params)
-			expect(willManageContextMock.mock.calls[0][0].autoCondenseContextPercent).toBe(100)
+			expect(planSpy).toHaveBeenCalledTimes(1)
+			expect(planSpy.mock.results[0].value.effectiveThreshold).toBe(100)
 			expect(manageContextMock.mock.calls[0][0].autoCondenseContextPercent).toBe(100)
 
 			manageContextMock.mockClear()
@@ -155,7 +162,10 @@ describe("TaskContextManager under the compact profile", () => {
 		})
 
 		it.each(FLAG_OFF)("flag %s: runs as today", async (_label, apiConfiguration) => {
-			await new TaskContextManager(buildAccess(apiConfiguration)).manageContextIfNeeded(params)
+			await new TaskContextManager(buildAccess(apiConfiguration)).manageContextIfNeeded({
+				...params,
+				contextTokens: 37_000,
+			})
 			expect(manageContextMock.mock.calls[0][0].pruneBeforeCondense).toBe(true)
 			expect(manageContextMock.mock.calls[0][0].artifactStore).toEqual({ store: true })
 		})

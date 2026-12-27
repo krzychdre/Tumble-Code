@@ -14,11 +14,9 @@ import { TaskContextManager, type TaskContextManagerAccess } from "../TaskContex
 import type { ProviderState } from "../../webview/ProviderStateBuilder"
 
 const manageContextMock = vi.hoisted(() => vi.fn())
-const willManageContextMock = vi.hoisted(() => vi.fn())
 
 vi.mock("../../context-management", () => ({
 	manageContext: manageContextMock,
-	willManageContext: willManageContextMock,
 }))
 
 vi.mock("../../environment/getEnvironmentDetails", () => ({
@@ -71,18 +69,18 @@ describe("TaskContextManager hands the last-message count to manageContext (API 
 	})
 
 	it("passes the count when no condense runs (manageContext counts with the task's own handler)", async () => {
-		willManageContextMock.mockReturnValue(false)
-
 		await new TaskContextManager(buildAccess()).manageContextIfNeeded(params)
 
 		expect(manageContextMock.mock.calls[0][0].lastMessageTokens).toBe(123)
 	})
 
 	it("leaves it out when a separate condense handler counts", async () => {
-		willManageContextMock.mockReturnValue(true)
 		const condenseHandler = { getModel: () => ({ id: "c", info: {} }), countTokens: async () => 0 }
 
-		await new TaskContextManager(buildAccess(condenseHandler)).manageContextIfNeeded(params)
+		await new TaskContextManager(buildAccess(condenseHandler)).manageContextIfNeeded({
+			...params,
+			contextTokens: 70_000,
+		})
 
 		expect(manageContextMock.mock.calls[0][0].apiHandler).toBe(condenseHandler)
 		expect(manageContextMock.mock.calls[0][0].lastMessageTokens).toBeUndefined()
@@ -93,7 +91,6 @@ describe("TaskContextManager passes the old-reasoning trim gate to manageContext
 	beforeEach(() => {
 		vi.clearAllMocks()
 		manageContextMock.mockResolvedValue({ messages: [], summary: "", cost: 0, prevContextTokens: 10_123 })
-		willManageContextMock.mockReturnValue(false)
 	})
 
 	const trimOn = { apiProvider: "openai", openAiTrimOldReasoning: true }

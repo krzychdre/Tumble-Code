@@ -21,8 +21,8 @@ import { type ApiHandler, type ApiHandlerCreateMessageMetadata } from "../../api
 import { getModelMaxOutputTokens } from "@tumble-code/core/browser"
 import { McpServerManager } from "../../services/mcp/McpServerManager"
 import { McpHub } from "../../services/mcp/McpHub"
-import { type ContextManagementResult, manageContext, willManageContext } from "../context-management"
-import { isInPreCondensePruneBand } from "../context-management/preCondensePrune"
+import { type ContextManagementResult, manageContext } from "../context-management"
+import { planContextManagementAction } from "../context-management/planContextAction"
 import { resolveGlobalCondensePercent } from "../context-management/compactProfile"
 import { shouldTrimOldReasoning } from "../context-management/reasoningTrim"
 import { getEnvironmentDetails } from "../environment/getEnvironmentDetails"
@@ -558,37 +558,25 @@ export class TaskContextManager {
 		// only prep work (folded files, environment details) and the condense spinner.
 		const condenseCircuitOpen = this.access.consecutiveAutoCompactFailures >= MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES
 
-		// Check if context management will likely run (threshold check)
-		// This allows us to show an in-progress indicator to the user
-		const contextManagementWillRun = willManageContext({
+		// Single planner call driving pre-checks, spinner, prep work, and prune store resolution.
+		const plan = planContextManagementAction({
 			totalTokens: contextTokens,
+			lastMessageTokens,
 			contextWindow,
 			maxTokens,
 			autoCondenseContext,
-			autoCondenseContextPercent: condensePercent,
+			autoCondenseContextPercent,
 			profileThresholds,
 			currentProfileId,
-			lastMessageTokens,
+			apiConfiguration: this.access.apiConfiguration,
+			condenseCircuitOpen,
+			pruneBeforeCondense: isPruneBeforeCondenseEnabled(state),
 		})
-
-		// Soft pre-condense band: silently resolve the artifact store so old bulky
-		// tool outputs can be pruned at $0 cost before the full condense threshold.
-		const preCondensePruneWillRun =
-			!contextManagementWillRun &&
-			isInPreCondensePruneBand({
-				totalTokens: contextTokens,
-				contextWindow,
-				maxTokens,
-				autoCondenseContext,
-				autoCondenseContextPercent: condensePercent,
-				profileThresholds,
-				currentProfileId,
-				lastMessageTokens,
-			})
+		const contextManagementWillRun = plan.action === "manage"
 
 		// Send condenseTaskContextStarted BEFORE manageContext to show in-progress indicator.
 		// Skip when the breaker is open: condense will not run, so a condense spinner would mislead.
-		const willShowCondenseSpinner = contextManagementWillRun && autoCondenseContext && !condenseCircuitOpen
+		const willShowCondenseSpinner = plan.shouldAttemptCondense
 		if (willShowCondenseSpinner) {
 			await this.access.providerRef.deref()?.postMessageForTask(this.access.taskId, {
 				type: "condenseTaskContextStarted",
@@ -623,17 +611,14 @@ export class TaskContextManager {
 					: undefined
 
 			// Get files read by Roo for code folding - only when condense could run
-			const filesReadByRoo =
-				contextManagementWillRun && autoCondenseContext && !condenseCircuitOpen
-					? await this.getFilesReadByRooSafely("attemptApiRequest")
-					: undefined
+			const filesReadByRoo = plan.shouldAttemptCondense
+				? await this.getFilesReadByRooSafely("attemptApiRequest")
+				: undefined
 
 			// A condense is attempted iff manageContext will reach its condense
-			// branch: context management will run, auto-condense is on, and the
-			// breaker is not already open. Mirror the gate in manageContext
-			// (context-management/index.ts) so the breaker update below matches
-			// what actually happened.
-			condenseAttemptedThisPass = contextManagementWillRun && autoCondenseContext && !condenseCircuitOpen
+			// branch: derived from the shared planner so the breaker update below
+			// matches what actually happened.
+			condenseAttemptedThisPass = plan.shouldAttemptCondense
 
 			// Resolve the condense handler (background model with fallback to the
 			// foreground model) only when a condense can actually run — this is
@@ -646,13 +631,10 @@ export class TaskContextManager {
 				: this.access.api
 
 			// The deterministic prune pass runs inside manageContext, between the
-			// microcompaction pre-pass and the LLM summary. Resolve its store when
-			// either full context management or the soft pre-condense prune band
-			// is active; below both, resolving the store would be wasted I/O.
-			const pruneOptions = await this.resolvePruneOptions(
-				state,
-				contextManagementWillRun || preCondensePruneWillRun,
-			)
+			// microcompaction pre-pass and the LLM summary. Resolve its store only
+			// when the planner allows pruning in the current band; otherwise
+			// resolving the store would be wasted I/O.
+			const pruneOptions = await this.resolvePruneOptions(state, plan.shouldRunPrune)
 
 			truncateResult = await manageContext({
 				messages: this.access.apiConversationHistory,
