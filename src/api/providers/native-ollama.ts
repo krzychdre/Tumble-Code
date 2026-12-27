@@ -12,6 +12,7 @@ import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
 import { getModelMaxOutputTokens, shouldUseReasoningEffort, type ApiHandlerOptions } from "@tumble-code/core/browser"
 import { getOllamaModelInfo, getOllamaModels } from "./fetchers/ollama"
+import { getModelsFromCache } from "./fetchers/modelCache"
 import { handleProviderError } from "./utils/error-handler"
 import { getApiErrorStatus } from "../apiErrors"
 import { TagMatcher } from "../../utils/tag-matcher"
@@ -492,7 +493,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	}
 
 	override getModel(): { id: string; info: ModelInfo } {
-		return resolveOllamaModel(this.options, this.models)
+		const models = { ...(getModelsFromCache("ollama") ?? {}), ...this.models }
+		return resolveOllamaModel(this.options, models)
 	}
 
 	async completePrompt(prompt: string): Promise<string> {
@@ -530,8 +532,22 @@ export function resolveOllamaModel(
 	models: Record<string, ModelInfo> = {},
 ): { id: string; info: ModelInfo } {
 	const modelId = options.ollamaModelId || ""
+	const baseInfo = models[modelId] || openAiModelInfoSaneDefaults
+	if (typeof options.ollamaNumCtx === "number" && options.ollamaNumCtx > 0) {
+		const info: ModelInfo = {
+			...baseInfo,
+			contextWindow: options.ollamaNumCtx,
+			...(typeof baseInfo.maxTokens === "number" && baseInfo.maxTokens > options.ollamaNumCtx
+				? { maxTokens: options.ollamaNumCtx }
+				: {}),
+		}
+		return {
+			id: modelId,
+			info,
+		}
+	}
 	return {
 		id: modelId,
-		info: models[modelId] || openAiModelInfoSaneDefaults,
+		info: baseInfo,
 	}
 }
