@@ -6,10 +6,7 @@ import { getDefaultModelId } from "../../../shared/embeddingModels"
 import { t } from "../../../i18n"
 import { withValidationErrorHandling, HttpError } from "../shared/validation-helpers"
 import { BaseHttpEmbedder, EmbedBatchResult } from "./base-http-embedder"
-
-// Timeout constants for Ollama API requests
-const OLLAMA_EMBEDDING_TIMEOUT_MS = 60000 // 60 seconds for embedding requests
-const OLLAMA_VALIDATION_TIMEOUT_MS = 30000 // 30 seconds for validation requests
+import { getApiRequestTimeout } from "../../../api/providers/utils/timeout-config"
 
 const OllamaTagsResponseSchema = z.object({
 	models: z.array(z.object({ name: z.string().optional() })).optional(),
@@ -66,7 +63,7 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 	protected async embedBatch(texts: string[], model: string): Promise<EmbedBatchResult> {
 		// Add timeout to prevent indefinite hanging
 		const controller = new AbortController()
-		const timeoutId = setTimeout(() => controller.abort(), OLLAMA_EMBEDDING_TIMEOUT_MS)
+		const timeoutId = setTimeout(() => controller.abort(), getApiRequestTimeout())
 
 		let response: Response
 		try {
@@ -137,7 +134,7 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 
 				// Add timeout to prevent indefinite hanging
 				const controller = new AbortController()
-				const timeoutId = setTimeout(() => controller.abort(), OLLAMA_VALIDATION_TIMEOUT_MS)
+				const timeoutId = setTimeout(() => controller.abort(), getApiRequestTimeout())
 
 				let modelsResponse: Response
 				try {
@@ -198,7 +195,7 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 
 				// Add timeout for test request too
 				const testController = new AbortController()
-				const testTimeoutId = setTimeout(() => testController.abort(), OLLAMA_VALIDATION_TIMEOUT_MS)
+				const testTimeoutId = setTimeout(() => testController.abort(), getApiRequestTimeout())
 
 				let testResponse: Response
 				try {

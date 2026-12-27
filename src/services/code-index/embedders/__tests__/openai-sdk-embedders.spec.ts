@@ -15,6 +15,8 @@ vi.mock("../../../../i18n", () => ({
 		params?.errorMessage !== undefined ? `${key} | ${String(params.errorMessage)}` : key,
 }))
 
+import * as vscode from "vscode"
+
 import { OpenAICompatibleEmbedder } from "../openai-compatible"
 import { OpenAiEmbedder } from "../openai"
 import { MistralEmbedder } from "../mistral"
@@ -88,11 +90,62 @@ const FULL_URL = "http://127.0.0.1:11111/v1/embeddings"
 const BASE_URL = "http://127.0.0.1:11111/v1"
 
 describe("OpenAICompatibleEmbedder", () => {
-	it.each([
-		["", "k", "embeddings:validation.baseUrlRequired"],
-		[BASE_URL, "", "embeddings:validation.apiKeyRequired"],
-	])("refuses base URL %j with key %j", (baseUrl, apiKey, message) => {
-		expect(() => new OpenAICompatibleEmbedder(baseUrl, apiKey)).toThrow(message)
+	it("refuses an empty base URL", () => {
+		expect(() => new OpenAICompatibleEmbedder("", "k")).toThrow("embeddings:validation.baseUrlRequired")
+	})
+
+	it.each([undefined, "", "   "])("sends the SDK request with placeholder key when API key is %j", async (apiKey) => {
+		const embedder = new OpenAICompatibleEmbedder(BASE_URL, apiKey, "local-embedder")
+
+		const result = await embedder.createEmbeddings(["first chunk"])
+
+		expect(result.embeddings).toEqual([[0, 0.5, -1]])
+		expect(captured).toEqual([
+			{
+				url: `${BASE_URL}/embeddings`,
+				method: "POST",
+				headers: {
+					accept: "application/json",
+					authorization: "Bearer not-provided",
+					"content-type": "application/json",
+				},
+				body: '{"input":["first chunk"],"model":"local-embedder","encoding_format":"base64"}',
+			},
+		])
+	})
+
+	it.each([undefined, "", "   "])(
+		"omits the Authorization header on a full endpoint URL when API key is %j",
+		async (apiKey) => {
+			const embedder = new OpenAICompatibleEmbedder(FULL_URL, apiKey, "local-embedder")
+
+			await embedder.createEmbeddings(["only chunk"])
+
+			expect(captured).toEqual([
+				{
+					url: FULL_URL,
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+					},
+					body: '{"input":["only chunk"],"model":"local-embedder","encoding_format":"base64"}',
+				},
+			])
+		},
+	)
+
+	it("passes getApiRequestTimeout() to the OpenAI SDK client and direct fetch", async () => {
+		vi.spyOn(vscode.workspace, "getConfiguration").mockReturnValue({
+			get: vi.fn((key: string, defaultValue: unknown) => (key === "apiRequestTimeout" ? 42 : defaultValue)),
+		} as any)
+		const timeoutSpy = vi.spyOn(AbortSignal, "timeout")
+
+		const sdkEmbedder = new OpenAICompatibleEmbedder(BASE_URL, "sk-local", "local-embedder")
+		expect((sdkEmbedder as any).embeddingsClient.timeout).toBe(42_000)
+
+		const fullUrlEmbedder = new OpenAICompatibleEmbedder(FULL_URL, "sk-local", "local-embedder")
+		await fullUrlEmbedder.createEmbeddings(["only chunk"])
+		expect(timeoutSpy).toHaveBeenCalledWith(42_000)
 	})
 
 	it("sends the SDK request for a base URL and decodes the base64 vectors and usage", async () => {

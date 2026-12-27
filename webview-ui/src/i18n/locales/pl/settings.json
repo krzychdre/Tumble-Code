@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "Wymagany jest URL Qdrant",
 			"openaiApiKeyRequired": "Wymagany jest klucz API OpenAI",
 			"modelSelectionRequired": "Wymagany jest wybór modelu",
-			"apiKeyRequired": "Wymagany jest klucz API",
 			"modelIdRequired": "Wymagane jest ID modelu",
 			"modelDimensionRequired": "Wymagany jest wymiar modelu",
 			"geminiApiKeyRequired": "Wymagany jest klucz API Gemini",

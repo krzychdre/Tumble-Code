@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "A URL do Qdrant é obrigatória",
 			"openaiApiKeyRequired": "A chave de API da OpenAI é obrigatória",
 			"modelSelectionRequired": "A seleção do modelo é obrigatória",
-			"apiKeyRequired": "A chave de API é obrigatória",
 			"modelIdRequired": "O ID do modelo é obrigatório",
 			"modelDimensionRequired": "A dimensão do modelo é obrigatória",
 			"geminiApiKeyRequired": "A chave de API do Gemini é obrigatória",

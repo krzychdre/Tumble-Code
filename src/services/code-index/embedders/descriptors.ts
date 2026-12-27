@@ -85,10 +85,10 @@ export const EMBEDDER_DESCRIPTORS: Record<EmbedderProvider, EmbedderDescriptor> 
 		read: (saved) => {
 			const baseUrl = saved.config.codebaseIndexOpenAiCompatibleBaseUrl?.trim() ?? ""
 			const apiKey = saved.secret(CODEBASE_INDEX_EMBEDDER_SECRET_KEYS["openai-compatible"])
-			return baseUrl && apiKey ? { baseUrl, apiKey } : undefined
+			return baseUrl ? { baseUrl, apiKey } : undefined
 		},
-		// read() returns options only when both the base URL and the key are set.
-		isConfigured: (options) => !!options,
+		// The API key is optional so keyless local endpoints work without a dummy key.
+		isConfigured: (options) => !!options?.baseUrl,
 		snapshot: (options) => ({
 			openAiCompatibleBaseUrl: options?.baseUrl ?? "",
 			openAiCompatibleApiKey: options?.apiKey ?? "",

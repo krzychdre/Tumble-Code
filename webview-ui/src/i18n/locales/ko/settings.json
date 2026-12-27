@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "Qdrant URL이 필요합니다",
 			"openaiApiKeyRequired": "OpenAI API 키가 필요합니다",
 			"modelSelectionRequired": "모델 선택이 필요합니다",
-			"apiKeyRequired": "API 키가 필요합니다",
 			"modelIdRequired": "모델 ID가 필요합니다",
 			"modelDimensionRequired": "모델 차원이 필요합니다",
 			"geminiApiKeyRequired": "Gemini API 키가 필요합니다",

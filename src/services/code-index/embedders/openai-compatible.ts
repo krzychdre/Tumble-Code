@@ -47,16 +47,13 @@ export class OpenAICompatibleEmbedder extends BaseHttpEmbedder {
 	/**
 	 * Creates a new OpenAI Compatible embedder
 	 * @param baseUrl The base URL for the OpenAI-compatible API endpoint
-	 * @param apiKey The API key for authentication
+	 * @param apiKey Optional API key for authentication
 	 * @param modelId Optional model identifier (defaults to the provider's default model)
 	 * @param maxItemTokens Optional maximum tokens per item (defaults to MAX_ITEM_TOKENS)
 	 */
-	constructor(baseUrl: string, apiKey: string, modelId?: string, maxItemTokens?: number) {
+	constructor(baseUrl: string, apiKey?: string, modelId?: string, maxItemTokens?: number) {
 		if (!baseUrl) {
 			throw new Error(t("embeddings:validation.baseUrlRequired"))
-		}
-		if (!apiKey) {
-			throw new Error(t("embeddings:validation.apiKeyRequired"))
 		}
 
 		super({
@@ -66,15 +63,18 @@ export class OpenAICompatibleEmbedder extends BaseHttpEmbedder {
 			rateLimitKey: baseUrl,
 		})
 
+		const effectiveApiKey = apiKey?.trim() || ""
 		this.baseUrl = baseUrl
-		this.apiKey = apiKey
+		this.apiKey = effectiveApiKey
 		this.isFullUrl = this.isFullEndpointUrl(baseUrl)
 
-		// Wrap OpenAI client creation to handle invalid API key characters
+		// Wrap OpenAI client creation to handle invalid API key characters.
+		// `||`, not `??`: openai 7 rejects an empty key before sending, openai 5 did not.
 		try {
 			this.embeddingsClient = new OpenAI({
 				baseURL: baseUrl,
-				apiKey: apiKey,
+				apiKey: effectiveApiKey || "not-provided",
+				timeout: getApiRequestTimeout(),
 			})
 		} catch (error) {
 			// Use the error handler to transform ByteString conversion errors
@@ -132,12 +132,15 @@ export class OpenAICompatibleEmbedder extends BaseHttpEmbedder {
 		batchTexts: string[],
 		model: string,
 	): Promise<OpenAIEmbeddingResponse> {
+		const headers: Record<string, string> = {
+			"Content-Type": "application/json",
+		}
+		if (this.apiKey) {
+			headers.Authorization = `Bearer ${this.apiKey}`
+		}
 		const response = await fetch(url, {
 			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: `Bearer ${this.apiKey}`,
-			},
+			headers,
 			signal: AbortSignal.timeout(getApiRequestTimeout()),
 			body: JSON.stringify({
 				input: batchTexts,

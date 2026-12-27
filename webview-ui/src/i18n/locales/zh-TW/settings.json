@@ -146,7 +146,6 @@
 			"invalidBaseUrl": "無效的基礎 URL",
 			"openaiApiKeyRequired": "需要 OpenAI API 金鑰",
 			"modelSelectionRequired": "需要選擇模型",
-			"apiKeyRequired": "需要 API 金鑰",
 			"modelIdRequired": "需要模型 ID",
 			"modelDimensionRequired": "需要模型維度",
 			"geminiApiKeyRequired": "需要 Gemini API 金鑰",

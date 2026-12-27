@@ -76,6 +76,25 @@ describe("CodeIndexConfigManager reading the saved config", () => {
 		expect(makeStore(openAi({ codebaseIndexEnabled: undefined })).manager.isFeatureEnabled).toBe(false)
 	})
 
+	it("treats openai-compatible as configured when base URL is set without an API key", () => {
+		const { manager } = makeStore(
+			{
+				codebaseIndexEnabled: true,
+				codebaseIndexQdrantUrl: "http://qdrant.local",
+				codebaseIndexEmbedderProvider: "openai-compatible",
+				codebaseIndexOpenAiCompatibleBaseUrl: "http://localhost:8080/v1",
+				codebaseIndexEmbedderModelId: "bge-m3",
+			},
+			{},
+		)
+
+		expect(manager.isFeatureConfigured).toBe(true)
+		expect(manager.getConfig().openAiCompatibleOptions).toEqual({
+			baseUrl: "http://localhost:8080/v1",
+			apiKey: "",
+		})
+	})
+
 	it("treats a blank model id as no model id", () => {
 		expect(makeStore(openAi({ codebaseIndexEmbedderModelId: "  " })).manager.getConfig().modelId).toBeUndefined()
 	})

@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "Qdrant URL'si gereklidir",
 			"openaiApiKeyRequired": "OpenAI API anahtarı gereklidir",
 			"modelSelectionRequired": "Model seçimi gereklidir",
-			"apiKeyRequired": "API anahtarı gereklidir",
 			"modelIdRequired": "Model kimliği gereklidir",
 			"modelDimensionRequired": "Model boyutu gereklidir",
 			"geminiApiKeyRequired": "Gemini API anahtarı gereklidir",
