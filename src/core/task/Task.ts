@@ -1,4 +1,3 @@
-import * as fs from "fs/promises"
 import * as path from "path"
 import * as vscode from "vscode"
 import os from "os"
@@ -6,15 +5,7 @@ import crypto from "crypto"
 import { v7 as uuidv7 } from "uuid"
 import EventEmitter from "events"
 
-import { AskIgnoredError } from "./AskIgnoredError"
-
 import { Anthropic } from "@anthropic-ai/sdk"
-import OpenAI from "openai"
-import debounce from "lodash.debounce"
-import delay from "delay"
-import pWaitFor from "p-wait-for"
-import { Package } from "../../shared/package"
-import { formatToolInvocation } from "../tools/helpers/toolResultFormatting"
 
 import {
 	type TaskLike,
@@ -34,17 +25,10 @@ import {
 	type CreateTaskOptions,
 	type ModelInfo,
 	type ClineApiReqCancelReason,
-	type ClineApiReqInfo,
 	TumbleCodeEventName,
 	TelemetryEventName,
 	TaskStatus,
 	TodoItem,
-	getApiProtocol,
-	getModelId,
-	isRetiredProvider,
-	isIdleAsk,
-	isInteractiveAsk,
-	isResumableAsk,
 	QueuedMessage,
 	DEFAULT_CONSECUTIVE_MISTAKE_LIMIT,
 	SETTINGS_DEFAULTS,
@@ -52,51 +36,30 @@ import {
 	DEFAULT_ENABLE_CHECKPOINTS,
 	MAX_CHECKPOINT_TIMEOUT_SECONDS,
 	MIN_CHECKPOINT_TIMEOUT_SECONDS,
-	ConsecutiveMistakeError,
-	MAX_MCP_TOOLS_THRESHOLD,
-	type ToolParamName,
-	toolParamNames,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { CloudService } from "@tumble-code/cloud"
 
 // api
-import { ApiHandler, ApiHandlerCreateMessageMetadata, buildApiHandler } from "../../api"
+import { ApiHandler, buildApiHandler } from "../../api"
 import { MemoryCoordinator } from "../memory/memoryTaskIntegration"
 import { isAutoMemoryEnabled } from "../memory/paths"
-import { ApiStream, GroundingSource } from "../../api/transform/stream"
+import { ApiStream } from "../../api/transform/stream"
 
 // shared
-import {
-	findLastIndex,
-	getModelMaxOutputTokens,
-	consolidateApiRequests,
-	consolidateCommands,
-} from "@tumble-code/core/browser"
-import { t } from "../../i18n"
 import type { ClineAskResponse } from "@tumble-code/types"
-import { defaultModeSlug, getModeBySlug } from "../../shared/modes"
-import { DiffStrategy, type ToolUse } from "../../shared/tools"
+import { defaultModeSlug } from "../../shared/modes"
+import { DiffStrategy } from "../../shared/tools"
 
 // services
-import { McpHub } from "../../services/mcp/McpHub"
-import { McpServerManager } from "../../services/mcp/McpServerManager"
 import { ShadowCheckpointService } from "../../services/checkpoints"
 
 // integrations
 import { DiffViewProvider } from "../../integrations/editor/DiffViewProvider"
-import { findToolName } from "../../integrations/misc/export-markdown"
 import { RooTerminalProcess } from "../../integrations/terminal/types"
 
 // utils
 import { getWorkspacePath } from "../../utils/path"
-import { sanitizeToolUseId } from "../../utils/tool-id"
 import { logger } from "../../utils/logging"
-
-// prompts
-import { formatResponse } from "../prompts/responses"
-import { SYSTEM_PROMPT } from "../prompts/system"
-import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
 
 // core modules
 import { ArtifactStore } from "../artifacts/ArtifactStore"
@@ -108,45 +71,29 @@ import { restoreTodoListForTask } from "../tools/UpdateTodoListTool"
 import { FileContextTracker } from "../context-tracking/FileContextTracker"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import { type ProtectionScope, RooProtectedController } from "../protect/RooProtectedController"
-import { type AssistantMessageContent, presentAssistantMessage } from "../assistant-message"
-import { NativeToolCallParser } from "../assistant-message/NativeToolCallParser"
+import { type AssistantMessageContent } from "../assistant-message"
 import { ClineProvider } from "../webview/ClineProvider"
 import { MultiSearchReplaceDiffStrategy } from "../diff/strategies/multi-search-replace"
-import {
-	type ApiMessage,
-	readApiMessages,
-	saveApiMessages,
-	readTaskMessages,
-	saveTaskMessages,
-	taskMetadata,
-} from "../task-persistence"
-import { getEnvironmentDetails } from "../environment/getEnvironmentDetails"
-import { checkContextWindowExceededError } from "../context/context-management/context-error-handling"
+import { type ApiMessage } from "../task-persistence"
 import {
 	type CheckpointDiffOptions,
 	type CheckpointRestoreOptions,
-	getCheckpointService,
 	checkpointSave,
 	checkpointRestore,
 	checkpointDiff,
 } from "../checkpoints"
-import { processUserContentMentions } from "../mentions/processUserContentMentions"
-import { getMessagesSinceLastSummary, getEffectiveApiHistory } from "../condense"
 import { MessageQueueService } from "../message-queue/MessageQueueService"
-import { AutoApprovalHandler, checkAutoApproval } from "../auto-approval"
+import { AutoApprovalHandler } from "../auto-approval"
 import { MessageManager } from "../message-manager"
-import { validateAndFixToolResultIds } from "./validateToolResultIds"
-import { mergeConsecutiveApiMessages } from "./mergeConsecutiveApiMessages"
 import { TaskMessageLog } from "./TaskMessageLog"
 import { childReportNotes, lastSayText } from "./childReport"
 import { TaskAskSay } from "./TaskAskSay"
 import { TaskStreamProcessor } from "./TaskStreamProcessor"
 import { TaskTokenTracking } from "./TaskTokenTracking"
-import { TaskContextManager, FORCED_CONTEXT_REDUCTION_PERCENT, MAX_CONTEXT_WINDOW_RETRIES } from "./TaskContextManager"
+import { TaskContextManager } from "./TaskContextManager"
 import { TaskLifecycle } from "./TaskLifecycle"
 import { TaskSubtasks } from "./TaskSubtasks"
 import { TaskApiLoop } from "./TaskApiLoop"
-import { type UpdateApiReqMsgFn, type AbortStreamFn, type TokenSnapshot } from "./StreamProcessorTypes"
 import { noteToolFailure } from "../diagnostics/ErrorReporter"
 import { flushExchanges } from "../dataset/ExchangeRecorder"
 
@@ -288,7 +235,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 * @internal Not private only because the core/task helper modules read it through their Access interfaces.
 	 * @see {@link getTaskMode} - For safe async access
 	 * @see {@link taskMode} - For sync access after initialization
-	 * @see {@link waitForModeInitialization} - To ensure initialization is complete
 	 */
 	_taskMode: string | undefined
 
@@ -306,7 +252,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 * - For new tasks: Resolves after provider state is fetched (async initialization)
 	 *
 	 * @internal Not private only because the core/task helper modules read it through their Access interfaces.
-	 * @see {@link waitForModeInitialization} - Public method to await this promise
 	 */
 	taskModeReady: Promise<void>
 
@@ -327,11 +272,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 *
 	 * ## Important
 	 * If you need a non-`undefined` provider profile (e.g., for profile-dependent operations),
-	 * wait for `taskApiConfigReady` first (or use `getTaskApiConfigName()`).
+	 * wait for `taskApiConfigReady` first.
 	 * The sync `taskApiConfigName` getter may return `undefined` for backward compatibility.
 	 *
 	 * @internal Not private only because the core/task helper modules read it through their Access interfaces.
-	 * @see {@link getTaskApiConfigName} - For safe async access
 	 * @see {@link taskApiConfigName} - For sync access after initialization
 	 */
 	_taskApiConfigName: string | undefined
