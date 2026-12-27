@@ -277,32 +277,6 @@ export class TaskLifecycle {
 	// ======================
 
 	/**
-	 * Wait for the task mode to be initialized before proceeding.
-	 * This method ensures that any operations depending on the task mode
-	 * will have access to the correct mode value.
-	 *
-	 * ## When to use
-	 * - Before accessing mode-specific configurations
-	 * - When switching between tasks with different modes
-	 * - Before operations that depend on mode-based permissions
-	 *
-	 * ## Example usage
-	 * ```typescript
-	 * // Wait for mode initialization before mode-dependent operations
-	 * await task.waitForModeInitialization();
-	 * const mode = task.taskMode; // Now safe to access synchronously
-	 *
-	 * // Or use with getTaskMode() for a one-liner
-	 * const mode = await task.getTaskMode(); // Internally waits for initialization
-	 * ```
-	 *
-	 * @returns Promise that resolves when the task mode is initialized
-	 */
-	async waitForModeInitialization(): Promise<void> {
-		return this.access.taskModeReady
-	}
-
-	/**
 	 * Get the task mode asynchronously, ensuring it's properly initialized.
 	 * This is the recommended way to access the task mode as it guarantees
 	 * the mode is available before returning.
@@ -333,17 +307,17 @@ export class TaskLifecycle {
 
 	/**
 	 * Get the task mode synchronously. This should only be used when you're certain
-	 * that the mode has already been initialized (e.g., after waitForModeInitialization).
+	 * that the mode has already been initialized.
 	 *
 	 * ## When to use
 	 * - In synchronous contexts where async/await is not available
-	 * - After explicitly waiting for initialization via `waitForModeInitialization()`
+	 * - After awaiting `getTaskMode()` or `taskModeReady`
 	 * - In event handlers or callbacks where mode is guaranteed to be initialized
 	 *
 	 * ## Example usage
 	 * ```typescript
 	 * // After ensuring initialization
-	 * await task.waitForModeInitialization();
+	 * await task.taskModeReady;
 	 * const mode = task.taskMode; // Safe synchronous access
 	 *
 	 * // In an event handler after task is started
@@ -377,23 +351,6 @@ export class TaskLifecycle {
 	 */
 	async waitForApiConfigInitialization(): Promise<void> {
 		return this.access.taskApiConfigReady
-	}
-
-	/**
-	 * Get the task API config name asynchronously, ensuring it's properly initialized.
-	 * This is the recommended way to access the task's provider profile as it guarantees
-	 * the value is available before returning.
-	 *
-	 * ## Async behavior
-	 * - Internally waits for `taskApiConfigReady` promise to resolve
-	 * - Returns the initialized API config name or undefined as fallback
-	 * - Safe to call multiple times - subsequent calls return immediately if already initialized
-	 *
-	 * @returns Promise resolving to the task API config name string or undefined
-	 */
-	async getTaskApiConfigName(): Promise<string | undefined> {
-		await this.access.taskApiConfigReady
-		return this.access._taskApiConfigName
 	}
 
 	/**
@@ -890,14 +847,6 @@ export class TaskLifecycle {
 			this.access.messageQueueService.dispose()
 		} catch (error) {
 			logger.error("Error disposing message queue:", error)
-		}
-
-		// Remove all event listeners to prevent memory leaks.
-		try {
-			// Note: We cannot call removeAllListeners directly through the access interface
-			// The Task itself handles this via its EventEmitter inheritance
-		} catch (error) {
-			logger.error("Error removing event listeners:", error)
 		}
 
 		// Release any terminals associated with this task.

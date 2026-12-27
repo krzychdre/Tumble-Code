@@ -97,3 +97,100 @@ export function findToolAskIndexByCallId(
 
 	return -1
 }
+
+/** Minimal shape of a clineMessage needed to resolve an ask upsert transition. */
+interface AskTransitionCandidate extends ToolAskCandidate {
+	partial?: boolean
+}
+
+type AskMessageTransition =
+	| { kind: "update_partial"; index: number; reason: string }
+	| { kind: "insert_partial"; reason: string }
+	| { kind: "finalize_existing"; index: number }
+	| { kind: "insert_complete" }
+
+/**
+ * Pure transition resolver for `TaskAskSay.ask`: decides whether an incoming ask
+ * updates an existing partial message, inserts a new partial placeholder,
+ * finalizes an existing partial or already-finalized duplicate, or appends a
+ * new complete message.
+ *
+ * For `ask:"tool"`, a tool-call id stamped on the payload matches its placeholder
+ * anywhere within `TOOL_ASK_LOOKBACK` messages (so an intervening `say` between
+ * `handlePartial` and `execute()` cannot orphan the placeholder). Tail-based
+ * partial and finalized-duplicate checks remain as the fallback for asks without
+ * an id.
+ */
+export function resolveAskMessageTransition(
+	messages: readonly AskTransitionCandidate[],
+	type: string,
+	text: string | undefined,
+	partial: boolean | undefined,
+): AskMessageTransition {
+	if (partial === undefined) {
+		return { kind: "insert_complete" }
+	}
+
+	const lastMessage = messages.at(-1)
+	const trackedToolAskIndex = type === "tool" ? findToolAskIndexByCallId(messages, getToolCallId(text)) : -1
+	const isUpdatingPreviousPartial =
+		!!lastMessage && lastMessage.partial === true && lastMessage.type === "ask" && lastMessage.ask === type
+
+	if (partial) {
+		if (trackedToolAskIndex !== -1) {
+			return {
+				kind: "update_partial",
+				index: trackedToolAskIndex,
+				reason: "updating existing partial (by tool-call id)",
+			}
+		}
+		if (isUpdatingPreviousPartial) {
+			return {
+				kind: "update_partial",
+				index: messages.length - 1,
+				reason: "updating existing partial",
+			}
+		}
+		return { kind: "insert_partial", reason: "new partial" }
+	}
+
+	// Dedup: if the tail is already a finalized ask of the same type, treat this
+	// call as a re-ask on the existing message instead of appending. This catches
+	// a race where some upstream path finalizes the partial (partial=true ->
+	// partial=false) before the second ask(text, false) reaches this code.
+	// Without dedup, the second call falls through to the "new and complete
+	// message" branch and creates a duplicate UI card whose ts diverges from
+	// task.lastMessageTs — breaking executionId-based status routing for tools
+	// like execute_command (see
+	// ai_plans/archive/2026-05/2026-05-15_21-16_fix-duplicate-execute-command-cards.md).
+	//
+	// For ask:"tool" the placeholder emitted by a tool's handlePartial and the
+	// complete payload emitted by its requestApproval differ in text, so a raw
+	// text comparison misses the duplicate. When either side carries a native
+	// toolCallId, merge only when both ids are present and equal; otherwise fall
+	// back to exact-text comparison.
+	const tailIsFinalizedSameTypeAsk =
+		!!lastMessage && lastMessage.partial !== true && lastMessage.type === "ask" && lastMessage.ask === type
+
+	let isAlreadyFinalizedDuplicate = false
+	if (tailIsFinalizedSameTypeAsk) {
+		const tailToolCallId = type === "tool" ? getToolCallId(lastMessage.text) : undefined
+		const newToolCallId = type === "tool" ? getToolCallId(text) : undefined
+
+		if (tailToolCallId !== undefined || newToolCallId !== undefined) {
+			isAlreadyFinalizedDuplicate = tailToolCallId !== undefined && tailToolCallId === newToolCallId
+		} else {
+			isAlreadyFinalizedDuplicate = (lastMessage.text ?? "") === (text ?? "")
+		}
+	}
+
+	// Prefer the identity-matched message (found by tool-call id anywhere in
+	// history) over the tail.
+	if (trackedToolAskIndex !== -1) {
+		return { kind: "finalize_existing", index: trackedToolAskIndex }
+	}
+	if (lastMessage && (isUpdatingPreviousPartial || isAlreadyFinalizedDuplicate)) {
+		return { kind: "finalize_existing", index: messages.length - 1 }
+	}
+	return { kind: "insert_complete" }
+}
