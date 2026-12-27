@@ -33,8 +33,25 @@ function getErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error)
 }
 
-function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessageParam[]): Message[] {
+function extractReasoningText(content: Anthropic.Messages.ContentBlockParam[]): string {
+	const parts: string[] = []
+	for (const part of content) {
+		const block = part as { type: string; text?: unknown; thinking?: unknown }
+		if (block.type === "reasoning" && typeof block.text === "string" && block.text.length > 0) {
+			parts.push(block.text)
+		} else if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking.length > 0) {
+			parts.push(block.thinking)
+		}
+	}
+	return parts.join("\n")
+}
+
+function convertToOllamaMessages(
+	anthropicMessages: Anthropic.Messages.MessageParam[],
+	options?: { preserveReasoning?: boolean },
+): Message[] {
 	const ollamaMessages: Message[] = []
+	const toolNamesById = new Map<string, string>()
 
 	for (const anthropicMessage of anthropicMessages) {
 		if (typeof anthropicMessage.content === "string") {
@@ -45,10 +62,10 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 		} else {
 			if (anthropicMessage.role === "user") {
 				const { nonToolMessages, toolMessages } = splitUserContent(anthropicMessage.content)
+				const toolResultImages: string[] = []
 
 				// Process tool result messages FIRST since they must follow the tool use messages
 				toolMessages.forEach((toolMessage) => {
-					const toolResultImages: string[] = []
 					// The Anthropic SDK allows tool results to be a string or an array of text and image blocks, enabling rich and structured content. In contrast, the Ollama SDK only supports tool results as a single string, so we map the Anthropic tool result parts into one concatenated string to maintain compatibility.
 					let content: string
 
@@ -70,14 +87,16 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 								})
 								.join("\n") ?? ""
 					}
+					const toolName = toolNamesById.get(toolMessage.tool_use_id)
 					ollamaMessages.push({
-						role: "user",
-						images: toolResultImages.length > 0 ? toolResultImages : undefined,
-						content: content,
+						role: "tool",
+						...(toolName ? { tool_name: toolName } : {}),
+						content,
 					})
 				})
 
-				// Process non-tool messages
+				// Process non-tool messages (and preserve any images extracted from tool_result blocks,
+				// since Ollama chat templates drop images attached to role: "tool" messages).
 				if (nonToolMessages.length > 0) {
 					// Separate text and images for Ollama
 					const textContent = nonToolMessages
@@ -85,7 +104,7 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 						.map((part) => part.text)
 						.join("\n")
 
-					const imageData: string[] = []
+					const imageData: string[] = [...toolResultImages]
 					nonToolMessages.forEach((part) => {
 						if (part.type === "image" && "source" in part && part.source.type === "base64") {
 							// Ollama expects raw base64 strings, not data URLs
@@ -97,6 +116,12 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 						role: "user",
 						content: textContent,
 						images: imageData.length > 0 ? imageData : undefined,
+					})
+				} else if (toolResultImages.length > 0) {
+					ollamaMessages.push({
+						role: "user",
+						content: "(see attached image from tool result)",
+						images: toolResultImages,
 					})
 				}
 			} else if (anthropicMessage.role === "assistant") {
@@ -115,6 +140,10 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 						.join("\n")
 				}
 
+				for (const tool of toolMessages) {
+					toolNamesById.set(tool.id, tool.name)
+				}
+
 				// Convert tool_use blocks to Ollama tool_calls format
 				const toolCalls =
 					toolMessages.length > 0
@@ -126,9 +155,12 @@ function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessagePa
 							}))
 						: undefined
 
+				const thinking = options?.preserveReasoning ? extractReasoningText(anthropicMessage.content) : ""
+
 				ollamaMessages.push({
 					role: "assistant",
 					content,
+					...(thinking ? { thinking } : {}),
 					tool_calls: toolCalls,
 				})
 			}
@@ -377,7 +409,9 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 
 		const ollamaMessages: Message[] = [
 			{ role: "system", content: systemPrompt },
-			...convertToOllamaMessages(messages),
+			...convertToOllamaMessages(messages, {
+				preserveReasoning: Boolean(this.options.openAiPreserveReasoning),
+			}),
 		]
 
 		const matcher = new TagMatcher(
@@ -618,21 +652,18 @@ export function resolveOllamaModel(
 ): { id: string; info: ModelInfo } {
 	const modelId = options.ollamaModelId || ""
 	const baseInfo = models[modelId] || openAiModelInfoSaneDefaults
-	if (typeof options.ollamaNumCtx === "number" && options.ollamaNumCtx > 0) {
-		const info: ModelInfo = {
-			...baseInfo,
-			contextWindow: options.ollamaNumCtx,
-			...(typeof baseInfo.maxTokens === "number" && baseInfo.maxTokens > options.ollamaNumCtx
-				? { maxTokens: options.ollamaNumCtx }
-				: {}),
-		}
-		return {
-			id: modelId,
-			info,
-		}
-	}
+	const info: ModelInfo =
+		typeof options.ollamaNumCtx === "number" && options.ollamaNumCtx > 0
+			? {
+					...baseInfo,
+					contextWindow: options.ollamaNumCtx,
+					...(typeof baseInfo.maxTokens === "number" && baseInfo.maxTokens > options.ollamaNumCtx
+						? { maxTokens: options.ollamaNumCtx }
+						: {}),
+				}
+			: baseInfo
 	return {
 		id: modelId,
-		info: baseInfo,
+		info: options.openAiPreserveReasoning ? { ...info, preserveReasoning: true } : info,
 	}
 }

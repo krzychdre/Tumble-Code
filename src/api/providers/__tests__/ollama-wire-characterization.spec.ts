@@ -236,11 +236,41 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 					content: "Reading.",
 					tool_calls: [{ function: { name: "read_file", arguments: { path: "a.ts" } } }],
 				},
-				{ role: "user", content: "export const a = 1" },
+				{ role: "tool", tool_name: "read_file", content: "export const a = 1" },
 				{ role: "user", content: "", images: ["iVBORw0KGgo="] },
 			],
 		})
 		expect(requests[0].signal).toBeInstanceOf(AbortSignal)
+	})
+
+	it("sends assistant thinking on the wire only when openAiPreserveReasoning is enabled", async () => {
+		const history = [
+			{ role: "user" as const, content: "Think first" },
+			{
+				role: "assistant" as const,
+				content: [
+					{ type: "reasoning", text: "step by step" },
+					{ type: "text", text: "Answer." },
+				] as unknown as Array<{ type: "text"; text: string }>,
+			},
+			{ role: "user" as const, content: "Follow up" },
+		]
+
+		await collect(newHandler({ openAiPreserveReasoning: true }).createMessage("s", history))
+		await collect(newHandler({ openAiPreserveReasoning: false }).createMessage("s", history))
+
+		expect((requests[0].body as { messages: Array<Record<string, unknown>> }).messages[2]).toEqual({
+			role: "assistant",
+			content: "Answer.",
+			thinking: "step by step",
+		})
+		expect((requests[1].body as { messages: Array<Record<string, unknown>> }).messages[2]).toEqual({
+			role: "assistant",
+			content: "Answer.",
+		})
+		expect((requests[1].body as { messages: Array<Record<string, unknown>> }).messages[2]).not.toHaveProperty(
+			"thinking",
+		)
 	})
 
 	it("sends no Authorization header without an API key", async () => {

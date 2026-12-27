@@ -254,7 +254,7 @@ describe("applyReasoningTrims", () => {
 })
 
 describe("shouldTrimOldReasoning", () => {
-	it.each(["openai", "lmstudio"] as const)("apiProvider=%s", (apiProvider) => {
+	it.each(["openai", "lmstudio", "ollama"] as const)("apiProvider=%s", (apiProvider) => {
 		expect(shouldTrimOldReasoning({ apiProvider, openAiTrimOldReasoning: true }, { preserveReasoning: true })).toBe(
 			true,
 		)

@@ -374,6 +374,19 @@ export const PROVIDER_DESCRIPTORS = {
 					min: 128,
 				},
 				{
+					kind: "checkbox",
+					key: "openAiPreserveReasoning",
+					labelKey: "settings:providers.preserveReasoning.label",
+					descriptionKey: "settings:providers.preserveReasoning.description",
+				},
+				{
+					kind: "checkbox",
+					key: "openAiTrimOldReasoning",
+					labelKey: "settings:providers.trimOldReasoning.label",
+					descriptionKey: "settings:providers.trimOldReasoning.description",
+					visibleWhen: { settingIsSet: "openAiPreserveReasoning" },
+				},
+				{
 					kind: "note",
 					textKey: "settings:providers.ollama.description",
 					warningKey: "settings:providers.ollama.warning",
