@@ -1,5 +1,7 @@
 // npx vitest run core/diagnostics/__tests__/errorReportFormat.spec.ts
 
+import { APIError } from "openai"
+
 import {
 	type ErrorReport,
 	ERROR_REPORT_MAX_BODY_BYTES,
@@ -37,9 +39,40 @@ describe("isContextOverflowError", () => {
 		[400, "Prompt contains 40000 tokens and 0 draft tokens, too large for model with 32768 maximum context length"],
 		[400, "context_length_exceeded"],
 		[413, "Request exceeds the model's context window"],
+		[422, "decoder prompt (length 45000) is longer than the maximum model length of 32768"],
+		[400, "the request exceeds the available context size, try increasing it"],
+		[400, "request (45000 tokens) exceeds the available context size (32768 tokens)"],
+		[400, "Cannot truncate prompt with n_keep (2048) >= n_ctx (1024)"],
+		[400, "prompt size (5000) exceeds n_ctx (4096)"],
+		[400, "decoder prompt (length 45000) is longer than the maximum model length of 32768"],
+		[
+			400,
+			"Trying to keep the first 1000 tokens when context the overflows. However, the model is loaded with context length of only 4096 tokens, which is not enough.",
+		],
 		[undefined, "too many tokens in the request"],
 	])("detects status %s: %s", (status, message) => {
 		expect(isContextOverflowError(statusError(status, message))).toBe(true)
+	})
+
+	it("detects real OpenAI APIError and wrapped handleProviderError plain Error", () => {
+		const apiError = Object.create(APIError.prototype)
+		Object.assign(apiError, {
+			status: 400,
+			code: "context_length_exceeded",
+			message: "This model's maximum context length is 4096 tokens",
+			error: {
+				code: "context_length_exceeded",
+				type: "invalid_request_error",
+				message: "This model's maximum context length is 4096 tokens",
+			},
+		})
+		expect(isContextOverflowError(apiError)).toBe(true)
+
+		const wrapped = Object.assign(new Error("OpenAI completion error: upstream rejected request"), {
+			status: 400,
+			code: "context_length_exceeded",
+		})
+		expect(isContextOverflowError(wrapped)).toBe(true)
 	})
 
 	it("detects an Anthropic error body", () => {
@@ -53,10 +86,16 @@ describe("isContextOverflowError", () => {
 
 	it.each([
 		[429, "Rate limit reached: too many tokens per minute"],
+		[400, "Rate limit reached: TPM limit exceeded"],
 		[undefined, "You exceeded your current quota: too many tokens"],
 		[401, "maximum context length is not your problem, the key is invalid"],
+		[403, "context length exceeded"],
 		[undefined, "OpenAI completion error: Connection error."],
 		[500, "Internal server error"],
+		[500, "context length exceeded"],
+		[400, "Invalid token in JSON body"],
+		[413, "Request entity too large"],
+		[422, "Unprocessable entity: invalid temperature"],
 		[undefined, "Tumble tried to use apply_diff without value for required parameter 'path'. Retrying..."],
 	])("does not flag status %s: %s", (status, message) => {
 		expect(isContextOverflowError(statusError(status, message))).toBe(false)

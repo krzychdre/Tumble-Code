@@ -10,7 +10,12 @@ import {
 import { redactSecrets } from "@tumble-code/core/redact"
 
 import { getApiErrorStatus } from "../../api/apiErrors"
-import { checkContextWindowExceededError } from "../context/context-management/context-error-handling"
+import {
+	checkContextWindowExceededError,
+	CONTEXT_OVERFLOW_PATTERNS,
+	CONTEXT_OVERFLOW_STATUSES,
+	RATE_LIMIT_PATTERN,
+} from "../context/context-management/context-error-handling"
 
 /*
  * The pure half of the error reports: classification, secret scrubbing,
@@ -34,29 +39,6 @@ export function summaryLine(text: string): string {
 	const firstLine = text.split("\n").find((line) => line.trim().length > 0) ?? text
 	return truncateText(firstLine.trim(), ERROR_REPORT_MAX_SUMMARY_CHARS)
 }
-
-/**
- * Messages that say the request did not fit the model's context window, across providers:
- * OpenAI and every server that copies its wording (vLLM, llama.cpp, LiteLLM, OpenRouter),
- * Anthropic, Gemini, Bedrock and Mistral. The phrases are specific on purpose, so a
- * rate-limit message about "tokens per minute" does not match.
- */
-const CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [
-	/maximum context length/i,
-	/context[_ ]length[_ ]exceeded/i,
-	/exceeds? (?:the )?(?:model'?s? )?(?:maximum )?context(?: window| length| size)?/i,
-	/context window (?:is |was |has been )?(?:exceeded|full)/i,
-	/prompt is too long/i,
-	/input is too long/i,
-	/input token count .*exceeds/i,
-	/exceeds the maximum number of tokens/i,
-	/too large for model with \d+ maximum context length/i,
-	/reduce the length of the (?:messages|prompt|input)/i,
-	/requested \d+ tokens? .*(?:context|maximum)/i,
-	/too many (?:input )?tokens/i,
-]
-
-const RATE_LIMIT_PATTERN = /rate.?limit|per min(?:ute)?|\bTPM\b|quota/i
 
 /** The text of an error, its own message first, then a nested provider message. */
 function errorText(error: unknown): string {
@@ -85,7 +67,7 @@ export function isContextOverflowError(error: unknown): boolean {
 			return true
 		}
 		const status = getApiErrorStatus(error)
-		if (status === 401 || status === 403 || status === 429) {
+		if (status !== undefined && !CONTEXT_OVERFLOW_STATUSES.has(status)) {
 			return false
 		}
 		const text = errorText(error)
