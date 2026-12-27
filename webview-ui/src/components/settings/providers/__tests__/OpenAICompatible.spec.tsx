@@ -750,6 +750,27 @@ describe("OpenAICompatible Component - detect from server", () => {
 		expect(setField).not.toHaveBeenCalled()
 		expect(screen.getByText("settings:providers.customModel.detectFromServer.noMetadata")).toBeInTheDocument()
 	})
+
+	it("sends the latest unsaved custom headers when Detect from server is clicked before debounce flushes", () => {
+		vi.useFakeTimers()
+		try {
+			renderWith({
+				openAiBaseUrl: "http://localhost:8080/v1",
+				openAiHeaders: { "X-Team": "old" },
+			})
+
+			fireEvent.change(screen.getByDisplayValue("old"), { target: { value: "live-unsaved" } })
+			fireEvent.click(
+				screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }),
+			)
+
+			const probeCalls = mockPostMessage.mock.calls.filter(([msg]) => msg?.type === "probeOpenAiCompatibleServer")
+			expect(probeCalls).toHaveLength(1)
+			expect(probeCalls[0][0].openAiServerProbeRequest.headers).toEqual({ "X-Team": "live-unsaved" })
+		} finally {
+			vi.useRealTimers()
+		}
+	})
 })
 
 describe("OpenAICompatible Component - custom headers profile isolation", () => {
