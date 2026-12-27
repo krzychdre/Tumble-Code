@@ -3,6 +3,7 @@
 import type { Anthropic } from "@anthropic-ai/sdk"
 
 import { Task } from "../../task/Task"
+import { ToolResultSpillController } from "../../task/ToolResultSpillController"
 import { COMPACT_TOOL_RESULT_MAX_CHARS, applyCompactToolResultCap, truncateToolResultInPlace } from "../spillPolicy"
 
 /** 400 numbered lines of 80 characters: about 32 KB, over every budget used here. */
@@ -80,13 +81,18 @@ describe("Task#pushToolResultToUserContent under the compact profile", () => {
 		const task = {
 			apiConfiguration,
 			userMessageContent: [] as Anthropic.Messages.ContentBlockParam[],
-			toolResultSpill: { store: { save, getTaskDir: () => "/tmp/none" }, maxInlineBytes: 24 * 1024 },
-			pendingToolResultSpills: new Set<Promise<void>>(),
-			spillToolResultInBackground: vi.fn(),
-			insertToolResult: (Task.prototype as unknown as { insertToolResult: unknown }).insertToolResult,
+			globalStoragePath: "/tmp/none",
 			taskId: "t",
+			spillController: undefined as unknown as ToolResultSpillController,
 		}
-		return { task, save }
+		const spillController = new ToolResultSpillController(task as any)
+		;(spillController as any).toolResultSpill = {
+			store: { save, getTaskDir: () => "/tmp/none" },
+			maxInlineBytes: 24 * 1024,
+		}
+		const spillInBackground = vi.spyOn(spillController as any, "spillInBackground").mockImplementation(() => {})
+		task.spillController = spillController
+		return { task, save, spillInBackground }
 	}
 
 	const push = (task: object, content: string, toolName: string) =>
@@ -97,25 +103,25 @@ describe("Task#pushToolResultToUserContent under the compact profile", () => {
 		)
 
 	it("cuts the result in place and never starts a spill", () => {
-		const { task } = fakeTask({ compactProfile: true })
+		const { task, spillInBackground } = fakeTask({ compactProfile: true })
 
 		expect(push(task, huge, "search_files")).toBe(true)
 
 		const pushed = task.userMessageContent[0] as Anthropic.ToolResultBlockParam
 		expect((pushed.content as string).length).toBeLessThanOrEqual(6_000)
 		expect(pushed.tool_use_id).toBe("id-1")
-		expect(task.spillToolResultInBackground).not.toHaveBeenCalled()
+		expect(spillInBackground).not.toHaveBeenCalled()
 	})
 
 	it.each([
 		["absent", {}],
 		["false", { compactProfile: false }],
 	])("flag %s: pushes the full result and hands it to the spill policy as today", (_label, flag) => {
-		const { task } = fakeTask(flag)
+		const { task, spillInBackground } = fakeTask(flag)
 
 		push(task, huge, "search_files")
 
 		expect((task.userMessageContent[0] as Anthropic.ToolResultBlockParam).content).toBe(huge)
-		expect(task.spillToolResultInBackground).toHaveBeenCalledTimes(1)
+		expect(spillInBackground).toHaveBeenCalledTimes(1)
 	})
 })
