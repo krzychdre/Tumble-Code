@@ -1,6 +1,6 @@
 import type { ToolName } from "@tumble-code/types"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import type { ToolUse, HandleError, PushToolResult, AskApproval, NativeToolArgs } from "../../shared/tools"
 import { clearToolStreamState, getToolStreamState } from "./toolStreamState"
 import { logger } from "../../utils/logging"

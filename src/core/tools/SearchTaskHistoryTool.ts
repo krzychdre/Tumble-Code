@@ -1,4 +1,4 @@
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { getTaskDirectoryPath } from "../../utils/storage"
 import { readApiMessages } from "../task-persistence/apiMessages"

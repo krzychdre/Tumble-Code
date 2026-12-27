@@ -5,7 +5,7 @@ import { type ClineSayTool, TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
 import { getReadablePath } from "../../utils/path"
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 import { fileExistsAtPath } from "../../utils/fs"

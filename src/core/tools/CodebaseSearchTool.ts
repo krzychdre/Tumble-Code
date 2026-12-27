@@ -1,7 +1,7 @@
 import * as vscode from "vscode"
 import path from "path"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { CodeIndexManager } from "../../services/code-index/manager"
 import { getWorkspacePath } from "../../utils/path"

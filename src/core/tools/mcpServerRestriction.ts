@@ -1,5 +1,5 @@
 import { getModeAllowedMcpServers } from "../../shared/modes"
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 
 /**
  * Pure predicate: is `serverName` permitted by the (optional) per-mode allowlist?

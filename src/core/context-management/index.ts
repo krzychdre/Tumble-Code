@@ -17,11 +17,12 @@ import {
 	MICROCOMPACT_PLACEHOLDER_TOKENS,
 } from "./microcompact"
 import { selectReasoningTrims } from "./reasoningTrim"
-import { allowedContextTokens, TOKEN_BUFFER_PERCENTAGE } from "./contextAllowance"
-import { isInPreCondensePruneBand, resolveCondenseThreshold } from "./preCondensePrune"
+import { TOKEN_BUFFER_PERCENTAGE } from "./contextAllowance"
+import { resolveCondenseThreshold } from "./preCondensePrune"
+import { planContextManagementAction } from "./planContextAction"
 import { buildContextLedger, type ContextLedger } from "./ledger"
 
-export { isInPreCondensePruneBand, resolveCondenseThreshold }
+export { resolveCondenseThreshold }
 
 /**
  * Context Management
@@ -178,18 +179,18 @@ export function willManageContext({
 	currentProfileId,
 	lastMessageTokens,
 }: WillManageContextOptions): boolean {
-	if (!autoCondenseContext) {
-		// When auto-condense is disabled, only truncation can occur
-		return totalTokens + lastMessageTokens > allowedContextTokens(contextWindow, maxTokens)
-	}
-
-	const prevContextTokens = totalTokens + lastMessageTokens
-	const allowedTokens = allowedContextTokens(contextWindow, maxTokens)
-
-	const effectiveThreshold = resolveCondenseThreshold(profileThresholds, currentProfileId, autoCondenseContextPercent)
-
-	const contextPercent = (100 * prevContextTokens) / contextWindow
-	return contextPercent >= effectiveThreshold || prevContextTokens > allowedTokens
+	return (
+		planContextManagementAction({
+			totalTokens,
+			lastMessageTokens,
+			contextWindow,
+			maxTokens,
+			autoCondenseContext,
+			autoCondenseContextPercent,
+			profileThresholds,
+			currentProfileId,
+		}).action === "manage"
+	)
 }
 
 /**
@@ -344,23 +345,29 @@ export async function manageContext({
 			? await estimateTokenCount(lastMessageContent, apiHandler)
 			: await estimateTokenCount([{ type: "text", text: lastMessageContent as string }], apiHandler))
 
-	// Calculate total effective tokens (totalTokens never includes the last message)
-	const prevContextTokens = totalTokens + lastMessageTokens
-
-	// Calculate available tokens for conversation history
-	// Truncate if we're within TOKEN_BUFFER_PERCENTAGE of the context window
-	const allowedTokens = allowedContextTokens(contextWindow, maxTokens)
-
-	const effectiveThreshold = resolveCondenseThreshold(
+	// Share the exact threshold/pressure decision with `willManageContext` via the pure planner.
+	const plan = planContextManagementAction({
+		totalTokens,
+		lastMessageTokens,
+		contextWindow,
+		maxTokens,
+		autoCondenseContext,
+		autoCondenseContextPercent,
 		profileThresholds,
 		currentProfileId,
-		autoCondenseContextPercent,
-		true,
-	)
-
-	const contextPercent = (100 * prevContextTokens) / contextWindow
-	const overCondenseThreshold = autoCondenseContext && contextPercent >= effectiveThreshold
-	const overAllowedTokens = prevContextTokens > allowedTokens
+		condenseCircuitOpen,
+		pruneBeforeCondense,
+		hasArtifactStore: !!artifactStore,
+		warnOnInvalidThreshold: true,
+	})
+	const {
+		prevContextTokens,
+		allowedTokens,
+		effectiveThreshold,
+		contextPercent,
+		overCondenseThreshold,
+		overAllowedTokens,
+	} = plan
 
 	// --- Microcompaction pre-pass (cheap, no-LLM, lossless to the dialogue) ---
 	// Before resorting to the expensive, lossy full summarization, identify OLD
@@ -532,16 +539,7 @@ export async function manageContext({
 	let prunedBytesSaved = 0
 	let pruneTokensSaved = 0
 
-	const inPreCondensePruneBand = isInPreCondensePruneBand({
-		totalTokens,
-		contextWindow,
-		maxTokens,
-		autoCondenseContext,
-		autoCondenseContextPercent,
-		profileThresholds,
-		currentProfileId,
-		lastMessageTokens,
-	})
+	const inPreCondensePruneBand = plan.inPreCondensePruneBand
 
 	// Silent automatic pre-condense pruning: once usage enters the soft band
 	// (>= PRE_CONDENSE_PRUNE_RATIO of the effective threshold) before full

@@ -6,12 +6,10 @@ import {
 	type ModelInfo,
 	openAiModelInfoSaneDefaults,
 	DEEP_SEEK_DEFAULT_TEMPERATURE,
-	isCompactProfile,
-	findZaiModelInId,
-	zaiModelAlwaysReasons,
+	resolveExecutionPolicy,
 } from "@tumble-code/types"
 
-import { type ApiHandlerOptions, shouldUseReasoningEffort } from "@tumble-code/core/browser"
+import { type ApiHandlerOptions } from "@tumble-code/core/browser"
 
 import { convertToOpenAiMessages } from "../transform/openai-format"
 import { convertToR1Format } from "../transform/r1-format"
@@ -27,50 +25,18 @@ import { createRequestAbortController } from "./utils/request-abort"
 import { openAiCompletionUsage, openAiUsageChunk } from "./utils/completion-usage"
 import { CONTROL_REQUEST_TIMEOUT_MS } from "./utils/timeout-config"
 import { wireCaptureFetch } from "./utils/wire-capture"
-
-/**
- * Custom interface for GLM params to support thinking mode.
- * GLM models (GLM-4.5, GLM-4.6, GLM-4.7, GLM-5) from z.ai support a thinking
- * object that enables chain-of-thought reasoning.
- *
- * - { type: "enabled" } - Thinking, earlier turns' reasoning is cleared
- * - { type: "enabled", clear_thinking: false } - Preserved thinking: the reasoning sent back is kept
- * - { type: "disabled" } - No thinking
- *
- * The depth of thinking travels separately, as `reasoning_effort`.
- *
- * @see https://docs.z.ai/guides/capabilities/thinking
- */
-type GLMChatCompletionParams = OpenAI.Chat.ChatCompletionCreateParamsStreaming & {
-	thinking?: { type: "enabled" | "disabled"; clear_thinking?: boolean }
-}
-
-/**
- * Detects if the model ID is a GLM model that supports thinking mode.
- * Matches GLM-4.5, GLM-4.6, GLM-4.7, GLM-5 and their variants.
- */
-function isGLMThinkingModel(modelId: string): boolean {
-	const normalized = modelId.toLowerCase()
-	return (
-		normalized.includes("glm-4.5") ||
-		normalized.includes("glm-4.6") ||
-		normalized.includes("glm-4.7") ||
-		normalized.includes("glm-5")
-	)
-}
-
-/**
- * Detects GLM models that always reason. These reject `thinking: { type: "disabled" }`
- * with an API error, so reasoning must stay enabled even when the user turns it off.
- *
- * Decided by the Z.ai table entry the ID names, not by the profile's model info: on this
- * OpenAI-compatible path that info is supplied by the user and often carries no
- * capability flags at all.
- */
-function isGLMForcedThinkingModel(modelId: string): boolean {
-	const zaiInfo = findZaiModelInId(modelId)
-	return zaiInfo !== undefined && zaiModelAlwaysReasons(zaiInfo)
-}
+import {
+	type GLMChatCompletionParams,
+	addAnthropicCacheControl,
+	applyGLMThinkingParams,
+	getUrlHost,
+	isGrokXAI,
+} from "./openai-compat/vendorQuirks"
+import {
+	buildO3NonStreamingRequestParams,
+	buildO3StreamingRequestParams,
+	isO3FamilyModel,
+} from "./openai-compat/o3Family"
 
 export class OpenAiHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
@@ -148,7 +114,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		const modelId = this.options.openAiModelId ?? ""
 		const deepseekReasoner = modelId.includes("deepseek-reasoner")
 
-		if (/(?:^|\/)o[134](?:$|-)/i.test(modelId)) {
+		if (isO3FamilyModel(modelId)) {
 			yield* this.handleO3FamilyMessage(modelId, systemPrompt, messages, metadata)
 			return
 		}
@@ -257,42 +223,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 
 	/** Marks the system prompt and the last two user messages as prompt-cache breakpoints. */
 	private addCacheControl(messages: OpenAI.Chat.ChatCompletionMessageParam[]): void {
-		for (const msg of messages) {
-			if (msg.role === "system" && typeof msg.content === "string") {
-				msg.content = [
-					{
-						type: "text",
-						text: msg.content,
-						// @ts-expect-error-next-line
-						cache_control: { type: "ephemeral" },
-					},
-				]
-			}
-		}
-
-		// Note: the following logic is copied from openrouter:
-		// Add cache_control to the last two user messages
-		// (note: this works because we only ever add one user message at a time, but if we added multiple we'd need to mark the user message before the last assistant message)
-		const lastTwoUserMessages = messages.filter((msg) => msg.role === "user").slice(-2)
-
-		lastTwoUserMessages.forEach((msg) => {
-			if (typeof msg.content === "string") {
-				msg.content = [{ type: "text", text: msg.content }]
-			}
-
-			if (Array.isArray(msg.content)) {
-				// NOTE: this is fine since env details will always be added at the end. but if it weren't there, and the user added a image_url type message, it would pop a text part before it and then move it after to the end.
-				let lastTextPart = msg.content.filter((part) => part.type === "text").pop()
-
-				if (!lastTextPart) {
-					lastTextPart = { type: "text", text: "..." }
-					msg.content.push(lastTextPart)
-				}
-
-				// @ts-expect-error-next-line
-				lastTextPart["cache_control"] = { type: "ephemeral" }
-			}
-		})
+		addAnthropicCacheControl(messages)
 	}
 
 	protected processUsageMetrics(usage: any, modelInfo?: ModelInfo): ApiStreamUsageChunk {
@@ -372,72 +303,30 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const modelInfo = this.getModel().info
+		const input = {
+			modelId,
+			systemPrompt,
+			messages,
+			modelInfo,
+			options: this.options,
+			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
+			metadata,
+			parallelToolCalls: this.resolveParallelToolCalls(metadata),
+		}
 
 		if (this.options.openAiStreamingEnabled ?? true) {
-			const isGrokXAI = this._isGrokXAI(this.options.openAiBaseUrl)
-
-			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming = {
-				model: modelId,
-				messages: [
-					{
-						role: "developer",
-						content: `Formatting re-enabled\n${systemPrompt}`,
-					},
-					...convertToOpenAiMessages(messages),
-				],
-				stream: true,
-				...(isGrokXAI ? {} : { stream_options: { include_usage: true } }),
-				reasoning_effort: (this.options.reasoningEffort ?? modelInfo.reasoningEffort) as
-					| "low"
-					| "medium"
-					| "high"
-					| undefined,
-				temperature: undefined,
-				// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS)
-				tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
-				tool_choice: metadata?.tool_choice,
-				parallel_tool_calls: this.resolveParallelToolCalls(metadata),
-			}
-
-			// O3 family models do not support the deprecated max_tokens parameter
-			// but they do support max_completion_tokens (the modern OpenAI parameter)
-			// This allows O3 models to limit response length when includeMaxTokens is enabled
+			const requestOptions = buildO3StreamingRequestParams({
+				...input,
+				isGrokXAI: this._isGrokXAI(this.options.openAiBaseUrl),
+			})
 			this.addMaxTokensIfNeeded(requestOptions, modelInfo)
-
 			const stream = await this.openChatStream(requestOptions, metadata?.signal)
-
-			// Reasoning-capable servers routed through this branch (DeepSeek-R1
-			// distills, QwQ behind adapters) send reasoning_content (AP-8).
 			yield* this.streamUntilDone(stream, {
 				mapUsage: (usage) => this.processUsageMetrics(usage, modelInfo),
 			})
 		} else {
-			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
-				model: modelId,
-				messages: [
-					{
-						role: "developer",
-						content: `Formatting re-enabled\n${systemPrompt}`,
-					},
-					...convertToOpenAiMessages(messages),
-				],
-				reasoning_effort: (this.options.reasoningEffort ?? modelInfo.reasoningEffort) as
-					| "low"
-					| "medium"
-					| "high"
-					| undefined,
-				temperature: undefined,
-				// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS)
-				tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
-				tool_choice: metadata?.tool_choice,
-				parallel_tool_calls: this.resolveParallelToolCalls(metadata),
-			}
-
-			// O3 family models do not support the deprecated max_tokens parameter
-			// but they do support max_completion_tokens (the modern OpenAI parameter)
-			// This allows O3 models to limit response length when includeMaxTokens is enabled
+			const requestOptions = buildO3NonStreamingRequestParams(input)
 			this.addMaxTokensIfNeeded(requestOptions, modelInfo)
-
 			const response = await this.sendChatCompletion(requestOptions, metadata?.signal)
 			yield* this.yieldNonStreamingResponse(response, modelInfo)
 		}
@@ -518,18 +407,11 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 	// The hostname, without the port, so a base URL with an explicit port
 	// still matches the x.ai check below.
 	protected _getUrlHost(baseUrl?: string): string {
-		try {
-			return new URL(baseUrl ?? "").hostname
-		} catch (error) {
-			return ""
-		}
+		return getUrlHost(baseUrl)
 	}
 
 	private _isGrokXAI(baseUrl?: string): boolean {
-		const urlHost = this._getUrlHost(baseUrl)
-		// Match x.ai and its subdomains only: a substring test also caught hosts
-		// such as box.ai, which then lost stream_options (and token usage).
-		return urlHost === "x.ai" || urlHost.endsWith(".x.ai")
+		return isGrokXAI(this._getUrlHost(baseUrl))
 	}
 
 	/**
@@ -543,12 +425,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			| OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
 		modelInfo: ModelInfo,
 	): void {
-		// Compact profile (small local models): always bound the generation by the output space
-		// the context management reserved (getModelMaxOutputTokens, 4096 for a 40,960 window when
-		// maxTokens is -1), so an answer cannot run past the window. A smaller explicit value from
-		// "include max tokens" is kept; a larger one is lowered to the reservation. llama.cpp reads
-		// max_completion_tokens as an alias of n_predict.
-		if (isCompactProfile(this.options)) {
+		if (resolveExecutionPolicy(this.options).enforceOutputTokenCap) {
 			const reserved = this.getModel().maxTokens
 			const requested =
 				this.options.includeMaxTokens === true ? this.options.modelMaxTokens || modelInfo.maxTokens : undefined
@@ -568,51 +445,22 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 	}
 
 	/**
-	 * `parallel_tool_calls` for a request. The compact profile asks for one tool call per message
-	 * (its prompt says so, and llama.cpp honours the parameter): a small model that emits several
-	 * calls at once loses track of their results. Otherwise the caller's choice, default true.
+	 * `parallel_tool_calls` for a request. Driven by `ExecutionPolicy.parallelToolCalls`.
 	 */
 	private resolveParallelToolCalls(metadata?: ApiHandlerCreateMessageMetadata): boolean {
-		return isCompactProfile(this.options) ? false : (metadata?.parallelToolCalls ?? true)
+		return resolveExecutionPolicy(this.options).parallelToolCalls ? (metadata?.parallelToolCalls ?? true) : false
 	}
 
 	/**
 	 * Adds GLM thinking parameter for GLM models (GLM-4.5, GLM-4.6, GLM-4.7, GLM-5)
 	 * when used through custom OpenAI-compatible providers.
-	 *
-	 * Thinking is enabled when reasoning is on (see {@link GLMChatCompletionParams}).
-	 * `clear_thinking: false` is sent when the profile returns reasoning to the model
-	 * (openAiPreserveReasoning), whatever the effort: without it the server drops the
-	 * reasoning sent back. The effort itself goes as `reasoning_effort` (getModelParams).
-	 *
-	 * @see https://docs.z.ai/guides/capabilities/thinking
 	 */
 	protected addGLMThinkingIfNeeded(
 		requestOptions: GLMChatCompletionParams,
 		modelId: string,
 		modelInfo: ModelInfo,
 	): void {
-		// Only apply to GLM models
-		if (!isGLMThinkingModel(modelId)) {
-			return
-		}
-
-		// Check if reasoning should be used based on model capabilities and settings
-		const useReasoning = shouldUseReasoningEffort({ model: modelInfo, settings: this.options })
-
-		// Reasoning turned off still leaves thinking on for a model that has no off switch:
-		// sending "disabled" would fail the request outright.
-		if (useReasoning || isGLMForcedThinkingModel(modelId)) {
-			requestOptions.thinking = {
-				type: "enabled",
-				...(this.options.openAiPreserveReasoning && { clear_thinking: false }),
-			}
-		} else {
-			// Reasoning is explicitly disabled
-			// For GLM-4.7 and GLM-5, thinking is ON by default in the API,
-			// so we need to explicitly disable it
-			requestOptions.thinking = { type: "disabled" }
-		}
+		applyGLMThinkingParams(requestOptions, modelId, modelInfo, this.options)
 	}
 }
 

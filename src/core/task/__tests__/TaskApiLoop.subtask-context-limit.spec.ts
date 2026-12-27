@@ -36,7 +36,7 @@ describe("TaskApiLoop subtask context limit", () => {
 	const request = async (contextTokens: number, state?: object) => {
 		access.contextTokens = contextTokens
 		const content: any[] = []
-		const stopped = (await (loop as any).handleSubtaskContextLimit(state, content)) as boolean
+		const stopped = (await (loop as any).loopGuards.handleSubtaskContextLimit(state, content)) as boolean
 		return { stopped, content }
 	}
 

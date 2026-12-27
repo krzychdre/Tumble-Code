@@ -4,7 +4,7 @@ import * as path from "path"
 import { HISTORY_SEARCH_DEFAULTS } from "./helpers/searchTaskHistory"
 import { compileHistoryQuery, matchingLineIndexes } from "./helpers/searchTaskHistoryQuery"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { getTaskDirectoryPath } from "../../utils/storage"
 import { artifactCandidatePaths, isValidArtifactId } from "../artifacts/ArtifactStore"

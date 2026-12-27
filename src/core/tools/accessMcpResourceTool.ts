@@ -1,7 +1,7 @@
 import type { ClineAskUseMcpServer } from "@tumble-code/types"
 
 import type { ToolUse } from "../../shared/tools"
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 

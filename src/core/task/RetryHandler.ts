@@ -166,6 +166,37 @@ class ApiRetryDeclinedError extends Error {
 	}
 }
 
+/**
+ * Matches mid-stream provider errors caused by unescaped control characters
+ * (such as raw newlines or tabs) inside JSON tool call arguments.
+ */
+const CONTROL_CHAR_TOOL_ARGS_ERROR_PATTERN = /tool arguments are not valid JSON:.*control character/i
+
+/** Concise retry hint injected once when tool call JSON arguments contain unescaped control characters. */
+export const CONTROL_CHAR_TOOL_ARGS_RETRY_HINT =
+	"[ERROR] Your previous tool call was rejected because its JSON arguments contained an unescaped control character. " +
+	"When calling tools, always escape newlines as \\n, carriage returns as \\r, tabs as \\t, and other control characters as \\u00XX inside JSON string values."
+
+export function isControlCharToolArgsError(error: unknown): boolean {
+	if (error === undefined || error === null) {
+		return false
+	}
+	return CONTROL_CHAR_TOOL_ARGS_ERROR_PATTERN.test(apiErrorDisplayText(error))
+}
+
+/**
+ * Shared retry-eligibility check for both first-chunk (`RetryHandler.handleApiRequestError`)
+ * and mid-stream (`TaskApiLoop.handleStreamError`) failures: 401/403/404, a repeated 400,
+ * and a repeated control-character tool-args error never fix themselves via auto-retry.
+ */
+export function isPermanentAutoRetryError(error: unknown, previousError: unknown): boolean {
+	return (
+		!isAutoRetryableApiError(error) ||
+		isRepeatedBadRequest(error, previousError) ||
+		(isControlCharToolArgsError(error) && isControlCharToolArgsError(previousError))
+	)
+}
+
 /** HTTP 429: the one retryable status a background task retries without a cap. */
 export function isRateLimitError(error: unknown): boolean {
 	return getApiErrorStatus(error) === 429
@@ -431,11 +462,7 @@ export class RetryHandler {
 		// on they go to the user (the api_req_failed ask below) instead of looping.
 		// A background task never reaches that ask (its approval policy would
 		// approve it at once, a retry with no delay): it always backs off.
-		if (
-			(autoApprovalEnabled || this.access.isBackground) &&
-			isAutoRetryableApiError(error) &&
-			!isRepeatedBadRequest(error, previousError)
-		) {
+		if ((autoApprovalEnabled || this.access.isBackground) && !isPermanentAutoRetryError(error, previousError)) {
 			await this.backoffAndAnnounce(retryAttempt, error)
 
 			if (this.access.abort) {

@@ -2,29 +2,23 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import pWaitFor from "p-wait-for"
 import {
 	type ModelInfo,
-	type ProviderSettings,
 	type TokenUsage,
-	type ToolName,
 	type ClineApiReqCancelReason,
 	type ClineApiReqInfo,
 	type ClineMessage,
 	TumbleCodeEventName,
 	TelemetryEventName,
-	ConsecutiveMistakeError,
 	getApiProtocol,
 	getModelId,
 	isRetiredProvider,
 	SETTINGS_DEFAULTS,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
-import { type ApiHandler } from "../../api"
 import { type ApiStream, type ApiStreamChunk } from "../../api/transform/stream"
-import { isAutoRetryableApiError, isRepeatedBadRequest } from "../../api/apiErrors"
 import { getEffectiveApiHistory } from "../condense"
 import { processUserContentMentions } from "../mentions/processUserContentMentions"
 import { getCurrentProfileId } from "./currentProfileId"
 import { formatResponse } from "../prompts/responses"
-import { taskOrigin } from "../prompts/system-prompt-input"
 import { getEnvironmentDetails } from "../environment/getEnvironmentDetails"
 import { type TaskMessageLog } from "./TaskMessageLog"
 import { type TaskAskSay } from "./TaskAskSay"
@@ -36,7 +30,6 @@ import { flattenMessagesForTokenCount } from "../../utils/flattenMessagesForToke
 import { perfCounters, diffPerfCounters, formatPerfCounters } from "../../utils/perfCounters"
 import { t } from "../../i18n"
 import { getModeBySlug } from "../../shared/modes"
-import { type ClineProvider } from "../webview/ClineProvider"
 import { type ProviderState } from "../webview/ProviderStateBuilder"
 import { FileContextTracker } from "../context-tracking/FileContextTracker"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
@@ -46,7 +39,17 @@ import { type AssistantMessageContent } from "../assistant-message"
 import { ApiRequestBuilder } from "./ApiRequestBuilder"
 import { type DiffViewProvider } from "../../integrations/editor/DiffViewProvider"
 import { type ToolRepetitionDetector } from "../tools/ToolRepetitionDetector"
-import { RetryHandler, apiErrorDisplayText, isRateLimitError, setLastGlobalApiRequestTime } from "./RetryHandler"
+import {
+	CONTROL_CHAR_TOOL_ARGS_RETRY_HINT,
+	RetryHandler,
+	apiErrorDisplayText,
+	isControlCharToolArgsError,
+	isPermanentAutoRetryError,
+	isRateLimitError,
+	setLastGlobalApiRequestTime,
+} from "./RetryHandler"
+import { TaskLoopGuards } from "./TaskLoopGuards"
+import { backgroundSubagentsReminder, tryTextCompletionFallback } from "./StreamCompletionFallback"
 import {
 	TaskAbortFlagAccess,
 	TaskApiConfigurationAccess,
@@ -64,42 +67,18 @@ import { getApiRequestTimeout } from "../../api/providers/utils/timeout-config"
 import type { Task } from "./Task"
 import { logger } from "../../utils/logging"
 import { withoutEnvironmentDetails } from "./TaskMessageLog.helpers"
-import {
-	captureApiRequest,
-	reportApiError,
-	reportEmptyResponse,
-	reportMistakeLimit,
-} from "../diagnostics/ErrorReporter"
+import { captureApiRequest, reportApiError, reportEmptyResponse } from "../diagnostics/ErrorReporter"
 import { beginExchange, completeExchange, failExchange, finishExchangeTurn } from "../dataset/ExchangeRecorder"
 import { runWithWireCapture } from "../../api/providers/utils/wire-capture"
 import { learnFromImageRefusal } from "../images/imageLimits"
 
+export { CONTROL_CHAR_TOOL_ARGS_RETRY_HINT }
+
 /** Thrown when the user stops at the auto-approval limit; a decision, not an API failure. */
 const AUTO_APPROVAL_LIMIT_MESSAGE = "Auto-approval limit reached and user did not approve continuation"
 
-/** Requests a task may make past its mode's budget (the first carries the reminder) before it is stopped. */
-const MODE_BUDGET_GRACE_REQUESTS = 2
-
 /** Refits after image refusals per request, before the refusal takes the normal error path. */
 const MAX_IMAGE_RETRIES = 3
-
-/**
- * Matches mid-stream provider errors caused by unescaped control characters
- * (such as raw newlines or tabs) inside JSON tool call arguments.
- */
-const CONTROL_CHAR_TOOL_ARGS_ERROR_PATTERN = /tool arguments are not valid JSON:.*control character/i
-
-/** Concise retry hint injected once when tool call JSON arguments contain unescaped control characters. */
-export const CONTROL_CHAR_TOOL_ARGS_RETRY_HINT =
-	"[ERROR] Your previous tool call was rejected because its JSON arguments contained an unescaped control character. " +
-	"When calling tools, always escape newlines as \\n, carriage returns as \\r, tabs as \\t, and other control characters as \\u00XX inside JSON string values."
-
-function isControlCharToolArgsError(error: unknown): boolean {
-	if (error === undefined || error === null) {
-		return false
-	}
-	return CONTROL_CHAR_TOOL_ARGS_ERROR_PATTERN.test(apiErrorDisplayText(error))
-}
 
 /**
  * Interface for Task access needed by TaskApiLoop.
@@ -308,6 +287,8 @@ export class TaskApiLoop {
 	private readonly apiRequestBuilder: ApiRequestBuilder
 	// Delegate retry/backoff logic to RetryHandler
 	private readonly retryHandler: RetryHandler
+	// Delegate mistake limits, mode request budget and subtask context limits to TaskLoopGuards
+	private readonly loopGuards: TaskLoopGuards
 	// The tool names the last request let the model call. The retry of an empty
 	// answer names them (formatResponse.emptyResponseRetryNote): they are the set
 	// the server checked the dropped call against, and remembering them avoids a
@@ -317,14 +298,6 @@ export class TaskApiLoop {
 	private lastRequestToolsMode: string | undefined
 	// performance.now() when the last request went to the provider (each retry restarts it).
 	private requestSentAt = 0
-	// A background task got the "change course" hint for its current run of
-	// mistakes (see handleBackgroundMistakeLimit). Cleared once the run ends.
-	private backgroundMistakeHintSent = false
-	// The mode's request budget (ModeConfig.maxRequests) is counted since the
-	// task entered its current mode or last got a message from the user; see
-	// restartModeBudget and handleModeRequestBudget.
-	private budgetRequests = 0
-	private budgetReminderSent = false
 
 	/**
 	 * The access object IS the owning Task (Task.ts constructs this class with
@@ -413,6 +386,7 @@ export class TaskApiLoop {
 			askSay: access.askSay,
 			abortTask: (isAbandoned?: boolean) => access.abortTask(isAbandoned),
 		})
+		this.loopGuards = new TaskLoopGuards(access, () => this.task)
 	}
 
 	/**
@@ -490,11 +464,11 @@ export class TaskApiLoop {
 			// Handle consecutive mistake limit. A background task has no turn
 			// cap: being stuck on mistakes is what ends it.
 			if (this.access.isBackground) {
-				if (await this.handleBackgroundMistakeLimit(currentUserContent)) {
+				if (await this.loopGuards.handleBackgroundMistakeLimit(currentUserContent)) {
 					return true
 				}
 			} else {
-				await this.handleConsecutiveMistakeLimit(currentUserContent)
+				await this.loopGuards.handleConsecutiveMistakeLimit(currentUserContent)
 			}
 			// A retry continues the turn: the model has not seen the errors of the failed request.
 			if (!currentItem.retryAttempt) {
@@ -535,204 +509,12 @@ export class TaskApiLoop {
 		return false
 	}
 
-	/** Telemetry of a task that reached its consecutive mistake limit. */
-	private reportMistakeLimitReached(limit: number): void {
-		TelemetryService.instance.capture(TelemetryEventName.CONSECUTIVE_MISTAKE_ERROR, {
-			taskId: this.access.taskId,
-		})
-		reportMistakeLimit(this.task, {
-			limit,
-			lastToolName: this.access.lastToolErrorName,
-		})
-		TelemetryService.instance.captureException(
-			new ConsecutiveMistakeError(
-				`Task reached consecutive mistake limit (${limit})`,
-				this.access.taskId,
-				this.access.consecutiveMistakeCount,
-				limit,
-				"no_tools_used",
-				this.access.apiConfiguration.apiProvider,
-				getModelId(this.access.apiConfiguration),
-			),
-		)
-	}
-
-	/**
-	 * The mistake limit of a background task (parallel subagent), which has
-	 * nobody to ask. At the limit the model gets one hint to change course; at
-	 * twice the limit, with no successful tool call in between (a success
-	 * resets the count, except a read_file after a failed edit), the task is
-	 * stopped as stuck. The limit is
-	 * Task#effectiveMistakeLimit, never 0 here. Returns true when the task was stopped.
-	 */
-	private async handleBackgroundMistakeLimit(
-		currentUserContent: Anthropic.Messages.ContentBlockParam[],
-	): Promise<boolean> {
-		const limit = this.access.effectiveMistakeLimit
-		const count = this.access.consecutiveMistakeCount
-		if (count < limit) {
-			this.backgroundMistakeHintSent = false
-			return false
-		}
-		const failedToolName = this.access.lastToolErrorName
-		if (count >= limit * 2 && this.backgroundMistakeHintSent) {
-			await this.access.stopBackgroundTask(
-				"stuck",
-				`It made ${count} mistakes in a row` +
-					(failedToolName ? ` (last failing tool: ${failedToolName})` : "") +
-					", even after a hint to change course.",
-			)
-			return true
-		}
-		if (!this.backgroundMistakeHintSent) {
-			this.reportMistakeLimitReached(limit)
-			this.backgroundMistakeHintSent = true
-			currentUserContent.push({
-				type: "text",
-				text: formatResponse.tooManyMistakes(
-					`You made ${count} mistakes in a row. Change your approach now: check the tool's ` +
-						"parameters, or use a different tool. If you cannot go on, call attempt_completion " +
-						"and say what is done and what is left. More mistakes in a row will stop this task.",
-					failedToolName,
-				),
-			})
-		}
-		return false
-	}
-
 	/**
 	 * Start the mode's request budget over. Task calls it on a mode switch and
-	 * on every message from the user, so the budget bounds one assignment
-	 * (one council round, one answer), not the task's whole life in the mode.
+	 * on every message from the user.
 	 */
 	restartModeBudget(): void {
-		this.budgetRequests = 0
-		this.budgetReminderSent = false
-	}
-
-	/**
-	 * The request budget of the task's mode (ModeConfig.maxRequests). The
-	 * request after the budget carries one reminder to finish; a task still
-	 * going MODE_BUDGET_GRACE_REQUESTS requests later is stopped. A background
-	 * task returns to its fan-out parent with abortReason "budget"; a
-	 * foreground task shows the reason and is aborted. Retries of a failed
-	 * request are not counted. Returns true when the task was stopped.
-	 */
-	private async handleModeRequestBudget(
-		state: ProviderState | undefined,
-		currentItem: StackItem,
-		currentUserContent: Anthropic.Messages.ContentBlockParam[],
-	): Promise<boolean> {
-		if ((currentItem.retryAttempt ?? 0) > 0) {
-			return false
-		}
-		const mode = await this.access.getTaskMode()
-		this.budgetRequests++
-		const budget = getModeBySlug(mode, state?.customModes)?.maxRequests
-		if (budget === undefined || this.budgetRequests <= budget) {
-			return false
-		}
-		if (this.budgetRequests > budget + MODE_BUDGET_GRACE_REQUESTS) {
-			const message = `It used its budget of ${budget} requests in ${mode} mode and went on after a reminder to finish.`
-			if (this.access.isBackground) {
-				await this.access.stopBackgroundTask("budget", message)
-			} else {
-				await this.access.askSay.say("error", `Task stopped: ${message}`)
-				this.access.abortReason = "budget"
-				await this.access.abortTask()
-			}
-			return true
-		}
-		if (!this.budgetReminderSent) {
-			this.budgetReminderSent = true
-			currentUserContent.push({
-				type: "text",
-				text:
-					`You have used your budget of ${budget} requests in this mode. Finish now: call ` +
-					"attempt_completion with what you have and say what is left unchecked. " +
-					`This task stops after ${MODE_BUDGET_GRACE_REQUESTS} more requests.`,
-			})
-		}
-		return false
-	}
-
-	/**
-	 * A delegated task (`new_task` child or subagent) continues on a fresh context instead of a
-	 * condensed one. Past `subtaskContextReminderPercent` of the model's window it is told once to
-	 * hand its work over; past `subtaskContextStopPercent` it returns to its parent
-	 * (Task#handOverAtContextLimit). The size is the last request's, with what microcompaction
-	 * stripped added back, as the condense gate reads it. A task the user started keeps the whole
-	 * window. Returns true when the task was stopped.
-	 */
-	private async handleSubtaskContextLimit(
-		state: ProviderState | undefined,
-		currentUserContent: Anthropic.Messages.ContentBlockParam[],
-	): Promise<boolean> {
-		if (taskOrigin(this.access) === "user") {
-			return false
-		}
-		const reminderPercent = state?.subtaskContextReminderPercent ?? SETTINGS_DEFAULTS.subtaskContextReminderPercent
-		const stopPercent = state?.subtaskContextStopPercent ?? SETTINGS_DEFAULTS.subtaskContextStopPercent
-		const contextTokens = this.access.getTokenUsage().contextTokens + this.access.microcompactStrippedTokens
-		const usedPercent = (contextTokens / this.access.api.getModel().info.contextWindow) * 100
-		if (usedPercent >= stopPercent) {
-			this.access.contextHandoff = true
-			await this.access.handOverAtContextLimit(
-				`Its context window was ${Math.round(usedPercent)}% full, so it handed its work over.`,
-			)
-			return true
-		}
-		if (usedPercent >= reminderPercent && !this.access.contextHandoff) {
-			this.access.contextHandoff = true
-			currentUserContent.push({
-				type: "text",
-				text:
-					`Your context window is ${Math.round(usedPercent)}% full. This subtask stops at ${stopPercent}%, ` +
-					"and a new subtask will continue your work. Finish the step you are on, then call " +
-					"attempt_completion with a handoff report: what is done (files, commits, test results), the " +
-					"state of the work, and every item still open, each written so a new subtask can do it " +
-					"without this conversation.",
-			})
-		}
-		return false
-	}
-
-	/**
-	 * Handle consecutive mistake limit check and user feedback
-	 */
-	private async handleConsecutiveMistakeLimit(
-		currentUserContent: Anthropic.Messages.ContentBlockParam[],
-	): Promise<void> {
-		if (
-			this.access.consecutiveMistakeLimit > 0 &&
-			this.access.consecutiveMistakeCount >= this.access.consecutiveMistakeLimit
-		) {
-			this.reportMistakeLimitReached(this.access.consecutiveMistakeLimit)
-
-			const { response, text, images } = await this.access.askSay.ask(
-				"mistake_limit_reached",
-				t("common:errors.mistake_limit_guidance"),
-			)
-
-			if (response === "messageResponse") {
-				// Only when the counter grew from failing tool calls. On a no-tool-used turn
-				// `lastToolErrorName` was cleared, so no example is attached and the model reads
-				// the plain guidance instead of being nudged to re-call a tool that worked.
-				const failedToolName = this.access.lastToolErrorName
-
-				currentUserContent.push(
-					...[
-						{ type: "text" as const, text: formatResponse.tooManyMistakes(text, failedToolName) },
-						...formatResponse.imageBlocks(images),
-					],
-				)
-
-				await this.access.askSay.say("user_feedback", text, images)
-			}
-
-			this.access.consecutiveMistakeCount = 0
-			this.access.lastToolErrorName = undefined
-		}
+		this.loopGuards.restartModeBudget()
 	}
 
 	/**
@@ -764,10 +546,10 @@ export class TaskApiLoop {
 		const provider = this.access.providerRef.deref()
 		let cycleState = provider ? await provider.getState() : undefined
 
-		if (await this.handleModeRequestBudget(cycleState, currentItem, currentUserContent)) {
+		if (await this.loopGuards.handleModeRequestBudget(cycleState, currentItem.retryAttempt, currentUserContent)) {
 			return "return_true"
 		}
-		if (await this.handleSubtaskContextLimit(cycleState, currentUserContent)) {
+		if (await this.loopGuards.handleSubtaskContextLimit(cycleState, currentUserContent)) {
 			return "return_true"
 		}
 
@@ -1144,8 +926,8 @@ export class TaskApiLoop {
 				// While background subagents run, a text-only turn is the model
 				// answering the user, not the end of the task: skip the
 				// completion fallback and remind it to collect the results.
-				const subagentsReminder = this.backgroundSubagentsReminder()
-				const fallback = subagentsReminder ? "skipped" : await this.tryTextCompletionFallback()
+				const subagentsReminder = backgroundSubagentsReminder(this.access)
+				const fallback = subagentsReminder ? "skipped" : await tryTextCompletionFallback(this.access, this.task)
 
 				if (fallback === "completed") {
 					// Same downstream flow as an accepted attempt_completion:
@@ -1194,150 +976,6 @@ export class TaskApiLoop {
 			// No assistant response - handle error
 			return this.handleEmptyAssistantResponse(currentItem, currentUserContent, stack)
 		}
-	}
-
-	/**
-	 * The reminder a text-only turn gets while the task has background
-	 * subagents running or results it has not read; undefined otherwise.
-	 */
-	private backgroundSubagentsReminder(): string | undefined {
-		const subagents = this.access.providerRef.deref()?.backgroundSubagents
-		if (!subagents?.hasWork(this.access.taskId)) {
-			return undefined
-		}
-		const running = subagents.running(this.access.taskId).length
-		const unread = subagents.unreadCount(this.access.taskId)
-		return (
-			`The user can read your message. Your subagents are not done: ${running} still running, ` +
-			`${unread} result(s) not read yet. Call wait_for_subagents to collect their results. ` +
-			"Do not call attempt_completion before every subagent has reported."
-		)
-	}
-
-	/**
-	 * Treat a text-only assistant response as the completion result.
-	 *
-	 * Runs the REAL AttemptCompletionTool so the delegation gates (subtask →
-	 * parent return, cancel races, re-attach evidence) and the completion ask
-	 * flow behave exactly as if the model had called attempt_completion with
-	 * this text. The text is already on screen as this turn's trailing `text`
-	 * say, so that message is relabelled as the `completion_result` in place
-	 * (same ts) rather than said a second time: the user sees one result
-	 * block, not the same answer twice. Returns:
-	 * - "completed": completion flow ran; nothing to send back to the model
-	 * - "feedback": user answered the completion ask with feedback (already
-	 *   pushed to userMessageContent as plain text: there is no tool_use id
-	 *   to attach a tool_result to)
-	 * - "skipped": guards failed; caller falls back to the noToolsUsed retry
-	 */
-	private async tryTextCompletionFallback(): Promise<"completed" | "feedback" | "skipped"> {
-		const task = this.task
-
-		const streamedText = this.access.streamProcessor.assistantMessage.trim()
-		if (!streamedText || this.access.isPaused || this.access.abort) {
-			return "skipped"
-		}
-
-		// Only a `pending` todo blocks: it is work the model itself listed as
-		// not yet started, so a text-only turn cannot be the final answer and
-		// the noToolsUsed retry remains the right answer. An `in_progress` todo
-		// does not block: weak models routinely leave the last item ("deliver
-		// the summary to the user") un-ticked while the text IS that delivery,
-		// and the retry only makes them regenerate the same answer through
-		// attempt_completion (measured over 956 stored tasks, see
-		// ai_plans/archive/2026-09/2026-09-10_text-completion-single-result.md).
-		const todoList = task.todoList
-		if (Array.isArray(todoList) && todoList.some((todo) => todo?.status === "pending")) {
-			return "skipped"
-		}
-
-		// There is no tool_use block in this turn, so anything the tool would
-		// report back (user feedback, tool errors) goes in as plain text.
-		const pushToolResult = (content: string | Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam>) => {
-			if (typeof content === "string") {
-				if (content) {
-					this.access.userMessageContent.push({ type: "text", text: content })
-				}
-			} else if (Array.isArray(content)) {
-				this.access.userMessageContent.push(...content)
-			}
-		}
-
-		try {
-			const { attemptCompletionTool } = await import("../tools/AttemptCompletionTool")
-
-			// Passing the relabelled message's own text lets the tool find a
-			// finalized completion_result with exactly this text and skip its
-			// own say; when nothing was on screen the tool says the result.
-			const result = (await this.relabelStreamedTextAsCompletion()) ?? streamedText
-
-			await attemptCompletionTool.execute({ result }, task, {
-				askApproval: async () => true,
-				handleError: async (action: string, error: Error) => {
-					await this.access.askSay.say("error", `Error ${action}: ${error.message}`)
-				},
-				pushToolResult,
-				askFinishSubTaskApproval: async () => {
-					const { response } = await this.access.askSay.ask(
-						"tool",
-						JSON.stringify({ tool: "finishTask" }),
-						false,
-					)
-					return response === "yesButtonClicked"
-				},
-				toolDescription: () => "attempt_completion (text-only completion fallback)",
-			})
-		} catch (error) {
-			logger.error(
-				`[Task#${this.access.taskId}.${this.access.instanceId}] text-completion fallback failed: ${error?.message ?? error}`,
-			)
-			return "skipped"
-		}
-
-		return this.access.userMessageContent.length > 0 ? "feedback" : "completed"
-	}
-
-	/**
-	 * Relabel this turn's trailing finalized `text` say as the `completion_result`
-	 * say, in place. Same ts, so the webview swaps the row instead of appending
-	 * one, and the persisted transcript records a single result block.
-	 *
-	 * Returns the relabelled text, or undefined when this turn has no finalized
-	 * text say to merge. The scan stops at this turn's `api_req_started`, so a
-	 * text say from an earlier turn is never touched.
-	 */
-	private async relabelStreamedTextAsCompletion(): Promise<string | undefined> {
-		const messages = this.access.clineMessages
-
-		for (let i = messages.length - 1; i >= 0; i--) {
-			const message = messages[i]
-
-			if (message.type === "say" && message.say === "api_req_started") {
-				return undefined
-			}
-
-			if (message.type !== "say" || message.say !== "text") {
-				continue
-			}
-
-			if (message.partial || !message.text?.trim()) {
-				return undefined
-			}
-
-			message.say = "completion_result"
-
-			// The `text` revision of this ts was already captured for the cloud;
-			// forget that so the completion_result revision is captured too (the
-			// API upserts by ts, so the row is corrected, not duplicated).
-			this.access.cloudSyncedMessageTimestamps.delete(message.ts)
-
-			await this.access.history.saveClineMessages()
-			await this.access.history.updateClineMessage(message)
-
-			return message.text
-		}
-
-		return undefined
 	}
 
 	/**
@@ -1570,13 +1208,8 @@ export class TaskApiLoop {
 
 				// 401, 403, 404, a repeated 400, and a repeated control-character tool
 				// args error never fix themselves: ask the user instead of retrying,
-				// with or without auto-approval (same ask as the first-chunk path in
-				// RetryHandler.handleApiRequestError).
-				if (
-					!isAutoRetryableApiError(error) ||
-					isRepeatedBadRequest(error, currentItem.previousError) ||
-					isRepeatedControlCharError
-				) {
+				// with or without auto-approval (same shared check as RetryHandler).
+				if (isPermanentAutoRetryError(error, currentItem.previousError)) {
 					const { response } = await this.access.askSay.ask("api_req_failed", rawErrorMessage)
 
 					if (response !== "yesButtonClicked") {

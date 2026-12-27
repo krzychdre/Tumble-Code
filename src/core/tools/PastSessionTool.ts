@@ -2,7 +2,7 @@ import { CloudAPIError, CloudService, type RecallFolder } from "@tumble-code/clo
 
 import type { ClineSayTool } from "@tumble-code/types"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import type { PushToolResult } from "../../shared/tools"
 import { formatResponse } from "../prompts/responses"
 import { recallFolder } from "../../services/recall/recallScope"

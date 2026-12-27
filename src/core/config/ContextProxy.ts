@@ -18,14 +18,17 @@ import {
 	isProviderName,
 	isRetiredProvider,
 	TelemetryEventName,
-	REMOVED_PROVIDER_SETTINGS_KEYS,
-	migrateRemovedProviderSettings,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
 import { logger } from "../../utils/logging"
 import { validateMemoryPath } from "../memory/paths"
 import { TaskHistoryStore } from "../task-persistence"
+import {
+	deleteRemovedSecrets,
+	migrateRemovedExperiments,
+	migrateRemovedProviderState,
+} from "./migrations/contextProxyMigrations"
 
 type GlobalStateKey = keyof GlobalState
 type SecretStateKey = keyof SecretState
@@ -42,13 +45,6 @@ const PASS_THROUGH_STATE_KEYS = [
 ]
 
 export const isPassThroughStateKey = (key: string) => PASS_THROUGH_STATE_KEYS.includes(key)
-
-/**
- * Secrets written by removed features. Nothing reads them any more, so
- * initialize() deletes them instead of leaving an API key behind.
- * `openRouterImageApiKey` belonged to the removed image generation experiment.
- */
-const REMOVED_SECRET_KEYS = ["openRouterImageApiKey"] as const
 
 const globalSettingsExportSchema = globalSettingsSchema.omit({
 	listApiConfigMeta: true,
@@ -120,64 +116,19 @@ export class ContextProxy {
 					)
 				}
 			}),
-			...REMOVED_SECRET_KEYS.map(async (key) => {
-				try {
-					await this.originalContext.secrets.delete(key)
-				} catch (error) {
-					logger.error(
-						`Error deleting removed secret ${key}: ${error instanceof Error ? error.message : String(error)}`,
-					)
-				}
-			}),
+			...deleteRemovedSecrets(this.originalContext.secrets),
 		]
 
 		await Promise.all(promises)
 
-		await this.migrateRemovedProviderState()
-		await this.migrateRemovedExperiments()
+		await migrateRemovedProviderState(this.originalContext.globalState, this.stateCache, (key, value) =>
+			this.updateGlobalState(key, value),
+		)
+		await migrateRemovedExperiments(this.originalContext.globalState, (key, value) =>
+			this.updateGlobalState(key, value),
+		)
 
 		this._isInitialized = true
-	}
-
-	/**
-	 * `experiments` is a removed key. Background editing, stored there as `preventFocusDisruption`,
-	 * becomes its own setting; then the key is deleted.
-	 */
-	private async migrateRemovedExperiments() {
-		const stored = this.originalContext.globalState.get<{ preventFocusDisruption?: boolean }>("experiments")
-		if (stored === undefined) {
-			return
-		}
-
-		if (stored.preventFocusDisruption === true) {
-			await this.updateGlobalState("preventFocusDisruption", true)
-		}
-		await this.originalContext.globalState.update("experiments", undefined)
-	}
-
-	/**
-	 * The provider settings in global state are the live copy of the active profile, and nothing
-	 * re-reads that profile at start-up. Carry them over removed settings keys and replace old
-	 * values the way the stored profiles are (see migrateRemovedProviderSettings), then drop the
-	 * old keys.
-	 */
-	private async migrateRemovedProviderState() {
-		const removed: Record<string, unknown> = {}
-		for (const key of REMOVED_PROVIDER_SETTINGS_KEYS) {
-			const value = this.originalContext.globalState.get(key)
-			if (value !== undefined) removed[key] = value
-		}
-
-		const migrated = migrateRemovedProviderSettings({ ...this.stateCache, ...removed }) as GlobalState
-		for (const key of GLOBAL_STATE_KEYS) {
-			if (migrated[key] !== this.stateCache[key]) {
-				await this.updateGlobalState(key, migrated[key])
-			}
-		}
-
-		for (const key of Object.keys(removed)) {
-			await this.originalContext.globalState.update(key, undefined)
-		}
 	}
 
 	/**

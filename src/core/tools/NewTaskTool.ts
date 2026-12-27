@@ -2,7 +2,7 @@ import * as vscode from "vscode"
 
 import { isCompactProfile, TodoItem } from "@tumble-code/types"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { getModeBySlug } from "../../shared/modes"
 import { formatResponse } from "../prompts/responses"

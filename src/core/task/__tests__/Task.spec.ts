@@ -1120,7 +1120,7 @@ describe("pushToolResultToUserContent", () => {
 		it("cuts the result to the budget when the artifact write fails", async () => {
 			const task = newTask(provider)
 			const save = vi.fn().mockRejectedValue(new Error("ENOSPC: no space left on device"))
-			;(task as any).toolResultSpill = { store: { save }, maxInlineBytes: 1024 }
+			;(task as any).spillController.toolResultSpill = { store: { save }, maxInlineBytes: 1024 }
 			vi.spyOn(logger, "warn").mockImplementation(() => {})
 
 			task.pushToolResultToUserContent(result("failed-spill-id", hugeResult), { toolName: "search_files" })

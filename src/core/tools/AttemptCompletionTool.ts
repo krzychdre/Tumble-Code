@@ -3,7 +3,7 @@ import * as vscode from "vscode"
 import { TumbleCodeEventName, type HistoryItem, TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { childReportNotes } from "../task/childReport"
 import { parentAwaitsChild } from "../webview/DelegationService"

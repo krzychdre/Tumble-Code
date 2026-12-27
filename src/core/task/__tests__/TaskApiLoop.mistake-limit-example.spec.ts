@@ -42,7 +42,7 @@ describe("TaskApiLoop consecutive-mistake guidance", () => {
 
 		// handleConsecutiveMistakeLimit is private; the guidance payload it produces is the
 		// unit under test, so reach it directly rather than driving a whole API turn.
-		await (loop as any).handleConsecutiveMistakeLimit(content)
+		await (loop as any).loopGuards.handleConsecutiveMistakeLimit(content)
 
 		const textBlock = content.find((block) => block.type === "text")
 		expect(textBlock).toBeDefined()

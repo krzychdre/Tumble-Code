@@ -76,6 +76,11 @@ describe("LmStudioHandler", () => {
 
 	describe("input token estimate (DEF-C16)", () => {
 		it("counts tool_result content and tool_use arguments, not only text parts", async () => {
+			mockCreate.mockImplementationOnce(async () => ({
+				[Symbol.asyncIterator]: async function* () {
+					yield { choices: [{ delta: { content: "ok" }, index: 0 }] }
+				},
+			}))
 			const fileBody = "export const a = 1\n".repeat(50)
 			const messages: Anthropic.Messages.MessageParam[] = [
 				{ role: "user", content: "Read a.ts" },
@@ -259,6 +264,94 @@ describe("LmStudioHandler", () => {
 		it("should destroy the client when cancelRequest(true)", async () => {
 			handler.cancelRequest(true)
 			expect((handler as any).client).toBeNull()
+		})
+	})
+
+	describe("local-model parity", () => {
+		it("preserves the server error message alongside the LM Studio hint", async () => {
+			mockCreate.mockRejectedValueOnce(new Error("Context size exceeded"))
+
+			const stream = handler.createMessage("system", [{ role: "user", content: "hi" }])
+
+			await expect(async () => {
+				for await (const _chunk of stream) {
+					// drain
+				}
+			}).rejects.toThrow(/Context size exceeded[\s\S]*Please check the LM Studio developer logs/)
+		})
+
+		it("uses server-reported usage and skips local token counting when present", async () => {
+			const countInputSpy = vi.spyOn(
+				handler as unknown as { countInputTokens: LmStudioHandler["countTokens"] },
+				"countInputTokens",
+			)
+			mockCreate.mockImplementationOnce(async () => ({
+				[Symbol.asyncIterator]: async function* () {
+					yield { choices: [{ delta: { content: "hi" }, index: 0 }] }
+					yield { choices: [], usage: { prompt_tokens: 42, completion_tokens: 7 } }
+				},
+			}))
+
+			const chunks: any[] = []
+			for await (const chunk of handler.createMessage("system", [{ role: "user", content: "hi" }])) {
+				chunks.push(chunk)
+			}
+
+			expect(mockCreate).toHaveBeenCalledWith(
+				expect.objectContaining({ stream_options: { include_usage: true } }),
+				expect.anything(),
+			)
+			expect(countInputSpy).not.toHaveBeenCalled()
+			expect(chunks.filter((c) => c.type === "usage")).toEqual([
+				expect.objectContaining({ type: "usage", inputTokens: 42, outputTokens: 7 }),
+			])
+		})
+
+		it("applies compact profile output cap and disables parallel tool calls", async () => {
+			const compactHandler = new LmStudioHandler({
+				...mockOptions,
+				compactProfile: true,
+			})
+
+			for await (const _chunk of compactHandler.createMessage("system", [{ role: "user", content: "hi" }])) {
+				// drain
+			}
+
+			const sent = mockCreate.mock.calls[0][0]
+			expect(sent.parallel_tool_calls).toBe(false)
+			expect(sent.max_completion_tokens).toBeGreaterThan(0)
+		})
+
+		it("preserves reasoning fields when openAiPreserveReasoning is enabled", async () => {
+			const reasoningHandler = new LmStudioHandler({
+				...mockOptions,
+				openAiPreserveReasoning: true,
+			})
+			expect(reasoningHandler.getModel().info.preserveReasoning).toBe(true)
+
+			const messages = [
+				{ role: "user" as const, content: "Solve" },
+				{
+					role: "assistant" as const,
+					content: [
+						{ type: "reasoning" as const, text: "thinking" } as any,
+						{ type: "text" as const, text: "done" },
+					],
+				},
+			]
+
+			for await (const _chunk of reasoningHandler.createMessage("system", messages)) {
+				// drain
+			}
+
+			const sentMessages = mockCreate.mock.calls[0][0].messages
+			expect(sentMessages[2]).toEqual(
+				expect.objectContaining({
+					role: "assistant",
+					reasoning_content: "thinking",
+					reasoning: "thinking",
+				}),
+			)
 		})
 	})
 })

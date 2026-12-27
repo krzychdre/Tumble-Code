@@ -6,7 +6,7 @@ import { escapeRegExp } from "@tumble-code/core/browser"
 
 import { getReadablePath } from "../../utils/path"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { findToolAskIndexByCallId } from "../task/toolAskIdentity"
 import { formatResponse } from "../prompts/responses"

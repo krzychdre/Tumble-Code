@@ -9,7 +9,6 @@ import {
 	classifyProvider,
 	createKnownPersistedProviderProfile,
 	createProviderProfilesEnvelope,
-	parseProviderProfilesEnvelope,
 	providerProfileToLegacySettings,
 	providerProfilesDataSchema,
 	type OpaqueProviderProfile,
@@ -25,7 +24,6 @@ import {
 	getModelId,
 	type ProviderName,
 	TelemetryEventName,
-	readCliRuntimeEnv,
 	sameKeyDestination,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
@@ -47,6 +45,7 @@ import { Mode, modes } from "../../shared/modes"
 import { resolveProviderModel } from "../../api"
 import { logger } from "../../utils/logging"
 import { SETTINGS_PATH } from "./profilesFile"
+import { PROFILES_MOVED_FLAG, readSecretStorageProfilesToMove } from "./migrations/secretStorageProfileMigration"
 
 export interface SyncCloudProfilesResult {
 	hasChanges: boolean
@@ -76,9 +75,6 @@ interface ProfilesTransaction {
 	movedFromSecretStorage?: boolean
 }
 
-/** Set in VS Code's global state once this machine's secret-storage profiles are in the settings file. */
-const MOVED_FLAG = "providerProfilesMovedToSettingsFile"
-
 const NOTHING_SKIPPED: SkippedEntries = { list: {}, modes: {} }
 
 async function readSettingsFile(): Promise<Record<string, unknown>> {
@@ -92,16 +88,6 @@ async function readSettingsFile(): Promise<Record<string, unknown>> {
 		throw error
 	}
 	return parseJsonFile(text, SETTINGS_PATH) as Record<string, unknown>
-}
-
-/** The keys VS Code kept by profile id; a record that is not a JSON object moves no keys. */
-function parseLegacySecrets(value: string | undefined): ProfileSecrets {
-	try {
-		const parsed: unknown = value ? JSON.parse(value) : {}
-		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as ProfileSecrets) : {}
-	} catch {
-		return {}
-	}
 }
 
 function fileAfter({ file, profiles, reset }: ProfilesTransaction): Record<string, unknown> {
@@ -204,7 +190,7 @@ export class ProviderSettingsManager {
 						noteProfilesSection(file.profiles)
 					}
 					if (transaction.movedFromSecretStorage) {
-						await this.context.globalState.update(MOVED_FLAG, true)
+						await this.context.globalState.update(PROFILES_MOVED_FLAG, true)
 					}
 					return result
 				} finally {
@@ -232,7 +218,7 @@ export class ProviderSettingsManager {
 			reportProblems(read.problems)
 		}
 
-		const moved = await this.readSecretStorageToMove()
+		const moved = await readSecretStorageProfilesToMove(this.context, this.secretsKey, this.profileSecretsKey)
 		if (!moved) {
 			return (
 				read ?? {
@@ -250,38 +236,6 @@ export class ProviderSettingsManager {
 			`[ProviderSettingsManager] Moved the provider profiles from VS Code's secret storage to ${SETTINGS_PATH}`,
 		)
 		return read ? addMovedProfiles(read, moved) : { ...moved, skipped: NOTHING_SKIPPED, problems: [] }
-	}
-
-	/**
-	 * The profiles and keys VS Code kept in its secret storage before they moved
-	 * to the settings file, once per machine: `MOVED_FLAG` in VS Code's global
-	 * state is set when they are in the file. The entries stay in the secret
-	 * storage: under Remote-SSH the local and the remote host share it, and each
-	 * host moves them into its own file. The file may already hold profiles (the
-	 * CLI makes one from its old settings); the moved ones are added to them. In
-	 * the CLI the storage is the shim's, not the user's, so it is not read.
-	 */
-	private async readSecretStorageToMove(): Promise<
-		{ data: ProviderProfilesData; secrets: ProfileSecrets } | undefined
-	> {
-		if (readCliRuntimeEnv(process.env).isCliRuntime || this.context.globalState.get(MOVED_FLAG)) {
-			return undefined
-		}
-
-		const content = await this.context.secrets.get(this.secretsKey)
-		if (!content) {
-			await this.context.globalState.update(MOVED_FLAG, true)
-			return undefined
-		}
-
-		const { currentApiConfigName, apiConfigs, modeApiConfigs, cloudProfileIds } = parseProviderProfilesEnvelope(
-			JSON.parse(content),
-		).data
-		const secrets = await this.context.secrets.get(this.profileSecretsKey)
-		return {
-			data: { currentApiConfigName, apiConfigs, modeApiConfigs, ...(cloudProfileIds ? { cloudProfileIds } : {}) },
-			secrets: parseLegacySecrets(secrets),
-		}
 	}
 
 	private isOpaqueProfile(profile: PersistedProviderProfile): profile is OpaqueProviderProfile {

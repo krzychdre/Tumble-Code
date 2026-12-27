@@ -2,7 +2,7 @@ import * as path from "path"
 
 import { type ClineSayTool, SETTINGS_DEFAULTS } from "@tumble-code/types"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 import { listFiles } from "../../services/glob/list-files"

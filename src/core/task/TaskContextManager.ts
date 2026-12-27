@@ -10,7 +10,7 @@ import {
 	type ContextPrune,
 	TumbleCodeEventName,
 	countEnabledMcpTools,
-	isCompactProfile,
+	resolveExecutionPolicy,
 	isPruneBeforeCondenseEnabled,
 	resolvePruneToolResultBudget,
 	SETTINGS_DEFAULTS,
@@ -486,7 +486,7 @@ export class TaskContextManager {
 				// Under the compact profile the forced pass aims at least as low as a regular one.
 				autoCondenseContextPercent: resolveGlobalCondensePercent(
 					FORCED_CONTEXT_REDUCTION_PERCENT,
-					isCompactProfile(this.access.apiConfiguration),
+					resolveExecutionPolicy(this.access.apiConfiguration).isCompact,
 				),
 				systemPrompt: await this.access.getSystemPrompt(),
 				taskId: this.access.taskId,
@@ -549,7 +549,7 @@ export class TaskContextManager {
 		// still wins inside resolveCondenseThreshold. The task's own profile decides.
 		const condensePercent = resolveGlobalCondensePercent(
 			autoCondenseContextPercent,
-			isCompactProfile(this.access.apiConfiguration),
+			resolveExecutionPolicy(this.access.apiConfiguration).isCompact,
 		)
 
 		// Auto-condense circuit breaker: when too many consecutive condense attempts
@@ -862,11 +862,11 @@ export class TaskContextManager {
 		state: ProviderState | undefined,
 		willRun: boolean,
 	): Promise<{ pruneBeforeCondense: boolean; pruneToolResultBudget: number; artifactStore?: ArtifactStore }> {
-		// The compact profile skips the prune pass: its previews send the model to read_artifact,
-		// which the compact toolset does not offer. Microcompaction (a send-time strip whose
-		// placeholder says to re-read the file or re-run the command) still runs before any summary.
+		// Driven by ExecutionPolicy.allowPruneBeforeCondense (off under compact profile,
+		// whose toolset omits read_artifact).
 		const pruneBeforeCondense =
-			isPruneBeforeCondenseEnabled(state) && !isCompactProfile(this.access.apiConfiguration)
+			isPruneBeforeCondenseEnabled(state) &&
+			resolveExecutionPolicy(this.access.apiConfiguration).allowPruneBeforeCondense
 		const pruneToolResultBudget = resolvePruneToolResultBudget(state)
 
 		if (!willRun || !pruneBeforeCondense) {
@@ -916,7 +916,7 @@ export class TaskContextManager {
 				includeAllToolsWithRestrictions: false,
 				// The same compact toolset as the task's requests: the condense call runs on the same
 				// small window and must not carry the full tool array.
-				compactProfile: isCompactProfile(effectiveApiConfiguration),
+				compactProfile: resolveExecutionPolicy(effectiveApiConfiguration).isCompact,
 			})
 			allTools = toolsResult.tools
 		}

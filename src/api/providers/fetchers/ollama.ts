@@ -1,8 +1,19 @@
 import axios from "axios"
+import pLimit from "p-limit"
 import { ModelInfo, ollamaDefaultModelInfo, isReasoningEffortExtended } from "@tumble-code/types"
 import { z } from "zod"
 import { logger } from "../../../utils/logging"
 import { CONTROL_REQUEST_TIMEOUT_MS } from "../utils/timeout-config"
+
+const OLLAMA_SHOW_CONCURRENCY = 6
+
+function getErrorCode(error: unknown): string | undefined {
+	if (typeof error === "object" && error !== null && "code" in error) {
+		const code = (error as { code?: unknown }).code
+		return typeof code === "string" ? code : undefined
+	}
+	return undefined
+}
 
 const OllamaModelDetailsSchema = z.object({
 	family: z.string(),
@@ -33,7 +44,7 @@ const OllamaModelInfoResponseSchema = z.object({
 	parameters: z.string().optional(),
 	template: z.string().optional(),
 	details: OllamaModelDetailsSchema,
-	model_info: z.record(z.string(), z.any()),
+	model_info: z.record(z.string(), z.unknown()),
 	capabilities: z.array(z.string()).optional(),
 	thinking: OllamaThinkingSchema.optional(),
 })
@@ -121,8 +132,8 @@ export async function getOllamaModelInfo(
 			return null
 		}
 		return parseOllamaModel(parsed.data)
-	} catch (error: any) {
-		if (error.code === "ECONNREFUSED") {
+	} catch (error: unknown) {
+		if (getErrorCode(error) === "ECONNREFUSED") {
 			logger.warn(`Failed connecting to Ollama at ${baseUrl}`)
 		} else {
 			logger.error(
@@ -158,11 +169,10 @@ export async function getOllamaModels(
 			timeout: CONTROL_REQUEST_TIMEOUT_MS,
 		})
 		const parsedResponse = OllamaModelsResponseSchema.safeParse(response.data)
-		const modelInfoPromises = []
-
 		if (parsedResponse.success) {
-			for (const ollamaModel of parsedResponse.data.models) {
-				modelInfoPromises.push(
+			const limit = pLimit(OLLAMA_SHOW_CONCURRENCY)
+			const modelInfoPromises = parsedResponse.data.models.map((ollamaModel) =>
+				limit(() =>
 					axios
 						.post<OllamaModelInfoResponse>(
 							`${baseUrl}/api/show`,
@@ -185,15 +195,15 @@ export async function getOllamaModels(
 								models[ollamaModel.name] = modelInfo
 							}
 						}),
-				)
-			}
+				),
+			)
 
 			await Promise.allSettled(modelInfoPromises)
 		} else {
 			logger.error(`Error parsing Ollama models response: ${JSON.stringify(parsedResponse.error, null, 2)}`)
 		}
-	} catch (error) {
-		if (error.code === "ECONNREFUSED") {
+	} catch (error: unknown) {
+		if (getErrorCode(error) === "ECONNREFUSED") {
 			logger.warn(`Failed connecting to Ollama at ${baseUrl}`)
 		} else {
 			logger.error(`Error fetching Ollama models: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`)
