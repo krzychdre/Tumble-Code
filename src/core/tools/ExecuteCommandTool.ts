@@ -26,6 +26,7 @@ import {
 	RooTerminalCallbacks,
 	RooTerminalProvider,
 	RooTerminalProcess,
+	RooTerminalProcessResultPromise,
 	ShellIntegrationError,
 	ShellIntegrationErrorDetails,
 } from "../../integrations/terminal/types"
@@ -277,10 +278,7 @@ export async function executeCommandInTerminal(
 
 	let message: { text?: string; images?: string[] } | undefined
 	let runInBackground = false
-	let completed = false
-	let agentTimeoutId: NodeJS.Timeout | undefined
-	let userTimeoutId: NodeJS.Timeout | undefined
-	let isUserTimedOut = false
+	const userTimeoutRef: { id?: NodeJS.Timeout } = {}
 	let result: string = ""
 	let persistedResult: PersistedCommandOutput | undefined
 	let exitDetails: ExitCodeDetails | undefined
@@ -297,81 +295,19 @@ export async function executeCommandInTerminal(
 		provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
 	}
 
-	// Get global storage path for persisted output artifacts
-	const globalStoragePath = provider?.context?.globalStorageUri?.fsPath
-	let interceptor: OutputInterceptor | undefined
+	const interceptor = await createCommandOutputInterceptor({
+		task,
+		provider,
+		executionId,
+		command,
+	})
 
-	// Create OutputInterceptor if we have storage available. Not under the compact profile: its
-	// result cites an artifact for read_artifact, which compact does not offer. The output then
-	// stays inline and Task#pushToolResultToUserContent cuts it to the compact cap.
-	if (globalStoragePath && !isCompactProfile(task.apiConfiguration)) {
-		const taskDir = await getTaskDirectoryPath(globalStoragePath, task.taskId)
-		const storageDir = path.join(taskDir, "command-output")
-		const providerState = await provider?.getState()
-		const terminalOutputPreviewSize =
-			providerState?.terminalOutputPreviewSize ?? DEFAULT_TERMINAL_OUTPUT_PREVIEW_SIZE
-
-		interceptor = new OutputInterceptor({
-			executionId,
-			taskId: task.taskId,
-			command,
-			storageDir,
-			previewSize: terminalOutputPreviewSize,
-		})
-	}
-
-	let accumulatedOutput = ""
-	// Bound accumulated output buffer size to prevent unbounded memory growth for long-running commands.
-	// The interceptor preserves full output; this buffer is only for UI display (100KB limit).
-	const maxAccumulatedOutputSize = 100_000
-	// The same rate at which the terminal process hands out new output.
-	const commandOutputStreamThrottleMs = TERMINAL_OUTPUT_THROTTLE_MS
-	let latestCompressedOutput = ""
-	let lastQueuedCommandOutput = ""
-	let lastCommandOutputEmitAt = 0
-	let pendingCommandOutputEmitTimer: NodeJS.Timeout | undefined
-	let commandOutputSayChain: Promise<void> = Promise.resolve()
-
-	const queueCommandOutputMessage = (text: string, partial: boolean, force = false): Promise<void> => {
-		if (!force && text === lastQueuedCommandOutput) {
-			return commandOutputSayChain
-		}
-
-		lastQueuedCommandOutput = text
-		commandOutputSayChain = commandOutputSayChain
-			.then(async () => {
-				await task.say("command_output", text, undefined, partial, undefined, undefined, {
-					isNonInteractive: true,
-				})
-			})
-			.catch((error) => {
-				logger.error("[ExecuteCommandTool] Failed to publish command output:", error)
-			})
-
-		return commandOutputSayChain
-	}
-
-	const schedulePartialCommandOutputUpdate = () => {
-		if (!latestCompressedOutput || completed) {
-			return
-		}
-
-		const emitUpdate = () => {
-			pendingCommandOutputEmitTimer = undefined
-			lastCommandOutputEmitAt = Date.now()
-			void queueCommandOutputMessage(latestCompressedOutput, true)
-		}
-
-		const elapsed = Date.now() - lastCommandOutputEmitAt
-		if (elapsed >= commandOutputStreamThrottleMs) {
-			emitUpdate()
-			return
-		}
-
-		if (!pendingCommandOutputEmitTimer) {
-			pendingCommandOutputEmitTimer = setTimeout(emitUpdate, commandOutputStreamThrottleMs - elapsed)
-		}
-	}
+	const outputStreamer = createCommandOutputStreamer({
+		task,
+		provider,
+		executionId,
+		interceptor,
+	})
 
 	// Track when onCompleted callback finishes to avoid race condition.
 	// The callback is async but Terminal/ExecaTerminal don't await it, so we track completion
@@ -383,22 +319,7 @@ export async function executeCommandInTerminal(
 
 	const callbacks: RooTerminalCallbacks = {
 		onLine: async (lines: string, process: RooTerminalProcess) => {
-			accumulatedOutput += lines
-
-			// Trim accumulated output to prevent unbounded memory growth
-			if (accumulatedOutput.length > maxAccumulatedOutputSize) {
-				accumulatedOutput = accumulatedOutput.slice(-maxAccumulatedOutputSize)
-			}
-
-			// Write to interceptor for persisted output
-			interceptor?.write(lines)
-
-			// Continue sending compressed output to webview for UI display (unchanged behavior)
-			const compressedOutput = Terminal.compressTerminalOutput(accumulatedOutput)
-			latestCompressedOutput = compressedOutput
-			const status: CommandExecutionStatus = { executionId, status: "output", output: compressedOutput }
-			provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
-			schedulePartialCommandOutputUpdate()
+			outputStreamer.append(lines)
 
 			if (runInBackground || hasAskedForCommandOutput) {
 				return
@@ -422,26 +343,10 @@ export async function executeCommandInTerminal(
 		onCompleted: async (output: string | undefined) => {
 			try {
 				// The command is finished for good, so the user timeout no longer protects anything.
-				clearTimeout(userTimeoutId)
-				clearTimeout(pendingCommandOutputEmitTimer)
-				pendingCommandOutputEmitTimer = undefined
-
-				// Finalize interceptor and get persisted result.
-				// We await finalize() to ensure the artifact file is fully flushed
-				// before we advertise the artifact_id to the LLM.
-				if (interceptor) {
-					persistedResult = await interceptor.finalize()
-				}
-
-				// Continue using compressed output for UI display
-				result = Terminal.compressTerminalOutput(output ?? "")
-				latestCompressedOutput = result
-
-				// Preserve order: wait for queued partial updates, then emit the final
-				// non-partial command_output update.
-				await commandOutputSayChain
-				await queueCommandOutputMessage(result, false, true)
-				completed = true
+				clearTimeout(userTimeoutRef.id)
+				const finalized = await outputStreamer.finalize(output)
+				persistedResult = finalized.persistedResult
+				result = finalized.result
 			} finally {
 				// Signal that onCompleted has finished, so the main code can safely use persistedResult
 				resolveOnCompleted?.()
@@ -479,47 +384,20 @@ export async function executeCommandInTerminal(
 	const process = terminal.runCommand(command, callbacks)
 	task.terminalProcess = process
 
-	// Dual-timeout logic:
-	// - Agent timeout: transitions the command to background (continues running)
-	// - User timeout: aborts the command (kills it)
-	// Both timers run independently: the user timeout remains active as a safety net
-	// even after the agent timeout moves the command to the background, and is only
-	// cleared when the command itself completes (onCompleted) or never backgrounds.
 	try {
-		const racers: Promise<void>[] = [process]
+		const { timedOut } = await raceCommandWithTimeouts({
+			process,
+			task,
+			agentTimeout,
+			commandExecutionTimeout,
+			onBackground: () => {
+				runInBackground = true
+			},
+			isBackgrounded: () => runInBackground,
+			userTimeoutRef,
+		})
 
-		// Agent timeout: transition to background (command keeps running)
-		if (agentTimeout > 0) {
-			racers.push(
-				new Promise<void>((resolve) => {
-					agentTimeoutId = setTimeout(() => {
-						runInBackground = true
-						process.continue()
-						task.supersedePendingAsk()
-						resolve()
-					}, agentTimeout)
-				}),
-			)
-		}
-
-		// User timeout: abort the command (existing behavior).
-		// Capture `process` directly so the timer still targets this command after
-		// it transitions to the background (when task.terminalProcess is cleared).
-		if (commandExecutionTimeout > 0) {
-			racers.push(
-				new Promise<void>((_, reject) => {
-					userTimeoutId = setTimeout(() => {
-						isUserTimedOut = true
-						process.abort()
-						reject(new Error(`Command execution timed out after ${commandExecutionTimeout}ms`))
-					}, commandExecutionTimeout)
-				}),
-			)
-		}
-
-		await Promise.race(racers)
-	} catch (error) {
-		if (isUserTimedOut) {
+		if (timedOut) {
 			const status: CommandExecutionStatus = { executionId, status: "timeout" }
 			provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
 			await task.say("error", t("common:errors:command_timeout", { seconds: commandExecutionTimeoutSeconds }))
@@ -531,13 +409,8 @@ export async function executeCommandInTerminal(
 				`The command was terminated after exceeding a user-configured ${commandExecutionTimeoutSeconds}s timeout. Do not try to re-run the command.`,
 			]
 		}
-		throw error
 	} finally {
-		clearTimeout(agentTimeoutId)
-		if (!runInBackground) {
-			clearTimeout(userTimeoutId)
-		}
-		clearTimeout(pendingCommandOutputEmitTimer)
+		outputStreamer.clearPendingTimer()
 		task.terminalProcess = undefined
 	}
 
@@ -560,22 +433,290 @@ export async function executeCommandInTerminal(
 	}
 
 	if (message) {
+		await task.say("user_feedback", message.text, message.images)
+	}
+
+	return formatTerminalExecutionResult({
+		message,
+		completed: outputStreamer.isCompleted(),
+		exitDetails,
+		persistedResult,
+		result,
+		workingDir,
+		getCurrentWorkingDir: () => terminal.getCurrentWorkingDirectory().toPosix(),
+	})
+}
+
+type TaskProvider = Awaited<ReturnType<Task["providerRef"]["deref"]>>
+
+// Bound accumulated output buffer size to prevent unbounded memory growth for long-running commands.
+// The interceptor preserves full output; this buffer is only for UI display (100KB limit).
+const MAX_ACCUMULATED_OUTPUT_SIZE = 100_000
+
+/**
+ * Create an OutputInterceptor if we have storage available. Not under the compact profile: its
+ * result cites an artifact for read_artifact, which compact does not offer. The output then
+ * stays inline and Task#pushToolResultToUserContent cuts it to the compact cap.
+ */
+async function createCommandOutputInterceptor({
+	task,
+	provider,
+	executionId,
+	command,
+}: {
+	task: Task
+	provider: TaskProvider
+	executionId: string
+	command: string
+}): Promise<OutputInterceptor | undefined> {
+	const globalStoragePath = provider?.context?.globalStorageUri?.fsPath
+
+	if (!globalStoragePath || isCompactProfile(task.apiConfiguration)) {
+		return undefined
+	}
+
+	const taskDir = await getTaskDirectoryPath(globalStoragePath, task.taskId)
+	const storageDir = path.join(taskDir, "command-output")
+	const providerState = await provider?.getState()
+	const terminalOutputPreviewSize = providerState?.terminalOutputPreviewSize ?? DEFAULT_TERMINAL_OUTPUT_PREVIEW_SIZE
+
+	return new OutputInterceptor({
+		executionId,
+		taskId: task.taskId,
+		command,
+		storageDir,
+		previewSize: terminalOutputPreviewSize,
+	})
+}
+
+/**
+ * Buffer, compress, persist, and throttle-stream terminal command output to the UI.
+ */
+function createCommandOutputStreamer({
+	task,
+	provider,
+	executionId,
+	interceptor,
+}: {
+	task: Task
+	provider: TaskProvider
+	executionId: string
+	interceptor: OutputInterceptor | undefined
+}) {
+	let accumulatedOutput = ""
+	let latestCompressedOutput = ""
+	let lastQueuedCommandOutput = ""
+	let lastCommandOutputEmitAt = 0
+	let pendingCommandOutputEmitTimer: NodeJS.Timeout | undefined
+	let commandOutputSayChain: Promise<void> = Promise.resolve()
+	let completed = false
+
+	const queueCommandOutputMessage = (text: string, partial: boolean, force = false): Promise<void> => {
+		if (!force && text === lastQueuedCommandOutput) {
+			return commandOutputSayChain
+		}
+
+		lastQueuedCommandOutput = text
+		commandOutputSayChain = commandOutputSayChain
+			.then(async () => {
+				await task.say("command_output", text, undefined, partial, undefined, undefined, {
+					isNonInteractive: true,
+				})
+			})
+			.catch((error) => {
+				logger.error("[ExecuteCommandTool] Failed to publish command output:", error)
+			})
+
+		return commandOutputSayChain
+	}
+
+	const schedulePartialCommandOutputUpdate = () => {
+		if (!latestCompressedOutput || completed) {
+			return
+		}
+
+		const emitUpdate = () => {
+			pendingCommandOutputEmitTimer = undefined
+			lastCommandOutputEmitAt = Date.now()
+			void queueCommandOutputMessage(latestCompressedOutput, true)
+		}
+
+		const elapsed = Date.now() - lastCommandOutputEmitAt
+		if (elapsed >= TERMINAL_OUTPUT_THROTTLE_MS) {
+			emitUpdate()
+			return
+		}
+
+		if (!pendingCommandOutputEmitTimer) {
+			pendingCommandOutputEmitTimer = setTimeout(emitUpdate, TERMINAL_OUTPUT_THROTTLE_MS - elapsed)
+		}
+	}
+
+	const clearPendingTimer = () => {
+		clearTimeout(pendingCommandOutputEmitTimer)
+		pendingCommandOutputEmitTimer = undefined
+	}
+
+	return {
+		append(lines: string) {
+			accumulatedOutput += lines
+
+			// Trim accumulated output to prevent unbounded memory growth
+			if (accumulatedOutput.length > MAX_ACCUMULATED_OUTPUT_SIZE) {
+				accumulatedOutput = accumulatedOutput.slice(-MAX_ACCUMULATED_OUTPUT_SIZE)
+			}
+
+			// Write to interceptor for persisted output
+			interceptor?.write(lines)
+
+			// Continue sending compressed output to webview for UI display (unchanged behavior)
+			const compressedOutput = Terminal.compressTerminalOutput(accumulatedOutput)
+			latestCompressedOutput = compressedOutput
+			const status: CommandExecutionStatus = { executionId, status: "output", output: compressedOutput }
+			provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
+			schedulePartialCommandOutputUpdate()
+		},
+		async finalize(output: string | undefined): Promise<{
+			result: string
+			persistedResult: PersistedCommandOutput | undefined
+		}> {
+			clearPendingTimer()
+
+			// Finalize interceptor and get persisted result.
+			// We await finalize() to ensure the artifact file is fully flushed
+			// before we advertise the artifact_id to the LLM.
+			const persistedResult = interceptor ? await interceptor.finalize() : undefined
+
+			// Continue using compressed output for UI display
+			const result = Terminal.compressTerminalOutput(output ?? "")
+			latestCompressedOutput = result
+
+			// Preserve order: wait for queued partial updates, then emit the final
+			// non-partial command_output update.
+			await commandOutputSayChain
+			await queueCommandOutputMessage(result, false, true)
+			completed = true
+
+			return { result, persistedResult }
+		},
+		clearPendingTimer,
+		isCompleted: () => completed,
+	}
+}
+
+/**
+ * Dual-timeout race:
+ * - Agent timeout: transitions the command to background (continues running)
+ * - User timeout: aborts the command (kills it)
+ * Both timers run independently: the user timeout remains active as a safety net
+ * even after the agent timeout moves the command to the background, and is only
+ * cleared when the command itself completes (onCompleted) or never backgrounds.
+ */
+async function raceCommandWithTimeouts({
+	process,
+	task,
+	agentTimeout,
+	commandExecutionTimeout,
+	onBackground,
+	isBackgrounded,
+	userTimeoutRef,
+}: {
+	process: RooTerminalProcessResultPromise
+	task: Task
+	agentTimeout: number
+	commandExecutionTimeout: number
+	onBackground: () => void
+	isBackgrounded: () => boolean
+	userTimeoutRef: { id?: NodeJS.Timeout }
+}): Promise<{ timedOut: boolean }> {
+	let agentTimeoutId: NodeJS.Timeout | undefined
+	let isUserTimedOut = false
+
+	try {
+		const racers: Promise<void>[] = [process]
+
+		// Agent timeout: transition to background (command keeps running)
+		if (agentTimeout > 0) {
+			racers.push(
+				new Promise<void>((resolve) => {
+					agentTimeoutId = setTimeout(() => {
+						onBackground()
+						process.continue()
+						task.supersedePendingAsk()
+						resolve()
+					}, agentTimeout)
+				}),
+			)
+		}
+
+		// User timeout: abort the command (existing behavior).
+		// Capture `process` directly so the timer still targets this command after
+		// it transitions to the background (when task.terminalProcess is cleared).
+		if (commandExecutionTimeout > 0) {
+			racers.push(
+				new Promise<void>((_, reject) => {
+					userTimeoutRef.id = setTimeout(() => {
+						isUserTimedOut = true
+						process.abort()
+						reject(new Error(`Command execution timed out after ${commandExecutionTimeout}ms`))
+					}, commandExecutionTimeout)
+				}),
+			)
+		}
+
+		await Promise.race(racers)
+		return { timedOut: false }
+	} catch (error) {
+		if (isUserTimedOut) {
+			return { timedOut: true }
+		}
+		throw error
+	} finally {
+		clearTimeout(agentTimeoutId)
+		if (!isBackgrounded()) {
+			clearTimeout(userTimeoutRef.id)
+		}
+	}
+}
+
+/**
+ * Format the final tool response tuple for a terminal execution.
+ */
+function formatTerminalExecutionResult({
+	message,
+	completed,
+	exitDetails,
+	persistedResult,
+	result,
+	workingDir,
+	getCurrentWorkingDir,
+}: {
+	message: { text?: string; images?: string[] } | undefined
+	completed: boolean
+	exitDetails: ExitCodeDetails | undefined
+	persistedResult: PersistedCommandOutput | undefined
+	result: string
+	workingDir: string
+	getCurrentWorkingDir: () => string
+}): [boolean, ToolResponse] {
+	if (message) {
 		const { text, images } = message
-		await task.say("user_feedback", text, images)
 
 		return [
 			true,
 			formatResponse.toolResult(
 				[
-					`Command is still running in terminal from '${terminal.getCurrentWorkingDirectory().toPosix()}'.`,
+					`Command is still running in terminal from '${getCurrentWorkingDir()}'.`,
 					result.length > 0 ? `Here's the output so far:\n${result}\n` : "\n",
 					`<user_message>\n${text}\n</user_message>`,
 				].join("\n"),
 				images,
 			),
 		]
-	} else if (completed || exitDetails) {
-		const currentWorkingDir = terminal.getCurrentWorkingDirectory().toPosix()
+	}
+
+	if (completed || exitDetails) {
+		const currentWorkingDir = getCurrentWorkingDir()
 
 		// Use persisted output format when output was truncated and spilled to disk
 		if (persistedResult?.truncated) {
@@ -583,44 +724,29 @@ export async function executeCommandInTerminal(
 		}
 
 		// Use inline format for small outputs (original behavior with exit status)
-		let exitStatus: string = ""
+		const exitStatus = formatExitStatus(exitDetails)
+		let output = result
 
-		if (exitDetails !== undefined) {
-			if (exitDetails.signalName) {
-				exitStatus = `Process terminated by signal ${exitDetails.signalName}`
-
-				if (exitDetails.coreDumpPossible) {
-					exitStatus += " - core dump possible"
-				}
-			} else if (exitDetails.exitCode === undefined) {
-				result += "<VSCE exit code is undefined: terminal output and command execution status is unknown.>"
-				exitStatus = `Exit code: <undefined, notify user>`
-			} else {
-				if (exitDetails.exitCode !== 0) {
-					exitStatus += "Command execution was not successful, inspect the cause and adjust as needed.\n"
-				}
-
-				exitStatus += `Exit code: ${exitDetails.exitCode}`
-			}
-		} else {
-			result += "<VSCE exitDetails == undefined: terminal output and command execution status is unknown.>"
-			exitStatus = `Exit code: <undefined, notify user>`
+		if (exitDetails === undefined) {
+			output += "<VSCE exitDetails == undefined: terminal output and command execution status is unknown.>"
+		} else if (!exitDetails.signalName && exitDetails.exitCode === undefined) {
+			output += "<VSCE exit code is undefined: terminal output and command execution status is unknown.>"
 		}
 
 		return [
 			false,
-			`Command executed in terminal within working directory '${currentWorkingDir}'. ${exitStatus}\nOutput:\n${result}`,
-		]
-	} else {
-		return [
-			false,
-			[
-				`Command is still running in terminal ${workingDir ? ` from '${workingDir.toPosix()}'` : ""}.`,
-				result.length > 0 ? `Here's the output so far:\n${result}\n` : "\n",
-				"You will be updated on the terminal status and new output in the future.",
-			].join("\n"),
+			`Command executed in terminal within working directory '${currentWorkingDir}'. ${exitStatus}\nOutput:\n${output}`,
 		]
 	}
+
+	return [
+		false,
+		[
+			`Command is still running in terminal ${workingDir ? ` from '${workingDir.toPosix()}'` : ""}.`,
+			result.length > 0 ? `Here's the output so far:\n${result}\n` : "\n",
+			"You will be updated on the terminal status and new output in the future.",
+		].join("\n"),
+	]
 }
 
 /**
