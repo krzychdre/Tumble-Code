@@ -18,8 +18,9 @@ vitest.mock("ollama", () => {
 	}
 })
 
-// Mock the ollama fetcher functions
-vitest.mock("../fetchers/ollama", () => ({
+// Mock the ollama fetcher functions while preserving pure helpers (getErrorCode, normalizeOllamaBaseUrl)
+vitest.mock("../fetchers/ollama", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../fetchers/ollama")>()),
 	getOllamaModels: vitest.fn(),
 	getOllamaModelInfo: vitest.fn(),
 }))
@@ -665,7 +666,7 @@ describe("NativeOllamaHandler", () => {
 			})
 		})
 
-		it("should yield tool_call_end events after tool_call_partial chunks", async () => {
+		it("does not yield tool_call_end and yields finish_reason from chunk.done_reason", async () => {
 			// Model metadata should not gate tool inclusion; metadata.tools controls it.
 			mockGetOllamaModels.mockResolvedValue({
 				"llama3.2": {
@@ -684,7 +685,7 @@ describe("NativeOllamaHandler", () => {
 
 			handler = new NativeOllamaHandler(options)
 
-			// Mock the chat response with multiple tool calls
+			// Mock the chat response with multiple tool calls and a final done chunk
 			mockChat.mockImplementation(async function* () {
 				yield {
 					message: {
@@ -704,6 +705,13 @@ describe("NativeOllamaHandler", () => {
 							},
 						],
 					},
+				}
+				yield {
+					message: { content: "" },
+					done: true,
+					done_reason: "stop",
+					prompt_eval_count: 15,
+					eval_count: 7,
 				}
 			})
 
@@ -745,35 +753,29 @@ describe("NativeOllamaHandler", () => {
 				results.push(chunk)
 			}
 
-			// Should yield tool_call_partial chunks
 			const toolCallPartials = results.filter((r) => r.type === "tool_call_partial")
 			expect(toolCallPartials).toHaveLength(2)
 
-			// Should yield tool_call_end events for each tool call with matching unique IDs
-			const toolCallEnds = results.filter((r) => r.type === "tool_call_end")
-			expect(toolCallEnds).toHaveLength(2)
-			expect(toolCallEnds[0]).toEqual({
-				type: "tool_call_end",
-				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/),
-			})
-			expect(toolCallEnds[1]).toEqual({
-				type: "tool_call_end",
-				id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-1$/),
-			})
-			expect(toolCallEnds[0].id).toBe((toolCallPartials[0] as any).id)
-			expect(toolCallEnds[1].id).toBe((toolCallPartials[1] as any).id)
+			// tool_call_end is dead (TaskStreamProcessor finalizes on finish_reason)
+			expect(results.filter((r) => r.type === "tool_call_end")).toHaveLength(0)
 
-			// tool_call_end should come after tool_call_partial
-			// Find the last tool_call_partial index
-			let lastPartialIndex = -1
-			for (let i = results.length - 1; i >= 0; i--) {
-				if (results[i].type === "tool_call_partial") {
-					lastPartialIndex = i
-					break
-				}
+			expect(results.slice(-2)).toEqual([
+				{ type: "finish_reason", finishReason: "stop" },
+				{ type: "usage", inputTokens: 15, outputTokens: 7 },
+			])
+		})
+
+		it("does not emit finish_reason when done_reason is absent", async () => {
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "hi" }, done: true }
+			})
+
+			const results = []
+			for await (const chunk of handler.createMessage("System", [{ role: "user", content: "1" }])) {
+				results.push(chunk)
 			}
-			const firstEndIndex = results.findIndex((r) => r.type === "tool_call_end")
-			expect(firstEndIndex).toBeGreaterThan(lastPartialIndex)
+
+			expect(results).toEqual([{ type: "text", text: "hi" }])
 		})
 
 		it("fetches only the active model via getOllamaModelInfo and caches it", async () => {
@@ -855,18 +857,182 @@ describe("NativeOllamaHandler", () => {
 			expect(mockChat.mock.calls[0][0].options.num_predict).toBeGreaterThan(0)
 		})
 
-		it("passes wireCaptureFetch to the Ollama client", async () => {
+		it("wraps wireCaptureFetch for the Ollama client", async () => {
 			const { Ollama } = await import("ollama")
-			const { wireCaptureFetch } = await import("../utils/wire-capture")
+			const { runWithWireCapture } = await import("../utils/wire-capture")
+			const captured: unknown[] = []
+			const fakeFetch = vitest.fn(async () => new Response("{}"))
+			vitest.stubGlobal("fetch", fakeFetch)
 			mockChat.mockImplementation(async function* () {
 				yield { message: { content: "ok" } }
 			})
 
-			for await (const _ of handler.createMessage("System", [{ role: "user", content: "hi" }])) {
+			try {
+				for await (const _ of handler.createMessage("System", [{ role: "user", content: "hi" }])) {
+					// consume
+				}
+
+				const clientOptions = vitest.mocked(Ollama).mock.calls.at(-1)?.[0]
+				expect(typeof clientOptions?.fetch).toBe("function")
+
+				await runWithWireCapture(
+					(req) => captured.push(req),
+					() => clientOptions!.fetch!("http://localhost:11434/api/chat", { method: "POST", body: '{"a":1}' }),
+				)
+
+				expect(captured).toEqual([{ url: "http://localhost:11434/api/chat", method: "POST", body: '{"a":1}' }])
+				expect(fakeFetch).toHaveBeenCalledWith(
+					"http://localhost:11434/api/chat",
+					expect.objectContaining({ signal: expect.any(AbortSignal) }),
+				)
+			} finally {
+				vitest.unstubAllGlobals()
+			}
+		})
+
+		it("normalizes trailing slashes in ollamaBaseUrl", async () => {
+			const { Ollama } = await import("ollama")
+			const trailingSlashHandler = new NativeOllamaHandler({
+				apiModelId: "llama2",
+				ollamaModelId: "llama2",
+				ollamaBaseUrl: "http://localhost:11434///",
+			})
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			for await (const _ of trailingSlashHandler.createMessage("System", [{ role: "user", content: "hi" }])) {
 				// consume
 			}
 
-			expect(Ollama).toHaveBeenCalledWith(expect.objectContaining({ fetch: wireCaptureFetch }))
+			expect(Ollama).toHaveBeenCalledWith(expect.objectContaining({ host: "http://localhost:11434" }))
+		})
+
+		it("normalizes trailing slashes in ECONNREFUSED error messages", async () => {
+			const trailingSlashHandler = new NativeOllamaHandler({
+				apiModelId: "llama2",
+				ollamaModelId: "llama2",
+				ollamaBaseUrl: "http://localhost:11434/",
+			})
+			const error = new Error("ECONNREFUSED") as any
+			error.code = "ECONNREFUSED"
+			mockChat.mockRejectedValue(error)
+
+			await expect(async () => {
+				for await (const _ of trailingSlashHandler.createMessage("System", [{ role: "user", content: "hi" }])) {
+					// consume
+				}
+			}).rejects.toThrow("Ollama service is not running at http://localhost:11434. Please start Ollama first.")
+		})
+
+		it("enforces timeoutMs via the wrapped fetch and clears the timer on response", async () => {
+			const { Ollama } = await import("ollama")
+			vitest.useFakeTimers()
+			try {
+				Reflect.set(handler, "timeoutMs", 500)
+				mockChat.mockImplementation(async function* () {
+					yield { message: { content: "ok" } }
+				})
+				for await (const _ of handler.createMessage("System", [{ role: "user", content: "hi" }])) {
+					// consume
+				}
+
+				const wrappedFetch = vitest.mocked(Ollama).mock.calls.at(-1)?.[0]?.fetch
+				expect(typeof wrappedFetch).toBe("function")
+
+				// Case 1: hanging fetch times out with TimeoutError
+				let seenSignal: AbortSignal | undefined
+				vitest.stubGlobal(
+					"fetch",
+					vitest.fn((_input: unknown, init?: RequestInit) => {
+						seenSignal = init?.signal ?? undefined
+						return new Promise<Response>((_resolve, reject) => {
+							init?.signal?.addEventListener("abort", () => {
+								reject(new DOMException("aborted", "AbortError"))
+							})
+						})
+					}),
+				)
+				const pending = wrappedFetch!("http://localhost:11434/api/chat", { method: "POST" })
+				const assertion = expect(pending).rejects.toMatchObject({
+					name: "TimeoutError",
+					message: "Ollama request timed out after 500ms",
+				})
+				await vitest.advanceTimersByTimeAsync(500)
+				await assertion
+				expect(seenSignal?.aborted).toBe(true)
+
+				// Case 2: once fetch resolves, advancing past timeoutMs does not abort the stream signal
+				let resolvedSignal: AbortSignal | undefined
+				vitest.stubGlobal(
+					"fetch",
+					vitest.fn(async (_input: unknown, init?: RequestInit) => {
+						resolvedSignal = init?.signal ?? undefined
+						return new Response("ok")
+					}),
+				)
+				await wrappedFetch!("http://localhost:11434/api/chat", { method: "POST" })
+				await vitest.advanceTimersByTimeAsync(1000)
+				expect(resolvedSignal?.aborted).toBe(false)
+			} finally {
+				vitest.unstubAllGlobals()
+				vitest.useRealTimers()
+			}
+		})
+
+		it("aborts an in-flight completePromptWithUsage when cancelRequest() is called", async () => {
+			const { Ollama } = await import("ollama")
+			let capturedSignal: AbortSignal | undefined
+			mockChat.mockImplementation(async () => {
+				const clientOptions = vitest.mocked(Ollama).mock.calls.at(-1)?.[0]
+				return clientOptions!.fetch!("http://localhost:11434/api/chat", { method: "POST" }).then(() => ({
+					message: { content: "never" },
+				}))
+			})
+
+			vitest.stubGlobal(
+				"fetch",
+				vitest.fn((_input: unknown, init?: RequestInit) => {
+					capturedSignal = init?.signal ?? undefined
+					return new Promise<Response>((_resolve, reject) => {
+						init?.signal?.addEventListener("abort", () => {
+							reject(new DOMException("Request was aborted.", "AbortError"))
+						})
+					})
+				}),
+			)
+
+			try {
+				const pending = handler.completePromptWithUsage("Summarize")
+				await vitest.waitFor(() => expect(capturedSignal).toBeDefined())
+				expect(capturedSignal?.aborted).toBe(false)
+
+				handler.cancelRequest()
+
+				await expect(pending).rejects.toThrow("aborted")
+				expect(capturedSignal?.aborted).toBe(true)
+			} finally {
+				vitest.unstubAllGlobals()
+			}
+		})
+
+		it("does not start chat if cancelRequest() fires while fetchModel() is pending", async () => {
+			let resolveModelInfo!: (value: any) => void
+			mockGetOllamaModelInfo.mockImplementationOnce(() => new Promise((resolve) => (resolveModelInfo = resolve)))
+
+			const pending = handler.completePromptWithUsage("Summarize")
+			await vitest.waitFor(() => expect(resolveModelInfo).toBeTypeOf("function"))
+
+			handler.cancelRequest()
+			resolveModelInfo({
+				contextWindow: 4096,
+				maxTokens: 4096,
+				supportsImages: false,
+				supportsPromptCache: false,
+			})
+
+			await expect(pending).rejects.toThrow("Request was aborted.")
+			expect(mockChat).not.toHaveBeenCalled()
 		})
 	})
 })

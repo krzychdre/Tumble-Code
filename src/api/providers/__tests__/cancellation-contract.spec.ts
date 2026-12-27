@@ -35,7 +35,8 @@ vi.mock("../fetchers/modelCache", () => ({
 vi.mock("../fetchers/modelEndpointCache", () => ({
 	getModelEndpoints: vi.fn(async () => ({})),
 }))
-vi.mock("../fetchers/ollama", () => ({
+vi.mock("../fetchers/ollama", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../fetchers/ollama")>()),
 	getOllamaModels: vi.fn(async () => ({})),
 	getOllamaModelInfo: vi.fn(async () => null),
 }))
@@ -539,6 +540,29 @@ describe("provider cancellation contract (API-5)", () => {
 			// The server answers after all: the connection is closed right away.
 			answer(lateStream)
 			await vi.waitFor(() => expect(lateStream.abort).toHaveBeenCalled())
+		})
+
+		it("cancelRequest() aborts an in-flight one-shot completePromptWithUsage request", async () => {
+			const handler = new NativeOllamaHandler({
+				ollamaModelId: "llama3.1",
+				ollamaBaseUrl: "http://localhost:11434",
+			})
+			let seenSignal: AbortSignal | undefined
+			vi.stubGlobal(
+				"fetch",
+				vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+					seenSignal = init?.signal
+					return waitForAbort({ signal: init?.signal, waiting: false })
+				}),
+			)
+
+			const pending = handler.completePromptWithUsage("Summarize")
+			await vi.waitFor(() => expect(seenSignal).toBeDefined())
+
+			handler.cancelRequest()
+
+			await expect(pending).rejects.toThrow()
+			expect(seenSignal?.aborted).toBe(true)
 		})
 	})
 })

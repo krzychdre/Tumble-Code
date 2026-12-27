@@ -249,7 +249,7 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 		expect(Object.keys(requests[0].headers).sort()).toEqual(["accept", "content-type", "user-agent"])
 	})
 
-	it("parses the NDJSON stream into text, reasoning, tool calls and usage", async () => {
+	it("parses the NDJSON stream into text, reasoning, tool calls, finish_reason and usage", async () => {
 		const { chunks, error } = await collect(
 			newHandler().createMessage("s", [{ role: "user", content: "Hi" }], { taskId: "task-1", tools }),
 		)
@@ -266,9 +266,87 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 				name: "read_file",
 				arguments: '{"path":"a.ts"}',
 			},
-			{ type: "tool_call_end", id: expect.stringMatching(/^ollama-tool-[0-9a-f]{8}-0$/) },
+			{ type: "finish_reason", finishReason: "stop" },
 			{ type: "usage", inputTokens: 120, outputTokens: 30 },
 		])
+	})
+
+	it("normalizes trailing slashes in ollamaBaseUrl on the wire", async () => {
+		await collect(
+			newHandler({ ollamaBaseUrl: "http://localhost:11434///" }).createMessage("s", [
+				{ role: "user", content: "Hi" },
+			]),
+		)
+
+		expect(requests[0].url).toBe("http://localhost:11434/api/chat")
+	})
+
+	it("cancelRequest() aborts an in-flight one-shot completePromptWithUsage request", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+				requests.push({
+					url: String(input),
+					method: init?.method,
+					headers: {},
+					body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+					signal: init?.signal ?? undefined,
+				})
+				return new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () => {
+						reject(new DOMException("This operation was aborted", "AbortError"))
+					})
+				})
+			}),
+		)
+
+		const handler = newHandler()
+		const pending = handler.completePromptWithUsage("Summarize")
+		await vi.waitFor(() => expect(requests).toHaveLength(1))
+		expect(requests[0].signal?.aborted).toBe(false)
+
+		handler.cancelRequest()
+
+		await expect(pending).rejects.toThrow()
+		expect(requests[0].signal?.aborted).toBe(true)
+	})
+
+	it("aborts a hanging request after timeoutMs", async () => {
+		vi.useFakeTimers()
+		try {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn((input: string | URL | Request, init?: RequestInit) => {
+					requests.push({
+						url: String(input),
+						method: init?.method,
+						headers: {},
+						body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+						signal: init?.signal ?? undefined,
+					})
+					return new Promise<Response>((_resolve, reject) => {
+						init?.signal?.addEventListener("abort", () => {
+							reject(new DOMException("This operation was aborted", "AbortError"))
+						})
+					})
+				}),
+			)
+
+			const handler = newHandler()
+			Reflect.set(handler, "timeoutMs", 250)
+
+			const done = collect(handler.createMessage("s", [{ role: "user", content: "Hi" }]))
+			await vi.waitFor(() => expect(requests).toHaveLength(1))
+			expect(requests[0].signal?.aborted).toBe(false)
+
+			await vi.advanceTimersByTimeAsync(250)
+			const { error } = await done
+
+			expect(requests[0].signal?.aborted).toBe(true)
+			expect(error?.message).toBe("Ollama request timed out after 250ms")
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 
 	it("parses lines split across network chunks", async () => {

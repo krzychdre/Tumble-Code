@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import * as crypto from "node:crypto"
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
@@ -11,7 +12,7 @@ import {
 import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
 import { getModelMaxOutputTokens, shouldUseReasoningEffort, type ApiHandlerOptions } from "@tumble-code/core/browser"
-import { getOllamaModelInfo, getOllamaModels } from "./fetchers/ollama"
+import { getErrorCode, getOllamaModelInfo, getOllamaModels, normalizeOllamaBaseUrl } from "./fetchers/ollama"
 import { getModelsFromCache } from "./fetchers/modelCache"
 import { handleProviderError } from "./utils/error-handler"
 import { getApiErrorStatus } from "../apiErrors"
@@ -26,14 +27,6 @@ interface OllamaChatOptions {
 	temperature?: number
 	num_ctx?: number
 	num_predict?: number
-}
-
-function getErrorCode(error: unknown): string | undefined {
-	if (typeof error === "object" && error !== null && "code" in error) {
-		const code = (error as { code?: unknown }).code
-		return typeof code === "string" ? code : undefined
-	}
-	return undefined
 }
 
 function getErrorMessage(error: unknown): string {
@@ -152,6 +145,71 @@ function abortError(): Error {
 }
 
 /**
+ * Per-call AbortSignal for non-streaming one-shot requests (`completePromptWithUsage`).
+ * The ollama SDK takes no signal when `stream: false`, so `createOllamaFetch` reads the
+ * active call's signal from async local storage without leaking it to concurrent streams
+ * and without creating a separate `Ollama` client per call.
+ */
+const oneShotSignals = new AsyncLocalStorage<AbortSignal>()
+
+/**
+ * Wraps `wireCaptureFetch` to enforce `timeoutMs` via an `AbortController` timer and chain any
+ * incoming `init?.signal` plus an active one-shot cancellation signal from `oneShotSignals`.
+ *
+ * Matching OpenAI/Anthropic SDK behavior, the timeout timer covers waiting for the HTTP response
+ * headers and is cleared once `wireCaptureFetch` settles so long-running valid streams are never
+ * aborted mid-generation. Signal-forwarding listeners stay active for the life of the per-request
+ * signal so aborting mid-stream still closes the response body stream; they are removed on abort
+ * or fetch rejection.
+ */
+function createOllamaFetch(timeoutMs: number): typeof fetch {
+	return async (input, init) => {
+		const controller = new AbortController()
+		let timedOut = false
+		const timer = setTimeout(() => {
+			timedOut = true
+			controller.abort(new DOMException(`Ollama request timed out after ${timeoutMs}ms`, "TimeoutError"))
+		}, timeoutMs)
+
+		const signals = [init?.signal, oneShotSignals.getStore()].filter((s): s is AbortSignal => s != null)
+		const listeners: Array<{ signal: AbortSignal; handler: () => void }> = []
+		const cleanupListeners = () => {
+			for (const { signal, handler } of listeners) {
+				signal.removeEventListener("abort", handler)
+			}
+			listeners.length = 0
+		}
+
+		for (const signal of signals) {
+			if (signal.aborted) {
+				controller.abort(signal.reason ?? abortError())
+				break
+			}
+			const handler = () => {
+				cleanupListeners()
+				controller.abort(signal.reason ?? abortError())
+			}
+			signal.addEventListener("abort", handler, { once: true })
+			listeners.push({ signal, handler })
+		}
+
+		try {
+			return await wireCaptureFetch(input, { ...init, signal: controller.signal })
+		} catch (error) {
+			cleanupListeners()
+			if (timedOut) {
+				const timeoutError = new Error(`Ollama request timed out after ${timeoutMs}ms`)
+				timeoutError.name = "TimeoutError"
+				throw timeoutError
+			}
+			throw error
+		} finally {
+			clearTimeout(timer)
+		}
+	}
+}
+
+/**
  * Waits for the ollama client's streamed answer, tied to the task's signal. The client takes
  * no signal: its answer is an iterator with abort(), which closes the HTTP connection (the
  * server stops generating). Aborting before the server answers (prompt processing) rejects at
@@ -208,6 +266,12 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	 * Used by cancelRequest() to abort the server-side generation.
 	 */
 	private currentStream: { abort: () => void } | undefined
+	/**
+	 * Active AbortControllers for non-streaming one-shot requests (`completePromptWithUsage`).
+	 * The ollama SDK attaches no AbortSignal when `stream: false`, so each call gets its own
+	 * controller linked via `createOllamaFetch`.
+	 */
+	private oneShotControllers = new Set<AbortController>()
 	protected models: Record<string, ModelInfo> = {}
 
 	constructor(options: ApiHandlerOptions) {
@@ -219,9 +283,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		if (!this.client) {
 			try {
 				const clientOptions: OllamaOptions = {
-					host: this.options.ollamaBaseUrl || "http://localhost:11434",
-					// Note: The ollama npm package handles timeouts internally.
-					fetch: wireCaptureFetch,
+					host: normalizeOllamaBaseUrl(this.options.ollamaBaseUrl),
+					fetch: createOllamaFetch(this.timeoutMs),
 				}
 
 				// Add API key if provided (for Ollama cloud or authenticated instances)
@@ -242,7 +305,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	/**
 	 * Cancels the current in-flight request and optionally destroys the client.
 	 * Calls abort() on the active stream iterator (if any) to stop server-side
-	 * generation, and optionally destroys the Ollama client to sever connections.
+	 * generation, aborts any in-flight one-shot completions, and optionally
+	 * destroys the Ollama client to sever connections.
 	 *
 	 * @param destroyClient - If true, nullify the client to force reconnection.
 	 */
@@ -256,6 +320,16 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			}
 			this.currentStream = undefined
 		}
+
+		// Abort any in-flight one-shot completions (stream: false has no SDK abort handle)
+		for (const controller of this.oneShotControllers) {
+			try {
+				controller.abort(abortError())
+			} catch {
+				// ignore
+			}
+		}
+		this.oneShotControllers.clear()
 
 		// The Ollama SDK also has a global abort() that cancels all ongoing streamed requests
 		if (this.client) {
@@ -336,8 +410,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			// Track tool calls across chunks (Ollama may send complete tool_calls in final chunk)
 			let toolCallIndex = 0
 			const turnId = crypto.randomUUID().slice(0, 8)
-			// Track tool call IDs for emitting end events
-			const toolCallIds: string[] = []
+			let doneReason: string | undefined
 
 			try {
 				for await (const chunk of stream) {
@@ -357,7 +430,6 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 						for (const toolCall of chunk.message.tool_calls) {
 							// Generate a globally unique ID for this tool call
 							const toolCallId = `ollama-tool-${turnId}-${toolCallIndex}`
-							toolCallIds.push(toolCallId)
 							yield {
 								type: "tool_call_partial",
 								index: toolCallIndex,
@@ -378,6 +450,10 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 							totalOutputTokens = chunk.eval_count
 						}
 					}
+
+					if (chunk.done && chunk.done_reason) {
+						doneReason = chunk.done_reason
+					}
 				}
 
 				// Yield any remaining content from the matcher
@@ -385,10 +461,10 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 					yield chunk
 				}
 
-				for (const toolCallId of toolCallIds) {
+				if (doneReason) {
 					yield {
-						type: "tool_call_end",
-						id: toolCallId,
+						type: "finish_reason",
+						finishReason: doneReason,
 					}
 				}
 
@@ -417,7 +493,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 
 			if (getErrorCode(error) === "ECONNREFUSED") {
 				throw new Error(
-					`Ollama service is not running at ${this.options.ollamaBaseUrl || "http://localhost:11434"}. Please start Ollama first.`,
+					`Ollama service is not running at ${normalizeOllamaBaseUrl(this.options.ollamaBaseUrl)}. Please start Ollama first.`,
 				)
 			} else if (statusCode === 404) {
 				// Keep the 404 on the thrown error as `status`.
@@ -502,16 +578,23 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+		const controller = new AbortController()
+		this.oneShotControllers.add(controller)
 		try {
 			const client = this.ensureClient()
 			const { id: modelId, info } = await this.fetchModel()
+			if (controller.signal.aborted) {
+				throw abortError()
+			}
 
-			const response = await client.chat({
-				model: modelId,
-				messages: [{ role: "user", content: prompt }],
-				stream: false,
-				...this.requestSettings(modelId, info),
-			})
+			const response = await oneShotSignals.run(controller.signal, () =>
+				client.chat({
+					model: modelId,
+					messages: [{ role: "user", content: prompt }],
+					stream: false,
+					...this.requestSettings(modelId, info),
+				}),
+			)
 
 			return {
 				text: response.message?.content || "",
@@ -519,6 +602,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			}
 		} catch (error) {
 			throw handleProviderError(error, "Ollama")
+		} finally {
+			this.oneShotControllers.delete(controller)
 		}
 	}
 }

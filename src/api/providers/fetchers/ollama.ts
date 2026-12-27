@@ -7,12 +7,17 @@ import { CONTROL_REQUEST_TIMEOUT_MS } from "../utils/timeout-config"
 
 const OLLAMA_SHOW_CONCURRENCY = 6
 
-function getErrorCode(error: unknown): string | undefined {
+export function getErrorCode(error: unknown): string | undefined {
 	if (typeof error === "object" && error !== null && "code" in error) {
 		const code = (error as { code?: unknown }).code
 		return typeof code === "string" ? code : undefined
 	}
 	return undefined
+}
+
+export function normalizeOllamaBaseUrl(baseUrl?: string): string {
+	const raw = !baseUrl ? "http://localhost:11434" : baseUrl
+	return raw.replace(/\/+$/, "")
 }
 
 const OllamaModelDetailsSchema = z.object({
@@ -110,7 +115,7 @@ export async function getOllamaModelInfo(
 	apiKey: string | undefined,
 	modelName: string,
 ): Promise<ModelInfo | null> {
-	baseUrl = baseUrl === "" ? "http://localhost:11434" : baseUrl
+	baseUrl = normalizeOllamaBaseUrl(baseUrl)
 	if (!modelName || !URL.canParse(baseUrl)) {
 		return null
 	}
@@ -151,7 +156,7 @@ export async function getOllamaModels(
 	const models: Record<string, ModelInfo> = {}
 
 	// clearing the input can leave an empty string; use the default in that case
-	baseUrl = baseUrl === "" ? "http://localhost:11434" : baseUrl
+	baseUrl = normalizeOllamaBaseUrl(baseUrl)
 
 	try {
 		if (!URL.canParse(baseUrl)) {
