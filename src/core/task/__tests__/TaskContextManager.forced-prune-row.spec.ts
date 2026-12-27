@@ -25,11 +25,9 @@ import { TaskContextManager, type TaskContextManagerAccess } from "../TaskContex
  */
 
 const manageContextMock = vi.hoisted(() => vi.fn())
-const willManageContextMock = vi.hoisted(() => vi.fn().mockReturnValue(true))
 
 vi.mock("../../context-management", () => ({
 	manageContext: manageContextMock,
-	willManageContext: willManageContextMock,
 }))
 
 vi.mock("../../environment/getEnvironmentDetails", () => ({
@@ -76,7 +74,6 @@ function buildAccess() {
 describe("forced truncation announces what it did", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		willManageContextMock.mockReturnValue(true)
 	})
 
 	it("emits a context_pruned row when pruning alone relieved the pressure", async () => {
@@ -184,7 +181,6 @@ describe("forced truncation announces what it did", () => {
 describe("forced condense row survives a rewind round trip", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		willManageContextMock.mockReturnValue(true)
 	})
 
 	it("a rewind across the forced condense row removes its Summary and restores the hidden history", async () => {

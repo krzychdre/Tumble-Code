@@ -17,10 +17,10 @@ import {
 	TOKEN_BUFFER_PERCENTAGE,
 	estimateTokenCount,
 	manageContext,
-	willManageContext,
 	resolveCondenseThreshold,
 	type ContextManagementOptions,
 } from "../index"
+import { planContextManagementAction } from "../planContextAction"
 import { logger } from "../../../utils/logging"
 
 class FakeApiHandler extends BaseProvider {
@@ -278,7 +278,7 @@ describe("resolveCondenseThreshold", () => {
 	})
 })
 
-describe("willManageContext", () => {
+describe("planContextManagementAction", () => {
 	const base = {
 		contextWindow: 100000,
 		maxTokens: 30000,
@@ -307,6 +307,6 @@ describe("willManageContext", () => {
 		["under the threshold before the last message", { totalTokens: 49000 }, false],
 		["over the threshold with the last message", { totalTokens: 49000, lastMessageTokens: 2000 }, true],
 	])("%s: %s", (_, overrides, expected) => {
-		expect(willManageContext({ ...base, ...overrides })).toBe(expected)
+		expect(planContextManagementAction({ ...base, ...overrides }).action === "manage").toBe(expected)
 	})
 })
