@@ -18,11 +18,9 @@ import type { ProviderState } from "../../webview/ProviderStateBuilder"
  */
 
 const manageContextMock = vi.hoisted(() => vi.fn())
-const willManageContextMock = vi.hoisted(() => vi.fn().mockReturnValue(true))
 
 vi.mock("../../context-management", () => ({
 	manageContext: manageContextMock,
-	willManageContext: willManageContextMock,
 }))
 
 vi.mock("../../environment/getEnvironmentDetails", () => ({
@@ -79,7 +77,6 @@ const params = {
 describe("prune-only round announces itself", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		willManageContextMock.mockReturnValue(true)
 	})
 
 	it("emits a context_pruned row carrying the counts manageContext reported", async () => {

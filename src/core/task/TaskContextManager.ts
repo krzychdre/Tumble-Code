@@ -443,31 +443,17 @@ export class TaskContextManager {
 				`Forcing truncation to ${FORCED_CONTEXT_REDUCTION_PERCENT}% of current context.`,
 		)
 
-		// Send condenseTaskContextStarted to show in-progress indicator
-		await this.access.providerRef
-			.deref()
-			?.postMessageForTask(this.access.taskId, { type: "condenseTaskContextStarted", text: this.access.taskId })
-
-		try {
-			// Build tools for condensing metadata using this task's own profile
-			const metadata = await this.buildCondensingMetadata(
-				state?.customModes,
-				this.access.apiConfiguration,
-				state?.disabledTools,
-				state?.webToolsEnabled,
-			)
-
-			// Generate environment details to include in the condensed summary
-			const environmentDetails = await getEnvironmentDetails(this.task, true)
-
-			// Resolve the condense handler (background model with fallback to the
-			// foreground model) so a configured `autoCondenseContextApiConfigId`
-			// routes the forced-truncation condense to the chosen profile.
-			const condenseApiHandler = await this.access.getCondenseApiHandler()
-
+		await this.withCondenseSpinner(true, async () => {
 			// The context window is already exceeded, so the prune pass is
 			// certain to be reached: resolve the store unconditionally here.
-			const pruneOptions = await this.resolvePruneOptions(state, true)
+			const { metadata, environmentDetails, condenseApiHandler, pruneOptions } =
+				await this.prepareContextPassInputs({
+					state,
+					needEnvironmentDetails: true,
+					needFilesReadByRoo: false,
+					needCondenseHandler: true,
+					shouldRunPrune: true,
+				})
 
 			// Same un-deflation as the regular pass (TaskApiLoop#attemptApiRequest): when
 			// the last reported size came from a microcompacted request, add back what the
@@ -505,21 +491,8 @@ export class TaskContextManager {
 			// The retry skips the regular pass (TaskApiLoop passes contextAlreadyManaged),
 			// so this is what it sends: without it a "microcompaction is enough" outcome
 			// was dropped and the retry resent the rejected request unchanged.
-			this.applyMicrocompactOutcome(truncateResult)
-
-			if (truncateResult.messages !== this.access.apiConversationHistory) {
-				await this.access.history.overwriteApiConversationHistory(truncateResult.messages)
-			}
-
-			await this.sayContextChange(truncateResult)
-		} finally {
-			// Notify webview that context management is complete (removes in-progress spinner)
-			// IMPORTANT: Must always be sent to dismiss the spinner, even on error
-			await this.access.providerRef.deref()?.postMessageForTask(this.access.taskId, {
-				type: "condenseTaskContextResponse",
-				text: this.access.taskId,
-			})
-		}
+			await this.applyContextPassOutcome(truncateResult)
+		})
 	}
 
 	/**
@@ -574,160 +547,201 @@ export class TaskContextManager {
 		})
 		const contextManagementWillRun = plan.action === "manage"
 
-		// Send condenseTaskContextStarted BEFORE manageContext to show in-progress indicator.
-		// Skip when the breaker is open: condense will not run, so a condense spinner would mislead.
+		// Skip the condense spinner when the breaker is open: condense will not run.
 		const willShowCondenseSpinner = plan.shouldAttemptCondense
-		if (willShowCondenseSpinner) {
+		// A condense is attempted iff manageContext will reach its condense branch:
+		// derived from the shared planner so the breaker update matches what happened.
+		const condenseAttemptedThisPass = plan.shouldAttemptCondense
+
+		return this.withCondenseSpinner(willShowCondenseSpinner, async () => {
+			try {
+				const { metadata, environmentDetails, filesReadByRoo, condenseApiHandler, pruneOptions } =
+					await this.prepareContextPassInputs({
+						state,
+						needEnvironmentDetails: contextManagementWillRun && !condenseCircuitOpen,
+						needFilesReadByRoo: plan.shouldAttemptCondense,
+						filesReadContext: "attemptApiRequest",
+						needCondenseHandler: condenseAttemptedThisPass,
+						shouldRunPrune: plan.shouldRunPrune,
+					})
+
+				const truncateResult = await manageContext({
+					messages: this.access.apiConversationHistory,
+					totalTokens: contextTokens,
+					// TaskApiLoop counted the last message with the task's own handler: reuse
+					// the count when manageContext counts with that handler too (API P4).
+					lastMessageTokens: condenseApiHandler === this.access.api ? lastMessageTokens : undefined,
+					maxTokens,
+					contextWindow,
+					apiHandler: condenseApiHandler,
+					autoCondenseContext,
+					autoCondenseContextPercent: condensePercent,
+					systemPrompt,
+					taskId: this.access.taskId,
+					customCondensingPrompt,
+					profileThresholds,
+					currentProfileId,
+					metadata,
+					environmentDetails,
+					filesReadByRoo,
+					cwd: this.access.cwd,
+					rooIgnoreController: this.access.rooIgnoreController,
+					condenseCircuitOpen,
+					// Everything the previous pass cleared, so the need-adaptive selector can
+					// carry those decisions forward unconditionally. A smaller reclaim target
+					// this turn must never RE-inflate a result: that would move the first
+					// differing byte backwards and void the provider's prompt cache. Safe to
+					// pass the live set — manageContext only reads it, and it is rewritten
+					// from the result below.
+					previouslyClearedIds: this.access.microcompactedIds,
+					trimOldReasoning: shouldTrimOldReasoning(
+						this.access.apiConfiguration,
+						this.access.api.getModel().info,
+					),
+					...pruneOptions,
+				})
+
+				await this.applyContextPassOutcome(truncateResult, {
+					updateCircuitBreaker: true,
+					reportError: true,
+				})
+
+				return {
+					messagesReplaced: truncateResult.messages !== this.access.apiConversationHistory,
+					summary: truncateResult.summary,
+					cost: truncateResult.cost,
+					prevContextTokens: truncateResult.prevContextTokens,
+					newContextTokens: truncateResult.newContextTokens,
+					error: truncateResult.error,
+					truncationId: truncateResult.truncationId,
+					messagesRemoved: truncateResult.messagesRemoved,
+					prunedCount: truncateResult.prunedCount,
+					prunedBytesSaved: truncateResult.prunedBytesSaved,
+					summarySkipped: truncateResult.summarySkipped,
+				}
+			} catch (error) {
+				// Claim 1: a thrown condense (e.g. summarizeConversation threw after
+				// the wrapper exhausted both background and foreground) must still
+				// count against the circuit breaker. Synthesize a failure outcome
+				// so nextAutoCompactFailureCount increments; without this, a
+				// chronically-throwing background model retries forever instead of
+				// latching the breaker open and falling back to microcompaction.
+				if (condenseAttemptedThisPass) {
+					this.access.consecutiveAutoCompactFailures = nextAutoCompactFailureCount(
+						this.access.consecutiveAutoCompactFailures,
+						{ error: "condense threw", prevContextTokens: contextTokens },
+					)
+				}
+				// Re-throw so the caller (attemptApiRequest) sees the failure;
+				// withCondenseSpinner's finally still dismisses the spinner.
+				throw error
+			}
+		})
+	}
+
+	/**
+	 * Wraps a context-management pass with the webview condense spinner lifecycle.
+	 * Always sends `condenseTaskContextResponse` in `finally` if it sent `Started`.
+	 */
+	private async withCondenseSpinner<T>(showSpinner: boolean, run: () => Promise<T>): Promise<T> {
+		if (showSpinner) {
 			await this.access.providerRef.deref()?.postMessageForTask(this.access.taskId, {
 				type: "condenseTaskContextStarted",
 				text: this.access.taskId,
 			})
 		}
 
-		// Track whether a condense was attempted this pass so a thrown
-		// summarizeConversation still increments the circuit breaker (Claim 1:
-		// the old code only updated the breaker on the success path, so a
-		// chronically-throwing background model kept retrying instead of
-		// latching the breaker open after MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES).
-		let condenseAttemptedThisPass = false
-		// manageContext returns a rich result (messages/cost/summary/truncationId/
-		// microcompact fields); CondenseOutcome is the narrow breaker-relevant
-		// subset. Type as the full return so the post-call code compiles.
-		let truncateResult: Awaited<ReturnType<typeof manageContext>> | undefined
 		try {
-			// Build tools for condensing metadata using this task's own profile
-			const metadata = await this.buildCondensingMetadata(
-				state?.customModes,
-				this.access.apiConfiguration,
-				state?.disabledTools,
-				state?.webToolsEnabled,
-			)
-
-			// Only generate environment details / folded files when a condense could
-			// actually run — both are condense-only inputs, wasted when the breaker is open.
-			const environmentDetails =
-				contextManagementWillRun && !condenseCircuitOpen
-					? await getEnvironmentDetails(this.task, true)
-					: undefined
-
-			// Get files read by Roo for code folding - only when condense could run
-			const filesReadByRoo = plan.shouldAttemptCondense
-				? await this.getFilesReadByRooSafely("attemptApiRequest")
-				: undefined
-
-			// A condense is attempted iff manageContext will reach its condense
-			// branch: derived from the shared planner so the breaker update below
-			// matches what actually happened.
-			condenseAttemptedThisPass = plan.shouldAttemptCondense
-
-			// Resolve the condense handler (background model with fallback to the
-			// foreground model) only when a condense can actually run — this is
-			// the every-request path, and the first resolve per task costs a
-			// profile load from secret storage plus an SDK client build. When no
-			// condense will run, manageContext only uses the handler for token
-			// counting (truncation math), where the foreground `api` is correct.
-			const condenseApiHandler = condenseAttemptedThisPass
-				? await this.access.getCondenseApiHandler()
-				: this.access.api
-
-			// The deterministic prune pass runs inside manageContext, between the
-			// microcompaction pre-pass and the LLM summary. Resolve its store only
-			// when the planner allows pruning in the current band; otherwise
-			// resolving the store would be wasted I/O.
-			const pruneOptions = await this.resolvePruneOptions(state, plan.shouldRunPrune)
-
-			truncateResult = await manageContext({
-				messages: this.access.apiConversationHistory,
-				totalTokens: contextTokens,
-				// TaskApiLoop counted the last message with the task's own handler: reuse
-				// the count when manageContext counts with that handler too (API P4).
-				lastMessageTokens: condenseApiHandler === this.access.api ? lastMessageTokens : undefined,
-				maxTokens,
-				contextWindow,
-				apiHandler: condenseApiHandler,
-				autoCondenseContext,
-				autoCondenseContextPercent: condensePercent,
-				systemPrompt,
-				taskId: this.access.taskId,
-				customCondensingPrompt,
-				profileThresholds,
-				currentProfileId,
-				metadata,
-				environmentDetails,
-				filesReadByRoo,
-				cwd: this.access.cwd,
-				rooIgnoreController: this.access.rooIgnoreController,
-				condenseCircuitOpen,
-				// Everything the previous pass cleared, so the need-adaptive selector can
-				// carry those decisions forward unconditionally. A smaller reclaim target
-				// this turn must never RE-inflate a result: that would move the first
-				// differing byte backwards and void the provider's prompt cache. Safe to
-				// pass the live set — manageContext only reads it, and it is rewritten
-				// from the result below.
-				previouslyClearedIds: this.access.microcompactedIds,
-				trimOldReasoning: shouldTrimOldReasoning(this.access.apiConfiguration, this.access.api.getModel().info),
-				...pruneOptions,
-			})
-
-			// Update the auto-condense circuit breaker from the condense outcome
-			// (see nextAutoCompactFailureCount for the success/failure/latch rules).
-			this.access.consecutiveAutoCompactFailures = nextAutoCompactFailureCount(
-				this.access.consecutiveAutoCompactFailures,
-				truncateResult,
-			)
-
-			this.applyMicrocompactOutcome(truncateResult)
-
-			if (truncateResult.messages !== this.access.apiConversationHistory) {
-				await this.access.history.overwriteApiConversationHistory(truncateResult.messages)
-			}
-
-			if (truncateResult.error) {
-				await this.access.askSay.say("condense_context_error", truncateResult.error)
-			}
-
-			await this.sayContextChange(truncateResult)
-
-			return {
-				messagesReplaced: truncateResult.messages !== this.access.apiConversationHistory,
-				summary: truncateResult.summary,
-				cost: truncateResult.cost,
-				prevContextTokens: truncateResult.prevContextTokens,
-				newContextTokens: truncateResult.newContextTokens,
-				error: truncateResult.error,
-				truncationId: truncateResult.truncationId,
-				messagesRemoved: truncateResult.messagesRemoved,
-				prunedCount: truncateResult.prunedCount,
-				prunedBytesSaved: truncateResult.prunedBytesSaved,
-				summarySkipped: truncateResult.summarySkipped,
-			}
-		} catch (error) {
-			// Claim 1: a thrown condense (e.g. summarizeConversation threw after
-			// the wrapper exhausted both background and foreground) must still
-			// count against the circuit breaker. Synthesize a failure outcome
-			// so nextAutoCompactFailureCount increments; without this, a
-			// chronically-throwing background model retries forever instead of
-			// latching the breaker open and falling back to microcompaction.
-			if (condenseAttemptedThisPass) {
-				this.access.consecutiveAutoCompactFailures = nextAutoCompactFailureCount(
-					this.access.consecutiveAutoCompactFailures,
-					{ error: "condense threw", prevContextTokens: contextTokens },
-				)
-			}
-			// Re-throw so the caller (attemptApiRequest) sees the failure; the
-			// finally below still dismisses the spinner.
-			throw error
+			return await run()
 		} finally {
-			// Notify webview that context management is complete (sets isCondensing = false)
 			// IMPORTANT: Must always be sent to dismiss the spinner, even on error.
 			// Mirror the start condition so we only dismiss a spinner we actually showed.
-			if (willShowCondenseSpinner) {
+			if (showSpinner) {
 				await this.access.providerRef.deref()?.postMessageForTask(this.access.taskId, {
 					type: "condenseTaskContextResponse",
 					text: this.access.taskId,
 				})
 			}
 		}
+	}
+
+	/**
+	 * Prepares the shared inputs for a `manageContext` call (tool metadata,
+	 * environment details, folded-file paths, condense API handler, and prune options).
+	 */
+	private async prepareContextPassInputs(options: {
+		state: ProviderState | undefined
+		needEnvironmentDetails: boolean
+		needFilesReadByRoo: boolean
+		filesReadContext?: string
+		needCondenseHandler: boolean
+		shouldRunPrune: boolean
+	}): Promise<{
+		metadata: ApiHandlerCreateMessageMetadata
+		environmentDetails: string | undefined
+		filesReadByRoo: string[] | undefined
+		condenseApiHandler: ApiHandler
+		pruneOptions: { pruneBeforeCondense: boolean; pruneToolResultBudget: number; artifactStore?: ArtifactStore }
+	}> {
+		const { state } = options
+
+		// Build tools for condensing metadata using this task's own profile
+		const metadata = await this.buildCondensingMetadata(
+			state?.customModes,
+			this.access.apiConfiguration,
+			state?.disabledTools,
+			state?.webToolsEnabled,
+		)
+
+		// Only generate environment details / folded files when a condense could run.
+		const environmentDetails = options.needEnvironmentDetails
+			? await getEnvironmentDetails(this.task, true)
+			: undefined
+
+		const filesReadByRoo = options.needFilesReadByRoo
+			? await this.getFilesReadByRooSafely(options.filesReadContext ?? "attemptApiRequest")
+			: undefined
+
+		// Resolve the condense handler (background model with fallback to the
+		// foreground model) only when a condense can actually run — otherwise
+		// manageContext only uses the handler for token counting.
+		const condenseApiHandler = options.needCondenseHandler
+			? await this.access.getCondenseApiHandler()
+			: this.access.api
+
+		const pruneOptions = await this.resolvePruneOptions(state, options.shouldRunPrune)
+
+		return { metadata, environmentDetails, filesReadByRoo, condenseApiHandler, pruneOptions }
+	}
+
+	/**
+	 * Applies the outcome of a `manageContext` pass: optional circuit-breaker update,
+	 * microcompact transient state, history overwrite, optional error row, and change row.
+	 */
+	private async applyContextPassOutcome(
+		result: ContextManagementResult,
+		options: { updateCircuitBreaker?: boolean; reportError?: boolean } = {},
+	): Promise<void> {
+		if (options.updateCircuitBreaker) {
+			// Update the auto-condense circuit breaker from the condense outcome
+			// (see nextAutoCompactFailureCount for the success/failure/latch rules).
+			this.access.consecutiveAutoCompactFailures = nextAutoCompactFailureCount(
+				this.access.consecutiveAutoCompactFailures,
+				result,
+			)
+		}
+
+		this.applyMicrocompactOutcome(result)
+
+		if (result.messages !== this.access.apiConversationHistory) {
+			await this.access.history.overwriteApiConversationHistory(result.messages)
+		}
+
+		if (options.reportError && result.error) {
+			await this.access.askSay.say("condense_context_error", result.error)
+		}
+
+		await this.sayContextChange(result)
 	}
 
 	/**
@@ -760,16 +774,6 @@ export class TaskContextManager {
 		)
 	}
 
-	/**
-	 * Resolves the deterministic prune pass options for a `manageContext` call.
-	 *
-	 * The artifact store is only resolved when the pass can actually run, because
-	 * resolving it creates the task directory: doing that on every request, for
-	 * users who turned the pass off, would be pure I/O for nothing.
-	 *
-	 * @param state - Provider state (carries `pruneBeforeCondense` / `pruneToolResultBudget`).
-	 * @param willRun - Whether context management is expected to run this pass.
-	 */
 	/**
 	 * The chat row for what a context pass changed: a condense (its condenseId links the row to
 	 * the Summary message in the API history, so a rewind across the row can drop that Summary),
@@ -840,6 +844,16 @@ export class TaskContextManager {
 		}
 	}
 
+	/**
+	 * Resolves the deterministic prune pass options for a `manageContext` call.
+	 *
+	 * The artifact store is only resolved when the pass can actually run, because
+	 * resolving it creates the task directory: doing that on every request, for
+	 * users who turned the pass off, would be pure I/O for nothing.
+	 *
+	 * @param state - Provider state (carries `pruneBeforeCondense` / `pruneToolResultBudget`).
+	 * @param willRun - Whether context management is expected to run this pass.
+	 */
 	private async resolvePruneOptions(
 		state: ProviderState | undefined,
 		willRun: boolean,

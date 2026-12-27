@@ -7,7 +7,6 @@ const buildToolsMock = vi.hoisted(() => vi.fn().mockResolvedValue({ tools: [] })
 
 vi.mock("../../context-management", () => ({
 	manageContext: manageContextMock,
-	willManageContext: vi.fn().mockReturnValue(true),
 }))
 vi.mock("../../environment/getEnvironmentDetails", () => ({
 	getEnvironmentDetails: vi.fn().mockResolvedValue(""),

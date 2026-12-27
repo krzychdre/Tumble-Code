@@ -40,7 +40,7 @@ export interface ContextManagementPlan {
 /**
  * Pure, side-effect-free planner for context management.
  *
- * Shared by `willManageContext` (UI/prep check) and `manageContext` (runtime execution) so
+ * Shared by `TaskContextManager` (UI/prep check) and `manageContext` (runtime execution) so
  * thresholds and stage ordering (`microcompact -> preCondensePrune -> condense -> truncate`)
  * stay in one place and cannot drift.
  */

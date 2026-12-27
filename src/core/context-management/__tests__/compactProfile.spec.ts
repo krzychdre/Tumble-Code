@@ -6,7 +6,8 @@ import type { ApiHandler } from "../../../api"
 import type { ApiMessage } from "../../task-persistence/apiMessages"
 import { summarizeConversation } from "../../condense"
 import { COMPACT_CONDENSE_THRESHOLD_PERCENT, resolveGlobalCondensePercent } from "../compactProfile"
-import { resolveCondenseThreshold, willManageContext } from "../index"
+import { resolveCondenseThreshold } from "../index"
+import { planContextManagementAction } from "../planContextAction"
 
 vi.mock("@tumble-code/telemetry", () => ({
 	TelemetryService: {
@@ -56,15 +57,15 @@ describe("condense trigger for a 40,960-token window", () => {
 			maxTokens: getCompactOutputReservation(WINDOW),
 			autoCondenseContextPercent: resolveGlobalCondensePercent(100, true),
 		}
-		expect(willManageContext({ ...compact, totalTokens: 28_000 })).toBe(false)
-		expect(willManageContext({ ...compact, totalTokens: 28_672 })).toBe(true)
+		expect(planContextManagementAction({ ...compact, totalTokens: 28_000 }).action === "manage").toBe(false)
+		expect(planContextManagementAction({ ...compact, totalTokens: 28_672 }).action === "manage").toBe(true)
 	})
 
 	it("flag off: today's trigger, only past the hard limit with nothing reserved (maxTokens -1)", () => {
 		const today = { ...base, maxTokens: -1, autoCondenseContextPercent: resolveGlobalCondensePercent(100, false) }
 		// allowedTokens = 0.9 * 40,960 - (-1) = 36,865: 90 percent of the window.
-		expect(willManageContext({ ...today, totalTokens: 36_865 })).toBe(false)
-		expect(willManageContext({ ...today, totalTokens: 36_866 })).toBe(true)
+		expect(planContextManagementAction({ ...today, totalTokens: 36_865 }).action === "manage").toBe(false)
+		expect(planContextManagementAction({ ...today, totalTokens: 36_866 }).action === "manage").toBe(true)
 	})
 })
 

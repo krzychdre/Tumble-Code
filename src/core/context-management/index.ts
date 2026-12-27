@@ -139,54 +139,6 @@ export function truncateConversation(messages: ApiMessage[], fracToRemove: numbe
 }
 
 /**
- * Options for checking if context management will likely run.
- * A subset of ContextManagementOptions with only the fields needed for threshold calculation.
- */
-export type WillManageContextOptions = {
-	totalTokens: number
-	contextWindow: number
-	maxTokens?: number | null
-	autoCondenseContext: boolean
-	autoCondenseContextPercent: number
-	profileThresholds: Record<string, number>
-	currentProfileId: string
-	lastMessageTokens: number
-}
-
-/**
- * Checks whether context management (condensation or truncation) will likely run based on current token usage.
- *
- * This is useful for showing UI indicators before `manageContext` is actually called,
- * sharing the threshold resolution with it (resolveCondenseThreshold).
- *
- * @param {WillManageContextOptions} options - The options for threshold calculation
- * @returns {boolean} True if context management will likely run, false otherwise
- */
-export function willManageContext({
-	totalTokens,
-	contextWindow,
-	maxTokens,
-	autoCondenseContext,
-	autoCondenseContextPercent,
-	profileThresholds,
-	currentProfileId,
-	lastMessageTokens,
-}: WillManageContextOptions): boolean {
-	return (
-		planContextManagementAction({
-			totalTokens,
-			lastMessageTokens,
-			contextWindow,
-			maxTokens,
-			autoCondenseContext,
-			autoCondenseContextPercent,
-			profileThresholds,
-			currentProfileId,
-		}).action === "manage"
-	)
-}
-
-/**
  * Context Management: Conditionally manages the conversation context when approaching limits.
  *
  * Attempts intelligent condensation of prior messages when thresholds are reached.
@@ -338,7 +290,7 @@ export async function manageContext({
 			? await estimateTokenCount(lastMessageContent, apiHandler)
 			: await estimateTokenCount([{ type: "text", text: lastMessageContent as string }], apiHandler))
 
-	// Share the exact threshold/pressure decision with `willManageContext` via the pure planner.
+	// Share the exact threshold/pressure decision via the pure planner.
 	const plan = planContextManagementAction({
 		totalTokens,
 		lastMessageTokens,

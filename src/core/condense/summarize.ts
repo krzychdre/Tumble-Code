@@ -299,52 +299,17 @@ async function streamSummary(
 	return { summary: summary.trim(), cost, outputTokens, usage }
 }
 
-export async function summarizeConversation(options: SummarizeConversationOptions): Promise<SummarizeResponse> {
-	const {
-		messages,
-		clearedIds,
-		apiHandler,
-		systemPrompt,
-		taskId,
-		isAutomaticTrigger,
-		customCondensingPrompt,
-		metadata,
-		environmentDetails,
-		filesReadByRoo,
-		cwd,
-		rooIgnoreController,
-		ledger,
-		pruneStats,
-	} = options
-	// Only widen the event when a prune actually ran, so rounds that never
-	// reached the pruner keep emitting exactly the properties they always did.
-	TelemetryService.instance.capture(TelemetryEventName.CONTEXT_CONDENSED, {
-		taskId,
-		isAutomaticTrigger: isAutomaticTrigger ?? false,
-		usedCustomPrompt: !!customCondensingPrompt?.trim(),
-		...(pruneStats && { ...pruneStats, summarySkipped: false }),
-	})
-
-	const response: SummarizeResponse = { messages, cost: 0, summary: "" }
-
-	// Get messages to summarize (all messages since the last summary, if any)
-	const messagesToSummarize = getMessagesSinceLastSummary(messages)
-
-	if (messagesToSummarize.length <= 1) {
-		const error =
-			messages.length <= 1
-				? t("common:errors.condense_not_enough_messages")
-				: t("common:errors.condensed_recently")
-		return { ...response, error }
-	}
-
-	// Check if there's a recent summary in the messages (edge case)
-	const recentSummaryExists = messagesToSummarize.some((message: ApiMessage) => message.isSummary)
-
-	if (recentSummaryExists && messagesToSummarize.length <= 2) {
-		const error = t("common:errors.condensed_recently")
-		return { ...response, error }
-	}
+/**
+ * Builds the prompt and transformed messages sent to the condensing model.
+ */
+async function prepareSummaryRequest(options: {
+	messagesToSummarize: ApiMessage[]
+	clearedIds: ReadonlySet<string>
+	apiHandler: ApiHandler
+	customCondensingPrompt?: string
+	metadata?: ApiHandlerCreateMessageMetadata
+}): Promise<{ promptToUse: string; requestMessages: Anthropic.Messages.MessageParam[] }> {
+	const { messagesToSummarize, clearedIds, apiHandler, customCondensingPrompt, metadata } = options
 
 	// Use custom prompt if provided and non-empty, otherwise use the default CONDENSE prompt
 	// This respects user's custom condensing prompt setting
@@ -384,63 +349,44 @@ export async function summarizeConversation(options: SummarizeConversationOption
 		content,
 	}))
 
-	let summary = ""
-	let cost = 0
-	let outputTokens = 0
-	let durationMs = 0
+	return { promptToUse, requestMessages }
+}
 
-	// Background-model fallback is handled INSIDE the BackgroundModelHandler
-	// wrapper (it buffers the background stream and, on a trigger error
-	// mid-flight, discards the partial output and replays the producer against
-	// the fallback). Any error that reaches this catch is therefore either a
-	// non-trigger (abort / programmer error) or a genuine foreground failure
-	// on a passthrough - both must surface via the error-shaping path so
-	// cancellations still cancel condense. There is no bespoke retry here; the
-	// wrapper is the single source of fallback policy and every consumer
-	// (condense, memory, future features) gets it for free.
-	try {
-		const requestStartTs = performance.now()
-		const result = await streamSummary(apiHandler, promptToUse, requestMessages, metadata)
-		durationMs = Math.round(performance.now() - requestStartTs)
-		summary = result.summary
-		cost = result.cost
-		outputTokens = result.outputTokens
-		reportCondenseUsage(taskId, apiHandler, result.usage, durationMs)
-	} catch (error) {
-		// Capture partial cost from the failed attempt (Claim 7: failed-condense
-		// spend must not be silently lost - Anthropic emits usage mid-stream).
-		const partialCost = (error as Error & { partialCost?: number })?.partialCost
-		if (typeof partialCost === "number" && partialCost > 0) cost = partialCost
-
-		logger.error("Error during condensing API call:", error)
-		const errorMessage = error instanceof Error ? error.message : String(error)
-
-		const errorDetails = describeCondenseError(error)
-
-		return {
-			...response,
-			cost,
-			error: t("common:errors.condense_api_failed", { message: errorMessage }),
-			errorDetails,
-		}
-	}
-
-	summary = summary.trim()
-
-	if (summary.length === 0) {
-		const error = t("common:errors.condense_failed")
-		return { ...response, cost, error }
-	}
+/**
+ * Builds the content blocks for the post-condense summary message: the model
+ * summary, critical-fact addendum, preserved workflow `<command>` blocks,
+ * folded file context, and (for automatic triggers) environment details.
+ */
+async function buildSummaryBlocks(options: {
+	summary: string
+	messages: ApiMessage[]
+	recentTail: ApiMessage[]
+	ledger?: ContextLedger
+	filesReadByRoo?: string[]
+	cwd?: string
+	rooIgnoreController?: RooIgnoreController
+	isAutomaticTrigger?: boolean
+	environmentDetails?: string
+}): Promise<{
+	summaryContent: Anthropic.Messages.ContentBlockParam[]
+	factCheck: ReturnType<typeof validateSummaryFacts>
+}> {
+	const {
+		summary,
+		messages,
+		recentTail,
+		ledger,
+		filesReadByRoo,
+		cwd,
+		rooIgnoreController,
+		isAutomaticTrigger,
+		environmentDetails,
+	} = options
 
 	// Extract command blocks from the first message (original task)
 	// These represent active workflows that must persist across condensings
 	const firstMessage = messages[0]
 	const commandBlocks = firstMessage ? extractCommandBlocks(firstMessage) : ""
-
-	// Computed here rather than at the rewrite below because the fact check needs to know what
-	// survives the condense verbatim: a fact still sitting in the kept raw tail was never at risk.
-	const keepBoundary = computeCondenseKeepBoundary(messages)
-	const recentTail = messages.slice(keepBoundary)
 
 	// Build the summary content as separate text blocks
 	const summaryContent: Anthropic.Messages.ContentBlockParam[] = [
@@ -516,6 +462,19 @@ ${commandBlocks}
 		})
 	}
 
+	return { summaryContent, factCheck }
+}
+
+/**
+ * Places the summary message monotonically at the `keepBoundary` seam, tags the
+ * older prefix with `condenseParent`, and appends the untouched recent tail.
+ */
+function assembleCondensedHistory(
+	messages: ApiMessage[],
+	keepBoundary: number,
+	recentTail: ApiMessage[],
+	summaryContent: Anthropic.Messages.ContentBlockParam[],
+): { newMessages: ApiMessage[]; summaryMessage: ApiMessage; condenseId: string } {
 	// Generate a unique condenseId for this summary
 	const condenseId = crypto.randomUUID()
 
@@ -572,8 +531,20 @@ ${commandBlocks}
 		newMessages.push(msg)
 	}
 
-	// Count the tokens in the context for the next API request
-	// After condense, the context will contain: system prompt + summary + tool definitions
+	return { newMessages, summaryMessage, condenseId }
+}
+
+/**
+ * Counts the post-condense context size: system prompt, summary message, tool
+ * definitions, and any retained recent raw tail.
+ */
+async function countCondensedContextTokens(
+	apiHandler: ApiHandler,
+	systemPrompt: string,
+	summaryMessage: ApiMessage,
+	recentTail: ApiMessage[],
+	metadata: ApiHandlerCreateMessageMetadata | undefined,
+): Promise<number> {
 	const systemPromptMessage: ApiMessage = { role: "user", content: systemPrompt }
 
 	// Count actual summaryMessage content directly instead of using outputTokens as a proxy
@@ -604,7 +575,142 @@ ${commandBlocks}
 		}
 	}
 
-	const newContextTokens = messageTokens + toolTokens + tailTokens
+	return messageTokens + toolTokens + tailTokens
+}
+
+export async function summarizeConversation(options: SummarizeConversationOptions): Promise<SummarizeResponse> {
+	const {
+		messages,
+		clearedIds,
+		apiHandler,
+		systemPrompt,
+		taskId,
+		isAutomaticTrigger,
+		customCondensingPrompt,
+		metadata,
+		environmentDetails,
+		filesReadByRoo,
+		cwd,
+		rooIgnoreController,
+		ledger,
+		pruneStats,
+	} = options
+	// Only widen the event when a prune actually ran, so rounds that never
+	// reached the pruner keep emitting exactly the properties they always did.
+	TelemetryService.instance.capture(TelemetryEventName.CONTEXT_CONDENSED, {
+		taskId,
+		isAutomaticTrigger: isAutomaticTrigger ?? false,
+		usedCustomPrompt: !!customCondensingPrompt?.trim(),
+		...(pruneStats && { ...pruneStats, summarySkipped: false }),
+	})
+
+	const response: SummarizeResponse = { messages, cost: 0, summary: "" }
+
+	// Get messages to summarize (all messages since the last summary, if any)
+	const messagesToSummarize = getMessagesSinceLastSummary(messages)
+
+	if (messagesToSummarize.length <= 1) {
+		const error =
+			messages.length <= 1
+				? t("common:errors.condense_not_enough_messages")
+				: t("common:errors.condensed_recently")
+		return { ...response, error }
+	}
+
+	// Check if there's a recent summary in the messages (edge case)
+	const recentSummaryExists = messagesToSummarize.some((message: ApiMessage) => message.isSummary)
+
+	if (recentSummaryExists && messagesToSummarize.length <= 2) {
+		const error = t("common:errors.condensed_recently")
+		return { ...response, error }
+	}
+
+	const { promptToUse, requestMessages } = await prepareSummaryRequest({
+		messagesToSummarize,
+		clearedIds,
+		apiHandler,
+		customCondensingPrompt,
+		metadata,
+	})
+
+	let summary = ""
+	let cost = 0
+	let durationMs = 0
+
+	// Background-model fallback is handled INSIDE the BackgroundModelHandler
+	// wrapper (it buffers the background stream and, on a trigger error
+	// mid-flight, discards the partial output and replays the producer against
+	// the fallback). Any error that reaches this catch is therefore either a
+	// non-trigger (abort / programmer error) or a genuine foreground failure
+	// on a passthrough - both must surface via the error-shaping path so
+	// cancellations still cancel condense. There is no bespoke retry here; the
+	// wrapper is the single source of fallback policy and every consumer
+	// (condense, memory, future features) gets it for free.
+	try {
+		const requestStartTs = performance.now()
+		const result = await streamSummary(apiHandler, promptToUse, requestMessages, metadata)
+		durationMs = Math.round(performance.now() - requestStartTs)
+		summary = result.summary
+		cost = result.cost
+		reportCondenseUsage(taskId, apiHandler, result.usage, durationMs)
+	} catch (error) {
+		// Capture partial cost from the failed attempt (Claim 7: failed-condense
+		// spend must not be silently lost - Anthropic emits usage mid-stream).
+		const partialCost = (error as Error & { partialCost?: number })?.partialCost
+		if (typeof partialCost === "number" && partialCost > 0) cost = partialCost
+
+		logger.error("Error during condensing API call:", error)
+		const errorMessage = error instanceof Error ? error.message : String(error)
+
+		const errorDetails = describeCondenseError(error)
+
+		return {
+			...response,
+			cost,
+			error: t("common:errors.condense_api_failed", { message: errorMessage }),
+			errorDetails,
+		}
+	}
+
+	summary = summary.trim()
+
+	if (summary.length === 0) {
+		const error = t("common:errors.condense_failed")
+		return { ...response, cost, error }
+	}
+
+	// Computed before building the summary blocks because the fact check needs to know what
+	// survives the condense verbatim: a fact still sitting in the kept raw tail was never at risk.
+	const keepBoundary = computeCondenseKeepBoundary(messages)
+	const recentTail = messages.slice(keepBoundary)
+
+	const { summaryContent, factCheck } = await buildSummaryBlocks({
+		summary,
+		messages,
+		recentTail,
+		ledger,
+		filesReadByRoo,
+		cwd,
+		rooIgnoreController,
+		isAutomaticTrigger,
+		environmentDetails,
+	})
+
+	const { newMessages, summaryMessage, condenseId } = assembleCondensedHistory(
+		messages,
+		keepBoundary,
+		recentTail,
+		summaryContent,
+	)
+
+	const newContextTokens = await countCondensedContextTokens(
+		apiHandler,
+		systemPrompt,
+		summaryMessage,
+		recentTail,
+		metadata,
+	)
+
 	return {
 		messages: newMessages,
 		summary,
