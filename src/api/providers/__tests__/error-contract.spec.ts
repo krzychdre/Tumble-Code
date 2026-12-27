@@ -33,7 +33,8 @@ vi.mock("../fetchers/modelCache", () => ({
 vi.mock("../fetchers/modelEndpointCache", () => ({
 	getModelEndpoints: vi.fn(async () => ({})),
 }))
-vi.mock("../fetchers/ollama", () => ({
+vi.mock("../fetchers/ollama", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../fetchers/ollama")>()),
 	getOllamaModels: vi.fn(async () => ({})),
 	getOllamaModelInfo: vi.fn(async () => null),
 }))

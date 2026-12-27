@@ -1,6 +1,6 @@
 import axios from "axios"
 
-import { getOllamaModels, parseOllamaModel } from "../ollama"
+import { getOllamaModelInfo, getOllamaModels, normalizeOllamaBaseUrl, parseOllamaModel } from "../ollama"
 import { CONTROL_REQUEST_TIMEOUT_MS } from "../../utils/timeout-config"
 import ollamaModelsData from "./fixtures/ollama-model-details.json"
 import { logger } from "../../../../utils/logging"
@@ -489,6 +489,60 @@ describe("Ollama Fetcher", () => {
 			const result = await getOllamaModels(baseUrl)
 
 			expect(Object.keys(result)).toEqual(["good:latest"])
+		})
+
+		it("normalizes trailing slashes in baseUrl for /api/tags, /api/show and warnings", async () => {
+			expect(normalizeOllamaBaseUrl("http://localhost:11434///")).toBe("http://localhost:11434")
+			expect(normalizeOllamaBaseUrl("")).toBe("http://localhost:11434")
+			expect(normalizeOllamaBaseUrl(undefined)).toBe("http://localhost:11434")
+
+			const details = {
+				family: "llama",
+				families: ["llama"],
+				format: "gguf",
+				parameter_size: "8B",
+			}
+			mockedAxios.get.mockResolvedValueOnce({
+				data: { models: [{ name: "m:latest", model: "m:latest", details }] },
+			})
+			mockedAxios.post.mockResolvedValueOnce({
+				data: {
+					details,
+					model_info: { "llama.context_length": 8192 },
+					capabilities: ["completion", "tools"],
+				},
+			})
+
+			await getOllamaModels("http://localhost:11434///")
+
+			expect(mockedAxios.get).toHaveBeenCalledWith("http://localhost:11434/api/tags", {
+				headers: {},
+				timeout: CONTROL_REQUEST_TIMEOUT_MS,
+			})
+			expect(mockedAxios.post).toHaveBeenCalledWith(
+				"http://localhost:11434/api/show",
+				{ model: "m:latest" },
+				{ headers: {}, timeout: CONTROL_REQUEST_TIMEOUT_MS },
+			)
+		})
+
+		it("normalizes trailing slashes in getOllamaModelInfo", async () => {
+			mockedAxios.post.mockResolvedValueOnce({
+				data: {
+					details: { family: "llama", parameter_size: "8B" },
+					model_info: { "llama.context_length": 8192 },
+					capabilities: ["completion", "tools"],
+				},
+			})
+
+			const info = await getOllamaModelInfo("http://localhost:11434/", undefined, "m:latest")
+
+			expect(info).not.toBeNull()
+			expect(mockedAxios.post).toHaveBeenCalledWith(
+				"http://localhost:11434/api/show",
+				{ model: "m:latest" },
+				{ headers: {}, timeout: CONTROL_REQUEST_TIMEOUT_MS },
+			)
 		})
 
 		it("bounds concurrent /api/show calls when many models are installed", async () => {
