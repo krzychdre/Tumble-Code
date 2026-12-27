@@ -130,7 +130,7 @@ export const EMBEDDER_FORMS = {
 				.string()
 				.min(1, t("settings:codeIndex.validation.baseUrlRequired"))
 				.url(t("settings:codeIndex.validation.invalidBaseUrl")),
-			codebaseIndexOpenAiCompatibleApiKey: z.string().min(1, t("settings:codeIndex.validation.apiKeyRequired")),
+			codebaseIndexOpenAiCompatibleApiKey: z.string().optional(),
 			codebaseIndexEmbedderModelId: z.string().min(1, t("settings:codeIndex.validation.modelIdRequired")),
 			// An empty or non-numeric dimension is stored as `undefined`; without `error` zod would show
 			// its own untranslated "Invalid input: expected number, received undefined" text.
@@ -152,6 +152,7 @@ export const EMBEDDER_FORMS = {
 					labelKey="settings:codeIndex.openAiCompatibleApiKeyLabel"
 					placeholderKey="settings:codeIndex.openAiCompatibleApiKeyPlaceholder"
 					type="password"
+					optional
 				/>
 				<ModelIdTextField context={context} />
 				<ModelDimensionField context={context} />

@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "Qdrant URL が必要です",
 			"openaiApiKeyRequired": "OpenAI APIキーが必要です",
 			"modelSelectionRequired": "モデルの選択が必要です",
-			"apiKeyRequired": "APIキーが必要です",
 			"modelIdRequired": "モデルIDが必要です",
 			"modelDimensionRequired": "モデルの次元が必要です",
 			"geminiApiKeyRequired": "Gemini APIキーが必要です",

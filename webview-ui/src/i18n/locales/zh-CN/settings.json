@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "需要 Qdrant URL",
 			"openaiApiKeyRequired": "需要 OpenAI API 密钥",
 			"modelSelectionRequired": "需要选择模型",
-			"apiKeyRequired": "需要 API 密钥",
 			"modelIdRequired": "需要模型 ID",
 			"modelDimensionRequired": "需要模型维度",
 			"geminiApiKeyRequired": "需要 Gemini API 密钥",

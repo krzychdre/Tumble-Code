@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "Cal una URL de Qdrant",
 			"openaiApiKeyRequired": "Cal una clau d'API d'OpenAI",
 			"modelSelectionRequired": "Cal seleccionar un model",
-			"apiKeyRequired": "Cal una clau d'API",
 			"modelIdRequired": "Cal un ID de model",
 			"modelDimensionRequired": "Cal una dimensió de model",
 			"geminiApiKeyRequired": "Cal una clau d'API de Gemini",

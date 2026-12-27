@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "Qdrant URL आवश्यक है",
 			"openaiApiKeyRequired": "OpenAI API कुंजी आवश्यक है",
 			"modelSelectionRequired": "मॉडल चयन आवश्यक है",
-			"apiKeyRequired": "API कुंजी आवश्यक है",
 			"modelIdRequired": "मॉडल आईडी आवश्यक है",
 			"modelDimensionRequired": "मॉडल आयाम आवश्यक है",
 			"geminiApiKeyRequired": "Gemini API कुंजी आवश्यक है",

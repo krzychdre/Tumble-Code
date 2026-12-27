@@ -133,7 +133,6 @@ const CASES: ProviderCase[] = [
 		],
 		emptyErrors: [
 			"settings:codeIndex.validation.baseUrlRequired",
-			"settings:codeIndex.validation.apiKeyRequired",
 			"settings:codeIndex.validation.modelIdRequired",
 			// An empty dimension is `undefined`; the translated message must show, not zod's own "Required".
 			"settings:codeIndex.validation.modelDimensionRequired",
@@ -363,6 +362,30 @@ describe("CodeIndexPopover per embedder provider", () => {
 
 	// A saved config can name an embedder this version no longer has (Vercel AI Gateway was removed).
 	// The form must still open, show no provider fields, and let the user pick another embedder.
+	it("allows saving openai-compatible with an empty API key", () => {
+		renderFor("openai-compatible")
+
+		typeInto("settings:codeIndex.qdrantUrlPlaceholder", QDRANT_URL)
+		typeInto("settings:codeIndex.openAiCompatibleBaseUrlPlaceholder", "http://embeddings.local/v1")
+		typeInto("settings:codeIndex.modelPlaceholder", "bge-m3")
+		typeInto("settings:codeIndex.modelDimensionPlaceholder", "1024")
+		clickSave()
+
+		expect(screen.queryByText(/settings:codeIndex\.validation\./)).not.toBeInTheDocument()
+		const payloads = savedPayloads()
+		expect(payloads).toHaveLength(1)
+		expect(payloads[0]).toEqual(
+			expect.objectContaining({
+				codebaseIndexEnabled: true,
+				codebaseIndexEmbedderProvider: "openai-compatible",
+				codebaseIndexQdrantUrl: QDRANT_URL,
+				codebaseIndexOpenAiCompatibleBaseUrl: "http://embeddings.local/v1",
+				codebaseIndexEmbedderModelId: "bge-m3",
+				codebaseIndexEmbedderModelDimension: 1024,
+			}),
+		)
+	})
+
 	it("opens with a removed embedder provider saved, showing no provider fields", () => {
 		renderFor("vercel-ai-gateway" as EmbedderProvider)
 

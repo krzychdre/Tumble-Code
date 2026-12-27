@@ -124,7 +124,6 @@
 			"qdrantUrlRequired": "Qdrant URL is vereist",
 			"openaiApiKeyRequired": "OpenAI API-sleutel is vereist",
 			"modelSelectionRequired": "Modelselectie is vereist",
-			"apiKeyRequired": "API-sleutel is vereist",
 			"modelIdRequired": "Model-ID is vereist",
 			"modelDimensionRequired": "Modelafmeting is vereist",
 			"geminiApiKeyRequired": "Gemini API-sleutel is vereist",

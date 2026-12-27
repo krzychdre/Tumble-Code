@@ -1,4 +1,5 @@
 import type { MockedFunction } from "vitest"
+import * as vscode from "vscode"
 
 import { CodeIndexOllamaEmbedder } from "../ollama"
 import { logger } from "../../../../utils/logging"
@@ -326,6 +327,33 @@ describe("CodeIndexOllamaEmbedder", () => {
 
 			expect(result.valid).toBe(false)
 			expect(result.error).toBe("Network timeout")
+		})
+	})
+
+	describe("request timeout", () => {
+		it("uses apiRequestTimeout for embedding and validation requests", async () => {
+			vitest.spyOn(vscode.workspace, "getConfiguration").mockReturnValue({
+				get: vitest.fn((key: string, defaultValue: unknown) =>
+					key === "apiRequestTimeout" ? 123 : defaultValue,
+				),
+			} as any)
+			const setTimeoutSpy = vitest.spyOn(globalThis, "setTimeout")
+
+			mockFetch.mockResolvedValueOnce(Response.json({ embeddings: [[0.1, 0.2]] }))
+			await embedder.createEmbeddings(["chunk"])
+			expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 123_000)
+
+			setTimeoutSpy.mockClear()
+			mockFetch
+				.mockResolvedValueOnce(Response.json({ models: [{ name: "nomic-embed-text" }] }))
+				.mockResolvedValueOnce(Response.json({ embeddings: [[0.1, 0.2, 0.3]] }))
+
+			const result = await embedder.validateConfiguration()
+			expect(result).toEqual({ valid: true, dimension: 3 })
+			expect(setTimeoutSpy.mock.calls.filter(([, delay]) => delay === 123_000)).toHaveLength(2)
+
+			setTimeoutSpy.mockRestore()
+			vitest.restoreAllMocks()
 		})
 	})
 })
