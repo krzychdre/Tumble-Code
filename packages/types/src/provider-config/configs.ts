@@ -71,6 +71,8 @@ export const lmStudioConfigSchema = z
 		lmStudioBaseUrl: z.string().optional(),
 		lmStudioDraftModelId: z.string().optional(),
 		lmStudioSpeculativeDecodingEnabled: z.boolean().optional(),
+		openAiPreserveReasoning: z.boolean().optional(),
+		openAiTrimOldReasoning: z.boolean().optional(),
 	})
 	.strict()
 

@@ -415,6 +415,19 @@ export const PROVIDER_DESCRIPTORS = {
 					visibleWhen: { settingIsSet: "lmStudioSpeculativeDecodingEnabled" },
 				},
 				{
+					kind: "checkbox",
+					key: "openAiPreserveReasoning",
+					labelKey: "settings:providers.preserveReasoning.label",
+					descriptionKey: "settings:providers.preserveReasoning.description",
+				},
+				{
+					kind: "checkbox",
+					key: "openAiTrimOldReasoning",
+					labelKey: "settings:providers.trimOldReasoning.label",
+					descriptionKey: "settings:providers.trimOldReasoning.description",
+					visibleWhen: { settingIsSet: "openAiPreserveReasoning" },
+				},
+				{
 					kind: "note",
 					textKey: "settings:providers.lmStudio.description",
 					links: { a: "https://lmstudio.ai/docs", b: "https://lmstudio.ai/docs/basics/server" },
