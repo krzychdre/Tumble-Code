@@ -6,7 +6,7 @@ export { consolidateCommands, COMMAND_OUTPUT_STRING } from "./consolidateCommand
 
 export { safeJsonParse } from "./safeJsonParse.js"
 
-export { formatInferenceMetrics, type FormattedInferenceMetrics } from "./formatInferenceMetrics.js"
+export { formatInferenceMetrics } from "./formatInferenceMetrics.js"
 
 export {
 	type ToolPayload,
