@@ -5,6 +5,7 @@ export type UpdateApiReqMsgFn = (
 	streamingFailedMessage?: string,
 	durationMs?: number,
 	tokensOverride?: TokenSnapshot,
+	ttftMs?: number,
 ) => void
 
 export type AbortStreamFn = (cancelReason: ClineApiReqCancelReason, streamingFailedMessage?: string) => Promise<void>

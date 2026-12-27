@@ -361,4 +361,62 @@ describe("TaskStreamProcessor usage drain - request duration", () => {
 		expect(processor.inputTokens).toBe(0)
 		expect(processor.totalCost).toBeUndefined()
 	})
+
+	it("threads ttftMs from the first chunk into the request row and preserves it on abort", async () => {
+		const access = makeAccess()
+		const processor = new TaskStreamProcessor(access, {} as any)
+		const info = makeModelInfo()
+		const now = vi.spyOn(performance, "now")
+
+		now.mockReturnValue(1_600)
+		processor.processChunk({ type: "usage", inputTokens: 0, outputTokens: 0 }, info)
+
+		now.mockReturnValue(4_600)
+		const updateApiReqMsg = processor.createUpdateApiReqMsgFn(0, info)
+		const abortStream = processor.createAbortStreamFn(0, updateApiReqMsg)
+
+		await processor.createBackgroundUsageDrain(
+			0,
+			{ input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: undefined },
+			info,
+			doneIterator(),
+			{ done: false, value: { type: "usage", inputTokens: 100, outputTokens: 50, totalCost: 0 } },
+			updateApiReqMsg,
+			1_000,
+		)(0)
+
+		expect(JSON.parse(access.clineMessages[0].text!)).toMatchObject({
+			durationMs: 3_600,
+			ttftMs: 600,
+		})
+
+		await abortStream("user_cancelled")
+
+		expect(JSON.parse(access.clineMessages[0].text!)).toMatchObject({
+			durationMs: 3_600,
+			ttftMs: 600,
+			cancelReason: "user_cancelled",
+		})
+	})
+
+	it("omits ttftMs from the request row when no chunk was processed before draining", async () => {
+		const access = makeAccess()
+		const processor = new TaskStreamProcessor(access, {} as any)
+		const info = makeModelInfo()
+		vi.spyOn(performance, "now").mockReturnValue(2_000)
+
+		await processor.createBackgroundUsageDrain(
+			0,
+			{ input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: undefined },
+			info,
+			doneIterator(),
+			{ done: false, value: { type: "usage", inputTokens: 100, outputTokens: 50, totalCost: 0 } },
+			processor.createUpdateApiReqMsgFn(0, info),
+			1_000,
+		)(0)
+
+		const payload = JSON.parse(access.clineMessages[0].text!)
+		expect(payload).not.toHaveProperty("ttftMs")
+		expect(payload).toMatchObject({ durationMs: 1_000 })
+	})
 })

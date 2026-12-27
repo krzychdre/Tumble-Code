@@ -119,6 +119,8 @@ export interface ClineApiReqInfo {
 	cost?: number
 	/** From sending the request to the end of the response stream. */
 	durationMs?: number
+	/** Time from sending the request to the first response chunk. */
+	ttftMs?: number
 	cancelReason?: ClineApiReqCancelReason
 	streamingFailedMessage?: string
 	apiProtocol?: "anthropic" | "openai"
