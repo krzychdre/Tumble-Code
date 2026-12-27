@@ -122,7 +122,7 @@ export class TaskStreamProcessor {
 	 * Usage the background drain reported for the current request. A fresh holder per
 	 * request keeps a late drain of the previous one from standing in for this one.
 	 */
-	private _drainedUsage: { tokens?: TokenSnapshot; durationMs?: number } = {}
+	private _drainedUsage: { tokens?: TokenSnapshot; durationMs?: number; ttftMs?: number } = {}
 	private _pendingGroundingSources: GroundingSource[] = []
 	/** The response's thinking blocks, placed before the text or before a tool call. */
 	private thinkingBlocks: CapturedThinkingBlock[] = []
@@ -455,6 +455,7 @@ export class TaskStreamProcessor {
 			streamingFailedMessage?: string,
 			durationMs?: number,
 			tokensOverride?: TokenSnapshot,
+			ttftMs?: number,
 		) => {
 			if (lastApiReqIndex < 0 || !this.access.clineMessages[lastApiReqIndex]) {
 				return
@@ -480,6 +481,7 @@ export class TaskStreamProcessor {
 				cacheReads: tokens.cacheRead,
 				cost: tokens.total ?? costResult.totalCost,
 				durationMs,
+				...(ttftMs !== undefined && { ttftMs }),
 				cancelReason,
 				streamingFailedMessage,
 			} satisfies ClineApiReqInfo)
@@ -510,7 +512,13 @@ export class TaskStreamProcessor {
 
 			// Update `api_req_started` to have cancelled and cost, so that
 			// we can display the cost of the partial stream and the cancellation reason
-			updateApiReqMsg(cancelReason, streamingFailedMessage, drainedUsage.durationMs, drainedUsage.tokens)
+			updateApiReqMsg(
+				cancelReason,
+				streamingFailedMessage,
+				drainedUsage.durationMs,
+				drainedUsage.tokens,
+				drainedUsage.ttftMs,
+			)
 			await this.access.history.saveClineMessages()
 
 			// Both rows changed in place; a view that gets new messages alone
@@ -596,10 +604,11 @@ export class TaskStreamProcessor {
 					const durationMs = Math.round(performance.now() - requestSentAt)
 					drainedUsage.tokens = tokens
 					drainedUsage.durationMs = durationMs
+					drainedUsage.ttftMs = ttftMs
 
 					// Pass drained tokens directly instead of mutating shared _inputTokens.._totalCost
 					// fields, preventing double-counting into request N+1.
-					updateApiReqMsg(undefined, undefined, durationMs, tokens)
+					updateApiReqMsg(undefined, undefined, durationMs, tokens, ttftMs)
 					// Do not persist task history once the owning task has been aborted/abandoned.
 					// This drain is fire-and-forget (launched, not awaited, in TaskApiLoop) and can
 					// outlive the task by up to DEFAULT_USAGE_COLLECTION_TIMEOUT_MS. For a parent

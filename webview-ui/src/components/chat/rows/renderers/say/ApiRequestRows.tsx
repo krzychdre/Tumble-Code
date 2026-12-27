@@ -9,9 +9,11 @@ import { cn } from "@/lib/utils"
 import { ErrorRow } from "@src/components/chat/ErrorRow"
 import { BlockTimestamp } from "@src/components/chat/BlockTimestamp"
 import { ProgressIndicator } from "@src/components/chat/ProgressIndicator"
+import { StandardTooltip } from "@src/components/ui"
 
 import { cancelledColor, errorColor, headerStyle, normalColor } from "../shared"
 import type { RowRendererProps } from "../types"
+import { formatInferenceMetrics } from "./formatInferenceMetrics"
 
 const iconSpan = (iconName: string, color: string) => (
 	<div
@@ -84,6 +86,28 @@ export const ApiReqStartedRow = ({ message, isLast, lastModifiedMessage, meta }:
 	const isApiRequestInProgress =
 		apiReqCancelReason === undefined && apiRequestFailedMessage === undefined && cost === undefined
 
+	const inferenceMetrics = formatInferenceMetrics(info)
+	const hasCost = cost !== null && cost !== undefined && cost > 0
+	const showInferenceMetrics = !hasCost && !isApiRequestInProgress && inferenceMetrics !== undefined
+
+	const rightBadge = hasCost ? (
+		<div
+			className="text-xs text-vscode-descriptionForeground border-frame border rounded-control px-1.5 py-0.5"
+			style={{ opacity: 1 }}>
+			${Number(cost || 0)?.toFixed(4)}
+		</div>
+	) : showInferenceMetrics ? (
+		<div className="text-xs text-vscode-descriptionForeground border-frame border rounded-control px-1.5 py-0.5 tabular-nums whitespace-nowrap">
+			{inferenceMetrics.label}
+		</div>
+	) : (
+		<div
+			className="text-xs text-vscode-descriptionForeground border-frame border rounded-control px-1.5 py-0.5"
+			style={{ opacity: 0 }}>
+			${Number(cost || 0)?.toFixed(4)}
+		</div>
+	)
+
 	return (
 		<>
 			<div
@@ -106,11 +130,11 @@ export const ApiReqStartedRow = ({ message, isLast, lastModifiedMessage, meta }:
 						live={isApiRequestInProgress}
 					/>
 				</div>
-				<div
-					className="text-xs text-vscode-descriptionForeground border-frame border rounded-control px-1.5 py-0.5"
-					style={{ opacity: cost !== null && cost !== undefined && cost > 0 ? 1 : 0 }}>
-					${Number(cost || 0)?.toFixed(4)}
-				</div>
+				{(hasCost || showInferenceMetrics) && inferenceMetrics ? (
+					<StandardTooltip content={inferenceMetrics.tooltip}>{rightBadge}</StandardTooltip>
+				) : (
+					rightBadge
+				)}
 			</div>
 			{(((cost === null || cost === undefined) && apiRequestFailedMessage) || apiReqStreamingFailedMessage) && (
 				<ErrorRow
