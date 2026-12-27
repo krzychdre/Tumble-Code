@@ -15,8 +15,7 @@ import type { Task } from "../task/Task"
 import type { ApiMessage, TaskHistoryStore } from "../task-persistence"
 import { readApiMessages, saveApiMessages, saveTaskMessages } from "../task-persistence"
 import { readTaskMessages } from "../task-persistence/taskMessages"
-import { validateAndFixToolResultIds } from "../task/validateToolResultIds"
-import { findLastNewTaskToolUse, formatSubtaskResult, hasToolResultFor } from "./delegationHistory"
+import { findLastNewTaskToolUse, hasToolResultFor, injectSubtaskResultIntoParentHistories } from "./delegationHistory"
 import { logger } from "../../utils/logging"
 import type { CurrentTaskHostMember, PostMessageHostMember, UpdateTaskHistoryHostMember } from "./host-groups"
 
@@ -108,9 +107,35 @@ export class DelegationService {
 	}): Promise<Task> {
 		const { parentTaskId, message, initialTodos, mode } = params
 
-		// Metadata-driven delegation is always enabled
+		// 1) Resolve parent (current task, or a task working off screen)
+		const { parent, onScreen } = this.resolveParentTask(parentTaskId)
 
-		// 1) Get the parent: the current task, or a task working off screen
+		// 2) Flush pending tool results BEFORE disposing the parent
+		await this.flushParentToolResults(parent, parentTaskId)
+
+		// 3) Enforce single-open invariant by closing/disposing the parent first
+		await this.closeParentBeforeDelegation(parentTaskId, onScreen)
+
+		// 4) Switch mode (on screen) and create child with startTask: false
+		const child = await this.createChildForDelegation(parent, message, initialTodos, mode, onScreen)
+
+		// 5) Persist parent delegation metadata BEFORE the child starts writing
+		await this.persistParentDelegationMetadata(parentTaskId, child.taskId)
+
+		// 6) Start the child task now that parent metadata is safely persisted
+		child.start()
+
+		// 7) Emit TaskDelegated (provider-level)
+		try {
+			this.host.emit(TumbleCodeEventName.TaskDelegated, parentTaskId, child.taskId)
+		} catch {
+			// non-fatal
+		}
+
+		return child
+	}
+
+	private resolveParentTask(parentTaskId: string): { parent: Task; onScreen: boolean } {
 		const current = this.host.getCurrentTask()
 		const parent = current?.taskId === parentTaskId ? current : this.host.getLiveTaskInstance(parentTaskId)
 		if (!parent) {
@@ -120,17 +145,13 @@ export class DelegationService {
 					: "[delegateParentAndOpenChild] No current task",
 			)
 		}
-		const onScreen = parent === current
-		// 2) Flush pending tool results to API history BEFORE disposing the parent.
-		//    This is critical: when tools are called before new_task,
-		//    their tool_result blocks are in userMessageContent but not yet saved to API history.
-		//    If we don't flush them, the parent's API conversation will be incomplete and
-		//    cause 400 errors when resumed (missing tool_result for tool_use blocks).
-		//
-		//    NOTE: We do NOT pass the assistant message here because the assistant message
-		//    is already added to apiConversationHistory by the normal flow in
-		//    recursivelyMakeClineRequests BEFORE tools start executing. We only need to
-		//    flush the pending user message with tool_results.
+		return { parent, onScreen: parent === current }
+	}
+
+	private async flushParentToolResults(parent: Task, parentTaskId: string): Promise<void> {
+		// When tools are called before new_task, their tool_result blocks are in
+		// userMessageContent but not yet saved to API history. Flushing prevents
+		// 400 errors (missing tool_result for tool_use blocks) when the parent resumes.
 		try {
 			const flushSuccess = await parent.flushPendingToolResultsToHistory()
 
@@ -154,10 +175,9 @@ export class DelegationService {
 				}`,
 			)
 		}
+	}
 
-		// 3) Enforce single-open invariant by closing/disposing the parent first
-		//    This ensures we never have >1 tasks open at any time during delegation.
-		//    Await abort completion to ensure clean disposal and prevent unhandled rejections.
+	private async closeParentBeforeDelegation(parentTaskId: string, onScreen: boolean): Promise<void> {
 		try {
 			if (onScreen) {
 				await this.host.clearCurrentTask({ skipDelegationRepair: true })
@@ -170,14 +190,18 @@ export class DelegationService {
 					error instanceof Error ? error.message : String(error)
 				}`,
 			)
-			// Non-fatal: proceed with child creation even if parent cleanup had issues
 		}
+	}
 
-		// 3) Switch provider mode to child's requested mode BEFORE creating the child task
-		//    This ensures the child's system prompt and configuration are based on the correct mode.
-		//    The mode switch must happen before createTask() because the Task constructor
-		//    initializes its mode from provider.getState() during initializeTaskMode().
-		//    An off-screen child gets its mode as a task option instead.
+	private async createChildForDelegation(
+		parent: Task,
+		message: string,
+		initialTodos: TodoItem[],
+		mode: string,
+		onScreen: boolean,
+	): Promise<Task> {
+		// Mode switch must happen before createTask() so Task initializes with the
+		// child's mode. An off-screen child receives its mode as a task option instead.
 		if (onScreen) {
 			try {
 				await this.host.handleModeSwitch(mode)
@@ -190,43 +214,28 @@ export class DelegationService {
 			}
 		}
 
-		// 4) Create child as sole active (parent reference preserved for lineage)
-		// Pass initialStatus: "active" to ensure the child task's historyItem is created
-		// with status from the start, avoiding race conditions where the task might
-		// call attempt_completion before status is persisted separately.
-		//
-		// Pass startTask: false to prevent the child from beginning its task loop
-		// (and persisting its own history_item.json via saveClineMessages →
-		// updateTaskHistory) before we persist the parent's delegation
-		// metadata in step 5. Without this, the child's fire-and-forget
-		// startTask() races with step 5's atomicReadAndUpdate, and the last
-		// writer to the parent's history_item.json overwrites the other's
-		// changes, causing the parent's delegation fields to be lost.
+		// startTask: false prevents the child's first save from racing with step 5's
+		// atomicReadAndUpdate on the parent's history_item.json.
 		const childOptions = { initialTodos, initialStatus: "active" as const, startTask: false }
-		const child = onScreen
+		return onScreen
 			? await this.host.createTask(message, undefined, parent, childOptions)
 			: await this.host.createDetachedChildTask(message, parent, mode, childOptions)
+	}
 
-		// 5) Persist parent delegation metadata BEFORE the child starts writing.
-		//    atomicReadAndUpdate reads from the in-memory cache and writes back within a
-		//    single lock acquisition: no concurrent writer can slip between the read and
-		//    write, and the pure updater cannot re-enter the lock (no deadlock).
-		//    Broadcast and cache invalidation happen outside the lock after it releases.
+	private async persistParentDelegationMetadata(parentTaskId: string, childTaskId: string): Promise<void> {
+		// atomicReadAndUpdate keeps read+write under a single lock acquisition.
+		// Self-originated writes suppress the store's echo; we push a targeted update.
 		try {
-			// Mark self-originated so the shared store's onChange echo
-			// (external:false) is suppressed for us; we send our own
-			// targeted message below. Other providers sharing the store
-			// still receive the echo and push their own targeted update.
 			const taskHistoryStore = await this.host.getTaskHistoryStore()
 			await taskHistoryStore.atomicReadAndUpdate(
 				parentTaskId,
 				(historyItem) => {
-					const childIds = Array.from(new Set([...(historyItem.childIds ?? []), child.taskId]))
+					const childIds = Array.from(new Set([...(historyItem.childIds ?? []), childTaskId]))
 					return {
 						...historyItem,
 						status: "delegated",
-						delegatedToId: child.taskId,
-						awaitingChildId: child.taskId,
+						delegatedToId: childTaskId,
+						awaitingChildId: childTaskId,
 						childIds,
 					}
 				},
@@ -243,23 +252,11 @@ export class DelegationService {
 			}
 		} catch (err) {
 			logger.error(
-				`[delegateParentAndOpenChild] Failed to persist parent metadata for ${parentTaskId} -> ${child.taskId}: ${
+				`[delegateParentAndOpenChild] Failed to persist parent metadata for ${parentTaskId} -> ${childTaskId}: ${
 					(err as Error)?.message ?? String(err)
 				}`,
 			)
 		}
-
-		// 6) Start the child task now that parent metadata is safely persisted.
-		child.start()
-
-		// 7) Emit TaskDelegated (provider-level)
-		try {
-			this.host.emit(TumbleCodeEventName.TaskDelegated, parentTaskId, child.taskId)
-		} catch {
-			// non-fatal
-		}
-
-		return child
 	}
 
 	/**
@@ -474,15 +471,8 @@ export class DelegationService {
 		const { parentTaskId, childTaskId, completionResultSummary, notes } = params
 		const globalStoragePath = this.host.contextProxy.globalStorageUri.fsPath
 
-		// 1) Load parent from history and current persisted messages
+		// 1) Load parent from history and re-validate delegation state after approval gap
 		const historyItem = await this.host.getHistoryItem(parentTaskId)
-
-		// Guard: re-validate delegation state after the async approval gap.
-		// cancelTask() or clearCurrentTask() may have already detached the parent
-		// (status → "active", awaitingChildId → undefined) while the user was
-		// approving the subtask finish. Routing output back now would corrupt an
-		// unrelated task. The same gate as AttemptCompletionTool (parentAwaitsChild),
-		// so delegateToParent does not get a false `didReopen === false`.
 		if (this.cancelledChildIds.has(childTaskId) || !parentAwaitsChild(historyItem, childTaskId)) {
 			logger.info(
 				`[reopenParentFromDelegation] Aborting: parent ${parentTaskId} is no longer delegated to child ${childTaskId} ` +
@@ -491,167 +481,23 @@ export class DelegationService {
 			return false
 		}
 
-		let parentClineMessages: ClineMessage[] = []
-		try {
-			parentClineMessages = await readTaskMessages({
-				taskId: parentTaskId,
-				globalStoragePath,
-			})
-		} catch {
-			parentClineMessages = []
-		}
+		// 2) Inject synthetic records into parent histories and persist them
+		const { parentClineMessages, parentApiMessages } = await this.injectAndSaveParentResultHistories({
+			parentTaskId,
+			childTaskId,
+			completionResultSummary,
+			notes,
+			globalStoragePath,
+		})
 
-		let parentApiMessages: ApiMessage[] = []
-		try {
-			parentApiMessages = await readApiMessages({
-				taskId: parentTaskId,
-				globalStoragePath,
-			})
-		} catch {
-			parentApiMessages = []
-		}
+		// 3) Close child (and any on-screen parent) BEFORE marking child completed
+		const parentOnScreen = await this.closeActiveChildOrParent(parentTaskId, childTaskId)
 
-		// 2) Inject synthetic records: UI subtask_result and update API tool_result
-		const ts = Date.now()
-
-		const subtaskUiMessage: ClineMessage = {
-			type: "say",
-			say: "subtask_result",
-			text: completionResultSummary,
-			ts,
-		}
-		const lastParentClineMessage = parentClineMessages.at(-1)
-		if (
-			lastParentClineMessage?.type !== "say" ||
-			lastParentClineMessage.say !== "subtask_result" ||
-			lastParentClineMessage.text !== completionResultSummary
-		) {
-			parentClineMessages.push(subtaskUiMessage)
-		}
-		await saveTaskMessages({ messages: parentClineMessages, taskId: parentTaskId, globalStoragePath })
-
-		// Find the tool_use_id from the last assistant message's new_task tool_use
-		const toolUseId = findLastNewTaskToolUse(parentApiMessages)?.toolUseId
-		const subtaskResultText = formatSubtaskResult(childTaskId, completionResultSummary, notes)
-
-		// Preferred: if the parent history contains the native tool_use for new_task,
-		// inject a matching tool_result for the Anthropic message contract:
-		// user → assistant (tool_use) → user (tool_result)
-		if (toolUseId) {
-			// Check if the last message is already a user message with a tool_result for this tool_use_id
-			// (in case this is a retry or the history was already updated)
-			const lastMsg = parentApiMessages[parentApiMessages.length - 1]
-			let alreadyHasToolResult = false
-			if (lastMsg?.role === "user" && Array.isArray(lastMsg.content)) {
-				for (const block of lastMsg.content) {
-					if (block.type === "tool_result" && block.tool_use_id === toolUseId) {
-						// Update the existing tool_result content
-						block.content = subtaskResultText
-						alreadyHasToolResult = true
-						break
-					}
-				}
-			}
-
-			// If no existing tool_result found, create a NEW user message with the tool_result
-			if (!alreadyHasToolResult) {
-				parentApiMessages.push({
-					role: "user",
-					content: [
-						{
-							type: "tool_result" as const,
-							tool_use_id: toolUseId,
-							content: subtaskResultText,
-						},
-					],
-					ts,
-				})
-			}
-
-			// Validate the newly injected tool_result against the preceding assistant message.
-			// This ensures the tool_result's tool_use_id matches a tool_use in the immediately
-			// preceding assistant message (Anthropic API requirement).
-			const lastMessage = parentApiMessages[parentApiMessages.length - 1]
-			if (lastMessage?.role === "user") {
-				const validatedMessage = validateAndFixToolResultIds(lastMessage, parentApiMessages.slice(0, -1))
-				parentApiMessages[parentApiMessages.length - 1] = validatedMessage
-			}
-		} else {
-			// If there is no corresponding tool_use in the parent API history, we cannot emit a
-			// tool_result. Fall back to a plain user text note so the parent can still resume.
-			const fallbackText = subtaskResultText
-			const lastParentApiMessage = parentApiMessages.at(-1)
-			const alreadyHasFallback =
-				lastParentApiMessage?.role === "user" &&
-				Array.isArray(lastParentApiMessage.content) &&
-				lastParentApiMessage.content.some(
-					(block: { type?: string; text?: string }) => block.type === "text" && block.text === fallbackText,
-				)
-			if (!alreadyHasFallback) {
-				parentApiMessages.push({
-					role: "user",
-					content: [
-						{
-							type: "text" as const,
-							text: fallbackText,
-						},
-					],
-					ts,
-				})
-			}
-		}
-
-		await saveApiMessages({ messages: parentApiMessages, taskId: parentTaskId, globalStoragePath })
-
-		// 3) Close child instance if still open (single-open-task invariant).
-		//    This MUST happen BEFORE updating the child's status to "completed" because
-		//    clearCurrentTask() → abortTask(true) → saveClineMessages() writes
-		//    the historyItem with initialStatus (typically "active"), which would
-		//    overwrite a "completed" status set earlier. A view of the parent on
-		//    screen (opened while the child worked off screen) closes first for
-		//    the same reason: it would write the parent back to "delegated".
-		//    The parent comes back on screen only if the user is looking at the
-		//    child or at the parent; otherwise it resumes off screen.
-		const current = this.host.getCurrentTask()
-		const childOffScreen = current?.taskId !== childTaskId && !!this.host.getLiveTaskInstance(childTaskId)
-		const parentOnScreen = !childOffScreen || current?.taskId === parentTaskId
-		if (current && (current.taskId === childTaskId || current.taskId === parentTaskId)) {
-			// This method explicitly persists the parent's active state below, so the
-			// generic delegated→active repair in clearCurrentTask would be redundant.
-			await this.host.clearCurrentTask({ skipDelegationRepair: true })
-		}
-		if (childOffScreen) {
-			await this.host.destroyDetachedTasks([childTaskId], { skipDelegationRepair: true })
-		}
-
-		// 4) Update child metadata to "completed" status.
-		//    This runs after the abort so it overwrites the stale "active" status
-		//    that saveClineMessages() may have written during step 3.
-		try {
-			const childHistory = await this.host.getHistoryItem(childTaskId)
-			await this.host.updateTaskHistory({
-				...childHistory,
-				status: "completed",
-			})
-		} catch (err) {
-			logger.error(
-				`[reopenParentFromDelegation] Failed to persist child completed status for ${childTaskId}: ${
-					(err as Error)?.message ?? String(err)
-				}`,
-			)
-		}
+		// 4) Update child metadata to "completed" after abort so it cannot be overwritten
+		await this.markChildCompleted(childTaskId)
 
 		// 5) Update parent metadata and persist BEFORE emitting completion event
-		const childIds = Array.from(new Set([...(historyItem.childIds ?? []), childTaskId]))
-		const updatedHistory: typeof historyItem = {
-			...historyItem,
-			status: "active",
-			completedByChildId: childTaskId,
-			completionResultSummary,
-			awaitingChildId: undefined,
-			childIds,
-		}
-		await this.host.updateTaskHistory(updatedHistory)
+		const updatedHistory = await this.markParentCompleted(historyItem, childTaskId, completionResultSummary)
 
 		// 6) Emit TaskDelegationCompleted (provider-level)
 		try {
@@ -665,9 +511,117 @@ export class DelegationService {
 			// non-fatal
 		}
 
-		// 7) Reopen the parent from history as the sole active task (restores saved mode),
-		//    or off screen in its own mode and profile (see step 3)
-		//    IMPORTANT: startTask=false to suppress resume-from-history ask scheduling
+		// 7-9) Reopen parent, inject restored histories, resume, and emit TaskDelegationResumed
+		await this.reopenParentAndResume({
+			updatedHistory,
+			parentTaskId,
+			childTaskId,
+			parentOnScreen,
+			parentClineMessages,
+			parentApiMessages,
+		})
+
+		this.cancelledChildIds.delete(childTaskId)
+		return true
+	}
+
+	private async injectAndSaveParentResultHistories(params: {
+		parentTaskId: string
+		childTaskId: string
+		completionResultSummary: string
+		notes: string
+		globalStoragePath: string
+	}): Promise<{ parentClineMessages: ClineMessage[]; parentApiMessages: ApiMessage[] }> {
+		const { parentTaskId, childTaskId, completionResultSummary, notes, globalStoragePath } = params
+
+		let loadedClineMessages: ClineMessage[] = []
+		try {
+			loadedClineMessages = await readTaskMessages({ taskId: parentTaskId, globalStoragePath })
+		} catch {
+			loadedClineMessages = []
+		}
+
+		let loadedApiMessages: ApiMessage[] = []
+		try {
+			loadedApiMessages = await readApiMessages({ taskId: parentTaskId, globalStoragePath })
+		} catch {
+			loadedApiMessages = []
+		}
+
+		const { parentClineMessages, parentApiMessages } = injectSubtaskResultIntoParentHistories({
+			parentClineMessages: loadedClineMessages,
+			parentApiMessages: loadedApiMessages,
+			childTaskId,
+			completionResultSummary,
+			notes,
+		})
+
+		await saveTaskMessages({ messages: parentClineMessages, taskId: parentTaskId, globalStoragePath })
+		await saveApiMessages({ messages: parentApiMessages, taskId: parentTaskId, globalStoragePath })
+
+		return { parentClineMessages, parentApiMessages }
+	}
+
+	private async closeActiveChildOrParent(parentTaskId: string, childTaskId: string): Promise<boolean> {
+		// Closing BEFORE updating status prevents abortTask's saveClineMessages() from
+		// overwriting child "completed" with "active" or parent "active" with "delegated".
+		const current = this.host.getCurrentTask()
+		const childOffScreen = current?.taskId !== childTaskId && !!this.host.getLiveTaskInstance(childTaskId)
+		const parentOnScreen = !childOffScreen || current?.taskId === parentTaskId
+		if (current && (current.taskId === childTaskId || current.taskId === parentTaskId)) {
+			await this.host.clearCurrentTask({ skipDelegationRepair: true })
+		}
+		if (childOffScreen) {
+			await this.host.destroyDetachedTasks([childTaskId], { skipDelegationRepair: true })
+		}
+		return parentOnScreen
+	}
+
+	private async markChildCompleted(childTaskId: string): Promise<void> {
+		try {
+			const childHistory = await this.host.getHistoryItem(childTaskId)
+			await this.host.updateTaskHistory({
+				...childHistory,
+				status: "completed",
+			})
+		} catch (err) {
+			logger.error(
+				`[reopenParentFromDelegation] Failed to persist child completed status for ${childTaskId}: ${
+					(err as Error)?.message ?? String(err)
+				}`,
+			)
+		}
+	}
+
+	private async markParentCompleted(
+		historyItem: HistoryItem,
+		childTaskId: string,
+		completionResultSummary: string,
+	): Promise<HistoryItem> {
+		const childIds = Array.from(new Set([...(historyItem.childIds ?? []), childTaskId]))
+		const updatedHistory: HistoryItem = {
+			...historyItem,
+			status: "active",
+			completedByChildId: childTaskId,
+			completionResultSummary,
+			awaitingChildId: undefined,
+			childIds,
+		}
+		await this.host.updateTaskHistory(updatedHistory)
+		return updatedHistory
+	}
+
+	private async reopenParentAndResume(params: {
+		updatedHistory: HistoryItem
+		parentTaskId: string
+		childTaskId: string
+		parentOnScreen: boolean
+		parentClineMessages: ClineMessage[]
+		parentApiMessages: ApiMessage[]
+	}): Promise<void> {
+		const { updatedHistory, parentTaskId, childTaskId, parentOnScreen, parentClineMessages, parentApiMessages } =
+			params
+
 		let parentInstance: Task
 		try {
 			parentInstance = parentOnScreen
@@ -675,19 +629,15 @@ export class DelegationService {
 				: await this.host.createDetachedTaskFromHistory(updatedHistory)
 		} catch (error) {
 			// The parent's profile is no longer allowed. The child is already
-			// closed and the parent's history holds the result (steps 2-5), so
-			// the delegation is complete; the parent just stays closed until
-			// the user reopens it on an allowed profile. Returning true keeps
-			// the closed child from falling through to its own completion ask.
+			// closed and the parent's history holds the result, so the delegation
+			// is complete; the parent stays closed until reopened on an allowed profile.
 			if (!this.host.showAllowListViolation(error)) {
 				throw error
 			}
 			logger.warn(`[reopenParentFromDelegation] Parent ${parentTaskId} not reopened: ${(error as Error).message}`)
-			this.cancelledChildIds.delete(childTaskId)
-			return true
+			return
 		}
 
-		// 8) Inject restored histories into the in-memory instance before resuming
 		try {
 			await parentInstance.overwriteClineMessages(parentClineMessages)
 		} catch {
@@ -699,17 +649,12 @@ export class DelegationService {
 			// non-fatal
 		}
 
-		// Auto-resume parent without ask("resume_task")
 		await parentInstance.resumeAfterDelegation()
 
-		// 9) Emit TaskDelegationResumed (provider-level)
 		try {
 			this.host.emit(TumbleCodeEventName.TaskDelegationResumed, parentTaskId, childTaskId)
 		} catch {
 			// non-fatal
 		}
-
-		this.cancelledChildIds.delete(childTaskId)
-		return true
 	}
 }
