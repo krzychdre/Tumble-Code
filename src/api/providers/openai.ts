@@ -16,15 +16,17 @@ import { convertToR1Format } from "../transform/r1-format"
 import { ApiStream, ApiStreamChunk, ApiStreamUsageChunk } from "../transform/stream"
 import { type ChatCompletionStreamOptions, streamChatCompletion } from "../transform/chat-completions-stream"
 import { getModelParams } from "../transform/model-params"
+import { TagMatcher } from "../../utils/tag-matcher"
 
 import { DEFAULT_HEADERS } from "./constants"
 import { BaseProvider } from "./base-provider"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { handleProviderError } from "./utils/error-handler"
+import { extractReasoningFromDelta } from "./utils/extract-reasoning"
 import { createRequestAbortController } from "./utils/request-abort"
 import { openAiCompletionUsage, openAiUsageChunk } from "./utils/completion-usage"
-import { CONTROL_REQUEST_TIMEOUT_MS } from "./utils/timeout-config"
 import { wireCaptureFetch } from "./utils/wire-capture"
+import { buildOpenAiCompatModelsUrl, buildOpenAiCompatRequestConfig } from "./openai-compat/httpConfig"
 import {
 	type GLMChatCompletionParams,
 	addAnthropicCacheControl,
@@ -121,11 +123,11 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 
 		const convertedMessages = this.convertMessages(systemPrompt, messages, deepseekReasoner)
 
-		if (this.options.openAiStreamingEnabled ?? true) {
-			if (!deepseekReasoner && modelInfo.supportsPromptCache) {
-				this.addCacheControl(convertedMessages)
-			}
+		if (!deepseekReasoner && modelInfo.supportsPromptCache) {
+			this.addCacheControl(convertedMessages)
+		}
 
+		if (this.options.openAiStreamingEnabled ?? true) {
 			const isGrokXAI = this._isGrokXAI(this.options.openAiBaseUrl)
 
 			const requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming = {
@@ -363,12 +365,16 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		}
 	}
 
-	/** The chunks of a non-streamed response: its tool calls, its text (empty when none), its usage. */
+	/** The chunks of a non-streamed response: its reasoning, tool calls, text (empty when none), and usage. */
 	private *yieldNonStreamingResponse(
 		response: OpenAI.Chat.Completions.ChatCompletion,
 		modelInfo: ModelInfo,
 	): Generator<ApiStreamChunk> {
 		const message = response.choices?.[0]?.message
+		const reasoningText = extractReasoningFromDelta(message)
+		if (reasoningText) {
+			yield { type: "reasoning", text: reasoningText }
+		}
 		if (message?.tool_calls) {
 			for (const toolCall of message.tool_calls) {
 				if (toolCall.type === "function") {
@@ -381,7 +387,16 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 				}
 			}
 		}
-		yield { type: "text", text: message?.content || "" }
+		if (message?.content) {
+			const matcher = new TagMatcher(
+				["think", "thought"],
+				(chunk) => ({ type: chunk.matched ? "reasoning" : "text", text: chunk.data }) as const,
+			)
+			yield* matcher.update(message.content)
+			yield* matcher.final()
+		} else {
+			yield { type: "text", text: "" }
+		}
 		yield this.processUsageMetrics(response.usage, modelInfo)
 	}
 
@@ -477,21 +492,8 @@ export async function getOpenAiModels(baseUrl?: string, apiKey?: string, openAiH
 			return []
 		}
 
-		const config: Record<string, any> = { timeout: CONTROL_REQUEST_TIMEOUT_MS }
-		const headers: Record<string, string> = {
-			...DEFAULT_HEADERS,
-			...(openAiHeaders || {}),
-		}
-
-		if (apiKey) {
-			headers["Authorization"] = `Bearer ${apiKey}`
-		}
-
-		if (Object.keys(headers).length > 0) {
-			config["headers"] = headers
-		}
-
-		const response = await axios.get(`${trimmedBaseUrl}/models`, config)
+		const config = buildOpenAiCompatRequestConfig(apiKey, openAiHeaders)
+		const response = await axios.get(buildOpenAiCompatModelsUrl(trimmedBaseUrl), config)
 		const modelsArray = response.data?.data?.map((model: any) => model.id) || []
 		return [...new Set<string>(modelsArray)]
 	} catch (error) {
