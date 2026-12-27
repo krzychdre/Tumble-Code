@@ -1,6 +1,5 @@
 import EventEmitter from "events"
 
-import delay from "delay"
 import axios from "axios"
 import pWaitFor from "p-wait-for"
 import * as vscode from "vscode"
@@ -33,12 +32,10 @@ import { CloudService } from "@tumble-code/cloud"
 
 import { Package } from "../../shared/package"
 import { completeOpenRouterSignIn, startOpenRouterSignIn } from "./openRouterSignIn"
-import { findLast } from "@tumble-code/core/browser"
 import { Mode } from "../../shared/modes"
 import { EMBEDDING_MODEL_PROFILES } from "../../shared/embeddingModels"
 
 import { Terminal, TERMINAL_SETTERS } from "../../integrations/terminal/Terminal"
-import { getCustomSoundsDir } from "../../integrations/misc/custom-sounds"
 import WorkspaceTracker from "../../integrations/workspace/WorkspaceTracker"
 
 import { McpHub } from "../../services/mcp/McpHub"
@@ -54,7 +51,6 @@ import { OrganizationAllowListViolationError } from "../../utils/errors"
 
 import { t } from "../../i18n"
 
-import { buildApiHandler } from "../../api"
 import { getRuntimeProviderEntry } from "../../api/runtime-provider-registry"
 
 import { ContextProxy } from "../config/ContextProxy"
@@ -83,7 +79,7 @@ import { DelegationService } from "./DelegationService"
 import { CloudProfileSync } from "./CloudProfileSync"
 import { ModeProfileBinding } from "./ModeProfileBinding"
 import { forwardTaskEvents, type TaskEventForwardingHost } from "./taskEventForwarding"
-import { getHmrHtml, getProductionHtml, openRouterOrigin, type WebviewHtmlOptions } from "./WebviewHtml"
+import { WebviewHostBinder } from "./WebviewHostBinder"
 import { TaskHistoryGateway } from "./TaskHistoryGateway"
 import { TelemetryPropertiesSource } from "./TelemetryPropertiesSource"
 import { ModeProfileQueries } from "./ModeProfileQueries"
@@ -124,7 +120,7 @@ export class ClineProvider
 	public static readonly sideBarId = `${Package.name}.SidebarProvider`
 	public static readonly tabPanelId = `${Package.name}.TabPanelProvider`
 	private disposables: vscode.Disposable[] = []
-	private webviewDisposables: vscode.Disposable[] = []
+	private readonly webviewBinder: WebviewHostBinder
 	private view?: vscode.WebviewView | vscode.WebviewPanel
 	// The single foreground task slot (S1 extracted from ClineProvider, which
 	// D7 had already reduced to a slot: every production path removed the
@@ -212,13 +208,6 @@ export class ClineProvider
 	 */
 	private runningTasksInView: Record<string, RunningTaskStatus> = {}
 
-	/**
-	 * The view declared on its launch that it applies `messageAdded` (CORE-R7).
-	 * Per webview: cleared when a webview is resolved, set again by every
-	 * `webviewDidLaunch`. The CLI never declares it.
-	 */
-	private webviewAcceptsMessageAdded = false
-
 	/** Builds getState() and the webview state (CORE-R1). */
 	private readonly stateBuilder: ProviderStateBuilder
 
@@ -267,10 +256,26 @@ export class ClineProvider
 
 		panelRegistry.add(this)
 
+		this.webviewBinder = new WebviewHostBinder({
+			extensionUri: contextProxy.extensionUri,
+			globalStorageFsPath: contextProxy.globalStorageUri.fsPath,
+			extensionMode: contextProxy.extensionMode,
+			title: "Tumble Code",
+			hmrLogTag: "ClineProvider:Vite",
+			getOpenRouterBaseUrl: async () => (await this.getState()).apiConfiguration.openRouterBaseUrl,
+			getCurrentTask: () => this.getCurrentTask(),
+			onActivated: () => panelRegistry.markActivated(this),
+			onDidBecomeVisible: () => void this.postMessageToWebview({ type: "action", action: "didBecomeVisible" }),
+			onHmrDevServerMissing: () => vscode.window.showErrorMessage(t("common:errors.hmr_not_running")),
+			onDisposeTab: () => this.dispose(),
+			onDisposeSidebar: () => this.codeIndexBridge.reset(),
+			registerGlobalDisposable: (disposable) => this.disposables.push(disposable),
+		})
+
 		this.codeIndexBridge = new CodeIndexStatusBridge({
 			context,
 			hasView: () => !!this.view,
-			registerViewDisposable: (disposable) => this.webviewDisposables.push(disposable),
+			registerViewDisposable: (disposable) => this.webviewBinder.registerDisposable(disposable),
 			postMessage: (message) => this.postMessageToWebview(message),
 		})
 
@@ -774,17 +779,6 @@ export class ClineProvider
 		this.pendingEdits.clearAll()
 	}
 
-	/*
-	VSCode extensions use the disposable pattern to clean up resources when the sidebar/editor tab is closed by the user or system. This applies to event listening, commands, interacting with the UI, etc.
-	- https://vscode-docs.readthedocs.io/en/stable/extensions/patterns-and-principles/
-	- https://github.com/microsoft/vscode-extension-samples/blob/main/webview-sample/src/extension.ts
-	*/
-	private clearWebviewResources() {
-		for (const disposable of this.webviewDisposables.splice(0).reverse()) {
-			disposable.dispose()
-		}
-	}
-
 	async dispose() {
 		if (this._disposed) {
 			return
@@ -817,7 +811,7 @@ export class ClineProvider
 			logger.debug("Disposed webview")
 		}
 
-		this.clearWebviewResources()
+		this.webviewBinder.clearResources()
 
 		// Clean up cloud service event listener
 		this.cloudProfileSync.dispose()
@@ -872,7 +866,6 @@ export class ClineProvider
 		// not declared what it accepts yet.
 		this.forgetWebviewTaskHistory()
 		this.setWebviewAcceptsMessageAdded(false)
-		const inTabMode = "onDidChangeViewState" in webviewView
 		panelRegistry.markActivated(this)
 
 		// Hydrate the Terminal integration's process-wide settings from global state.
@@ -883,101 +876,17 @@ export class ClineProvider
 			Terminal.setTerminalProfile(state.terminalProfile)
 		})
 
-		// Set up webview options with proper resource roots
-		const resourceRoots = [this.contextProxy.extensionUri]
-
-		// Add workspace folders to allow access to workspace files
-		if (vscode.workspace.workspaceFolders) {
-			resourceRoots.push(...vscode.workspace.workspaceFolders.map((folder) => folder.uri))
-		}
-
-		// Allow webview to load user-uploaded custom sound files (notification settings).
-		resourceRoots.push(vscode.Uri.file(getCustomSoundsDir(this.contextProxy.globalStorageUri.fsPath)))
-
-		webviewView.webview.options = {
-			enableScripts: true,
-			localResourceRoots: resourceRoots,
-		}
-
-		webviewView.webview.html =
-			this.contextProxy.extensionMode === vscode.ExtensionMode.Development
-				? await this.getHMRHtmlContent(webviewView.webview)
-				: await this.getHtmlContent(webviewView.webview)
-
-		// Sets up an event listener to listen for messages passed from the webview view context
-		// and executes code based on the message that is received.
-		this.setWebviewMessageListener(webviewView.webview)
-
-		// Initialize code index status subscription for the current workspace.
-		this.updateCodeIndexStatusSubscription()
-
-		// Listen for active editor changes to update code index status for the
-		// current workspace.
-		const activeEditorSubscription = vscode.window.onDidChangeActiveTextEditor(() => {
-			// Update subscription when workspace might have changed.
-			this.updateCodeIndexStatusSubscription()
-		})
-		this.webviewDisposables.push(activeEditorSubscription)
-
-		// Listen for when the panel becomes visible.
-		// https://github.com/microsoft/vscode-discussions/discussions/840
-		if ("onDidChangeViewState" in webviewView) {
-			// WebviewView and WebviewPanel have all the same properties except
-			// for this visibility listener panel.
-			// A panel's view state also changes when it merely loses or gains
-			// focus while staying on screen. Only a hidden -> visible transition
-			// counts, otherwise clicking another editor group sends
-			// didBecomeVisible, the webview focuses its input and pulls the
-			// focus straight back into the panel.
-			let wasVisible = webviewView.visible
-			const viewStateDisposable = webviewView.onDidChangeViewState(() => {
-				if (webviewView.active) {
-					panelRegistry.markActivated(this)
-				}
-				const isVisible = this.view?.visible ?? false
-				if (isVisible === wasVisible) {
-					return
-				}
-				wasVisible = isVisible
-				if (isVisible) {
-					this.postMessageToWebview({ type: "action", action: "didBecomeVisible" })
-				} else {
-					this.logWebviewHiddenDiagnostics()
-				}
-			})
-
-			this.webviewDisposables.push(viewStateDisposable)
-		} else if ("onDidChangeVisibility" in webviewView) {
-			// sidebar
-			const visibilityDisposable = webviewView.onDidChangeVisibility(() => {
-				if (this.view?.visible) {
-					panelRegistry.markActivated(this)
-					this.postMessageToWebview({ type: "action", action: "didBecomeVisible" })
-				} else {
-					this.logWebviewHiddenDiagnostics()
-				}
-			})
-
-			this.webviewDisposables.push(visibilityDisposable)
-		}
-
-		// Listen for when the view is disposed
-		// This happens when the user closes the view or when the view is closed programmatically
-		webviewView.onDidDispose(
-			async () => {
-				if (inTabMode) {
-					logger.info("Disposing ClineProvider instance for tab view")
-					await this.dispose()
-				} else {
-					logger.info("Clearing webview resources for sidebar view")
-					this.clearWebviewResources()
-					// Reset current workspace manager reference when view is disposed
-					this.codeIndexBridge.reset()
-				}
+		await this.webviewBinder.bind(webviewView, {
+			onWebviewReady: () => {
+				this.setWebviewMessageListener(webviewView.webview)
+				this.updateCodeIndexStatusSubscription()
+				this.webviewBinder.registerDisposable(
+					vscode.window.onDidChangeActiveTextEditor(() => {
+						this.updateCodeIndexStatusSubscription()
+					}),
+				)
 			},
-			null,
-			this.disposables,
-		)
+		})
 
 		// If the extension is starting a new session, clear previous task state.
 		// But don't clear if there's already an active task (e.g., resumed via IPC/bridge).
@@ -1128,32 +1037,6 @@ export class ClineProvider
 		}
 	}
 
-	/** The sidebar's differences from the other webviews; see {@link getProductionHtml}. */
-	private webviewHtmlOptions(webview: vscode.Webview, openRouterBaseUrl: string | undefined): WebviewHtmlOptions {
-		return {
-			webview,
-			extensionUri: this.contextProxy.extensionUri,
-			title: "Tumble Code",
-			connectOrigins: [openRouterOrigin(openRouterBaseUrl)],
-		}
-	}
-
-	/** The sidebar HTML served by the Vite dev server (CORE-R6 e: built by {@link getHmrHtml}). */
-	private async getHMRHtmlContent(webview: vscode.Webview): Promise<string> {
-		const { apiConfiguration } = await this.getState()
-		return getHmrHtml({
-			...this.webviewHtmlOptions(webview, apiConfiguration.openRouterBaseUrl),
-			logTag: "ClineProvider:Vite",
-			onDevServerMissing: () => vscode.window.showErrorMessage(t("common:errors.hmr_not_running")),
-		})
-	}
-
-	/** The sidebar HTML for the built webview (CORE-R6 e: built by {@link getProductionHtml}). */
-	private async getHtmlContent(webview: vscode.Webview): Promise<string> {
-		const { apiConfiguration } = await this.getState()
-		return getProductionHtml(this.webviewHtmlOptions(webview, apiConfiguration.openRouterBaseUrl))
-	}
-
 	/**
 	 * Sets up an event listener to listen for messages passed from the webview context and
 	 * executes code based on the message that is received.
@@ -1165,7 +1048,7 @@ export class ClineProvider
 			webviewMessageHandler(this, message, this.marketplaceManager)
 
 		const messageDisposable = webview.onDidReceiveMessage(onReceiveMessage)
-		this.webviewDisposables.push(messageDisposable)
+		this.webviewBinder.registerDisposable(messageDisposable)
 	}
 
 	/** See {@link ModeProfileBinding.startCliSession}. */
@@ -1609,21 +1492,6 @@ export class ClineProvider
 
 	public getCurrentTask(): Task | undefined {
 		return this.taskSlot.current
-	}
-
-	private logWebviewHiddenDiagnostics(): void {
-		const task = this.getCurrentTask()
-		if (!task || task.abort || task.abandoned) {
-			return
-		}
-		logger.info(
-			`[Tumble Code] Webview hidden during active task.\n` +
-				`  taskId:       ${task.taskId}\n` +
-				`  messageCount: ${task.clineMessages.length}\n` +
-				`  stackDepth:   ${this.taskSlot.current ? 1 : 0}\n` +
-				`  timestamp:    ${new Date().toISOString()}\n` +
-				`If the panel appears gray after this, include this log when reporting the issue.`,
-		)
 	}
 
 	// When initializing a new task, (not from history but from a tool command

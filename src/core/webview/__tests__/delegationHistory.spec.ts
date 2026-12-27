@@ -1,9 +1,17 @@
-import { findLastNewTaskToolUse, formatSubtaskResult, hasToolResultFor } from "../delegationHistory"
+import type { ClineMessage } from "@tumble-code/types"
 
-const newTask = (id?: string) => ({ type: "tool_use", name: "new_task", id, input: {} })
-const otherTool = (id: string) => ({ type: "tool_use", name: "read_file", id, input: {} })
-const result = (toolUseId: string) => ({ type: "tool_result", tool_use_id: toolUseId, content: "ok" })
-const text = (t: string) => ({ type: "text", text: t })
+import type { ApiMessage } from "../../task-persistence"
+import {
+	findLastNewTaskToolUse,
+	formatSubtaskResult,
+	hasToolResultFor,
+	injectSubtaskResultIntoParentHistories,
+} from "../delegationHistory"
+
+const newTask = (id?: string) => ({ type: "tool_use" as const, name: "new_task", id, input: {} })
+const otherTool = (id: string) => ({ type: "tool_use" as const, name: "read_file", id, input: {} })
+const result = (toolUseId: string) => ({ type: "tool_result" as const, tool_use_id: toolUseId, content: "ok" })
+const text = (t: string) => ({ type: "text" as const, text: t })
 
 describe("findLastNewTaskToolUse", () => {
 	it.each([
@@ -90,5 +98,146 @@ describe("formatSubtaskResult", () => {
 		{ notes: "The user wrote...", expected: "Subtask c1 completed.\n\nResult:\nAll done\n\nThe user wrote..." },
 	])("formats a result with notes $notes", ({ notes, expected }) => {
 		expect(formatSubtaskResult("c1", "All done", notes)).toBe(expected)
+	})
+})
+
+describe("injectSubtaskResultIntoParentHistories", () => {
+	const newTaskUse = (id: string) => ({ type: "tool_use" as const, name: "new_task", id, input: {} })
+
+	it("appends subtask_result UI message and tool_result API message without mutating inputs", () => {
+		const clineInput: ClineMessage[] = [{ type: "say", say: "text", text: "starting", ts: 1 }]
+		const apiInput: ApiMessage[] = [
+			{ role: "user", content: [text("go")], ts: 1 },
+			{ role: "assistant", content: [newTaskUse("tu-1")], ts: 2 },
+		]
+		const clineSnapshot = structuredClone(clineInput)
+		const apiSnapshot = structuredClone(apiInput)
+
+		const output = injectSubtaskResultIntoParentHistories({
+			parentClineMessages: clineInput,
+			parentApiMessages: apiInput,
+			childTaskId: "child-1",
+			completionResultSummary: "All done",
+			notes: "Extra note",
+			ts: 99,
+		})
+
+		expect(clineInput).toEqual(clineSnapshot)
+		expect(apiInput).toEqual(apiSnapshot)
+		expect(output.parentClineMessages.at(-1)).toEqual({
+			type: "say",
+			say: "subtask_result",
+			text: "All done",
+			ts: 99,
+		})
+		expect(output.parentApiMessages.at(-1)).toEqual({
+			role: "user",
+			content: [
+				{
+					type: "tool_result",
+					tool_use_id: "tu-1",
+					content: "Subtask child-1 completed.\n\nResult:\nAll done\n\nExtra note",
+				},
+			],
+			ts: 99,
+		})
+	})
+
+	it("updates existing tool_result idempotently and skips duplicate subtask_result UI message", () => {
+		const output1 = injectSubtaskResultIntoParentHistories({
+			parentClineMessages: [],
+			parentApiMessages: [{ role: "assistant", content: [newTaskUse("tu-1")], ts: 1 }],
+			childTaskId: "child-1",
+			completionResultSummary: "Done",
+			notes: "",
+			ts: 10,
+		})
+		const output2 = injectSubtaskResultIntoParentHistories({
+			parentClineMessages: output1.parentClineMessages,
+			parentApiMessages: output1.parentApiMessages,
+			childTaskId: "child-1",
+			completionResultSummary: "Done",
+			notes: "Added note",
+			ts: 20,
+		})
+
+		expect(output2.parentClineMessages).toHaveLength(1)
+		expect(output2.parentApiMessages).toHaveLength(2)
+		expect(output2.parentApiMessages[1]).toMatchObject({
+			role: "user",
+			content: [
+				{
+					type: "tool_result",
+					tool_use_id: "tu-1",
+					content: "Subtask child-1 completed.\n\nResult:\nDone\n\nAdded note",
+				},
+			],
+		})
+		// First output remains unmutated
+		expect(output1.parentApiMessages[1]).toMatchObject({
+			role: "user",
+			content: [
+				{
+					type: "tool_result",
+					tool_use_id: "tu-1",
+					content: "Subtask child-1 completed.\n\nResult:\nDone",
+				},
+			],
+		})
+	})
+
+	it("falls back to a plain user text note idempotently when no new_task tool_use exists", () => {
+		const first = injectSubtaskResultIntoParentHistories({
+			parentClineMessages: [],
+			parentApiMessages: [{ role: "user", content: [text("hello")], ts: 1 }],
+			childTaskId: "child-2",
+			completionResultSummary: "Finished",
+			notes: "",
+			ts: 50,
+		})
+		const second = injectSubtaskResultIntoParentHistories({
+			parentClineMessages: first.parentClineMessages,
+			parentApiMessages: first.parentApiMessages,
+			childTaskId: "child-2",
+			completionResultSummary: "Finished",
+			notes: "",
+			ts: 60,
+		})
+
+		expect(first.parentApiMessages).toHaveLength(2)
+		expect(first.parentApiMessages[1]).toEqual({
+			role: "user",
+			content: [{ type: "text", text: "Subtask child-2 completed.\n\nResult:\nFinished" }],
+			ts: 50,
+		})
+		expect(second.parentApiMessages).toHaveLength(2)
+		expect(second.parentClineMessages).toHaveLength(1)
+	})
+
+	it("reconciles injected tool_result IDs via validateAndFixToolResultIds against the preceding assistant message", () => {
+		const output = injectSubtaskResultIntoParentHistories({
+			parentClineMessages: [],
+			parentApiMessages: [
+				{ role: "assistant", content: [newTaskUse("tu-old")], ts: 1 },
+				{ role: "user", content: [text("intervening")], ts: 2 },
+				{ role: "assistant", content: [otherTool("tu-other")], ts: 3 },
+			],
+			childTaskId: "child-3",
+			completionResultSummary: "Done",
+			notes: "",
+			ts: 70,
+		})
+
+		expect(output.parentApiMessages.at(-1)).toEqual({
+			role: "user",
+			content: [
+				{
+					type: "tool_result",
+					tool_use_id: "tu-other",
+					content: "Subtask child-3 completed.\n\nResult:\nDone",
+				},
+			],
+			ts: 70,
+		})
 	})
 })

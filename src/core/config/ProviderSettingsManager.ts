@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto"
 import fs from "fs/promises"
 import * as vscode from "vscode"
 import type { ExtensionContext } from "vscode"
-import { z, ZodError } from "zod"
-import deepEqual from "fast-deep-equal"
+import { ZodError } from "zod"
 
 import {
 	classifyProvider,
@@ -15,16 +14,11 @@ import {
 	type PersistedProviderProfile,
 	type ProviderProfilesData,
 	type ProviderProfilesEnvelope,
-	type ProviderSettings,
 	type ProviderSettingsWithId,
 	profileCredentialKeys,
-	providerSettingsWithIdSchema,
-	isSecretStateKey,
 	ProviderSettingsEntry,
 	getModelId,
-	type ProviderName,
 	TelemetryEventName,
-	sameKeyDestination,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 import {
@@ -46,12 +40,9 @@ import { resolveProviderModel } from "../../api"
 import { logger } from "../../utils/logging"
 import { SETTINGS_PATH } from "./profilesFile"
 import { PROFILES_MOVED_FLAG, readSecretStorageProfilesToMove } from "./migrations/secretStorageProfileMigration"
+import { reconcileCloudProfiles, type SyncCloudProfilesResult } from "./reconcileCloudProfiles"
 
-export interface SyncCloudProfilesResult {
-	hasChanges: boolean
-	activeProfileChanged: boolean
-	activeProfileId: string
-}
+export type { SyncCloudProfilesResult }
 
 /** Profiles as `store()` and `import()` take them: each one stored (v2) or flat, converted per profile. */
 export type ProviderProfilesInput = Pick<
@@ -681,214 +672,26 @@ export class ProviderSettingsManager {
 		this.transaction!.changed = true
 	}
 
-	private findUniqueProfileName(baseName: string, existingNames: Set<string>): string {
-		if (!existingNames.has(baseName)) {
-			return baseName
-		}
-
-		// Try _local first
-		const localName = `${baseName}_local`
-		if (!existingNames.has(localName)) {
-			return localName
-		}
-
-		// Try _1, _2, etc.
-		let counter = 1
-		let candidateName: string
-		do {
-			candidateName = `${baseName}_${counter}`
-			counter++
-		} while (existingNames.has(candidateName))
-
-		return candidateName
-	}
-
 	public async syncCloudProfiles(
 		cloudProfiles: Record<string, ProviderSettingsWithId>,
 		currentActiveProfileName?: string,
 	): Promise<SyncCloudProfilesResult> {
 		try {
 			return await this.lock(async () => {
-				const providerProfiles = await this.load()
-				const changedProfiles: string[] = []
-				const existingNames = new Set(Object.keys(providerProfiles.apiConfigs))
+				const { profiles, result, invalidatedSecretProfileIds } = reconcileCloudProfiles({
+					profiles: await this.load(),
+					secrets: await this.loadProfileSecrets(),
+					cloudProfiles,
+					currentActiveProfileName,
+					generateId: () => this.generateId(),
+				})
 
-				let activeProfileChanged = false
-				let activeProfileId = ""
-
-				if (currentActiveProfileName && providerProfiles.apiConfigs[currentActiveProfileName]) {
-					activeProfileId = providerProfiles.apiConfigs[currentActiveProfileName].id || ""
+				for (const profileId of invalidatedSecretProfileIds) {
+					await this.deleteProfileSecrets(profileId)
 				}
 
-				const currentCloudIds = new Set(providerProfiles.cloudProfileIds || [])
-				const newCloudIds = new Set(
-					Object.values(cloudProfiles)
-						.map((p) => p.id)
-						.filter((id): id is string => Boolean(id)),
-				)
-
-				// Step 1: Delete profiles that are cloud-managed but not in the new cloud profiles
-				for (const [name, profile] of Object.entries(providerProfiles.apiConfigs)) {
-					if (profile.id && currentCloudIds.has(profile.id) && !newCloudIds.has(profile.id)) {
-						// Check if we're deleting the active profile
-						if (name === currentActiveProfileName) {
-							activeProfileChanged = true
-							activeProfileId = "" // Clear the active profile ID since it's being deleted
-						}
-						delete providerProfiles.apiConfigs[name]
-						await this.deleteProfileSecrets(profile.id)
-						changedProfiles.push(name)
-						existingNames.delete(name)
-					}
-				}
-
-				// Step 2: Process each cloud profile
-				for (const [cloudName, cloudProfile] of Object.entries(cloudProfiles)) {
-					if (!cloudProfile.id) {
-						continue // Skip profiles without IDs
-					}
-
-					// Find existing profile with matching ID
-					const existingEntry = Object.entries(providerProfiles.apiConfigs).find(
-						([_, profile]) => profile.id === cloudProfile.id,
-					)
-
-					if (existingEntry) {
-						// Step 3: Update existing profile
-						const [existingName, existingProfile] = existingEntry
-
-						// Check if this is the active profile
-						const isActiveProfile = existingName === currentActiveProfileName
-
-						// Merge settings, preserving secret keys
-						const existingSettings = await this.toProviderSettings(existingProfile)
-						const mergedSettings = { ...existingSettings, ...cloudProfile }
-						const updatedProfile = createKnownPersistedProviderProfile(mergedSettings)
-						const runtimeChanged = !deepEqual(existingSettings, mergedSettings)
-						// The keys were issued for the server the profile used to name.
-						if (!sameKeyDestination(existingSettings, mergedSettings)) {
-							await this.deleteProfileSecrets(cloudProfile.id)
-						}
-
-						// Check if the profile actually changed using deepEqual
-						const profileChanged = !deepEqual(existingProfile, updatedProfile)
-
-						// Handle name change
-						if (existingName !== cloudName) {
-							// Remove old entry
-							delete providerProfiles.apiConfigs[existingName]
-							existingNames.delete(existingName)
-
-							// Handle name conflict
-							const finalName = cloudName
-							if (existingNames.has(cloudName)) {
-								// There's a conflict - rename the existing non-cloud profile
-								const conflictingProfile = providerProfiles.apiConfigs[cloudName]
-								if (conflictingProfile.id !== cloudProfile.id) {
-									const newName = this.findUniqueProfileName(cloudName, existingNames)
-									providerProfiles.apiConfigs[newName] = conflictingProfile
-									if (providerProfiles.currentApiConfigName === cloudName) {
-										providerProfiles.currentApiConfigName = newName
-									}
-									existingNames.add(newName)
-									changedProfiles.push(newName)
-								}
-								delete providerProfiles.apiConfigs[cloudName]
-								existingNames.delete(cloudName)
-							}
-
-							// Add updated profile with new name
-							providerProfiles.apiConfigs[finalName] = updatedProfile
-							if (providerProfiles.currentApiConfigName === existingName) {
-								providerProfiles.currentApiConfigName = finalName
-							}
-							existingNames.add(finalName)
-							changedProfiles.push(finalName)
-							if (existingName !== finalName) {
-								changedProfiles.push(existingName) // Mark old name as changed (deleted)
-							}
-
-							// If this was the active profile, mark it as changed
-							if (isActiveProfile && runtimeChanged) {
-								activeProfileChanged = true
-								activeProfileId = cloudProfile.id || ""
-							}
-						} else if (profileChanged) {
-							// Same name, but profile content changed - update in place
-							providerProfiles.apiConfigs[existingName] = updatedProfile
-							changedProfiles.push(existingName)
-
-							// If this was the active profile and settings changed, mark it as changed
-							if (isActiveProfile && runtimeChanged) {
-								activeProfileChanged = true
-								activeProfileId = cloudProfile.id || ""
-							}
-						}
-						// If name is the same and profile hasn't changed, do nothing
-					} else {
-						// Step 4: Add new cloud profile
-						const finalName = cloudName
-
-						// Handle name conflict with existing non-cloud profile
-						if (existingNames.has(cloudName)) {
-							const existingProfile = providerProfiles.apiConfigs[cloudName]
-							if (existingProfile.id !== cloudProfile.id) {
-								// Rename the existing profile
-								const newName = this.findUniqueProfileName(cloudName, existingNames)
-								providerProfiles.apiConfigs[newName] = existingProfile
-								if (providerProfiles.currentApiConfigName === cloudName) {
-									providerProfiles.currentApiConfigName = newName
-								}
-								existingNames.add(newName)
-								changedProfiles.push(newName)
-
-								// Remove the old entry
-								delete providerProfiles.apiConfigs[cloudName]
-								existingNames.delete(cloudName)
-							}
-						}
-
-						// Add the new cloud profile (without secret keys)
-						const newProfile = createKnownPersistedProviderProfile(cloudProfile)
-
-						providerProfiles.apiConfigs[finalName] = newProfile
-						existingNames.add(finalName)
-						changedProfiles.push(finalName)
-					}
-				}
-
-				// Step 5: Handle case where all profiles might be deleted
-				if (Object.keys(providerProfiles.apiConfigs).length === 0 && changedProfiles.length > 0) {
-					// Create a default profile only if we have changed profiles
-					const defaultProfile: PersistedProviderProfile = {
-						id: this.generateId(),
-						provider: { providerId: "anthropic", config: {} },
-					}
-					providerProfiles.apiConfigs["default"] = defaultProfile
-					activeProfileChanged = true
-					activeProfileId = defaultProfile.id || ""
-					changedProfiles.push("default")
-				}
-
-				// Step 6: If active profile was deleted, find a replacement
-				if (activeProfileChanged && !activeProfileId) {
-					const firstProfile = Object.values(providerProfiles.apiConfigs)[0]
-					if (firstProfile?.id) {
-						activeProfileId = firstProfile.id
-					}
-				}
-
-				// Step 7: Update cloudProfileIds
-				providerProfiles.cloudProfileIds = Array.from(newCloudIds)
-
-				// Save the updated profiles
-				await this.store(providerProfiles)
-
-				return {
-					hasChanges: changedProfiles.length > 0,
-					activeProfileChanged,
-					activeProfileId,
-				}
+				await this.store(profiles)
+				return result
 			})
 		} catch (error) {
 			throw new Error(`Failed to sync cloud profiles: ${error}`)
