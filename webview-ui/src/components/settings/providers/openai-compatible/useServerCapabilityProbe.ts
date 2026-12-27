@@ -1,12 +1,8 @@
 import { useState, useEffect, useRef } from "react"
 
-import {
-	type ExtensionMessage,
-	type ProviderSettings,
-	type ProviderSettingsWithId,
-	openAiModelInfoSaneDefaults,
-} from "@tumble-code/types"
+import { type ProviderSettings, type ProviderSettingsWithId, openAiModelInfoSaneDefaults } from "@tumble-code/types"
 
+import { onExtensionMessage } from "@src/utils/extensionBus"
 import { vscode } from "@src/utils/vscode"
 
 import type { SetApiConfigurationField } from "../shared"
@@ -85,12 +81,7 @@ export const useServerCapabilityProbe = ({
 	}
 
 	useEffect(() => {
-		const handleMessage = (event: MessageEvent<ExtensionMessage>) => {
-			const message = event.data
-			if (message?.type !== "openAiCompatibleServerProbeResult") {
-				return
-			}
-
+		const unsubscribe = onExtensionMessage("openAiCompatibleServerProbeResult", (message) => {
 			const result = message.openAiServerProbeResult
 			if (!result || !activeProbeRequestIdRef.current || result.requestId !== activeProbeRequestIdRef.current) {
 				return
@@ -140,12 +131,11 @@ export const useServerCapabilityProbe = ({
 			}
 
 			setProbeStatus({ kind: "detected", details: parts.join(" · ") })
-		}
+		})
 
-		window.addEventListener("message", handleMessage)
 		return () => {
 			activeProbeRequestIdRef.current = null
-			window.removeEventListener("message", handleMessage)
+			unsubscribe()
 		}
 	}, [setApiConfigurationField])
 
