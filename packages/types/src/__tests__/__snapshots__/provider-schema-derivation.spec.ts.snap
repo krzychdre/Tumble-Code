@@ -1081,6 +1081,12 @@ exports[`generated provider settings schemas > keeps the discriminated legacy ar
             "null",
           ],
         },
+        "openAiPreserveReasoning": {
+          "type": "boolean",
+        },
+        "openAiTrimOldReasoning": {
+          "type": "boolean",
+        },
         "rateLimitSeconds": {
           "type": "number",
         },
@@ -3839,6 +3845,12 @@ exports[`generated provider settings schemas > keeps the persisted provider conf
               "type": "string",
             },
             "lmStudioSpeculativeDecodingEnabled": {
+              "type": "boolean",
+            },
+            "openAiPreserveReasoning": {
+              "type": "boolean",
+            },
+            "openAiTrimOldReasoning": {
               "type": "boolean",
             },
           },

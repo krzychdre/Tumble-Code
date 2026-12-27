@@ -254,24 +254,32 @@ describe("applyReasoningTrims", () => {
 })
 
 describe("shouldTrimOldReasoning", () => {
-	it.each([
-		[true, true, true],
-		[true, false, false],
-		[true, undefined, false],
-		[false, true, false],
-		[undefined, true, false],
-		[undefined, undefined, false],
-	])("openAiTrimOldReasoning=%s, preserveReasoning=%s -> %s", (trim, preserve, expected) => {
+	it.each(["openai", "lmstudio"] as const)("apiProvider=%s", (apiProvider) => {
+		expect(shouldTrimOldReasoning({ apiProvider, openAiTrimOldReasoning: true }, { preserveReasoning: true })).toBe(
+			true,
+		)
+		expect(
+			shouldTrimOldReasoning({ apiProvider, openAiTrimOldReasoning: true }, { preserveReasoning: false }),
+		).toBe(false)
+		expect(
+			shouldTrimOldReasoning({ apiProvider, openAiTrimOldReasoning: true }, { preserveReasoning: undefined }),
+		).toBe(false)
+		expect(
+			shouldTrimOldReasoning({ apiProvider, openAiTrimOldReasoning: false }, { preserveReasoning: true }),
+		).toBe(false)
+		expect(
+			shouldTrimOldReasoning({ apiProvider, openAiTrimOldReasoning: undefined }, { preserveReasoning: true }),
+		).toBe(false)
 		expect(
 			shouldTrimOldReasoning(
-				{ apiProvider: "openai", openAiTrimOldReasoning: trim },
-				{ preserveReasoning: preserve },
+				{ apiProvider, openAiTrimOldReasoning: undefined },
+				{ preserveReasoning: undefined },
 			),
-		).toBe(expected)
+		).toBe(false)
 	})
 
-	// The flat profile keeps an OpenAI Compatible value after a switch to a provider whose own
-	// models declare preserveReasoning (Z.ai GLM); no checkbox there could turn it off.
+	// The flat profile keeps an OpenAI Compatible / LM Studio value after a switch to a provider
+	// whose own models declare preserveReasoning (Z.ai GLM); no checkbox there could turn it off.
 	it.each(["zai", "deepseek", undefined] as const)(
 		"stays off for apiProvider=%s even with a stale openAiTrimOldReasoning",
 		(apiProvider) => {
