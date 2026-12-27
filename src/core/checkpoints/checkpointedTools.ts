@@ -1,4 +1,4 @@
-import { isCompactProfile, type ToolName } from "@tumble-code/types"
+import { resolveExecutionPolicy, type ToolName } from "@tumble-code/types"
 
 import { toolNamesWhere } from "../tools/toolDescriptors"
 
@@ -29,12 +29,11 @@ export function isCheckpointedTool(name: string): boolean {
  * `apiConfiguration`) gets a checkpoint before it runs. Both call sites go
  * through this, so they keep agreeing.
  *
- * Under a compact profile `new_task` is refused before it acts (subagents are
- * off there, see `NewTaskTool`), so it gets no checkpoint: the refusal leaves
- * no trace beyond its tool error. Otherwise the same as `isCheckpointedTool`.
+ * Controlled by `ExecutionPolicy.checkpointNewTask`: under a compact profile
+ * `new_task` is refused before it acts, so it gets no checkpoint.
  */
 export function isCheckpointedCall(name: string, settings?: { compactProfile?: boolean } | null): boolean {
-	if (name === "new_task" && isCompactProfile(settings)) {
+	if (name === "new_task" && !resolveExecutionPolicy(settings).checkpointNewTask) {
 		return false
 	}
 	return isCheckpointedTool(name)

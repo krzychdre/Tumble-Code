@@ -98,4 +98,21 @@ describe("layering (CORE-R10)", () => {
 
 		expect(offending).toEqual([])
 	})
+
+	it("src/core/tools modules do not runtime-import the Task class", () => {
+		const toolFiles = fs
+			.readdirSync(path.join(srcDir, "core/tools"))
+			.filter((file) => file.endsWith(".ts"))
+			.map((file) => `core/tools/${file}`)
+
+		expect(toolFiles).toContain("core/tools/BaseTool.ts")
+
+		const valueTaskImport = /^import\s+\{[^}]*\bTask\b[^}]*\}\s+from\s+["']\.\.\/task\/Task["']/m
+		const offending = toolFiles.filter((file) => {
+			const text = fs.readFileSync(path.join(srcDir, file), "utf8")
+			return valueTaskImport.test(text)
+		})
+
+		expect(offending).toEqual([])
+	})
 })

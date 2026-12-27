@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 import { ApiHandlerOptions } from "@tumble-code/core/browser"
 import { EmbedderInfo, EmbedderValidationResult } from "../interfaces"
 import { getDefaultModelId } from "../../../shared/embeddingModels"
@@ -8,6 +10,26 @@ import { BaseHttpEmbedder, EmbedBatchResult } from "./base-http-embedder"
 // Timeout constants for Ollama API requests
 const OLLAMA_EMBEDDING_TIMEOUT_MS = 60000 // 60 seconds for embedding requests
 const OLLAMA_VALIDATION_TIMEOUT_MS = 30000 // 30 seconds for validation requests
+
+const OllamaTagsResponseSchema = z.object({
+	models: z.array(z.object({ name: z.string().optional() })).optional(),
+})
+
+const OllamaEmbedResponseSchema = z.object({
+	embeddings: z.array(z.array(z.number())).optional(),
+})
+
+function readErrorDetails(error: unknown): { name?: string; code?: string; message?: string } {
+	if (typeof error !== "object" || error === null) {
+		return {}
+	}
+	const candidate = error as { name?: unknown; code?: unknown; message?: unknown }
+	return {
+		name: typeof candidate.name === "string" ? candidate.name : undefined,
+		code: typeof candidate.code === "string" ? candidate.code : undefined,
+		message: typeof candidate.message === "string" ? candidate.message : undefined,
+	}
+}
 
 /**
  * Implements the IEmbedder interface using a local Ollama instance.
@@ -82,24 +104,25 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 			throw error
 		}
 
-		const data = await response.json()
-		const embeddings = data.embeddings
-		if (!embeddings || !Array.isArray(embeddings)) {
+		const parsed = OllamaEmbedResponseSchema.safeParse(await response.json())
+		const embeddings = parsed.success ? parsed.data.embeddings : undefined
+		if (!embeddings) {
 			throw new Error(t("embeddings:ollama.invalidResponseStructure"))
 		}
 
 		return { embeddings }
 	}
 
-	protected override formatError(error: any): Error {
-		if (error?.name === "AbortError") {
+	protected override formatError(error: unknown): Error {
+		const { name, code, message } = readErrorDetails(error)
+		if (name === "AbortError") {
 			return new Error(t("embeddings:validation.connectionFailed"))
-		} else if (error?.message?.includes("fetch failed") || error?.code === "ECONNREFUSED") {
+		} else if (message?.includes("fetch failed") || code === "ECONNREFUSED") {
 			return new Error(t("embeddings:ollama.serviceNotRunning", { baseUrl: this.baseUrl }))
-		} else if (error?.code === "ENOTFOUND") {
+		} else if (code === "ENOTFOUND") {
 			return new Error(t("embeddings:ollama.hostNotFound", { baseUrl: this.baseUrl }))
 		}
-		return new Error(t("embeddings:ollama.embeddingFailed", { message: error?.message }))
+		return new Error(t("embeddings:ollama.embeddingFailed", { message }))
 	}
 
 	/**
@@ -116,14 +139,18 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 				const controller = new AbortController()
 				const timeoutId = setTimeout(() => controller.abort(), OLLAMA_VALIDATION_TIMEOUT_MS)
 
-				const modelsResponse = await fetch(modelsUrl, {
-					method: "GET",
-					headers: {
-						"Content-Type": "application/json",
-					},
-					signal: controller.signal,
-				})
-				clearTimeout(timeoutId)
+				let modelsResponse: Response
+				try {
+					modelsResponse = await fetch(modelsUrl, {
+						method: "GET",
+						headers: {
+							"Content-Type": "application/json",
+						},
+						signal: controller.signal,
+					})
+				} finally {
+					clearTimeout(timeoutId)
+				}
 
 				if (!modelsResponse.ok) {
 					if (modelsResponse.status === 404) {
@@ -142,11 +169,11 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 				}
 
 				// Check if the specific model exists
-				const modelsData = await modelsResponse.json()
-				const models = modelsData.models || []
+				const parsedModels = OllamaTagsResponseSchema.safeParse(await modelsResponse.json())
+				const models = parsedModels.success ? (parsedModels.data.models ?? []) : []
 
 				// Check both with and without :latest suffix
-				const modelExists = models.some((m: any) => {
+				const modelExists = models.some((m) => {
 					const modelName = m.name || ""
 					return (
 						modelName === this.defaultModelId ||
@@ -156,7 +183,7 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 				})
 
 				if (!modelExists) {
-					const availableModels = models.map((m: any) => m.name).join(", ")
+					const availableModels = models.map((m) => m.name).join(", ")
 					return {
 						valid: false,
 						error: t("embeddings:ollama.modelNotFound", {
@@ -173,18 +200,22 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 				const testController = new AbortController()
 				const testTimeoutId = setTimeout(() => testController.abort(), OLLAMA_VALIDATION_TIMEOUT_MS)
 
-				const testResponse = await fetch(testUrl, {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						model: this.defaultModelId,
-						input: ["test"],
-					}),
-					signal: testController.signal,
-				})
-				clearTimeout(testTimeoutId)
+				let testResponse: Response
+				try {
+					testResponse = await fetch(testUrl, {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify({
+							model: this.defaultModelId,
+							input: ["test"],
+						}),
+						signal: testController.signal,
+					})
+				} finally {
+					clearTimeout(testTimeoutId)
+				}
 
 				if (!testResponse.ok) {
 					return {
@@ -195,16 +226,17 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 
 				// Report the probe's vector length so a wrong manually-entered dimension is caught
 				// here rather than as a rejected upsert halfway through the scan.
-				let body: any
+				let rawBody: unknown
 				try {
-					body = await testResponse.json()
+					rawBody = await testResponse.json()
 				} catch {
 					// A model that embeds but answers with an unreadable body still validates.
 					return { valid: true }
 				}
 
-				const probe = body?.embeddings?.[0]
-				if (!Array.isArray(probe) || probe.length === 0) {
+				const parsedBody = OllamaEmbedResponseSchema.safeParse(rawBody)
+				const probe = parsedBody.success ? parsedBody.data.embeddings?.[0] : undefined
+				if (!probe || probe.length === 0) {
 					// The model answered but returned no vector: indexing would fail on every batch.
 					return { valid: false, error: t("embeddings:validation.invalidResponse") }
 				}
@@ -213,13 +245,14 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 			},
 			"ollama",
 			{
-				beforeStandardHandling: (error: any) => {
+				beforeStandardHandling: (error: unknown) => {
+					const { name, code, message } = readErrorDetails(error)
 					// Handle Ollama-specific connection errors
 					// Check for fetch failed errors which indicate Ollama is not running
 					if (
-						error?.message?.includes("fetch failed") ||
-						error?.code === "ECONNREFUSED" ||
-						error?.message?.includes("ECONNREFUSED")
+						message?.includes("fetch failed") ||
+						code === "ECONNREFUSED" ||
+						message?.includes("ECONNREFUSED")
 					) {
 						// Capture telemetry for connection failed error
 						this.captureError(error, "validateConfiguration:connectionFailed")
@@ -227,14 +260,14 @@ export class CodeIndexOllamaEmbedder extends BaseHttpEmbedder {
 							valid: false,
 							error: t("embeddings:ollama.serviceNotRunning", { baseUrl: this.baseUrl }),
 						}
-					} else if (error?.code === "ENOTFOUND" || error?.message?.includes("ENOTFOUND")) {
+					} else if (code === "ENOTFOUND" || message?.includes("ENOTFOUND")) {
 						// Capture telemetry for host not found error
 						this.captureError(error, "validateConfiguration:hostNotFound")
 						return {
 							valid: false,
 							error: t("embeddings:ollama.hostNotFound", { baseUrl: this.baseUrl }),
 						}
-					} else if (error?.name === "AbortError") {
+					} else if (name === "AbortError") {
 						// Capture telemetry for timeout error
 						this.captureError(error, "validateConfiguration:timeout")
 						// Handle timeout

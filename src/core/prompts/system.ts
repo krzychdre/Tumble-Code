@@ -5,7 +5,7 @@ import {
 	type CustomModePrompts,
 	type ModeConfig,
 	formatLanguage,
-	isCompactProfile,
+	resolveExecutionPolicy,
 } from "@tumble-code/types"
 
 import { Mode, modes, defaultModeSlug, getModeBySlug, getGroupName, getModeSelection } from "../../shared/modes"
@@ -158,7 +158,7 @@ async function generatePrompt(
 	// The compact profile has its own, much shorter assembly. It branches here,
 	// before any MCP, skills or deferred-tools work, because none of those
 	// sections exist under compact.
-	if (isCompactProfile(settings)) {
+	if (resolveExecutionPolicy(settings).promptVariant === "compact") {
 		return generateCompactPrompt(options, mode, modeConfig, roleDefinition, baseInstructions)
 	}
 

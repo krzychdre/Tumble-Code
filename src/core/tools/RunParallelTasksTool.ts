@@ -12,7 +12,7 @@ import {
 	type SubagentSummary,
 } from "@tumble-code/types"
 
-import { Task, type AutoApprovalOverride } from "../task/Task"
+import type { Task, AutoApprovalOverride } from "../task/Task"
 import { buildSubagentApprovalPolicy, type ApprovalState } from "../task/subagentApproval"
 import { queuedSubagentId } from "../webview/SubagentRegistry"
 import type { BackgroundTaskRunner, SubagentInfo, SubagentProfile } from "../webview/BackgroundTaskRunner"

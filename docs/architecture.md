@@ -81,11 +81,12 @@ Three checks enforce this (PKG-2, CORE-R10):
   There are no exceptions: the last two vscode-bound files moved out to `src/activate/cloud-urls.ts` and
   `src/api/providers/utils/vsCodeSelectorUtils.ts`, and `packages/config-eslint/__tests__/boundaries.test.mjs`
   checks that the rule still rejects them under their old names.
-- `src/__tests__/layering.spec.ts` pins three edges inside `src`: `ClineProvider` does not import `src/activate`
+- `src/__tests__/layering.spec.ts` pins four edges inside `src`: `ClineProvider` does not import `src/activate`
   (the commands find the open panels through `panelRegistry`, see below); `shared/modes.ts` imports neither
-  `vscode` nor extension code (the host-side helpers are in `core/prompts/modeDetails.ts`); and `McpHub`,
+  `vscode` nor extension code (the host-side helpers are in `core/prompts/modeDetails.ts`); `McpHub`,
   `McpServerManager`, `WorkspaceTracker`, `DiffViewProvider` and `DiagnosticsCollector` depend on narrow interfaces
-  listing only the members they use, not on the `ClineProvider` and `Task` classes.
+  listing only the members they use, not on the `ClineProvider` and `Task` classes; and `src/core/tools/*.ts`
+  uses type-only imports of `Task` (no runtime value imports of `core/task/Task`, breaking the tool↔Task import cycle).
 - One `ClineProvider` serves one panel (the sidebar or one editor tab). What concerns all panels of the window lives
   in `src/core/webview/panelRegistry.ts`: the set of live providers (each registers itself on construction and
   leaves when its dispose ends), which panel the user was in last, the task host lookup for the bridge, state pushes

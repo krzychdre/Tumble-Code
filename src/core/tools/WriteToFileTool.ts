@@ -3,7 +3,7 @@ import fs from "fs/promises"
 
 import { type ClineSayTool, SETTINGS_DEFAULTS } from "@tumble-code/types"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 import { fileExistsAtPath, createDirectoriesForFile } from "../../utils/fs"

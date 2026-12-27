@@ -1,6 +1,6 @@
 import { resolveWebToolsConfig } from "@tumble-code/types"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 import type { ToolUse } from "../../shared/tools"

@@ -13,14 +13,7 @@ import * as fs from "fs/promises"
 import { isBinaryFile } from "isbinaryfile"
 import prettyBytes from "pretty-bytes"
 
-import type {
-	ReadFileParams,
-	ReadFileMode,
-	ReadFileToolParams,
-	FileEntry,
-	ImageRegionParams,
-	LineRange,
-} from "@tumble-code/types"
+import type { FileEntry, ReadFileParams, ReadFileToolParams } from "@tumble-code/types"
 import {
 	SETTINGS_DEFAULTS,
 	TOOL_GROUPS,
@@ -29,7 +22,7 @@ import {
 	type ClineSayTool,
 } from "@tumble-code/types"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { compactResponses, formatResponse } from "../prompts/responses"
 import { RecordSource } from "../context-tracking/FileContextTrackerTypes"
@@ -57,36 +50,19 @@ import { describeReadFile } from "./toolDescriptors"
 import { COMPACT_READ_MAX_CHARS, compactReadLimit, compactReadOffset, formatCompactRead } from "./helpers/compactRead"
 import { mainDirectoryHint } from "./helpers/mainDirectoryHint"
 import { hasLineNumberPrefixes, stripLineNumberPrefixes } from "./helpers/compactEdit"
+import {
+	imageRegionHint,
+	legacyEntryToInternal,
+	positiveOrUnset,
+	readSlicesWithin,
+	startsInsideLine,
+	type InternalFileEntry,
+	type LineSlice,
+} from "./helpers/readFileFormat"
 
 const EDIT_TOOLS = new Set<string | undefined>([...TOOL_GROUPS.edit.tools, ...(TOOL_GROUPS.edit.customTools ?? [])])
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-/** One legacy line range as 1-based offset and limit. */
-interface LineSlice {
-	offset: number
-	limit: number
-}
-
-/**
- * Internal entry structure for tracking file read parameters.
- */
-interface InternalFileEntry {
-	path: string
-	mode?: ReadFileMode
-	offset?: number
-	char_offset?: number
-	limit?: number
-	anchor_line?: number
-	max_levels?: number
-	include_siblings?: boolean
-	include_header?: boolean
-	max_lines?: number
-	/** For an image: the rectangle to read, in the original image's pixels. */
-	image_region?: ImageRegionParams
-	/** Legacy `lineRanges`, converted to 1-based offset/limit pairs and read one after another in slice mode. */
-	slices?: LineSlice[]
-}
 
 /** What reading images in one read_file call keeps to. */
 interface ImageSettings {
@@ -109,32 +85,6 @@ interface FileResult {
 	entry?: InternalFileEntry
 	/** Characters of text left for this file: all files of one call share one cap. */
 	maxChars: number
-}
-
-/**
- * For a scaled image: how to read a detail at full resolution, as a call to
- * copy. The example region is the top-left part as large as the image sent, so
- * it arrives unscaled.
- */
-function imageRegionHint(relPath: string, image: Exclude<ImageFileForModel, { refused: string }>): string {
-	const { source, sent, region } = image
-	const shown = region ?? source
-	if (sent.width >= shown.width && sent.height >= shown.height) {
-		return ""
-	}
-	const example = JSON.stringify({
-		path: relPath,
-		image_region: { x: 0, y: 0, width: sent.width, height: sent.height },
-	})
-	return (
-		` Small details may be unreadable at this size. To read part of the image at full resolution, call read_file again on this path with image_region, a rectangle in the pixels of the original ${source.width}x${source.height} image (x and y are its top-left corner).` +
-		` A rectangle of up to ${sent.width}x${sent.height} pixels arrives unscaled. Example for the top-left part: ${example}`
-	)
-}
-
-/** Models under a strict schema fill every parameter, often with 0: a value below 1 means the default. */
-function positiveOrUnset(value: number | undefined): number | undefined {
-	return value !== undefined && value >= 1 ? Math.floor(value) : undefined
 }
 
 // ─── Tool Implementation ──────────────────────────────────────────────────────
@@ -812,44 +762,6 @@ export class ReadFileTool extends BaseTool<"read_file"> {
 		// must not be taken for duplicates of each other.
 		await this.readEntries(task, readEntries, pushToolResult)
 	}
-}
-
-/** Whether a char_offset asks for more than the start of a line; missing, null and 0 do not. */
-function startsInsideLine(charOffset: number | undefined): boolean {
-	return (charOffset ?? 1) > 1
-}
-
-/** Read the slices of one file one after another; together they hold at most about `maxChars` characters. */
-function readSlicesWithin(
-	maxChars: number,
-	slices: LineSlice[],
-	read: (slice: LineSlice, charsLeft: number) => string,
-): string {
-	const blocks: string[] = []
-	let charsLeft = maxChars
-	for (const slice of slices) {
-		const block = read(slice, charsLeft)
-		blocks.push(block)
-		charsLeft -= block.length
-	}
-	return blocks.join("\n\n")
-}
-
-/**
- * Convert one legacy `files` entry to the single-file entry. Line ranges are 1-based and
- * inclusive; each becomes an offset/limit slice.
- */
-function legacyEntryToInternal(entry: FileEntry): InternalFileEntry {
-	const slices = (entry.lineRanges ?? []).map((range: LineRange) => {
-		const start = Number.isFinite(range.start) ? Math.floor(range.start) : 1
-		const end = Number.isFinite(range.end) ? Math.floor(range.end) : start
-		const offset = Math.max(1, start)
-		// Cap each range at the default line limit, like a new-format read without a limit;
-		// the truncation notice then tells the model how to read on.
-		const limit = Math.min(DEFAULT_LINE_LIMIT, Math.max(1, end - offset + 1))
-		return { offset, limit }
-	})
-	return slices.length > 0 ? { path: entry.path, slices } : { path: entry.path }
 }
 
 export const readFileTool = new ReadFileTool()

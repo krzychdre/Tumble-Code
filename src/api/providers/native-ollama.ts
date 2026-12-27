@@ -2,22 +2,41 @@ import * as crypto from "node:crypto"
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 import { Message, Ollama, Tool as OllamaTool, type ChatRequest, type Config as OllamaOptions } from "ollama"
-import { ModelInfo, openAiModelInfoSaneDefaults, DEEP_SEEK_DEFAULT_TEMPERATURE } from "@tumble-code/types"
+import {
+	ModelInfo,
+	openAiModelInfoSaneDefaults,
+	DEEP_SEEK_DEFAULT_TEMPERATURE,
+	resolveExecutionPolicy,
+} from "@tumble-code/types"
 import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
-import { shouldUseReasoningEffort, type ApiHandlerOptions } from "@tumble-code/core/browser"
+import { getModelMaxOutputTokens, shouldUseReasoningEffort, type ApiHandlerOptions } from "@tumble-code/core/browser"
 import { getOllamaModelInfo, getOllamaModels } from "./fetchers/ollama"
 import { handleProviderError } from "./utils/error-handler"
 import { getApiErrorStatus } from "../apiErrors"
 import { TagMatcher } from "../../utils/tag-matcher"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { ollamaCompletionUsage } from "./utils/completion-usage"
+import { wireCaptureFetch } from "./utils/wire-capture"
 import { logger } from "../../utils/logging"
 import { splitAssistantContent, splitUserContent } from "../transform/split-content"
 
 interface OllamaChatOptions {
 	temperature?: number
 	num_ctx?: number
+	num_predict?: number
+}
+
+function getErrorCode(error: unknown): string | undefined {
+	if (typeof error === "object" && error !== null && "code" in error) {
+		const code = (error as { code?: unknown }).code
+		return typeof code === "string" ? code : undefined
+	}
+	return undefined
+}
+
+function getErrorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error)
 }
 
 function convertToOllamaMessages(anthropicMessages: Anthropic.Messages.MessageParam[]): Message[] {
@@ -200,7 +219,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			try {
 				const clientOptions: OllamaOptions = {
 					host: this.options.ollamaBaseUrl || "http://localhost:11434",
-					// Note: The ollama npm package handles timeouts internally
+					// Note: The ollama npm package handles timeouts internally.
+					fetch: wireCaptureFetch,
 				}
 
 				// Add API key if provided (for Ollama cloud or authenticated instances)
@@ -211,8 +231,8 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				}
 
 				this.client = new Ollama(clientOptions)
-			} catch (error: any) {
-				throw new Error(`Error creating Ollama client: ${error.message}`)
+			} catch (error: unknown) {
+				throw new Error(`Error creating Ollama client: ${getErrorMessage(error)}`)
 			}
 		}
 		return this.client
@@ -379,7 +399,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 						outputTokens: totalOutputTokens,
 					}
 				}
-			} catch (streamError: any) {
+			} catch (streamError: unknown) {
 				logger.error("Error processing Ollama stream:", streamError)
 				throw handleProviderError(streamError, "Ollama", {
 					messageTransformer: (msg) => `Ollama stream processing error: ${msg || "Unknown error"}`,
@@ -388,13 +408,13 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				this.currentStream = undefined
 				unlink()
 			}
-		} catch (error: any) {
+		} catch (error: unknown) {
 			// Enhance error reporting. The ollama package's ResponseError carries
 			// the HTTP status in `status_code`; getApiErrorStatus reads every name.
 			const statusCode = getApiErrorStatus(error)
-			const errorMessage = error.message || "Unknown error"
+			const errorMessage = (error instanceof Error && error.message) || "Unknown error"
 
-			if (error.code === "ECONNREFUSED") {
+			if (getErrorCode(error) === "ECONNREFUSED") {
 				throw new Error(
 					`Ollama service is not running at ${this.options.ollamaBaseUrl || "http://localhost:11434"}. Please start Ollama first.`,
 				)
@@ -422,6 +442,12 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		}
 		if (this.options.ollamaNumCtx !== undefined) {
 			options.num_ctx = this.options.ollamaNumCtx
+		}
+		if (resolveExecutionPolicy(this.options).enforceOutputTokenCap) {
+			const maxTokens = getModelMaxOutputTokens({ modelId, model: info, settings: this.options })
+			if (typeof maxTokens === "number" && maxTokens > 0) {
+				options.num_predict = maxTokens
+			}
 		}
 
 		return { options, think: this.think(info) }

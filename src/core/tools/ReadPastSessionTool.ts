@@ -1,4 +1,4 @@
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import type { NativeToolArgs } from "../../shared/tools"
 import { formatPastSessionPage, sessionPartOf } from "./helpers/pastSessions"
 

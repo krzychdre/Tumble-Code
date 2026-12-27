@@ -28,6 +28,7 @@ import type { ExtensionClient } from "./extension-client.js"
 import type { AgentStateChangeEvent, TaskCompletedEvent } from "./events.js"
 import type { MessageDelivery } from "./transcript-deliveries.js"
 import { AgentLoopState } from "./agent-state.js"
+import { JsonDeltaTracker } from "./json-delta-tracker.js"
 
 /**
  * Options for JsonEventEmitter.
@@ -128,19 +129,6 @@ const TOOL_USE_KINDS: Record<
 	},
 }
 
-/**
- * Remember `text` as the latest snapshot of `id` and return what it adds:
- * the appended part, or the whole text when it does not extend the previous
- * snapshot. Null when nothing changed.
- */
-function appendDelta(snapshots: Map<number, string>, id: number, text: string): string | null {
-	const previous = snapshots.get(id) || ""
-	if (text === previous) return null
-
-	snapshots.set(id, text)
-	return text.startsWith(previous) ? text.slice(previous.length) : text
-}
-
 export class JsonEventEmitter {
 	private mode: "json" | "stream-json"
 	private stdout: NodeJS.WriteStream
@@ -155,14 +143,9 @@ export class JsonEventEmitter {
 	private costMessages = new Map<number, ClineMessage>()
 	private client: ExtensionClient | undefined
 	private seenMessageIds = new Set<number>()
-	// Track previous content for delta computation
-	private previousContent = new Map<number, string>()
-	// Track previous tool-use content for structured (non-append-only) delta computation.
-	private previousToolUseContent = new Map<number, string>()
+	private readonly deltas = new JsonDeltaTracker()
 	// Track the currently active execute_command tool_use id for command_output correlation.
 	private activeCommandToolUseId: number | undefined
-	// Track command output snapshots by command tool-use id for delta computation.
-	private previousCommandOutputByToolUseId = new Map<number, string>()
 	// Track the completion result content
 	private completionResultContent: string | undefined
 	// Track the latest assistant text as a fallback for result.content.
@@ -219,68 +202,6 @@ export class JsonEventEmitter {
 		this.unsubscribers = []
 	}
 
-	/**
-	 * Compute the delta (new content) for a streaming message.
-	 * Returns null if there's no new content.
-	 */
-	private computeDelta(msgId: number, fullContent: string | undefined): string | null {
-		return fullContent ? appendDelta(this.previousContent, msgId, fullContent) : null
-	}
-
-	/**
-	 * Compute a compact delta for structured strings (for tool_use snapshots).
-	 *
-	 * Unlike append-only text streams, tool-use payloads are often full snapshots
-	 * where edits happen before a stable suffix (e.g., inside JSON strings). This
-	 * extracts the inserted segment when possible; otherwise it falls back to the
-	 * full snapshot so consumers can recover.
-	 */
-	private computeStructuredDelta(msgId: number, fullContent: string | undefined): string | null {
-		if (!fullContent) {
-			return null
-		}
-
-		const previous = this.previousToolUseContent.get(msgId) || ""
-
-		if (fullContent === previous) {
-			return null
-		}
-
-		this.previousToolUseContent.set(msgId, fullContent)
-
-		if (previous.length === 0) {
-			return fullContent
-		}
-
-		if (fullContent.startsWith(previous)) {
-			return fullContent.slice(previous.length)
-		}
-
-		let prefix = 0
-
-		while (prefix < previous.length && prefix < fullContent.length && previous[prefix] === fullContent[prefix]) {
-			prefix++
-		}
-
-		let suffix = 0
-
-		while (
-			suffix < previous.length - prefix &&
-			suffix < fullContent.length - prefix &&
-			previous[previous.length - 1 - suffix] === fullContent[fullContent.length - 1 - suffix]
-		) {
-			suffix++
-		}
-
-		const isPureInsertion = fullContent.length >= previous.length && prefix + suffix >= previous.length
-
-		if (isPureInsertion) {
-			return fullContent.slice(prefix, fullContent.length - suffix)
-		}
-
-		return fullContent
-	}
-
 	private emitCommandOutputEvent(commandId: number, fullOutput: string | undefined, isDone: boolean): void {
 		const event: JsonEvent = {
 			type: "tool_result",
@@ -290,7 +211,7 @@ export class JsonEventEmitter {
 		}
 
 		if (this.mode === "stream-json") {
-			const outputDelta = appendDelta(this.previousCommandOutputByToolUseId, commandId, fullOutput ?? "")
+			const outputDelta = this.deltas.commandOutputDelta(commandId, fullOutput)
 
 			// Suppress empty partial updates that carry no delta.
 			if (!isDone && outputDelta === null) {
@@ -306,7 +227,7 @@ export class JsonEventEmitter {
 
 		if (isDone) {
 			event.done = true
-			this.previousCommandOutputByToolUseId.delete(commandId)
+			this.deltas.clearCommandOutput(commandId)
 			if (this.activeCommandToolUseId === commandId) {
 				this.activeCommandToolUseId = undefined
 			}
@@ -320,7 +241,7 @@ export class JsonEventEmitter {
 	 * (only stream-json mode gets partials, see handleMessage), else the full text.
 	 */
 	private getContentToSend(msgId: number, text: string | undefined, isPartial: boolean): string | null {
-		return isPartial ? this.computeDelta(msgId, text) : (text ?? null)
+		return isPartial ? this.deltas.textDelta(msgId, text) : (text ?? null)
 	}
 
 	/**
@@ -420,8 +341,7 @@ export class JsonEventEmitter {
 
 		if (isDone) {
 			this.seenMessageIds.add(msg.ts)
-			this.previousContent.delete(msg.ts)
-			this.previousToolUseContent.delete(msg.ts)
+			this.deltas.clearMessage(msg.ts)
 		}
 
 		if (msg.type === "say" && msg.say) {
@@ -515,7 +435,7 @@ export class JsonEventEmitter {
 		this.emitStreamedText("thinking", msg, reasoningKey, msg.reasoning || msg.text)
 
 		if (!msg.partial) {
-			this.previousContent.delete(reasoningKey)
+			this.deltas.clearText(reasoningKey)
 		}
 	}
 
@@ -565,7 +485,7 @@ export class JsonEventEmitter {
 
 		// Only stream-json mode gets partials (see handleMessage).
 		if (msg.partial) {
-			const delta = this.computeStructuredDelta(msg.ts, msg.text)
+			const delta = this.deltas.structuredDelta(msg.ts, msg.text)
 			if (delta === null) {
 				return
 			}

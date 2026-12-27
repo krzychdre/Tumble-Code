@@ -22,13 +22,11 @@ import {
 	type CreateTaskOptions,
 	type ExtensionMessage,
 	type ExtensionState,
-	type MarketplaceInstalledMetadata,
 	type RunningTaskStatus,
 	TumbleCodeEventName,
 	openRouterDefaultModelId,
 	readCliRuntimeEnv,
 	SETTINGS_DEFAULTS,
-	TelemetryEventName,
 	WebviewMessage,
 } from "@tumble-code/types"
 import { CloudService } from "@tumble-code/cloud"
@@ -47,7 +45,6 @@ import { McpHub } from "../../services/mcp/McpHub"
 import { McpServerManager } from "../../services/mcp/McpServerManager"
 import { MarketplaceManager } from "../../services/marketplace"
 import { CodeIndexManager } from "../../services/code-index/manager"
-import type { IndexProgressUpdate } from "../../services/code-index/interfaces/manager"
 import { SkillsManager } from "../../services/skills/SkillsManager"
 
 import { logger } from "../../utils/logging"
@@ -92,6 +89,8 @@ import { TelemetryPropertiesSource } from "./TelemetryPropertiesSource"
 import { ModeProfileQueries } from "./ModeProfileQueries"
 import { BackgroundTaskRunner } from "./BackgroundTaskRunner"
 import { profileTaskOptions } from "./profileTaskOptions"
+import { CodeIndexStatusBridge } from "./CodeIndexStatusBridge"
+import { fetchAndPostMarketplaceData } from "./marketplaceData"
 import { CONTROL_REQUEST_TIMEOUT_MS } from "../../api/providers/utils/timeout-config"
 
 /** The task events after which a task may have started or stopped working, or begun to wait for the user. */
@@ -152,8 +151,7 @@ export class ClineProvider
 	public readonly backgroundSubagents = new BackgroundSubagents({
 		getLiveTaskInstance: (taskId) => this.getLiveTaskInstance(taskId),
 	})
-	private codeIndexStatusSubscription?: vscode.Disposable
-	private codeIndexManager?: CodeIndexManager
+	private readonly codeIndexBridge: CodeIndexStatusBridge
 	private _workspaceTracker?: WorkspaceTracker // workSpaceTracker read-only for access outside this class
 	protected mcpHub?: McpHub // Change from private to protected
 	protected skillsManager?: SkillsManager
@@ -268,6 +266,13 @@ export class ClineProvider
 		this.currentWorkspacePath = getWorkspacePath()
 
 		panelRegistry.add(this)
+
+		this.codeIndexBridge = new CodeIndexStatusBridge({
+			context,
+			hasView: () => !!this.view,
+			registerViewDisposable: (disposable) => this.webviewDisposables.push(disposable),
+			postMessage: (message) => this.postMessageToWebview(message),
+		})
 
 		// Closures, not `this`: they reach private members and pick up
 		// methods that tests replace on the instance after construction.
@@ -967,7 +972,7 @@ export class ClineProvider
 					logger.info("Clearing webview resources for sidebar view")
 					this.clearWebviewResources()
 					// Reset current workspace manager reference when view is disposed
-					this.codeIndexManager = undefined
+					this.codeIndexBridge.reset()
 				}
 			},
 			null,
@@ -1449,33 +1454,7 @@ export class ClineProvider
 	 * unreachable.
 	 */
 	async fetchMarketplaceData() {
-		const [marketplaceResult, marketplaceInstalledMetadata] = await Promise.all([
-			this.marketplaceManager.getMarketplaceItems().catch((error) => {
-				logger.error("Failed to fetch marketplace items:", error)
-
-				// Show user-friendly error notification for network issues
-				if (error instanceof Error && error.message.includes("timeout")) {
-					vscode.window.showWarningMessage(
-						"Marketplace data could not be loaded due to network restrictions. Core functionality remains available.",
-					)
-				}
-
-				return { organizationMcps: [], marketplaceItems: [], errors: [error.message] }
-			}),
-			this.marketplaceManager.getInstallationMetadata().catch((error) => {
-				logger.error("Failed to fetch installation metadata:", error)
-				return { project: {}, global: {} } as MarketplaceInstalledMetadata
-			}),
-		])
-
-		// Send marketplace data separately
-		this.postMessageToWebview({
-			type: "marketplaceData",
-			organizationMcps: marketplaceResult.organizationMcps || [],
-			marketplaceItems: marketplaceResult.marketplaceItems || [],
-			marketplaceInstalledMetadata: marketplaceInstalledMetadata || { project: {}, global: {} },
-			errors: marketplaceResult.errors,
-		})
+		await fetchAndPostMarketplaceData(this.marketplaceManager, (message) => this.postMessageToWebview(message))
 	}
 
 	getStateToPostToWebview(options?: { includeTaskHistory?: boolean }): Promise<ExtensionState>
@@ -1614,54 +1593,14 @@ export class ClineProvider
 	 * @returns CodeIndexManager instance for the current workspace or the default one
 	 */
 	public getCurrentWorkspaceCodeIndexManager(): CodeIndexManager | undefined {
-		return CodeIndexManager.getInstance(this.context)
+		return this.codeIndexBridge.getManager()
 	}
 
 	/**
 	 * Updates the code index status subscription to listen to the current workspace manager
 	 */
 	private updateCodeIndexStatusSubscription(): void {
-		// Get the current workspace manager
-		const currentManager = this.getCurrentWorkspaceCodeIndexManager()
-
-		// If the manager hasn't changed, no need to update subscription
-		if (currentManager === this.codeIndexManager) {
-			return
-		}
-
-		// Dispose the old subscription if it exists
-		if (this.codeIndexStatusSubscription) {
-			this.codeIndexStatusSubscription.dispose()
-			this.codeIndexStatusSubscription = undefined
-		}
-
-		// Update the current workspace manager reference
-		this.codeIndexManager = currentManager
-
-		// Subscribe to the new manager's progress updates if it exists
-		if (currentManager) {
-			this.codeIndexStatusSubscription = currentManager.onProgressUpdate((update: IndexProgressUpdate) => {
-				// Only send updates if this manager is still the current one
-				if (currentManager === this.getCurrentWorkspaceCodeIndexManager()) {
-					// Get the full status from the manager to ensure we have all fields correctly formatted
-					const fullStatus = currentManager.getCurrentStatus()
-					this.postMessageToWebview({
-						type: "indexingStatusUpdate",
-						values: fullStatus,
-					})
-				}
-			})
-
-			if (this.view) {
-				this.webviewDisposables.push(this.codeIndexStatusSubscription)
-			}
-
-			// Send initial status for the current workspace
-			this.postMessageToWebview({
-				type: "indexingStatusUpdate",
-				values: currentManager.getCurrentStatus(),
-			})
-		}
+		this.codeIndexBridge.refresh()
 	}
 
 	/**

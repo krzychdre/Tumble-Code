@@ -81,45 +81,65 @@ export function getErrorMessageForStatus(
 	}
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null
+}
+
+function readStatus(value: unknown): number | undefined {
+	if (!isRecord(value)) {
+		return undefined
+	}
+	if (typeof value.status === "number") {
+		return value.status
+	}
+	if (isRecord(value.response) && typeof value.response.status === "number") {
+		return value.response.status
+	}
+	return undefined
+}
+
+function readMessage(value: unknown): string | undefined {
+	if (isRecord(value) && typeof value.message === "string" && value.message.length > 0) {
+		return value.message
+	}
+	return undefined
+}
+
 /**
  * Extracts status code from various error formats
  */
-export function extractStatusCode(error: any): number | undefined {
-	// Direct status property
-	if (error?.status) return error.status
-
-	// Response status property
-	if (error?.response?.status) return error.response.status
+export function extractStatusCode(error: unknown): number | undefined {
+	// Direct or response status property
+	const directStatus = readStatus(error)
+	if (directStatus) return directStatus
 
 	// Extract from error message (e.g., "HTTP 404: Not Found")
-	if (error?.message) {
-		const match = error.message.match(/HTTP (\d+):/)
+	const message = readMessage(error)
+	if (message) {
+		const match = message.match(/HTTP (\d+):/)
 		if (match) {
 			return parseInt(match[1], 10)
 		}
 	}
 
 	// Use serialize-error as fallback for complex objects
-	const serialized = serializeThrown(error) as any
-	if (serialized?.status) return serialized.status
-	if (serialized?.response?.status) return serialized.response.status
-
-	return undefined
+	return readStatus(serializeThrown(error))
 }
 
 /**
  * Extracts error message from various error formats
  */
-export function extractErrorMessage(error: any): string {
-	if (error?.message) {
-		return error.message
+export function extractErrorMessage(error: unknown): string {
+	const directMessage = readMessage(error)
+	if (directMessage) {
+		return directMessage
 	}
 
 	if (typeof error === "string") {
 		return error
 	}
 
-	if (error && typeof error === "object" && "toString" in error) {
+	if (isRecord(error) && "toString" in error) {
 		try {
 			return String(error)
 		} catch {
@@ -128,12 +148,7 @@ export function extractErrorMessage(error: any): string {
 	}
 
 	// Use serialize-error as fallback for complex objects
-	const serialized = serializeThrown(error) as any
-	if (serialized?.message) {
-		return serialized.message
-	}
-
-	return "Unknown error"
+	return readMessage(serializeThrown(error)) ?? "Unknown error"
 }
 
 /**
@@ -141,10 +156,10 @@ export function extractErrorMessage(error: any): string {
  * Returns a consistent error response based on the error type
  */
 export function handleValidationError(
-	error: any,
+	error: unknown,
 	embedderType: string,
 	customHandlers?: {
-		beforeStandardHandling?: (error: any) => { valid: boolean; error: string } | undefined
+		beforeStandardHandling?: (error: unknown) => { valid: boolean; error: string } | undefined
 	},
 ): { valid: boolean; error: string } {
 	// Serialize the error to ensure we have access to all properties
@@ -274,7 +289,7 @@ export function isTransientConnectionError(message: string | undefined | null): 
 /**
  * Formats an embedding error message based on the error type and context
  */
-export function formatEmbeddingError(error: any, maxRetries: number): Error {
+export function formatEmbeddingError(error: unknown, maxRetries: number): Error {
 	const errorMessage = extractErrorMessage(error)
 	const statusCode = extractStatusCode(error)
 

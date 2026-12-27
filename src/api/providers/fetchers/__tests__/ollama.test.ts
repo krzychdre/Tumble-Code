@@ -490,5 +490,41 @@ describe("Ollama Fetcher", () => {
 
 			expect(Object.keys(result)).toEqual(["good:latest"])
 		})
+
+		it("bounds concurrent /api/show calls when many models are installed", async () => {
+			const details = {
+				family: "llama",
+				families: ["llama"],
+				format: "gguf",
+				parameter_size: "8B",
+			}
+			const models = Array.from({ length: 12 }, (_, i) => ({
+				name: `m${i}:latest`,
+				model: `m${i}:latest`,
+				details,
+			}))
+			mockedAxios.get.mockResolvedValueOnce({ data: { models } })
+
+			let inFlight = 0
+			let maxInFlight = 0
+			mockedAxios.post.mockImplementation(async () => {
+				inFlight++
+				maxInFlight = Math.max(maxInFlight, inFlight)
+				await new Promise((resolve) => setTimeout(resolve, 10))
+				inFlight--
+				return {
+					data: {
+						details,
+						model_info: { "llama.context_length": 8192 },
+						capabilities: ["completion", "tools"],
+					},
+				}
+			})
+
+			const result = await getOllamaModels("http://localhost:11434")
+
+			expect(Object.keys(result)).toHaveLength(12)
+			expect(maxInFlight).toBeLessThanOrEqual(6)
+		})
 	})
 })

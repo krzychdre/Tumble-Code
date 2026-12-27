@@ -1,6 +1,6 @@
 import delay from "delay"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
 import { formatResponse } from "../prompts/responses"
 import { getModeBySlug } from "../../shared/modes"

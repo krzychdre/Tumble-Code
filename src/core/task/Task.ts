@@ -56,15 +56,12 @@ import {
 	MAX_MCP_TOOLS_THRESHOLD,
 	type ToolParamName,
 	toolParamNames,
-	isCompactProfile,
-	ARTIFACT_SPILL_DEFAULTS,
 } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 import { CloudService } from "@tumble-code/cloud"
 
 // api
 import { ApiHandler, ApiHandlerCreateMessageMetadata, buildApiHandler } from "../../api"
-import { BackgroundModelHandler } from "../../api/BackgroundModelHandler"
 import { MemoryCoordinator } from "../memory/memoryTaskIntegration"
 import { isAutoMemoryEnabled } from "../memory/paths"
 import { ApiStream, GroundingSource } from "../../api/transform/stream"
@@ -103,8 +100,9 @@ import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
 
 // core modules
 import { ArtifactStore } from "../artifacts/ArtifactStore"
-import { applyCompactToolResultCap, applyToolResultSpill, type ToolResultSpillContext } from "../artifacts/spillPolicy"
 import { ToolRepetitionDetector } from "../tools/ToolRepetitionDetector"
+import { CondenseHandlerResolver } from "./CondenseHandlerResolver"
+import { ToolResultSpillController } from "./ToolResultSpillController"
 import type { TaskToolStreamState } from "../tools/toolStreamState"
 import { restoreTodoListForTask } from "../tools/UpdateTodoListTool"
 import { FileContextTracker } from "../context-tracking/FileContextTracker"
@@ -511,143 +509,27 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		return this._memoryCoordinator
 	}
 
-	// Condense (context-compaction) API handler: the background model wrapped
-	// with a fallback to the foreground `this.api`. Lazily resolved on first
-	// access via `getCondenseApiHandler()` (async, because profile loading goes
-	// through `providerSettingsManager.getProfile`). Invalidated on
-	// `updateApiConfiguration` (foreground config changed) and re-keyed by the
-	// `autoCondenseContextApiConfigId` value it was built for, so a mid-task
-	// change of the setting takes effect on the next resolve even for tasks
-	// that never receive `updateApiConfiguration` (paused parents, background
-	// subagents). When no `autoCondenseContextApiConfigId` is configured, or the
-	// id is stale, or `buildApiHandler` throws, the wrapper is a passthrough to
-	// `this.api` — identical to today's behavior.
-	private _condenseApiHandler: BackgroundModelHandler | undefined
-	// The setting value `_condenseApiHandler` was built for; compared against
-	// the live setting on each resolve (cheap sync read from contextProxy).
-	private _condenseApiHandlerConfigId: string | undefined
-	/**
-	 * Sync accessor for the cached condense handler. Returns a passthrough
-	 * wrapper (background === undefined) until {@linkcode getCondenseApiHandler}
-	 * has resolved the configured profile. Private to force external callers
-	 * through the async {@linkcode getCondenseApiHandler} resolver, so a future
-	 * sync caller can never silently bypass the configured background model.
-	 * Internal (same-class) synchronous references are allowed.
-	 */
+	// Condense (context-compaction) API handler resolver.
+	private readonly condenseResolver = new CondenseHandlerResolver(this)
+
+	/** Sync accessor kept private to force production callers through `getCondenseApiHandler()`. */
 	private get condenseApiHandler(): ApiHandler {
-		if (this._condenseApiHandler) return this._condenseApiHandler
-		// Passthrough wrapper — no background configured (yet).
-		if (!this._condensePassthrough) {
-			this._condensePassthrough = new BackgroundModelHandler({ fallback: this.api })
-		}
-		return this._condensePassthrough
+		return this.condenseResolver.getSyncHandler()
 	}
-	private _condensePassthrough: ApiHandler | undefined
 
 	/**
-	 * Resolve and cache the condense handler. Reads
-	 * `autoCondenseContextApiConfigId` from the provider, loads the profile via
-	 * `providerSettingsManager.getProfile`, and builds a background handler with
-	 * `buildApiHandler`. Returns a passthrough wrapper (background === undefined)
-	 * if no id is configured, the id is stale, or construction throws — never
-	 * throws. Subsequent calls return the cached wrapper until
-	 * `updateApiConfiguration` invalidates it or the setting's value changes
-	 * (the cache is keyed by the config id it was built for, so tasks that
-	 * never see `updateApiConfiguration` — paused parents, background
-	 * subagents — still pick up a changed setting on their next condense).
+	 * Resolve and cache the condense handler keyed by `autoCondenseContextApiConfigId`.
+	 * See {@link CondenseHandlerResolver.getHandler}.
 	 */
 	public async getCondenseApiHandler(): Promise<ApiHandler> {
-		const configId = this.providerRef.deref()?.getValue("autoCondenseContextApiConfigId")
-		if (this._condenseApiHandler && this._condenseApiHandlerConfigId === configId) {
-			return this._condenseApiHandler
-		}
-		// The setting changed: the old background handler is replaced.
-		this._condenseApiHandler?.background?.dispose?.()
-		const background = await this.resolveBackgroundCondenseHandler(configId)
-		this._condenseApiHandler = new BackgroundModelHandler({
-			background,
-			fallback: this.api,
-			onFallback: ({ error }) => {
-				const message = error instanceof Error ? error.message : String(error)
-				logger.warn(`[condense] background model failed, falling back to main: ${message}`)
-			},
-		})
-		this._condenseApiHandlerConfigId = configId
-		this._condensePassthrough = undefined
-		return this._condenseApiHandler
+		return this.condenseResolver.getHandler()
 	}
 
 	/**
-	 * Sever an in-flight condense request. Called from
-	 * `TaskLifecycle.cancelCurrentRequest` (Stop button / abort): the condense
-	 * handler's background model is a separate ApiHandler from `this.api`, so
-	 * cancelling `this.api` alone leaves a background condense stream running.
-	 * Only the background handler needs severing here — the wrapper's fallback
-	 * IS `this.api`, which the caller cancels itself.
+	 * Sever an in-flight background condense request (foreground fallback is cancelled by the caller).
 	 */
 	public cancelCondenseRequest(destroyClient = false): void {
-		this._condenseApiHandler?.background?.cancelRequest?.(destroyClient)
-	}
-
-	/**
-	 * Resolve the configured condense background profile into an `ApiHandler`.
-	 * Returns `undefined` when no profile is configured, the id is stale, or
-	 * `buildApiHandler` throws — never throws. Mirrors
-	 * `BackgroundTaskRunner.resolveMemoryWriterApiConfiguration` but returns a handler
-	 * (condense is a direct LLM call, not a sub-task).
-	 *
-	 * Claim 2B defense-in-depth: after building the handler, warn (not block)
-	 * when the background model's context window is much smaller than the
-	 * foreground's. With the wrapper now reporting the background model for
-	 * payload sizing (Claim 2A), a small background window sizes the payload
-	 * down correctly — but condense only fires near the foreground window, so
-	 * a tiny background model (e.g. 8k) will routinely reject the payload and
-	 * fall back to foreground anyway, defeating the cost optimization. The
-	 * 400-as-trigger fallback (Claim 2B/5) ensures correctness; this warning
-	 * helps the user pick a sensibly-sized background model. Never throws — a
-	 * capability read failure just skips the warning.
-	 */
-	private async resolveBackgroundCondenseHandler(id: string | undefined): Promise<ApiHandler | undefined> {
-		const provider = this.providerRef.deref()
-		if (!id || !provider) return undefined
-		try {
-			const { name: _name, ...profile } = await provider.providerSettingsManager.getProfile({ id })
-			const handler = buildApiHandler(profile as ProviderSettings)
-			// Defense-in-depth capability check (never throws). A background
-			// window < 25% of the foreground window will routinely trigger 400
-			// context_length_exceeded and fall back — the user should pick a
-			// larger background model to actually realize the savings.
-			try {
-				const bgWindow = handler.getModel().info.contextWindow
-				const fgWindow = this.api.getModel().info.contextWindow
-				if (typeof bgWindow === "number" && typeof fgWindow === "number" && bgWindow > 0 && fgWindow > 0) {
-					if (bgWindow < fgWindow * 0.25) {
-						logger.warn(
-							`[condense] background profile "${_name ?? id}" has a context window of ${bgWindow} ` +
-								`tokens vs the foreground model's ${fgWindow}. Condense fires near the ` +
-								`foreground window, so this background model will routinely reject the ` +
-								`payload (400) and fall back to the foreground — defeating the cost ` +
-								`savings. Consider a background model with a larger context window.`,
-						)
-					}
-				}
-			} catch (error) {
-				// Capability read failed (e.g. handler doesn't expose getModel
-				// cleanly): skip the warning, the 400-as-trigger fallback
-				// still ensures correctness.
-				logger.debug(`[condense] background profile capability read failed: ${String(error)}`, {
-					ctx: "Task",
-				})
-			}
-			return handler
-		} catch (error) {
-			logger.warn(
-				`[condense] failed to load background profile ${id}, falling back to foreground: ${
-					error instanceof Error ? error.message : String(error)
-				}`,
-			)
-			return undefined
-		}
+		this.condenseResolver.cancelRequest(destroyClient)
 	}
 	// Memory dedup cache (Roo has no readFileState primitive; the coordinator
 	// owns one purely for surfacing dedup against prior turns).
@@ -705,200 +587,35 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 */
 	assistantMessageSavedToHistory = false
 
-	/**
-	 * Context for the tool-result spill policy: the artifact store plus the
-	 * inline byte budget. Built lazily by `ensureToolResultSpill` because the
-	 * task directory is resolved asynchronously, while the push below (the
-	 * point where a tool result becomes conversation content) is synchronous.
-	 */
-	private toolResultSpill?: ToolResultSpillContext
+	// Artifact store and push-time tool-result spill controller.
+	private readonly spillController = new ToolResultSpillController(this)
 
 	/** Bytes one tool result may keep inline, as `ensureToolResultSpill` last set it. */
 	get toolResultInlineBudget(): number {
-		return this.toolResultSpill?.maxInlineBytes ?? ARTIFACT_SPILL_DEFAULTS.DEFAULT_INLINE_TOOL_RESULT_BYTES
+		return this.spillController.inlineBudget
 	}
 
-	/** The task's artifact store; see `getArtifactStore`. */
-	private artifactStore?: ArtifactStore
-
-	/** In-flight store construction, so concurrent callers share one resolve. */
-	private artifactStoreInit?: Promise<void>
-
-	/**
-	 * Resolves (once) the artifact store for this task.
-	 *
-	 * Shared by every feature that persists oversized text: the push-time spill
-	 * policy and the deterministic pruner that runs under context pressure.
-	 * Failure is not fatal and is not retried per call: the callers degrade to
-	 * "keep everything inline", which is exactly the pre-artifact behavior.
-	 */
+	/** Resolves (once) the artifact store for this task. See {@link ToolResultSpillController.getArtifactStore}. */
 	public async getArtifactStore(): Promise<ArtifactStore | undefined> {
-		if (this.artifactStore) {
-			return this.artifactStore
-		}
-
-		if (!this.artifactStoreInit) {
-			this.artifactStoreInit = (async () => {
-				try {
-					this.artifactStore = await ArtifactStore.forTask(this.globalStoragePath, this.taskId)
-				} catch (error) {
-					logger.warn("[Task#getArtifactStore] Artifact store unavailable:", error)
-				} finally {
-					this.artifactStoreInit = undefined
-				}
-			})()
-		}
-
-		await this.artifactStoreInit
-		return this.artifactStore
+		return this.spillController.getArtifactStore()
 	}
 
-	/**
-	 * Prepares (or refreshes) the tool-result spill policy for this task.
-	 *
-	 * Called from the tool-dispatch path before any result is pushed. Without a
-	 * store an oversized result is cut to the budget instead of spilled, and the
-	 * store is asked for again on the next call.
-	 *
-	 * @param maxInlineBytes - Byte budget a single tool result may occupy inline.
-	 */
+	/** Prepares (or refreshes) the tool-result spill policy for this task. */
 	public async ensureToolResultSpill(maxInlineBytes: number): Promise<void> {
-		if (this.toolResultSpill?.store) {
-			// The budget can change mid-task (setting, model switch); the store never does.
-			this.toolResultSpill.maxInlineBytes = maxInlineBytes
-			return
-		}
-
-		this.toolResultSpill = { store: await this.getArtifactStore(), maxInlineBytes }
+		return this.spillController.ensureToolResultSpill(maxInlineBytes)
 	}
 
-	/**
-	 * Push a tool_result block to userMessageContent, preventing duplicates.
-	 * Duplicate tool_use_ids cause API errors.
-	 *
-	 * The block goes in after the last tool_result, ahead of any text or image
-	 * already pushed (a read_file image, user feedback): Anthropic rejects a
-	 * tool_result that follows a non-tool_result block in the same message.
-	 *
-	 * This is the single choke point where a tool result becomes conversation
-	 * content, so it is also where the spill policy runs: an oversized result is
-	 * persisted as an artifact and replaced by a head/tail preview that cites
-	 * the artifact id.
-	 *
-	 * @param toolResult - The tool_result block to add
-	 * @param options.toolName - Canonical tool name, used for the spill bypass list
-	 * @returns true if added, false if duplicate was skipped
-	 */
+	/** Push a tool_result block to userMessageContent with deduplication and spill/cap policy. */
 	public pushToolResultToUserContent(
 		toolResult: Anthropic.ToolResultBlockParam,
 		options?: { toolName?: string },
 	): boolean {
-		const existingResult = this.userMessageContent.find(
-			(block): block is Anthropic.ToolResultBlockParam =>
-				block.type === "tool_result" && block.tool_use_id === toolResult.tool_use_id,
-		)
-		if (existingResult) {
-			logger.warn(
-				`[Task#pushToolResultToUserContent] Skipping duplicate tool_result for tool_use_id: ${toolResult.tool_use_id}`,
-			)
-			return false
-		}
-
-		// Compact profile: no read_artifact to bring a spilled result back, so the result is cut
-		// in place (applyCompactToolResultCap) and never spilled. Read from the task's own profile.
-		if (isCompactProfile(this.apiConfiguration)) {
-			const content =
-				typeof toolResult.content === "string"
-					? applyCompactToolResultCap(toolResult.content, options?.toolName, this.toolResultInlineBudget)
-					: toolResult.content
-			this.insertToolResult(content === toolResult.content ? toolResult : { ...toolResult, content })
-			return true
-		}
-
-		this.insertToolResult(toolResult)
-
-		if (typeof toolResult.content === "string" && this.toolResultSpill) {
-			this.spillToolResultInBackground(toolResult, toolResult.content, options?.toolName, this.toolResultSpill)
-		}
-
-		return true
+		return this.spillController.pushToolResult(toolResult, options)
 	}
 
-	private insertToolResult(toolResult: Anthropic.ToolResultBlockParam): void {
-		const firstOther = this.userMessageContent.findIndex((block) => block.type !== "tool_result")
-		if (firstOther === -1) {
-			this.userMessageContent.push(toolResult)
-		} else {
-			this.userMessageContent.splice(firstOther, 0, toolResult)
-		}
-	}
-
-	/**
-	 * Tool-result spills whose artifact write has not settled yet. Each one
-	 * swaps its block for the preview once the artifact is on disk.
-	 */
-	private readonly pendingToolResultSpills = new Set<Promise<void>>()
-
-	/**
-	 * Runs the spill policy for a result that is already in `userMessageContent`
-	 * and, once the artifact file exists, replaces that block with the preview
-	 * that cites it (or with the cut text when nothing could be saved).
-	 *
-	 * The write is asynchronous so a large result does not block the extension
-	 * host. Until it settles the result simply stays inline: no preview ever
-	 * cites an artifact that is not on disk. Consumers that hand
-	 * `userMessageContent` on (the next API request, the flush to history) call
-	 * `settlePendingToolResultSpills` first.
-	 */
-	private spillToolResultInBackground(
-		block: Anthropic.ToolResultBlockParam,
-		text: string,
-		toolName: string | undefined,
-		context: ToolResultSpillContext,
-	): void {
-		const pending = applyToolResultSpill(text, toolName, context)
-			.then((spilled) => {
-				if (spilled.text === text) {
-					return
-				}
-
-				const index = this.userMessageContent.indexOf(block)
-				if (index === -1) {
-					// The block already left this turn (abort, reset): the preview
-					// has nowhere to go and the artifact would be an orphan.
-					const orphan = spilled.artifactPath
-					if (orphan) {
-						void fs.unlink(orphan).catch((error) =>
-							logger.debug(`[Task] orphaned spill artifact not removed: ${String(error)}`, {
-								orphan,
-							}),
-						)
-					}
-					return
-				}
-
-				this.userMessageContent[index] = { ...block, content: spilled.text }
-			})
-			.catch((error) => {
-				// applyToolResultSpill already turns a failed write into a cut
-				// result; anything else is a bug worth seeing, never a crash.
-				logger.warn(`[Task#${this.taskId}] tool-result spill failed, keeping the result inline:`, error)
-			})
-			.finally(() => {
-				this.pendingToolResultSpills.delete(pending)
-			})
-
-		this.pendingToolResultSpills.add(pending)
-	}
-
-	/**
-	 * Waits until every pending tool-result spill has either swapped in its
-	 * preview or given up (the result then stays inline).
-	 */
+	/** Waits until every pending tool-result spill has settled. */
 	public async settlePendingToolResultSpills(): Promise<void> {
-		while (this.pendingToolResultSpills.size > 0) {
-			await Promise.all([...this.pendingToolResultSpills])
-		}
+		return this.spillController.settlePendingSpills()
 	}
 	didRejectTool = false
 	didAlreadyUseTool = false
@@ -1387,10 +1104,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		// `this.api` (fallback) and re-resolves the background profile. Without
 		// this, a mid-task profile switch would keep condensing on the old
 		// handler.
-		this._condenseApiHandler?.background?.dispose?.()
-		this._condenseApiHandler = undefined
-		this._condenseApiHandlerConfigId = undefined
-		this._condensePassthrough = undefined
+		this.condenseResolver.invalidate()
 	}
 
 	public async submitUserMessage(
@@ -1630,7 +1344,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 		// Handlers release their subscriptions (e.g. VS Code LM's configuration listener).
 		this.api?.dispose?.()
-		this._condenseApiHandler?.background?.dispose?.()
+		this.condenseResolver.dispose()
 
 		// Task-specific cleanup: remove all event listeners
 		// (EventEmitter is on Task itself, not accessible through lifecycle interface)

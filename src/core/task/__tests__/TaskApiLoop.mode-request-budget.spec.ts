@@ -49,11 +49,7 @@ describe("TaskApiLoop mode request budget", () => {
 
 	// handleModeRequestBudget is private; it is the unit under test.
 	const request = (content: any[] = [], retryAttempt = 0) =>
-		(loop as any).handleModeRequestBudget(
-			state,
-			{ userContent: content, retryAttempt },
-			content,
-		) as Promise<boolean>
+		(loop as any).loopGuards.handleModeRequestBudget(state, retryAttempt, content) as Promise<boolean>
 
 	/** Makes `count` fresh requests and returns the content of each. */
 	const requests = async (count: number) => {

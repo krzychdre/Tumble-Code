@@ -39,7 +39,8 @@ describe("TaskApiLoop background mistake limit", () => {
 	})
 
 	// handleBackgroundMistakeLimit is private; it is the unit under test.
-	const check = (content: any[] = []) => (loop as any).handleBackgroundMistakeLimit(content) as Promise<boolean>
+	const check = (content: any[] = []) =>
+		(loop as any).loopGuards.handleBackgroundMistakeLimit(content) as Promise<boolean>
 
 	it("below the limit: nothing happens", async () => {
 		access.consecutiveMistakeCount = 2

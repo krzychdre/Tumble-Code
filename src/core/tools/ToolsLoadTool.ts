@@ -1,6 +1,6 @@
 import type OpenAI from "openai"
 
-import { Task } from "../task/Task"
+import type { Task } from "../task/Task"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { ALWAYS_AVAILABLE_TOOLS } from "@tumble-code/types"
 import type { ToolUse } from "../../shared/tools"

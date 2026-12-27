@@ -290,7 +290,7 @@ describe("flushPendingToolResultsToHistory", () => {
 					setTimeout(() => resolve({ id: "tool-42.txt", bytes: hugeResult.length, path: "unused" }), 20),
 				),
 		)
-		;(task as any).toolResultSpill = { store: { save }, maxInlineBytes: 1024 }
+		;(task as any).spillController.toolResultSpill = { store: { save }, maxInlineBytes: 1024 }
 
 		task.pushToolResultToUserContent(result("spill-1", hugeResult), { toolName: "search_files" })
 		await task.flushPendingToolResultsToHistory()

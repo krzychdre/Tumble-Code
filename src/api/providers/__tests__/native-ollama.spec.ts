@@ -715,5 +715,44 @@ describe("NativeOllamaHandler", () => {
 			expect(sent[1].images).toEqual(["IMG1"])
 			expect(sent[2].images).toBeUndefined()
 		})
+
+		it("caps num_predict under compactProfile", async () => {
+			const compactHandler = new NativeOllamaHandler({
+				apiModelId: "llama2",
+				ollamaModelId: "llama2",
+				ollamaBaseUrl: "http://localhost:11434",
+				compactProfile: true,
+			})
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			for await (const _ of compactHandler.createMessage("System", [{ role: "user", content: "hi" }])) {
+				// consume
+			}
+
+			expect(mockChat).toHaveBeenCalledWith(
+				expect.objectContaining({
+					options: expect.objectContaining({
+						num_predict: expect.any(Number),
+					}),
+				}),
+			)
+			expect(mockChat.mock.calls[0][0].options.num_predict).toBeGreaterThan(0)
+		})
+
+		it("passes wireCaptureFetch to the Ollama client", async () => {
+			const { Ollama } = await import("ollama")
+			const { wireCaptureFetch } = await import("../utils/wire-capture")
+			mockChat.mockImplementation(async function* () {
+				yield { message: { content: "ok" } }
+			})
+
+			for await (const _ of handler.createMessage("System", [{ role: "user", content: "hi" }])) {
+				// consume
+			}
+
+			expect(Ollama).toHaveBeenCalledWith(expect.objectContaining({ fetch: wireCaptureFetch }))
+		})
 	})
 })

@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 import { TaskApiLoop } from "../TaskApiLoop"
+import { backgroundSubagentsReminder, tryTextCompletionFallback } from "../StreamCompletionFallback"
 
 const executeMock = vi.fn()
 
@@ -43,7 +44,14 @@ function makeLoop(overrides: Record<string, unknown> = {}) {
 		...overrides,
 	}
 	const loop = new TaskApiLoop(access)
-	return { loop: loop as any, access }
+	return {
+		loop: {
+			raw: loop,
+			tryTextCompletionFallback: () => tryTextCompletionFallback(access, access),
+			backgroundSubagentsReminder: () => backgroundSubagentsReminder(access),
+		} as any,
+		access,
+	}
 }
 
 describe("TaskApiLoop text-completion fallback", () => {
