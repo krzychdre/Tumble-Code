@@ -1,14 +1,8 @@
 import * as vscode from "vscode"
 import { backoffDelayMsNoJitter } from "@tumble-code/core"
-import {
-	QDRANT_CODE_BLOCK_NAMESPACE,
-	MAX_FILE_SIZE_BYTES,
-	MAX_BATCH_RETRIES,
-	INITIAL_RETRY_DELAY_MS,
-} from "../constants"
+import { MAX_FILE_SIZE_BYTES, MAX_BATCH_RETRIES, INITIAL_RETRY_DELAY_MS } from "../constants"
 import { createHash } from "crypto"
 import { RooIgnoreController } from "../../../core/ignore/RooIgnoreController"
-import { v5 as uuidv5 } from "uuid"
 import { Ignore } from "ignore"
 import { scannerExtensions } from "../shared/supported-extensions"
 import {
@@ -21,7 +15,7 @@ import {
 } from "../interfaces"
 import { codeParser } from "./parser"
 import { CacheManager } from "../cache-manager"
-import { generateNormalizedAbsolutePath, generateRelativeFilePath } from "../shared/get-relative-path"
+import { generateRelativeFilePath } from "../shared/get-relative-path"
 import { isPathInIgnoredDirectory } from "../../glob/ignore-utils"
 import { TelemetryService } from "@tumble-code/telemetry"
 import { TelemetryEventName } from "@tumble-code/types"
@@ -29,6 +23,7 @@ import { sanitizeErrorMessage } from "../shared/validation-helpers"
 import { embeddingBatchSize } from "../shared/embedding-batch-size"
 import { reportEmbeddingUsage } from "../embedding-usage"
 import { logger } from "../../../utils/logging"
+import { buildCodeBlockPoints } from "./point-utils"
 
 /**
  * Implementation of the file watcher interface
@@ -359,14 +354,8 @@ export class FileWatcher implements IFileWatcher {
 					totalInBatch: totalFilesInBatch,
 					currentFile: fileDetail.path,
 				})
-				try {
-					const result = await this.processFile(fileDetail.path)
-					return { path: fileDetail.path, result: result, error: undefined }
-				} catch (e) {
-					const error = e as Error
-					logger.error(`[FileWatcher] Unhandled exception processing file ${fileDetail.path}:`, e)
-					return { path: fileDetail.path, result: undefined, error: error }
-				}
+				const result = await this.processFile(fileDetail.path)
+				return { path: fileDetail.path, result }
 			})
 
 			const settledChunkResults = await Promise.allSettled(chunkProcessingPromises)
@@ -375,35 +364,25 @@ export class FileWatcher implements IFileWatcher {
 				let resultPath: string | undefined
 
 				if (settledResult.status === "fulfilled") {
-					const { path, result, error: directError } = settledResult.value
+					const { path, result } = settledResult.value
 					resultPath = path
 
-					if (directError) {
-						batchResults.push({ path, status: "error", error: directError })
-					} else if (result) {
-						if (result.status === "skipped" || result.status === "local_error") {
-							batchResults.push(result)
-						} else if (result.status === "processed_for_batching" && result.pointsToUpsert) {
-							pointsForBatchUpsert.push(...result.pointsToUpsert)
-							if (result.path && result.newHash) {
-								successfullyProcessedForUpsert.push({ path: result.path, newHash: result.newHash })
-							} else if (result.path && !result.newHash) {
-								successfullyProcessedForUpsert.push({ path: result.path })
-							}
-						} else {
-							batchResults.push({
-								path,
-								status: "error",
-								error: new Error(
-									`Unexpected result status from processFile: ${result.status} for file ${path}`,
-								),
-							})
+					if (result.status === "skipped" || result.status === "local_error") {
+						batchResults.push(result)
+					} else if (result.status === "processed_for_batching" && result.pointsToUpsert) {
+						pointsForBatchUpsert.push(...result.pointsToUpsert)
+						if (result.path && result.newHash) {
+							successfullyProcessedForUpsert.push({ path: result.path, newHash: result.newHash })
+						} else if (result.path && !result.newHash) {
+							successfullyProcessedForUpsert.push({ path: result.path })
 						}
 					} else {
 						batchResults.push({
 							path,
 							status: "error",
-							error: new Error(`Fulfilled promise with no result or error for file ${path}`),
+							error: new Error(
+								`Unexpected result status from processFile: ${result.status} for file ${path}`,
+							),
 						})
 					}
 				} else {
@@ -709,23 +688,7 @@ export class FileWatcher implements IFileWatcher {
 				const { embeddings } = embeddingResponse
 				reportEmbeddingUsage(this.embedder, embeddingResponse, "index-watch")
 
-				pointsToUpsert = indexableBlocks.map((block, index) => {
-					const normalizedAbsolutePath = generateNormalizedAbsolutePath(block.file_path, this.workspacePath)
-					// segmentHash, not "path:start_line": segments of one long line share a start line
-					const pointId = uuidv5(block.segmentHash, QDRANT_CODE_BLOCK_NAMESPACE)
-
-					return {
-						id: pointId,
-						vector: embeddings[index],
-						payload: {
-							filePath: generateRelativeFilePath(normalizedAbsolutePath, this.workspacePath),
-							codeChunk: block.content,
-							startLine: block.start_line,
-							endLine: block.end_line,
-							segmentHash: block.segmentHash,
-						},
-					}
-				})
+				pointsToUpsert = buildCodeBlockPoints(indexableBlocks, embeddings, this.workspacePath)
 			}
 
 			return {
