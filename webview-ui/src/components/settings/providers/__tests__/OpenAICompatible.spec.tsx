@@ -1,7 +1,7 @@
 import React from "react"
 import { render, screen, fireEvent, act } from "@/utils/test-utils"
 import { OpenAICompatible } from "../OpenAICompatible"
-import { ProviderSettings } from "@tumble-code/types"
+import { ProviderSettings, ProviderSettingsWithId } from "@tumble-code/types"
 import { Input as RealInput } from "@/components/ui/input"
 
 const mockPostMessage = vi.hoisted(() => vi.fn())
@@ -41,8 +41,8 @@ vi.mock("@src/i18n/TranslationContext", () => ({
 vi.mock("@src/components/ui", () => ({
 	// The real text field (a native input), not a stub.
 	Input: (props: any) => <RealInput {...props} />,
-	Button: ({ children, onClick, disabled }: any) => (
-		<button onClick={onClick} disabled={disabled}>
+	Button: ({ children, onClick, disabled, "aria-label": ariaLabel }: any) => (
+		<button onClick={onClick} disabled={disabled} aria-label={ariaLabel}>
 			{children}
 		</button>
 	),
@@ -504,5 +504,443 @@ describe("OpenAICompatible Component - detect from server", () => {
 			supportsImages: true,
 		})
 		expect(screen.getByText("settings:providers.customModel.detectFromServer.detected")).toBeInTheDocument()
+	})
+
+	it("resets probe status to idle and ignores stale in-flight replies when switching profiles", () => {
+		const profileA: ProviderSettingsWithId = {
+			id: "profile-a",
+			openAiBaseUrl: "http://localhost:8080/v1",
+			openAiModelId: "model-a",
+		}
+		const profileB: ProviderSettingsWithId = {
+			id: "profile-b",
+			openAiBaseUrl: "http://localhost:8080/v1",
+			openAiModelId: "model-b",
+		}
+
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={profileA}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }))
+		expect(
+			screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.detecting" }),
+		).toBeDisabled()
+
+		const requestId = mockPostMessage.mock.calls.find(([msg]) => msg?.type === "probeOpenAiCompatibleServer")?.[0]
+			.openAiServerProbeRequest.requestId
+
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={profileB}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(
+			screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }),
+		).not.toBeDisabled()
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId,
+							ok: true,
+							contextWindow: 65536,
+							supportsImages: true,
+						},
+					},
+				}),
+			)
+		})
+
+		expect(setField).not.toHaveBeenCalled()
+		expect(screen.queryByText("settings:providers.customModel.detectFromServer.detected")).not.toBeInTheDocument()
+	})
+
+	it("resets probe status to idle and ignores stale replies when openAiBaseUrl changes", () => {
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={{ openAiBaseUrl: "http://localhost:8080/v1" }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }))
+		const requestId = mockPostMessage.mock.calls.find(([msg]) => msg?.type === "probeOpenAiCompatibleServer")?.[0]
+			.openAiServerProbeRequest.requestId
+
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={{ openAiBaseUrl: "http://localhost:9090/v1" }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(
+			screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }),
+		).not.toBeDisabled()
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId,
+							ok: true,
+							contextWindow: 32768,
+							supportsImages: false,
+						},
+					},
+				}),
+			)
+		})
+
+		expect(setField).not.toHaveBeenCalled()
+		expect(screen.queryByText("settings:providers.customModel.detectFromServer.detected")).not.toBeInTheDocument()
+	})
+
+	it("clears a completed detected status when openAiBaseUrl changes", () => {
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={{ openAiBaseUrl: "http://localhost:8080/v1" }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }))
+		const requestId = mockPostMessage.mock.calls.find(([msg]) => msg?.type === "probeOpenAiCompatibleServer")?.[0]
+			.openAiServerProbeRequest.requestId
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId,
+							ok: true,
+							contextWindow: 32768,
+						},
+					},
+				}),
+			)
+		})
+
+		expect(screen.getByText("settings:providers.customModel.detectFromServer.detected")).toBeInTheDocument()
+
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={{ openAiBaseUrl: "http://localhost:1234/v1" }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(screen.queryByText("settings:providers.customModel.detectFromServer.detected")).not.toBeInTheDocument()
+	})
+
+	it("populates empty openAiModelId from detectedModelId even without capability metadata", () => {
+		renderWith({
+			openAiBaseUrl: "http://localhost:8080/v1",
+			openAiModelId: "   ",
+		})
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }))
+		const requestId = mockPostMessage.mock.calls.find(([msg]) => msg?.type === "probeOpenAiCompatibleServer")?.[0]
+			.openAiServerProbeRequest.requestId
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId,
+							ok: true,
+							detectedModelId: "qwen2.5-vl",
+							serverKind: "vllm",
+						},
+					},
+				}),
+			)
+		})
+
+		expect(setField).toHaveBeenCalledTimes(1)
+		expect(setField).toHaveBeenCalledWith("openAiModelId", "qwen2.5-vl")
+		expect(screen.getByText("settings:providers.customModel.detectFromServer.detected")).toBeInTheDocument()
+		expect(screen.queryByText("settings:providers.customModel.detectFromServer.noMetadata")).not.toBeInTheDocument()
+	})
+
+	it("populates empty openAiModelId alongside capability metadata", () => {
+		const existing = { contextWindow: 8192, supportsPromptCache: false }
+		renderWith({
+			openAiBaseUrl: "http://localhost:8080/v1",
+			openAiModelId: "",
+			openAiCustomModelInfo: existing,
+		})
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }))
+		const requestId = mockPostMessage.mock.calls.find(([msg]) => msg?.type === "probeOpenAiCompatibleServer")?.[0]
+			.openAiServerProbeRequest.requestId
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId,
+							ok: true,
+							detectedModelId: "gemma-3",
+							contextWindow: 32768,
+							supportsImages: true,
+						},
+					},
+				}),
+			)
+		})
+
+		expect(setField).toHaveBeenCalledWith("openAiModelId", "gemma-3")
+		expect(setField).toHaveBeenCalledWith("openAiCustomModelInfo", {
+			...existing,
+			contextWindow: 32768,
+			supportsImages: true,
+		})
+		expect(screen.getByText("settings:providers.customModel.detectFromServer.detected")).toBeInTheDocument()
+	})
+
+	it("does not overwrite a non-empty openAiModelId when detectedModelId is returned", () => {
+		renderWith({
+			openAiBaseUrl: "http://localhost:8080/v1",
+			openAiModelId: "user-chosen-model",
+		})
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:providers.customModel.detectFromServer.button" }))
+		const requestId = mockPostMessage.mock.calls.find(([msg]) => msg?.type === "probeOpenAiCompatibleServer")?.[0]
+			.openAiServerProbeRequest.requestId
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "openAiCompatibleServerProbeResult",
+						openAiServerProbeResult: {
+							requestId,
+							ok: true,
+							detectedModelId: "server-model",
+						},
+					},
+				}),
+			)
+		})
+
+		expect(setField).not.toHaveBeenCalled()
+		expect(screen.getByText("settings:providers.customModel.detectFromServer.noMetadata")).toBeInTheDocument()
+	})
+})
+
+describe("OpenAICompatible Component - custom headers profile isolation", () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+		vi.useFakeTimers()
+	})
+
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	it("does not write openAiHeaders on initial mount", () => {
+		renderWith({
+			openAiHeaders: { "X-Team": "alpha" },
+		})
+
+		act(() => {
+			vi.advanceTimersByTime(500)
+		})
+
+		expect(setField).not.toHaveBeenCalled()
+	})
+
+	it("resets customHeaders and cancels pending debounce when switching profiles by id mid-edit", () => {
+		const profileA: ProviderSettingsWithId = {
+			id: "profile-a",
+			openAiBaseUrl: "http://a.local/v1",
+			openAiHeaders: { "X-Profile": "A" },
+		}
+		const profileB: ProviderSettingsWithId = {
+			id: "profile-b",
+			openAiBaseUrl: "http://b.local/v1",
+			openAiHeaders: { "X-Profile": "B" },
+		}
+
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={profileA}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		const valueInput = screen.getByDisplayValue("A")
+		fireEvent.change(valueInput, { target: { value: "A-edited" } })
+
+		// Switch profiles before the 300ms debounce expires
+		act(() => {
+			vi.advanceTimersByTime(150)
+		})
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={profileB}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(screen.getByDisplayValue("X-Profile")).toBeInTheDocument()
+		expect(screen.getByDisplayValue("B")).toBeInTheDocument()
+		expect(screen.queryByDisplayValue("A-edited")).not.toBeInTheDocument()
+
+		act(() => {
+			vi.advanceTimersByTime(500)
+		})
+
+		expect(setField).not.toHaveBeenCalledWith("openAiHeaders", expect.anything(), expect.anything())
+	})
+
+	it("cancels pending debounce when switching profiles with different id and identical headers", () => {
+		const profileA: ProviderSettingsWithId = {
+			id: "profile-a",
+			openAiHeaders: { "X-Shared": "same" },
+		}
+		const profileB: ProviderSettingsWithId = {
+			id: "profile-b",
+			openAiHeaders: { "X-Shared": "same" },
+		}
+
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={profileA}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		fireEvent.change(screen.getByDisplayValue("same"), { target: { value: "mutated" } })
+
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={profileB}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(screen.getByDisplayValue("same")).toBeInTheDocument()
+
+		act(() => {
+			vi.advanceTimersByTime(500)
+		})
+
+		expect(setField).not.toHaveBeenCalled()
+	})
+
+	it("resets customHeaders and cancels pending debounce when external openAiHeaders change without id", () => {
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={{ openAiHeaders: { "X-Old": "1" } }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		fireEvent.change(screen.getByDisplayValue("1"), { target: { value: "1-edited" } })
+
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={{ openAiHeaders: { "X-New": "2" } }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(screen.getByDisplayValue("X-New")).toBeInTheDocument()
+		expect(screen.getByDisplayValue("2")).toBeInTheDocument()
+		expect(screen.queryByDisplayValue("X-Old")).not.toBeInTheDocument()
+
+		act(() => {
+			vi.advanceTimersByTime(500)
+		})
+
+		expect(setField).not.toHaveBeenCalled()
+	})
+
+	it("flushes user-edited headers after 300ms and preserves pending edits when openAiBaseUrl changes", () => {
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={{ openAiBaseUrl: "http://localhost:8080/v1", openAiHeaders: { "X-A": "1" } }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		fireEvent.change(screen.getByDisplayValue("1"), { target: { value: "2" } })
+
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={{ openAiBaseUrl: "http://localhost:8081/v1", openAiHeaders: { "X-A": "1" } }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		act(() => {
+			vi.advanceTimersByTime(300)
+		})
+
+		expect(setField).toHaveBeenCalledTimes(1)
+		expect(setField).toHaveBeenCalledWith("openAiHeaders", { "X-A": "2" }, false)
+	})
+
+	it("keeps a newly added empty header row after the debounced flush re-renders unchanged headers", () => {
+		const initialHeaders = { "X-A": "1" }
+		const { rerender } = render(
+			<OpenAICompatible
+				apiConfiguration={{ openAiHeaders: initialHeaders }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		fireEvent.click(screen.getByRole("button", { name: "settings:common.add" }))
+		expect(screen.getAllByPlaceholderText("settings:providers.headerName")).toHaveLength(2)
+
+		act(() => {
+			vi.advanceTimersByTime(300)
+		})
+
+		expect(setField).toHaveBeenCalledWith("openAiHeaders", { "X-A": "1" }, false)
+
+		rerender(
+			<OpenAICompatible
+				apiConfiguration={{ openAiHeaders: { "X-A": "1" } }}
+				setApiConfigurationField={setField}
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(screen.getAllByPlaceholderText("settings:providers.headerName")).toHaveLength(2)
 	})
 })
