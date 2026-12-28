@@ -41,7 +41,7 @@
 		"i18next": "catalog:",
 		"katex": "^0.19.1",
 		"lru-cache": "^11.5.3",
-		"lucide-react": "^1.95.0",
+		"lucide-react": "^1.96.0",
 		"mermaid": "^12.4.1",
 		"pretty-bytes": "catalog:",
 		"react": "catalog:",
