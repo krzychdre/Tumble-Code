@@ -45,6 +45,7 @@ type ExpectedExtensionMessageField =
 	| "type"
 	| "text"
 	| "fileContent"
+	| "localImage"
 	| "payload"
 	| "checkpointWarning"
 	| "action"

@@ -4,6 +4,31 @@ import * as vscode from "vscode"
 import { arePathsEqual, getWorkspacePath } from "../../utils/path"
 import { t } from "../../i18n"
 import { logger } from "../../utils/logging"
+import { expandHomePath } from "./resolve-local-image"
+
+const NON_TEXT_EDITOR_EXTENSIONS = new Set([
+	".png",
+	".jpg",
+	".jpeg",
+	".gif",
+	".webp",
+	".bmp",
+	".ico",
+	".avif",
+	".tif",
+	".tiff",
+	".pdf",
+	".mp3",
+	".wav",
+	".ogg",
+	".flac",
+	".m4a",
+	".aac",
+	".mp4",
+	".webm",
+	".mov",
+	".avi",
+])
 
 interface OpenFileOptions {
 	create?: boolean
@@ -23,6 +48,8 @@ export async function openFile(filePath: string, options: OpenFileOptions = {}) 
 			// If decoding fails (e.g., invalid escape sequences), continue with the original path
 			logger.warn(`Failed to decode file path: ${decodeError}. Using original path.`)
 		}
+
+		filePath = expandHomePath(filePath)
 
 		const workspaceRoot = getWorkspacePath()
 		const homeDir = os.homedir()
@@ -137,15 +164,36 @@ export async function openFile(filePath: string, options: OpenFileOptions = {}) 
 			// not essential, sometimes tab operations fail
 		}
 
-		const document = await vscode.workspace.openTextDocument(uriToProcess)
-		const selection =
-			options.line !== undefined
-				? new vscode.Selection(Math.max(options.line - 1, 0), 0, Math.max(options.line - 1, 0), 0)
-				: undefined
-		await vscode.window.showTextDocument(document, {
-			preview: false,
-			selection,
-		})
+		if (
+			!options.create &&
+			options.line === undefined &&
+			NON_TEXT_EDITOR_EXTENSIONS.has(path.extname(uriToProcess.fsPath).toLowerCase())
+		) {
+			await vscode.commands.executeCommand("vscode.open", uriToProcess, { preview: false })
+			return
+		}
+
+		try {
+			const document = await vscode.workspace.openTextDocument(uriToProcess)
+			const selection =
+				options.line !== undefined
+					? new vscode.Selection(Math.max(options.line - 1, 0), 0, Math.max(options.line - 1, 0), 0)
+					: undefined
+			await vscode.window.showTextDocument(document, {
+				preview: false,
+				selection,
+			})
+		} catch (textError) {
+			if (!options.create) {
+				try {
+					await vscode.commands.executeCommand("vscode.open", uriToProcess, { preview: false })
+					return
+				} catch {
+					throw textError
+				}
+			}
+			throw textError
+		}
 	} catch (error) {
 		if (error instanceof Error) {
 			vscode.window.showErrorMessage(t("common:errors.could_not_open_file", { errorMessage: error.message }))

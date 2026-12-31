@@ -337,7 +337,7 @@ export class ClineProvider
 			listSubagents: () => this.subagentRegistry.list(),
 			getMemoryActivity: () => this.backgroundTaskRunner.memoryActivity,
 			getRunningTasks: () => panelRegistry.runningTasks(),
-			getWebview: () => this.view?.webview,
+			getWebview: () => this.getWebview(),
 			getExtensionVersion: () => this.context.extension?.packageJSON?.version ?? "",
 			getStorageErrorMessage: () => this.taskHistory.storageErrorMessage,
 			getSettingsImportedAt: () => this.settingsImportedAt,
@@ -1344,6 +1344,10 @@ export class ClineProvider
 	getStateToPostToWebview(options: { includeTaskHistory: TaskHistoryInclusion }): Promise<WebviewStatePush>
 	getStateToPostToWebview(options: { includeTaskHistory?: TaskHistoryInclusion } = {}): Promise<WebviewStatePush> {
 		return this.stateBuilder.getStateToPostToWebview(options as { includeTaskHistory: TaskHistoryInclusion })
+	}
+
+	public getWebview(): vscode.Webview | undefined {
+		return this.view?.webview
 	}
 
 	/**

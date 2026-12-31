@@ -1,6 +1,7 @@
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { pathToFileURL } from "node:url"
 import zlib from "zlib"
 import type { ReactNode } from "react"
 import { render } from "ink-testing-library"
@@ -118,5 +119,36 @@ describe("images in markdown", () => {
 			scrollback: true,
 		})
 		expect(lastFrame()).toContain("[image: logo] (embedded)")
+	})
+
+	it("draws a local file:// image URL with percent-encoded spaces", () => {
+		const spacedPath = path.join(dir, "sales chart.png")
+		fs.copyFileSync(path.join(dir, "chart.png"), spacedPath)
+		const fileUrl = pathToFileURL(spacedPath).href
+		expect(fileUrl).toContain("%20")
+
+		const { lastFrame } = renderIn(<Markdown>{`![spaced](${fileUrl})`}</Markdown>, {
+			protocol: "kitty",
+			scrollback: true,
+		})
+		const frame = lastFrame() ?? ""
+		expect(frame).toMatch(/\uE000[0-9a-z]+\uE001/)
+		expect(frame).not.toContain("[image")
+	})
+
+	it("draws a local image path starting with ~/", () => {
+		fs.copyFileSync(path.join(dir, "chart.png"), path.join(dir, "home-chart.png"))
+		const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(dir)
+		try {
+			const { lastFrame } = renderIn(<Markdown>{"![home](~/home-chart.png)"}</Markdown>, {
+				protocol: "kitty",
+				scrollback: true,
+			})
+			const frame = lastFrame() ?? ""
+			expect(frame).toMatch(/\uE000[0-9a-z]+\uE001/)
+			expect(frame).not.toContain("[image")
+		} finally {
+			homedirSpy.mockRestore()
+		}
 	})
 })

@@ -341,6 +341,30 @@ export function isFileLink(href: string): boolean {
 	return isFileLinkWithScheme(href) || (href !== "" && !href.startsWith("#") && !URL_SCHEME.test(href))
 }
 
+const RASTER_DATA_IMAGE_URI = /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=\s]+$/i
+
+/**
+ * True only for base64-encoded raster data:image URIs (PNG, JPEG, GIF, WebP,
+ * BMP). SVG and non-image data URIs are rejected so scripts cannot enter via
+ * img[src].
+ */
+export function isSafeRasterDataImageUri(url: string): boolean {
+	return RASTER_DATA_IMAGE_URI.test(url)
+}
+
+/**
+ * True for image sources that should be resolved from the local filesystem via
+ * the extension host: file: URLs, Windows absolute paths, and scheme-less
+ * relative/POSIX paths. Empty strings, fragments, protocol-relative URLs and
+ * remote/data schemes return false.
+ */
+export function isLocalImageSrc(src: string): boolean {
+	if (!src || src.startsWith("#") || src.startsWith("//")) {
+		return false
+	}
+	return /^file:/i.test(src) || isWindowsAbsolutePath(src) || !URL_SCHEME.test(src)
+}
+
 /**
  * react-markdown's urlTransform, widened to the links MarkdownBlock opens in the
  * editor. The default keeps http(s), mailto, irc(s), xmpp and relative URLs and
@@ -349,14 +373,22 @@ export function isFileLink(href: string): boolean {
  * emptied too: the drive letter parses as a URL scheme ("C:" is not a known
  * scheme), so "C:/Users/a.ts" never reaches the click handler. file:,
  * file-with-line and Windows drive/UNC paths now pass for links (href) only;
- * javascript:, data:, vbscript: and every other scheme stay empty.
+ * javascript:, data:, vbscript: and every other scheme stay empty for href.
+ * For images (src), raster data:image URIs, file: URLs and Windows absolute
+ * paths also pass through.
  */
 export function markdownUrlTransform(url: string, key: string): string {
 	const safe = defaultUrlTransform(url)
-
-	if (safe || key !== "href") {
+	if (safe) {
 		return safe
 	}
-
-	return isFileLinkWithScheme(url) ? url : ""
+	if (key === "href") {
+		return isFileLinkWithScheme(url) ? url : ""
+	}
+	if (key === "src") {
+		if (isSafeRasterDataImageUri(url) || /^file:/i.test(url) || isWindowsAbsolutePath(url)) {
+			return url
+		}
+	}
+	return ""
 }

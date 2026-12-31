@@ -3,6 +3,7 @@ import * as vscode from "vscode"
 import { getWorkspacePath } from "../../utils/path"
 import { writePrivateTempFile } from "../../utils/privateTempFile"
 import { t } from "../../i18n"
+import { expandHomePath } from "./resolve-local-image"
 
 export async function openImage(dataUriOrPath: string, options?: { values?: { action?: string } }) {
 	// Check if it's a file path (absolute or relative)
@@ -17,7 +18,7 @@ export async function openImage(dataUriOrPath: string, options?: { values?: { ac
 		// Handle file path - open directly in VSCode
 		try {
 			// Resolve the path relative to workspace if needed
-			let filePath = dataUriOrPath
+			let filePath = expandHomePath(dataUriOrPath)
 			if (!path.isAbsolute(filePath)) {
 				const workspacePath = getWorkspacePath()
 				if (workspacePath) {

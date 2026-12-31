@@ -1,5 +1,7 @@
 import fs from "fs"
+import os from "os"
 import path from "path"
+import { fileURLToPath } from "node:url"
 import { useContext, useMemo, type ReactNode } from "react"
 import { Text, useWindowSize } from "ink"
 
@@ -32,17 +34,33 @@ const MAX_IMAGE_ROWS = 40
 /** A larger image file is not read at all: it is read in one go, on the render path. */
 const MAX_IMAGE_FILE_BYTES = 32 * 1024 * 1024
 
+function resolveLocalImagePath(src: string, baseDir: string): string {
+	if (/^file:\/\//i.test(src)) {
+		return fileURLToPath(src)
+	}
+	let decoded = src
+	try {
+		decoded = decodeURIComponent(src)
+	} catch {
+		// Leave invalid percent-encoding untouched.
+	}
+	if (decoded === "~" || decoded.startsWith("~/") || decoded.startsWith("~\\")) {
+		return path.resolve(os.homedir(), decoded.slice(2))
+	}
+	return path.resolve(baseDir, decoded)
+}
+
 /** The bytes of an image file, from a path relative to the workspace or a `data:` URL. */
 function readImageBytes(src: string, baseDir: string): Uint8Array | undefined {
 	const data = src.match(/^data:image\/[\w.+-]+;base64,(.+)$/)
 	if (data?.[1]) {
 		return Buffer.from(data[1], "base64")
 	}
-	if (/^[a-z][\w+.-]*:\/\//i.test(src)) {
+	if (/^[a-z][\w+.-]*:\/\//i.test(src) && !/^file:\/\//i.test(src)) {
 		// A remote image: fetching it is not something printing an answer should do.
 		return undefined
 	}
-	const file = path.resolve(baseDir, src.startsWith("file://") ? new URL(src).pathname : src)
+	const file = resolveLocalImagePath(src, baseDir)
 	const stat = fs.statSync(file, { throwIfNoEntry: false })
 	return stat?.isFile() && stat.size <= MAX_IMAGE_FILE_BYTES ? fs.readFileSync(file) : undefined
 }
