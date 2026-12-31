@@ -8,7 +8,10 @@ import { Package } from "../../shared/package"
 import { getHmrHtml, getProductionHtml, type WebviewHtmlOptions } from "./WebviewHtml"
 import { panelRegistry } from "./panelRegistry"
 import { registerPlanReviewFile, unregisterPlanReviewFile } from "./planReviewRegistry"
-import { arePathsEqual } from "../../utils/path"
+import { arePathsEqual, getWorkspacePath } from "../../utils/path"
+import { openImage } from "../../integrations/misc/image-handler"
+import { openFile } from "../../integrations/misc/open-file"
+import { expandHomePath, resolveLocalImageForWebview } from "../../integrations/misc/resolve-local-image"
 
 interface PlanReviewTarget {
 	filePath?: string
@@ -135,6 +138,54 @@ export class PlanReviewPanel {
 				}
 				case "planReviewClose": {
 					panel.dispose()
+					break
+				}
+				case "resolveLocalImage": {
+					const entry = this.findEntry(panel)
+					const cwd = (entry?.filePath ? path.dirname(entry.filePath) : undefined) ?? getWorkspacePath()
+					const localImage = await resolveLocalImageForWebview({
+						rawSrc: message.text ?? "",
+						cwd,
+						webview: panel.webview,
+					})
+					await panel.webview.postMessage({
+						type: "localImage",
+						requestId: message.requestId,
+						localImage,
+					})
+					break
+				}
+				case "openImage": {
+					if (!message.text) break
+					const entry = this.findEntry(panel)
+					const cwd = (entry?.filePath ? path.dirname(entry.filePath) : undefined) ?? getWorkspacePath()
+					const raw = message.text
+					const isFilePath =
+						!raw.startsWith("data:") &&
+						!raw.startsWith("http:") &&
+						!raw.startsWith("https:") &&
+						!raw.startsWith("vscode-resource:") &&
+						!raw.startsWith("file+.vscode-resource")
+					if (isFilePath) {
+						let resolved = expandHomePath(raw)
+						if (!path.isAbsolute(resolved) && cwd) {
+							resolved = path.join(cwd, resolved)
+						}
+						openImage(resolved, { values: message.values })
+					} else {
+						openImage(raw, { values: message.values })
+					}
+					break
+				}
+				case "openFile": {
+					if (!message.text) break
+					const entry = this.findEntry(panel)
+					const cwd = (entry?.filePath ? path.dirname(entry.filePath) : undefined) ?? getWorkspacePath()
+					let filePath = expandHomePath(message.text)
+					if (!path.isAbsolute(filePath) && cwd) {
+						filePath = path.join(cwd, filePath)
+					}
+					openFile(filePath, message.values as { create?: boolean; content?: string; line?: number })
 					break
 				}
 			}
@@ -275,10 +326,16 @@ export class PlanReviewPanel {
 
 		const title = target.filePath ? `Plan Review: ${path.basename(target.filePath)}` : "Plan Review"
 
+		const localResourceRoots = [
+			context.extensionUri,
+			...(vscode.workspace.workspaceFolders ?? []).map((f) => f.uri),
+			...(target.filePath ? [vscode.Uri.file(path.dirname(target.filePath))] : []),
+		]
+
 		const panel = vscode.window.createWebviewPanel("tumble-code.planReview", title, vscode.ViewColumn.Active, {
 			enableScripts: true,
 			retainContextWhenHidden: true,
-			localResourceRoots: [context.extensionUri],
+			localResourceRoots,
 		})
 
 		const htmlOptions = this.htmlOptions(panel.webview, context.extensionUri)

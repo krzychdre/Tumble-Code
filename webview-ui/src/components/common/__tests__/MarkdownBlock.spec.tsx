@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@/utils/test-utils"
+import { act, fireEvent, render, screen, waitFor } from "@/utils/test-utils"
 import { vscode } from "@src/utils/vscode"
 
 import MarkdownBlock from "../MarkdownBlock"
@@ -424,6 +424,11 @@ describe("MarkdownBlock", () => {
 				"C:%5CUsers%5Ctest%5Capp%5Ca.ts",
 				{ type: "openFile", text: "C:\\Users\\test\\app\\a.ts", values: undefined },
 			],
+			[
+				"[plot](~/sig-modbus/pv_chart.png)",
+				"~/sig-modbus/pv_chart.png",
+				{ type: "openFile", text: "~/sig-modbus/pv_chart.png", values: undefined },
+			],
 		])("keeps the href of %s and opens the file on click", (markdown, href, message) => {
 			render(<MarkdownBlock markdown={markdown} />)
 			const link = screen.getByRole("link")
@@ -457,6 +462,144 @@ describe("MarkdownBlock", () => {
 			const { container } = render(<MarkdownBlock markdown={`[x](${url})`} />)
 
 			expect(container.querySelector("a")?.getAttribute("href")).toBe(href)
+		})
+	})
+
+	describe("images", () => {
+		beforeEach(() => {
+			vi.mocked(vscode.postMessage).mockClear()
+		})
+
+		const replyLocalImage = (
+			requestId: string,
+			localImage: { src: string; uri: string | null; filePath?: string },
+		) => {
+			act(() => {
+				window.dispatchEvent(
+					new MessageEvent("message", {
+						data: {
+							type: "localImage",
+							requestId,
+							localImage,
+						},
+					}),
+				)
+			})
+		}
+
+		it.each([
+			["Smerfetka", "obrazy/smerfetka-3.png", "/workspace/obrazy/smerfetka-3.png"],
+			["Win", "C:/shots/win-unique.png", "C:/shots/win-unique.png"],
+			["File", "file:///tmp/file-unique.png", "/tmp/file-unique.png"],
+		])("resolves local image %s (%s) and opens it on click", async (alt, src, filePath) => {
+			const { container } = render(<MarkdownBlock markdown={`![${alt}](${src})`} />)
+
+			await waitFor(() =>
+				expect(vscode.postMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ type: "resolveLocalImage", text: src }),
+				),
+			)
+			const call = vi.mocked(vscode.postMessage).mock.calls.find(([msg]) => msg.type === "resolveLocalImage")
+			const requestId = (call?.[0] as { requestId: string }).requestId
+
+			expect(container.querySelector(`[data-local-image-pending="${src}"]`)).not.toBeNull()
+
+			const resolvedUri = `vscode-resource:${filePath}`
+			replyLocalImage(requestId, { src, uri: resolvedUri, filePath })
+
+			const img = await waitFor(() => {
+				const el = container.querySelector("img")
+				expect(el).not.toBeNull()
+				return el!
+			})
+			expect(img.getAttribute("src")).toBe(resolvedUri)
+			expect(img.getAttribute("data-openable")).toBe("true")
+
+			vi.mocked(vscode.postMessage).mockClear()
+			fireEvent.click(img)
+			expect(vscode.postMessage).toHaveBeenCalledWith({ type: "openImage", text: filePath })
+		})
+
+		it("does not hijack click when a local image is wrapped in a link", async () => {
+			const src = "obrazy/linked-unique.png"
+			const { container } = render(<MarkdownBlock markdown={`[![alt](${src})](https://example.com)`} />)
+
+			await waitFor(() =>
+				expect(vscode.postMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ type: "resolveLocalImage", text: src }),
+				),
+			)
+			const call = vi.mocked(vscode.postMessage).mock.calls.find(([msg]) => msg.type === "resolveLocalImage")
+			const requestId = (call?.[0] as { requestId: string }).requestId
+
+			replyLocalImage(requestId, {
+				src,
+				uri: "vscode-resource:/workspace/obrazy/linked-unique.png",
+				filePath: "/workspace/obrazy/linked-unique.png",
+			})
+
+			const img = await waitFor(() => {
+				const el = container.querySelector("img")
+				expect(el).not.toBeNull()
+				return el!
+			})
+
+			vi.mocked(vscode.postMessage).mockClear()
+			fireEvent.click(img)
+			expect(vscode.postMessage).not.toHaveBeenCalled()
+		})
+
+		it("renders a clickable fallback badge when localImage resolves to null", async () => {
+			const src = "obrazy/missing-unique.png"
+			const { container } = render(<MarkdownBlock markdown={`![Missing](${src})`} />)
+
+			await waitFor(() =>
+				expect(vscode.postMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ type: "resolveLocalImage", text: src }),
+				),
+			)
+			const call = vi.mocked(vscode.postMessage).mock.calls.find(([msg]) => msg.type === "resolveLocalImage")
+			const requestId = (call?.[0] as { requestId: string }).requestId
+
+			replyLocalImage(requestId, { src, uri: null })
+
+			const fallback = await waitFor(() => {
+				const el = container.querySelector(".markdown-local-image-fallback")
+				expect(el).not.toBeNull()
+				return el!
+			})
+
+			vi.mocked(vscode.postMessage).mockClear()
+			fireEvent.click(fallback)
+			expect(vscode.postMessage).toHaveBeenCalledWith({
+				type: "openFile",
+				text: `./${src}`,
+			})
+		})
+
+		it("renders safe raster data URIs and opens them on click", () => {
+			const dataUri = "data:image/png;base64,iVBORw0KGgo="
+			const { container } = render(<MarkdownBlock markdown={`![pixel](${dataUri})`} />)
+
+			const img = container.querySelector("img")
+			expect(img).not.toBeNull()
+			expect(img?.getAttribute("src")).toBe(dataUri)
+
+			fireEvent.click(img!)
+			expect(vscode.postMessage).toHaveBeenCalledWith({ type: "openImage", text: dataUri })
+		})
+
+		it.each([
+			["xss", "javascript:alert(1)"],
+			["svg", "data:image/svg+xml;base64,PHN2Zz4="],
+		])("strips unsafe image src for %s (%s)", (alt, url) => {
+			const { container } = render(<MarkdownBlock markdown={`![${alt}](${url})`} />)
+
+			const img = container.querySelector("img")
+			expect(img).not.toBeNull()
+			// React 19 omits the src attribute when passed an empty string.
+			expect(img?.getAttribute("src")).toBeNull()
+			expect(vscode.postMessage).not.toHaveBeenCalled()
 		})
 	})
 })

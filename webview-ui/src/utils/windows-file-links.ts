@@ -47,7 +47,14 @@ export function isWindowsAbsolutePath(p: string): boolean {
  * real file paths do not need to decode.
  */
 export function toOpenFileLinkText(path: string): string {
-	if (isWindowsAbsolutePath(path) || path.startsWith("/") || path.startsWith("./")) {
+	if (
+		isWindowsAbsolutePath(path) ||
+		path.startsWith("/") ||
+		path.startsWith("./") ||
+		path === "~" ||
+		path.startsWith("~/") ||
+		path.startsWith("~\\")
+	) {
 		return path
 	}
 

@@ -8,6 +8,8 @@ import { vscode } from "@src/utils/vscode"
 import {
 	type AlertType,
 	isFileLink,
+	isLocalImageSrc,
+	isSafeRasterDataImageUri,
 	markdownUrlTransform,
 	normalizeMathDelimiters,
 	remarkDisplayMathParagraphs,
@@ -17,6 +19,7 @@ import {
 import { decodeFilePath, toOpenFileLinkText } from "@src/utils/windows-file-links"
 
 import CodeBlock from "./CodeBlock"
+import { MarkdownLocalImage } from "./MarkdownLocalImage"
 import MermaidBlock from "./MermaidBlock"
 
 // Codicon glyphs used as the leading icon for each GitHub-style alert type.
@@ -106,6 +109,28 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 						<table {...props}>{children}</table>
 					</div>
 				)
+			},
+			img: ({ node: _node, ...props }: any) => {
+				const src = props.src ?? ""
+				if (isLocalImageSrc(src)) {
+					return <MarkdownLocalImage {...props} src={src} />
+				}
+				if (isSafeRasterDataImageUri(src)) {
+					return (
+						<img
+							{...props}
+							data-openable="true"
+							onClick={(e) => {
+								if (e.currentTarget.closest("a")) {
+									return
+								}
+								e.preventDefault()
+								vscode.postMessage({ type: "openImage", text: src })
+							}}
+						/>
+					)
+				}
+				return <img {...props} />
 			},
 			a: ({ href, children, ...props }: any) => {
 				const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {

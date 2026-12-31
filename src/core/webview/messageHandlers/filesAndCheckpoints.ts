@@ -11,6 +11,7 @@ import { t } from "../../../i18n"
 import { openImage, parseImageDataUri, saveImage } from "../../../integrations/misc/image-handler"
 import { openFile } from "../../../integrations/misc/open-file"
 import { selectImages } from "../../../integrations/misc/process-images"
+import { expandHomePath, resolveLocalImageForWebview } from "../../../integrations/misc/resolve-local-image"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../../utils/export"
 import { isPathWithin, realPathOf } from "../../../utils/pathUtils"
 import { openMention } from "../../mentions"
@@ -29,8 +30,39 @@ export const filesAndCheckpointsHandlers: DomainHandlerMap<"filesAndCheckpoints"
 		})
 	},
 
-	openImage: (_ctx, message) => {
-		openImage(message.text!, { values: message.values })
+	openImage: (ctx, message) => {
+		const raw = message.text ?? ""
+		const isFilePath =
+			!raw.startsWith("data:") &&
+			!raw.startsWith("http:") &&
+			!raw.startsWith("https:") &&
+			!raw.startsWith("vscode-resource:") &&
+			!raw.startsWith("file+.vscode-resource")
+		if (isFilePath && raw) {
+			let resolved = expandHomePath(raw)
+			const cwd = ctx.getCurrentCwd()
+			if (!path.isAbsolute(resolved) && cwd) {
+				resolved = path.join(cwd, resolved)
+			}
+			openImage(resolved, { values: message.values })
+			return
+		}
+		openImage(raw, { values: message.values })
+	},
+
+	resolveLocalImage: async (ctx, message) => {
+		const { provider, getCurrentCwd } = ctx
+		const webview = provider.getWebview?.()
+		const localImage = await resolveLocalImageForWebview({
+			rawSrc: message.text ?? "",
+			cwd: getCurrentCwd(),
+			webview,
+		})
+		await provider.postMessageToWebview({
+			type: "localImage",
+			requestId: message.requestId,
+			localImage,
+		})
 	},
 
 	saveImage: async (ctx, message) => {
@@ -64,7 +96,7 @@ export const filesAndCheckpointsHandlers: DomainHandlerMap<"filesAndCheckpoints"
 
 	openFile: (ctx, message) => {
 		const { getCurrentCwd } = ctx
-		let filePath: string = message.text!
+		let filePath: string = expandHomePath(message.text!)
 		if (!path.isAbsolute(filePath)) {
 			filePath = path.join(getCurrentCwd(), filePath)
 		}

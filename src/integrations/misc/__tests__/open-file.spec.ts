@@ -238,4 +238,70 @@ describe("openFile", () => {
 			expect(vscode.workspace.openTextDocument).toHaveBeenCalled()
 		})
 	})
+
+	describe("non-text files and home expansion", () => {
+		it.each(["./diagram.png", "./report.pdf"])(
+			"opens %s via vscode.open without calling openTextDocument",
+			async (target) => {
+				vi.mocked(vscode.workspace.fs.stat).mockResolvedValue({
+					type: vscode.FileType.File,
+					ctime: 0,
+					mtime: 0,
+					size: 128,
+				})
+
+				await openFile(target)
+
+				expect(vscode.workspace.openTextDocument).not.toHaveBeenCalled()
+				expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+					"vscode.open",
+					expect.objectContaining({ fsPath: expect.stringContaining(target.slice(2)) }),
+					{ preview: false },
+				)
+				expect(vscode.window.showErrorMessage).not.toHaveBeenCalled()
+			},
+		)
+
+		it("falls back to vscode.open when openTextDocument throws on a binary file", async () => {
+			vi.mocked(vscode.workspace.fs.stat).mockResolvedValue({
+				type: vscode.FileType.File,
+				ctime: 0,
+				mtime: 0,
+				size: 128,
+			})
+			vi.mocked(vscode.workspace.openTextDocument).mockRejectedValue(new Error("File seems to be binary"))
+			vi.mocked(vscode.commands.executeCommand).mockResolvedValue(undefined)
+
+			await openFile("./artifact.bin")
+
+			expect(vscode.workspace.openTextDocument).toHaveBeenCalled()
+			expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+				"vscode.open",
+				expect.objectContaining({ fsPath: expect.stringContaining("artifact.bin") }),
+				{ preview: false },
+			)
+			expect(vscode.window.showErrorMessage).not.toHaveBeenCalled()
+		})
+
+		it("expands ~/ paths before stating and opening", async () => {
+			const os = require("os") as typeof import("os")
+			const nodePath = require("path") as typeof import("path")
+			const expectedPath = nodePath.join(os.homedir(), "notes.md")
+
+			vi.mocked(vscode.workspace.fs.stat).mockResolvedValue({
+				type: vscode.FileType.File,
+				ctime: 0,
+				mtime: 0,
+				size: 16,
+			})
+			vi.mocked(vscode.workspace.openTextDocument).mockResolvedValue({ uri: { fsPath: expectedPath } } as any)
+			vi.mocked(vscode.window.showTextDocument).mockResolvedValue({} as any)
+
+			await openFile("~/notes.md")
+
+			expect(vscode.Uri.file).toHaveBeenCalledWith(expectedPath)
+			expect(vscode.workspace.openTextDocument).toHaveBeenCalled()
+			expect(vscode.window.showErrorMessage).not.toHaveBeenCalled()
+		})
+	})
 })

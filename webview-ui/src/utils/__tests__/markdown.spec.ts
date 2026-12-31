@@ -4,6 +4,9 @@ import {
 	ALERT_TYPES,
 	countMarkdownHeadings,
 	hasComplexMarkdown,
+	isLocalImageSrc,
+	isSafeRasterDataImageUri,
+	markdownUrlTransform,
 	normalizeMathDelimiters,
 	remarkGithubAlerts,
 } from "../markdown"
@@ -155,5 +158,71 @@ describe("normalizeMathDelimiters", () => {
 		expect(normalizeMathDelimiters("\\(a^2\\) `\\(b^2\\)` \\(c^2\\)\n```\n\\(d^2\\)\n```\n\\(e^2\\)")).toBe(
 			"$a^2$ `\\(b^2\\)` $c^2$\n```\n\\(d^2\\)\n```\n$e^2$",
 		)
+	})
+})
+
+describe("image and url helpers", () => {
+	it.each([
+		["data:image/png;base64,iVBORw0KGgo=", true],
+		["data:image/jpeg;base64,/9j/4AAQ=", true],
+		["data:image/jpg;base64,/9j/4AAQ=", true],
+		["data:image/gif;base64,R0lGODlh", true],
+		["data:image/webp;base64,UklGR", true],
+		["data:image/bmp;base64,Qk0=", true],
+		["data:image/PNG;base64,AAAA\nBBBB", true],
+		["data:image/svg+xml;base64,PHN2Zz4=", false],
+		["data:text/html,<h1>hi</h1>", false],
+		["data:image/png,notbase64", false],
+		["javascript:alert(1)", false],
+		["https://example.com/a.png", false],
+	])("isSafeRasterDataImageUri(%j) === %s", (url, expected) => {
+		expect(isSafeRasterDataImageUri(url)).toBe(expected)
+	})
+
+	it.each([
+		["obrazy/smerfetka-3.png", true],
+		["./shot.png", true],
+		["../shot.png", true],
+		["/tmp/shot.png", true],
+		["~/sig-modbus/pv_chart.png", true],
+		["file:///tmp/shot.png", true],
+		["FILE:///C:/shots/a.png", true],
+		["C:/shots/a.png", true],
+		["C:\\shots\\a.png", true],
+		["C:%5Cshots%5Ca.png", true],
+		["\\\\server\\share\\a.png", true],
+		["", false],
+		["#anchor", false],
+		["//cdn.example.com/a.png", false],
+		["https://example.com/a.png", false],
+		["http://example.com/a.png", false],
+		["data:image/png;base64,AAAA", false],
+		["javascript:alert(1)", false],
+	])("isLocalImageSrc(%j) === %s", (src, expected) => {
+		expect(isLocalImageSrc(src)).toBe(expected)
+	})
+
+	it("transforms src and href appropriately", () => {
+		// src allows raster data URIs, file:, and Windows absolute paths
+		expect(markdownUrlTransform("data:image/png;base64,AAAA", "src")).toBe("data:image/png;base64,AAAA")
+		expect(markdownUrlTransform("file:///tmp/a.png", "src")).toBe("file:///tmp/a.png")
+		expect(markdownUrlTransform("C:/shots/a.png", "src")).toBe("C:/shots/a.png")
+		expect(markdownUrlTransform("C:%5Cshots%5Ca.png", "src")).toBe("C:%5Cshots%5Ca.png")
+		expect(markdownUrlTransform("obrazy/a.png", "src")).toBe("obrazy/a.png")
+		expect(markdownUrlTransform("https://example.com/a.png", "src")).toBe("https://example.com/a.png")
+
+		// src rejects SVG data URIs, text/html data URIs, javascript:, vbscript:
+		expect(markdownUrlTransform("data:image/svg+xml;base64,PHN2Zz4=", "src")).toBe("")
+		expect(markdownUrlTransform("data:text/html,x", "src")).toBe("")
+		expect(markdownUrlTransform("javascript:alert(1)", "src")).toBe("")
+		expect(markdownUrlTransform("vbscript:msgbox(1)", "src")).toBe("")
+
+		// href keeps data: URIs blocked while allowing file links
+		expect(markdownUrlTransform("data:text/html,x", "href")).toBe("")
+		expect(markdownUrlTransform("data:image/png;base64,AAAA", "href")).toBe("")
+		expect(markdownUrlTransform("javascript:alert(1)", "href")).toBe("")
+		expect(markdownUrlTransform("file:///tmp/a.ts", "href")).toBe("file:///tmp/a.ts")
+		expect(markdownUrlTransform("README.md:6", "href")).toBe("README.md:6")
+		expect(markdownUrlTransform("C:/Users/a.ts", "href")).toBe("C:/Users/a.ts")
 	})
 })

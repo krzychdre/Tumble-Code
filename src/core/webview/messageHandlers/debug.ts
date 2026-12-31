@@ -5,6 +5,7 @@ import * as path from "path"
 import * as fs from "fs/promises"
 import * as vscode from "vscode"
 import { openFile } from "../../../integrations/misc/open-file"
+import { rewriteMarkdownLocalImagesForPreview } from "../../../integrations/misc/resolve-local-image"
 import { fileExistsAtPath } from "../../../utils/fs"
 import { writePrivateTempFile } from "../../../utils/privateTempFile"
 import { generateErrorDiagnostics } from "../diagnosticsHandler"
@@ -66,7 +67,8 @@ export const debugHandlers: DomainHandlerMap<"debug"> = {
 		const { provider } = ctx
 		if (message.text) {
 			try {
-				const tempFilePath = await writePrivateTempFile(`roo-preview-${Date.now()}.md`, message.text)
+				const previewMarkdown = rewriteMarkdownLocalImagesForPreview(message.text, ctx.getCurrentCwd())
+				const tempFilePath = await writePrivateTempFile(`roo-preview-${Date.now()}.md`, previewMarkdown)
 
 				const doc = await vscode.workspace.openTextDocument(tempFilePath)
 				await vscode.commands.executeCommand("markdown.showPreview", doc.uri)

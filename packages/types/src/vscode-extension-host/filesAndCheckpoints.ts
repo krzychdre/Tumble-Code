@@ -14,6 +14,7 @@ export type FilesAndCheckpointsWebviewMessageType =
 	| "openFile"
 	| "openDiff"
 	| "readFileContent"
+	| "resolveLocalImage"
 	| "openMention"
 	| "openExternal"
 	| "checkpointDiff"
@@ -21,7 +22,7 @@ export type FilesAndCheckpointsWebviewMessageType =
 
 /** Selected images, file content and checkpoint updates. */
 export type FilesAndCheckpointsExtensionMessageType =
-	"selectedImages" | "fileContent" | "currentCheckpointUpdated" | "checkpointInitWarning"
+	"selectedImages" | "fileContent" | "localImage" | "currentCheckpointUpdated" | "checkpointInitWarning"
 
 export const checkoutDiffPayloadSchema = z.object({
 	ts: z.number().optional(),
