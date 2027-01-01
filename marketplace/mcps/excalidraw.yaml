@@ -1,0 +1,17 @@
+id: excalidraw
+name: Excalidraw
+description: Create, edit, and export Excalidraw architecture diagrams and hand-drawn sketches locally via MCP.
+author: Excalidraw Community
+authorUrl: https://github.com/yctimlin/mcp_excalidraw
+url: https://github.com/yctimlin/mcp_excalidraw
+tags:
+    - excalidraw
+    - diagrams
+    - sketching
+    - visualization
+    - local
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "excalidraw-mcp"]
+    }

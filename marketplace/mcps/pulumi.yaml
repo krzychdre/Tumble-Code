@@ -1,0 +1,17 @@
+id: pulumi
+name: Pulumi
+description: Official Pulumi MCP server for Infrastructure as Code previews, stacks, registry lookups, and local or cloud deployments.
+author: Pulumi
+authorUrl: https://github.com/pulumi/pulumi-mcp-server
+url: https://github.com/pulumi/pulumi-mcp-server
+tags:
+    - pulumi
+    - iac
+    - devops
+    - infrastructure
+    - cloud
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@pulumi/mcp-server@latest"]
+    }

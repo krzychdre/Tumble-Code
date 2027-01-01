@@ -80,6 +80,22 @@ Each file in `mcps/` describes one MCP server reference and install snippet. The
 
 See [`mcps/github.yaml`](mcps/github.yaml) or [`mcps/blender.yaml`](mcps/blender.yaml) for complete examples. After adding or editing a file, run `pnpm marketplace:sync` and `pnpm marketplace:verify`.
 
+### Syncing Official MCP Registry Servers
+
+To add a server already published to the official [MCP Registry](https://registry.modelcontextprotocol.io) without hand-writing a JSON config, add an entry under `mcpRegistryServers:` in [`sources.yaml`](sources.yaml):
+
+```yaml
+- id: posthog
+  registryName: com.posthog/mcp
+  name: PostHog
+  tags:
+      - analytics
+      - posthog
+  requiresPaidService: true
+```
+
+`pnpm marketplace:sync` fetches the latest active metadata (`npm`, `pypi`, `remote`, or `oci`) automatically. Manual YAML files in `marketplace/mcps/` always take precedence if an `id` exists in both places.
+
 ## Mode File Format
 
 Each file in `modes/` describes one marketplace item. The fields are validated by `modeMarketplaceItemSchema` in `packages/types/src/marketplace.ts`.

@@ -1,0 +1,21 @@
+id: obsidian
+name: Obsidian Vault
+description: Read, search, and manage Markdown notes inside a local Obsidian vault without needing any cloud account.
+author: calclavia
+authorUrl: https://github.com/calclavia/mcp-obsidian
+url: https://github.com/calclavia/mcp-obsidian
+tags:
+    - obsidian
+    - notes
+    - markdown
+    - pkm
+    - local
+parameters:
+    - name: Vault Path
+      key: vaultPath
+      placeholder: /path/to/obsidian-vault
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mcp-obsidian", "{{vaultPath}}"]
+    }

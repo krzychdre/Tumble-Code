@@ -1,0 +1,18 @@
+id: netlify
+name: Netlify
+description: Official Netlify MCP server for creating, deploying, and managing Netlify sites, functions, and environment variables.
+author: Netlify
+authorUrl: https://github.com/netlify/netlify-mcp
+url: https://github.com/netlify/netlify-mcp
+tags:
+    - netlify
+    - hosting
+    - deployment
+    - serverless
+    - cloud
+requiresPaidService: true
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@netlify/mcp"]
+    }

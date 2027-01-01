@@ -132,9 +132,22 @@ export const marketplaceMcpRegistrySchema = z.object({
 
 export type MarketplaceMcpRegistry = z.infer<typeof marketplaceMcpRegistrySchema>
 
+export const marketplaceMcpRegistryServerSchema = z.object({
+	id: z.string().min(1),
+	registryName: z.string().min(1),
+	name: z.string().min(1).optional(),
+	author: z.string().min(1).optional(),
+	url: z.string().url().optional(),
+	tags: z.array(z.string()).optional(),
+	requiresPaidService: z.boolean().optional(),
+})
+
+export type MarketplaceMcpRegistryServer = z.infer<typeof marketplaceMcpRegistryServerSchema>
+
 export const marketplaceSourcesSchema = z.object({
 	skillRepos: z.array(marketplaceSkillSourceSchema).default([]),
 	mcpRegistries: z.array(marketplaceMcpRegistrySchema).optional(),
+	mcpRegistryServers: z.array(marketplaceMcpRegistryServerSchema).optional(),
 })
 
 export type MarketplaceSources = z.infer<typeof marketplaceSourcesSchema>

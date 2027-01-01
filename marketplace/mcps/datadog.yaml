@@ -1,0 +1,31 @@
+id: datadog
+name: Datadog
+description: Query Datadog metrics, logs, monitors, dashboards, traces, and incidents via the Datadog API.
+author: winor30
+authorUrl: https://github.com/winor30/mcp-server-datadog
+url: https://github.com/winor30/mcp-server-datadog
+tags:
+    - datadog
+    - observability
+    - monitoring
+    - logs
+    - apm
+prerequisites:
+    - A Datadog API key and Application key
+parameters:
+    - name: Datadog API Key
+      key: datadogApiKey
+      placeholder: ddog_api_xxxxxxxx
+    - name: Datadog App Key
+      key: datadogAppKey
+      placeholder: ddog_app_xxxxxxxx
+requiresPaidService: true
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@winor30/mcp-server-datadog"],
+      "env": {
+        "DATADOG_API_KEY": "{{datadogApiKey}}",
+        "DATADOG_APP_KEY": "{{datadogAppKey}}"
+      }
+    }
