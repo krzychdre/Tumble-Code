@@ -1,0 +1,17 @@
+id: upstash
+name: Upstash
+description: Manage Upstash serverless Redis databases, QStash queues, and Vector indexes via the official remote MCP server.
+author: Upstash
+authorUrl: https://github.com/upstash/mcp-server
+url: https://github.com/upstash/mcp-server
+tags:
+    - upstash
+    - redis
+    - cloud
+    - serverless
+    - database
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.upstash.com/mcp"]
+    }

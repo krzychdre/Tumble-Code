@@ -1,0 +1,26 @@
+id: apify
+name: Apify
+description: Run thousands of ready-made Apify scrapers, crawlers, and data extraction Actors across social media, search, maps, and e-commerce.
+author: Apify
+authorUrl: https://github.com/apify/apify-mcp-server
+url: https://github.com/apify/apify-mcp-server
+tags:
+    - apify
+    - scraping
+    - crawling
+    - data
+    - automation
+prerequisites:
+    - An Apify API token
+parameters:
+    - name: Apify API Token
+      key: apifyToken
+      placeholder: apify_api_xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@apify/actors-mcp-server"],
+      "env": {
+        "APIFY_TOKEN": "{{apifyToken}}"
+      }
+    }

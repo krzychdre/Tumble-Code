@@ -1,0 +1,23 @@
+id: duckdb
+name: DuckDB & MotherDuck
+description: Query local DuckDB databases, Parquet/CSV files, and MotherDuck cloud analytics warehouses via MCP.
+author: MotherDuck
+authorUrl: https://github.com/motherduckdb/mcp-server-motherduck
+url: https://github.com/motherduckdb/mcp-server-motherduck
+tags:
+    - database
+    - duckdb
+    - motherduck
+    - sql
+    - analytics
+prerequisites:
+    - uv (uvx) installed
+parameters:
+    - name: "Database Path or :memory:"
+      key: dbPath
+      placeholder: ":memory:"
+content: |
+    {
+      "command": "uvx",
+      "args": ["mcp-server-motherduck", "--db-path", "{{dbPath}}"]
+    }

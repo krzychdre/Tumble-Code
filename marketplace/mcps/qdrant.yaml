@@ -1,0 +1,35 @@
+id: qdrant
+name: Qdrant
+description: Official Qdrant vector database MCP server for semantic storage, search, and RAG collection management.
+author: Qdrant
+authorUrl: https://github.com/qdrant/mcp-server-qdrant
+url: https://github.com/qdrant/mcp-server-qdrant
+tags:
+    - database
+    - qdrant
+    - vectors
+    - rag
+    - search
+prerequisites:
+    - uv (uvx) installed
+parameters:
+    - name: Qdrant URL
+      key: qdrantUrl
+      placeholder: http://localhost:6333
+    - name: Collection Name
+      key: collectionName
+      placeholder: my-collection
+    - name: Qdrant API Key
+      key: qdrantApiKey
+      placeholder: qdrant_xxxxxxxxxxxxxxxxxxxx
+      optional: true
+content: |
+    {
+      "command": "uvx",
+      "args": ["mcp-server-qdrant"],
+      "env": {
+        "QDRANT_URL": "{{qdrantUrl}}",
+        "COLLECTION_NAME": "{{collectionName}}",
+        "QDRANT_API_KEY": "{{qdrantApiKey}}"
+      }
+    }
