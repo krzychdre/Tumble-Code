@@ -1,0 +1,19 @@
+id: kubernetes
+name: Kubernetes
+description: Manage and inspect Kubernetes and OpenShift clusters, pods, deployments, logs, and manifests via MCP.
+author: Containers
+authorUrl: https://github.com/containers/kubernetes-mcp-server
+url: https://github.com/containers/kubernetes-mcp-server
+tags:
+    - kubernetes
+    - k8s
+    - devops
+    - containers
+    - cloud
+prerequisites:
+    - A configured kubeconfig file
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "kubernetes-mcp-server@latest"]
+    }

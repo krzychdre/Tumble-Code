@@ -1,0 +1,25 @@
+id: firecrawl
+name: Firecrawl
+description: Official Firecrawl MCP server for web scraping, crawling, parsing, site mapping, and structured web search.
+author: Firecrawl
+authorUrl: https://github.com/firecrawl/firecrawl-mcp-server
+url: https://github.com/firecrawl/firecrawl-mcp-server
+tags:
+    - web
+    - scraping
+    - crawling
+    - search
+prerequisites:
+    - A Firecrawl API key
+parameters:
+    - name: Firecrawl API Key
+      key: firecrawlApiKey
+      placeholder: fc-xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "firecrawl-mcp"],
+      "env": {
+        "FIRECRAWL_API_KEY": "{{firecrawlApiKey}}"
+      }
+    }

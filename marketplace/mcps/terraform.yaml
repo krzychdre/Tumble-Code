@@ -1,0 +1,19 @@
+id: terraform
+name: Terraform
+description: Official HashiCorp Terraform MCP server for querying providers, modules, policies, and Infrastructure as Code docs.
+author: HashiCorp
+authorUrl: https://github.com/hashicorp/terraform-mcp-server
+url: https://github.com/hashicorp/terraform-mcp-server
+tags:
+    - terraform
+    - iac
+    - devops
+    - cloud
+    - infrastructure
+prerequisites:
+    - Docker installed and running
+content: |
+    {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "hashicorp/terraform-mcp-server"]
+    }

@@ -1,0 +1,20 @@
+id: chrome-devtools
+name: Chrome DevTools
+description: Control and inspect a live Chrome browser with Chrome DevTools for debugging, performance traces, network inspection, and UI automation.
+author: Google
+authorUrl: https://github.com/ChromeDevTools/chrome-devtools-mcp
+url: https://github.com/ChromeDevTools/chrome-devtools-mcp
+tags:
+    - browser
+    - chrome
+    - devtools
+    - debugging
+    - testing
+prerequisites:
+    - Node.js 20.19 or newer
+    - Chrome installed locally
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"]
+    }

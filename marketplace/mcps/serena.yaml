@@ -1,0 +1,18 @@
+id: serena
+name: Serena
+description: Semantic code retrieval and symbol-level editing MCP toolkit powered by language servers for large codebases.
+author: Oraios
+authorUrl: https://github.com/oraios/serena
+url: https://github.com/oraios/serena
+tags:
+    - lsp
+    - semantic-search
+    - refactoring
+    - coding
+prerequisites:
+    - uv (uvx) installed
+content: |
+    {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server"]
+    }

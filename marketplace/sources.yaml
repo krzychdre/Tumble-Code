@@ -127,6 +127,223 @@ skillRepos:
       - workflow
     description: Authoring, prompting, research, and prose editing skills including Slop Editor and ModSmith.
 
+  - repo: anthropics/skills
+    url: https://github.com/anthropics/skills
+    branch: main
+    category: productivity
+    tags:
+      - anthropic
+      - documents
+      - pdf
+      - docx
+      - design
+      - mcp
+    description: Official Anthropic public repository of Agent Skills for documents, design, and developer workflows.
+
+  - repo: obra/superpowers
+    url: https://github.com/obra/superpowers
+    branch: main
+    category: software-engineering
+    tags:
+      - software-engineering
+      - tdd
+      - debugging
+      - workflow
+      - code-review
+    description: Structured agentic software development methodology covering planning, TDD, debugging, and review.
+
+  - repo: vercel-labs/agent-skills
+    url: https://github.com/vercel-labs/agent-skills
+    branch: main
+    category: frontend
+    tags:
+      - vercel
+      - react
+      - nextjs
+      - frontend
+      - web-design
+    description: Official Vercel collection of agent skills for React, Next.js, web design, and deployments.
+
+  - repo: nextlevelbuilder/ui-ux-pro-max-skill
+    url: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+    branch: main
+    category: design
+    tags:
+      - design
+      - ui
+      - ux
+      - frontend
+    description: Design intelligence skill providing UI/UX patterns, palettes, typography, and layout guidance across platforms.
+
+  - repo: Leonxlnx/taste-skill
+    url: https://github.com/Leonxlnx/taste-skill
+    branch: main
+    category: design
+    tags:
+      - design
+      - ui
+      - art-direction
+      - frontend
+    description: Art direction, visual reference, and browser-check skills for crafting distinctive web interfaces.
+
+  - repo: addyosmani/agent-skills
+    url: https://github.com/addyosmani/agent-skills
+    branch: main
+    category: software-engineering
+    tags:
+      - software-engineering
+      - web-performance
+      - frontend
+      - architecture
+    description: Production-grade engineering skills for web performance, architecture, testing, and shipping software.
+
+  - repo: cloudflare/skills
+    url: https://github.com/cloudflare/skills
+    branch: main
+    category: cloud
+    tags:
+      - cloudflare
+      - workers
+      - edge
+      - cloud
+      - serverless
+    description: Official Cloudflare skills for building and deploying Workers, D1, R2, KV, and edge services.
+
+  - repo: cloudflare/security-audit-skill
+    url: https://github.com/cloudflare/security-audit-skill
+    branch: main
+    category: security
+    tags:
+      - security
+      - audit
+      - cloudflare
+      - vulnerabilities
+    description: Multi-phase security audit skill with independently verified, machine-readable vulnerability findings.
+
+  - repo: supabase/agent-skills
+    url: https://github.com/supabase/agent-skills
+    branch: main
+    category: database
+    tags:
+      - supabase
+      - postgres
+      - database
+      - sql
+      - rls
+    description: Official Supabase agent skills for Postgres schema design, RLS policies, and best practices.
+
+  - repo: remotion-dev/skills
+    url: https://github.com/remotion-dev/skills
+    branch: main
+    category: media
+    tags:
+      - remotion
+      - video
+      - react
+      - animation
+      - media
+    description: Official Remotion skills for building programmatic videos and animations in React.
+
+  - repo: huggingface/skills
+    url: https://github.com/huggingface/skills
+    branch: main
+    category: ai-ml
+    tags:
+      - huggingface
+      - ml
+      - ai
+      - datasets
+      - transformers
+    description: Official Hugging Face skills for models, datasets, training pipelines, and Hub workflows.
+
+  - repo: trailofbits/skills
+    url: https://github.com/trailofbits/skills
+    branch: main
+    category: security
+    tags:
+      - security
+      - audit
+      - static-analysis
+      - vulnerability-research
+    description: Trail of Bits skills for security research, vulnerability detection, static analysis, and audits.
+
+  - repo: expo/skills
+    url: https://github.com/expo/skills
+    branch: main
+    category: mobile
+    tags:
+      - expo
+      - react-native
+      - mobile
+      - ios
+      - android
+    description: Official Expo skills for building, testing, and deploying React Native apps with EAS.
+
+  - repo: obsidianmd/obsidian-skills
+    url: https://github.com/obsidianmd/obsidian-skills
+    branch: main
+    category: productivity
+    tags:
+      - obsidian
+      - markdown
+      - notes
+      - pkm
+    description: Official Obsidian skills for working with Markdown vaults, Bases, and JSON Canvas.
+
+  - repo: blader/humanizer
+    url: https://github.com/blader/humanizer
+    branch: main
+    category: writing
+    tags:
+      - writing
+      - editing
+      - prose
+    description: Editing skill that detects and removes telltale AI-generated writing patterns from prose.
+
+  - repo: stripe/ai
+    url: https://github.com/stripe/ai
+    branch: main
+    category: payments
+    tags:
+      - stripe
+      - payments
+      - billing
+      - api
+    description: Official Stripe skills for integrating payments, billing, subscriptions, and Stripe APIs.
+
+  - repo: tt-a1i/archify
+    url: https://github.com/tt-a1i/archify
+    branch: main
+    category: architecture
+    tags:
+      - architecture
+      - diagrams
+      - documentation
+      - visualization
+    description: Turn ideas, plans, or codebases into interactive architecture diagrams and visual walkthroughs.
+
+  - repo: wheresryan22/anatomy
+    url: https://github.com/wheresryan22/anatomy
+    branch: main
+    category: design
+    tags:
+      - design
+      - svg
+      - illustration
+      - webgl
+    description: Create detailed interactive isometric SVG illustrations of machines and complex systems.
+
+  - repo: op7418/guizang-ppt-skill
+    url: https://github.com/op7418/guizang-ppt-skill
+    branch: main
+    category: media
+    tags:
+      - slides
+      - presentation
+      - html
+      - design
+    description: Generate polished editorial and Swiss-style HTML slide decks with presentation runtime.
+
 mcpRegistries:
   - name: Model Context Protocol Official Servers
     url: https://github.com/modelcontextprotocol/servers
@@ -139,3 +356,11 @@ mcpRegistries:
   - name: Awesome MCP Servers
     url: https://github.com/punkpeye/awesome-mcp-servers
     description: Community-curated directory of MCP servers across databases, APIs, devtools, and media.
+
+  - name: AWS Labs MCP Servers
+    url: https://github.com/awslabs/mcp
+    description: Official open-source suite of MCP servers for AWS services, docs, and IaC.
+
+  - name: Cloudflare MCP Servers
+    url: https://github.com/cloudflare/mcp-server-cloudflare
+    description: Official domain-specific and API MCP servers for Cloudflare products.

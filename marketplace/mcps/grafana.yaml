@@ -1,0 +1,31 @@
+id: grafana
+name: Grafana
+description: Query Grafana dashboards, Prometheus/Loki metrics, alerts, and incidents directly from Tumble Code.
+author: Grafana Labs
+authorUrl: https://github.com/grafana/mcp-grafana
+url: https://github.com/grafana/mcp-grafana
+tags:
+    - grafana
+    - observability
+    - monitoring
+    - metrics
+    - devops
+prerequisites:
+    - uv (uvx) installed
+    - A Grafana URL and service account API key
+parameters:
+    - name: Grafana URL
+      key: grafanaUrl
+      placeholder: http://localhost:3000
+    - name: Grafana API Key
+      key: grafanaApiKey
+      placeholder: glsa_xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "uvx",
+      "args": ["mcp-grafana"],
+      "env": {
+        "GRAFANA_URL": "{{grafanaUrl}}",
+        "GRAFANA_API_KEY": "{{grafanaApiKey}}"
+      }
+    }

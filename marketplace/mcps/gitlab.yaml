@@ -1,0 +1,30 @@
+id: gitlab
+name: GitLab
+description: Interact with GitLab projects, merge requests, issues, CI pipelines, and wikis via the GitLab REST and GraphQL APIs.
+author: zereight
+authorUrl: https://github.com/zereight/gitlab-mcp
+url: https://github.com/zereight/gitlab-mcp
+tags:
+    - gitlab
+    - git
+    - vcs
+    - ci-cd
+    - merge-requests
+prerequisites:
+    - A GitLab Personal Access Token
+parameters:
+    - name: GitLab Personal Access Token
+      key: gitlabToken
+      placeholder: glpat-xxxxxxxxxxxxxxxxxxxx
+    - name: GitLab API URL
+      key: gitlabApiUrl
+      placeholder: https://gitlab.com/api/v4
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@zereight/mcp-gitlab"],
+      "env": {
+        "GITLAB_PERSONAL_ACCESS_TOKEN": "{{gitlabToken}}",
+        "GITLAB_API_URL": "{{gitlabApiUrl}}"
+      }
+    }

@@ -1,0 +1,22 @@
+id: figma
+name: Figma Context
+description: Fetch Figma layout, styling, and component metadata directly so coding agents can implement designs accurately.
+author: GLips
+authorUrl: https://github.com/GLips/Figma-Context-MCP
+url: https://github.com/GLips/Figma-Context-MCP
+tags:
+    - design
+    - figma
+    - ui
+    - frontend
+prerequisites:
+    - A Figma Personal Access Token
+parameters:
+    - name: Figma API Key
+      key: figmaApiKey
+      placeholder: figd_xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "figma-developer-mcp", "--figma-api-key={{figmaApiKey}}", "--stdio"]
+    }

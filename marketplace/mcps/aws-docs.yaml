@@ -1,0 +1,22 @@
+id: aws-docs
+name: AWS Documentation
+description: Official AWS Documentation MCP server for searching and reading the latest AWS service docs, API references, and guides.
+author: AWS
+authorUrl: https://github.com/awslabs/mcp
+url: https://github.com/awslabs/mcp/tree/main/src/aws-documentation-mcp-server
+tags:
+    - aws
+    - cloud
+    - docs
+    - documentation
+prerequisites:
+    - uv (uvx) installed
+content: |
+    {
+      "command": "uvx",
+      "args": ["awslabs.aws-documentation-mcp-server@latest"],
+      "env": {
+        "FASTMCP_LOG_LEVEL": "ERROR",
+        "AWS_DOCUMENTATION_PARTITION": "aws"
+      }
+    }
