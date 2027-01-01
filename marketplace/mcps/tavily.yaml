@@ -15,6 +15,7 @@ parameters:
     - name: Tavily API Key
       key: tavilyApiKey
       placeholder: tvly-xxxxxxxxxxxxxxxxxxxx
+requiresPaidService: true
 content: |
     {
       "command": "npx",

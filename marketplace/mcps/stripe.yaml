@@ -9,6 +9,7 @@ tags:
     - payments
     - billing
     - api
+requiresPaidService: true
 content: |
     {
       "command": "npx",

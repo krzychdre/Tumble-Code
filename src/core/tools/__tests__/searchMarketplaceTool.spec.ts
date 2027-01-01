@@ -143,4 +143,24 @@ describe("searchMarketplaceTool", () => {
 		expect(output).toContain("[mcp] blender")
 		expect(output).not.toContain("[skill] animation")
 	})
+
+	it("marks paid cloud MCP servers with [$]", async () => {
+		const { callbacks, run } = setup({
+			marketplaceItems: [
+				{
+					type: "mcp",
+					id: "stripe",
+					name: "Stripe",
+					description: "Stripe hosted MCP",
+					url: "https://github.com/stripe/ai",
+					content: "{}",
+					requiresPaidService: true,
+				},
+			],
+		})
+
+		await run({ query: "stripe", item_type: "mcp" })
+		const output = callbacks.pushToolResult.mock.calls[0][0] as string
+		expect(output).toContain("[mcp] stripe — Stripe [$] (marketplace)")
+	})
 })

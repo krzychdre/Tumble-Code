@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Buka workspace untuk menginstal item marketplace",
 			"installed": "Terinstal",
 			"removeProjectTooltip": "Hapus dari proyek saat ini",
-			"removeGlobalTooltip": "Hapus dari konfigurasi global"
+			"removeGlobalTooltip": "Hapus dari konfigurasi global",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Gagal menghapus item: {{error}}",
 		"unknownError": "Terjadi kesalahan yang tidak diketahui",

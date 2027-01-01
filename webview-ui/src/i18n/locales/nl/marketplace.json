@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Open een werkruimte om Marketplace-items te installeren",
 			"installed": "Geïnstalleerd",
 			"removeProjectTooltip": "Verwijderen uit huidig project",
-			"removeGlobalTooltip": "Verwijderen uit globale configuratie"
+			"removeGlobalTooltip": "Verwijderen uit globale configuratie",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Item verwijderen mislukt: {{error}}",
 		"unknownError": "Onbekende fout opgetreden",

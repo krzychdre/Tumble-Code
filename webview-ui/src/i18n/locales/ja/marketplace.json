@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Marketplaceアイテムをインストールするにはワークスペースを開いてください",
 			"installed": "インストール済み",
 			"removeProjectTooltip": "現在のプロジェクトから削除",
-			"removeGlobalTooltip": "グローバル設定から削除"
+			"removeGlobalTooltip": "グローバル設定から削除",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "アイテムの削除に失敗しました: {{error}}",
 		"unknownError": "不明なエラーが発生しました",

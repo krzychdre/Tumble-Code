@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Marketplace öğelerini yüklemek için bir çalışma alanı açın",
 			"installed": "Yüklü",
 			"removeProjectTooltip": "Mevcut projeden kaldır",
-			"removeGlobalTooltip": "Global yapılandırmadan kaldır"
+			"removeGlobalTooltip": "Global yapılandırmadan kaldır",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Öğe kaldırılamadı: {{error}}",
 		"unknownError": "Bilinmeyen bir hata oluştu",

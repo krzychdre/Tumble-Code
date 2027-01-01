@@ -15,6 +15,7 @@ parameters:
     - name: Exa API Key
       key: exaApiKey
       placeholder: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+requiresPaidService: true
 content: |
     {
       "command": "npx",

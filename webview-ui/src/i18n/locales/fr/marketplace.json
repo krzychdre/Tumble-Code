@@ -60,7 +60,8 @@
 			"removeProjectTooltip": "Supprimer du projet actuel",
 			"removeGlobalTooltip": "Supprimer de la configuration globale",
 			"official": "Officiel",
-			"verified": "Vérifié"
+			"verified": "Vérifié",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Échec de la suppression de l'élément : {{error}}",
 		"unknownError": "Une erreur inconnue est survenue",

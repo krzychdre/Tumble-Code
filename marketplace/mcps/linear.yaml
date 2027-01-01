@@ -8,6 +8,7 @@ tags:
     - issues
     - project-management
     - linear
+requiresPaidService: true
 content: |
     {
       "command": "npx",

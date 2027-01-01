@@ -9,6 +9,7 @@ tags:
     - cloud
     - workers
     - serverless
+requiresPaidService: true
 content: |
     {
       "command": "npx",

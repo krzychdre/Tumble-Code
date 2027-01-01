@@ -13,6 +13,7 @@ parameters:
     - name: Supabase Access Token
       key: supabaseAccessToken
       placeholder: sbp_xxxxxxxxxxxxxxxxxxxx
+requiresPaidService: true
 content: |
     {
       "command": "npx",

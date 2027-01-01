@@ -15,6 +15,7 @@ parameters:
     - name: Figma API Key
       key: figmaApiKey
       placeholder: figd_xxxxxxxxxxxxxxxxxxxx
+requiresPaidService: true
 content: |
     {
       "command": "npx",

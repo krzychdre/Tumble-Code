@@ -13,6 +13,7 @@ parameters:
     - name: Notion Integration Token
       key: notionToken
       placeholder: ntn_xxxxxxxxxxxxxxxxxxxx
+requiresPaidService: true
 content: |
     {
       "command": "npx",

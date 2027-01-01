@@ -15,6 +15,7 @@ parameters:
     - name: Firecrawl API Key
       key: firecrawlApiKey
       placeholder: fc-xxxxxxxxxxxxxxxxxxxx
+requiresPaidService: true
 content: |
     {
       "command": "npx",
