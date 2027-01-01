@@ -1,0 +1,19 @@
+id: chroma
+name: Chroma
+description: Official Chroma open-source vector database MCP server for local semantic search, document embeddings, and collections.
+author: Chroma
+authorUrl: https://github.com/chroma-core/chroma-mcp
+url: https://github.com/chroma-core/chroma-mcp
+tags:
+    - chroma
+    - database
+    - vectors
+    - rag
+    - local
+prerequisites:
+    - uv (uvx) installed
+content: |
+    {
+      "command": "uvx",
+      "args": ["chroma-mcp"]
+    }

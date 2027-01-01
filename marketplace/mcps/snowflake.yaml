@@ -1,0 +1,21 @@
+id: snowflake
+name: Snowflake
+description: Official Snowflake Labs MCP server for running SQL queries, Cortex Search, and inspecting Snowflake warehouses.
+author: Snowflake
+authorUrl: https://github.com/Snowflake-Labs/mcp
+url: https://github.com/Snowflake-Labs/mcp
+tags:
+    - snowflake
+    - database
+    - warehouse
+    - sql
+    - analytics
+prerequisites:
+    - uv (uvx) installed
+    - A Snowflake account and credentials
+requiresPaidService: true
+content: |
+    {
+      "command": "uvx",
+      "args": ["snowflake-labs-mcp"]
+    }

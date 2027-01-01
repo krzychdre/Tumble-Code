@@ -405,13 +405,162 @@ async function discoverSkillsInRepo(source, repoDir, resolvedRef) {
 	return Array.from(byId.values()).map(({ _fileCount, ...rest }) => rest)
 }
 
+const MCP_REGISTRY_BASE = "https://registry.modelcontextprotocol.io/v0.1/servers"
+
+function toParamKey(envName) {
+	return String(envName)
+		.toLowerCase()
+		.replace(/[^a-z0-9]+([a-z0-9])/g, (_, ch) => ch.toUpperCase())
+		.replace(/[^a-zA-Z0-9]/g, "")
+}
+
+function buildMcpConfigFromRegistry(server) {
+	const packages = Array.isArray(server.packages) ? server.packages : []
+	const remotes = Array.isArray(server.remotes) ? server.remotes : []
+	const npmPkg = packages.find((p) => p.registryType === "npm" && (!p.transport || p.transport.type === "stdio"))
+	const pypiPkg = packages.find((p) => p.registryType === "pypi" && (!p.transport || p.transport.type === "stdio"))
+	const ociPkg = packages.find((p) => p.registryType === "oci")
+	const remote = remotes.find((r) => r.url && (r.type === "streamable-http" || r.type === "sse" || !r.type))
+
+	const config = {}
+	const parameters = []
+	const prerequisites = []
+
+	const attachEnv = (pkg) => {
+		const envVars = Array.isArray(pkg?.environmentVariables) ? pkg.environmentVariables : []
+		if (envVars.length === 0) return
+		const envObj = {}
+		for (const ev of envVars) {
+			if (!ev || typeof ev.name !== "string" || !ev.name.trim()) continue
+			const key = toParamKey(ev.name)
+			if (!key) continue
+			envObj[ev.name] = `{{${key}}}`
+			parameters.push({
+				name: ev.name,
+				key,
+				placeholder: typeof ev.placeholder === "string" && ev.placeholder ? ev.placeholder : ev.name,
+				optional: !ev.isRequired,
+			})
+		}
+		if (Object.keys(envObj).length > 0) config.env = envObj
+	}
+
+	const positionalArgs = (list) =>
+		Array.isArray(list)
+			? list
+					.filter((a) => a && a.type === "positional" && typeof a.value === "string" && a.value.trim())
+					.map((a) => a.value.trim())
+			: []
+
+	if (npmPkg?.identifier) {
+		const runtimeArgs = positionalArgs(npmPkg.runtimeArguments).filter((a) => a !== "-y")
+		const pkgArgs = positionalArgs(npmPkg.packageArguments)
+		config.command = "npx"
+		config.args = ["-y", npmPkg.identifier, ...runtimeArgs, ...pkgArgs]
+		attachEnv(npmPkg)
+	} else if (pypiPkg?.identifier) {
+		const pkgArgs = positionalArgs(pypiPkg.packageArguments)
+		config.command = "uvx"
+		config.args = [pypiPkg.identifier, ...pkgArgs]
+		prerequisites.push("uv (uvx) installed")
+		attachEnv(pypiPkg)
+	} else if (remote?.url) {
+		config.command = "npx"
+		config.args = ["-y", "mcp-remote", remote.url]
+	} else if (ociPkg?.identifier) {
+		config.command = "docker"
+		config.args = ["run", "-i", "--rm", ociPkg.identifier]
+		prerequisites.push("Docker installed and running")
+		attachEnv(ociPkg)
+	} else {
+		return null
+	}
+
+	return {
+		content: JSON.stringify(config, null, 2),
+		...(parameters.length > 0 ? { parameters } : {}),
+		...(prerequisites.length > 0 ? { prerequisites } : {}),
+	}
+}
+
+async function fetchMcpRegistryServer(entry) {
+	const apiUrl = `${MCP_REGISTRY_BASE}/${encodeURIComponent(entry.registryName)}/versions/latest`
+	const response = await axios.get(apiUrl, { timeout: 15_000 })
+	const server = response?.data?.server
+	if (!server) {
+		throw new Error(`Empty registry payload for ${entry.registryName}`)
+	}
+
+	const built = buildMcpConfigFromRegistry(server)
+	if (!built) {
+		throw new Error(`No supported install method (npm/pypi/remote/oci) for ${entry.registryName}`)
+	}
+
+	const rawName = entry.name || server.title || entry.id
+	const cleanName = String(rawName).replace(new RegExp(EMOJI_RE.source, "gu"), "").trim() || entry.id
+	const urlCandidates = [
+		entry.url,
+		server.repository?.url,
+		server.websiteUrl,
+		Array.isArray(server.remotes) ? server.remotes[0]?.url : undefined,
+		"https://registry.modelcontextprotocol.io",
+	]
+	const url = urlCandidates.find((u) => typeof u === "string" && isValidUrl(u))
+	const nsParts = String(entry.registryName).split("/")[0].split(".")
+	const derivedAuthor = nsParts[nsParts.length - 1] || "MCP Registry"
+
+	return {
+		type: "mcp",
+		id: entry.id,
+		name: cleanName,
+		description: truncateDescription(server.description || `${cleanName} MCP server`),
+		author: entry.author || derivedAuthor,
+		authorUrl: url,
+		url,
+		...(entry.tags?.length ? { tags: Array.from(new Set(entry.tags)).sort() } : {}),
+		...(entry.requiresPaidService ? { requiresPaidService: true } : {}),
+		...built,
+	}
+}
+
+async function syncMcpRegistryServers(entries) {
+	if (!Array.isArray(entries) || entries.length === 0) return []
+	const results = []
+	const concurrency = 8
+	for (let i = 0; i < entries.length; i += concurrency) {
+		const batch = entries.slice(i, i + concurrency)
+		const settled = await Promise.all(
+			batch.map(async (entry) => {
+				try {
+					return await fetchMcpRegistryServer(entry)
+				} catch (err) {
+					console.warn(
+						`[sync] WARN: skipped MCP Registry server "${entry.id}" (${entry.registryName}): ${err.message}`,
+					)
+					return null
+				}
+			}),
+		)
+		for (const item of settled) {
+			if (item) results.push(item)
+		}
+	}
+	console.log(`[sync] MCP Registry: ${results.length}/${entries.length} server(s)`)
+	return results
+}
+
 async function runSync(localSkillsDir) {
 	const modes = await readYamlItems("modes", "mode")
-	const mcps = await readYamlItems("mcps", "mcp")
+	const manualMcps = await readYamlItems("mcps", "mcp")
 	const manualSkills = await readYamlItems("skills", "skill")
 
 	const sourcesRaw = yaml.parse(await fsp.readFile(sourcesPath, "utf-8"))
 	const skillRepos = Array.isArray(sourcesRaw?.skillRepos) ? sourcesRaw.skillRepos : []
+	const registryMcpEntries = Array.isArray(sourcesRaw?.mcpRegistryServers) ? sourcesRaw.mcpRegistryServers : []
+
+	const registryMcps = await syncMcpRegistryServers(registryMcpEntries)
+	const manualMcpIds = new Set(manualMcps.map((m) => m.id))
+	const mcps = [...manualMcps, ...registryMcps.filter((m) => !manualMcpIds.has(m.id))]
 
 	const extractedSkills = []
 	for (const source of skillRepos) {
@@ -504,6 +653,13 @@ async function runVerify(checkUrls) {
 			for (const reg of sources.mcpRegistries) {
 				if (!reg.name || !reg.url || !isValidUrl(reg.url)) {
 					errors.push(`marketplace/sources.yaml: invalid mcpRegistry entry ${JSON.stringify(reg)}`)
+				}
+			}
+		}
+		if (sources?.mcpRegistryServers) {
+			for (const srv of sources.mcpRegistryServers) {
+				if (!srv.id || !srv.registryName) {
+					errors.push(`marketplace/sources.yaml: invalid mcpRegistryServer entry ${JSON.stringify(srv)}`)
 				}
 			}
 		}

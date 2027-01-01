@@ -1,0 +1,31 @@
+id: turso
+name: Turso
+description: Manage Turso edge libSQL databases, inspect schemas, and run queries via MCP.
+author: Turso
+authorUrl: https://github.com/tursodatabase/turso-mcp
+url: https://github.com/tursodatabase/turso-mcp
+tags:
+    - turso
+    - libsql
+    - sqlite
+    - database
+    - edge
+prerequisites:
+    - A Turso API token and organization name
+parameters:
+    - name: Turso API Token
+      key: tursoApiToken
+      placeholder: eyJhbGciOi...
+    - name: Turso Organization
+      key: tursoOrg
+      placeholder: my-org
+requiresPaidService: true
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mcp-turso"],
+      "env": {
+        "TURSO_API_TOKEN": "{{tursoApiToken}}",
+        "TURSO_ORGANIZATION": "{{tursoOrg}}"
+      }
+    }

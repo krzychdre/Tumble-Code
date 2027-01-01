@@ -634,3 +634,293 @@ mcpRegistries:
   - name: Cloudflare MCP Servers
     url: https://github.com/cloudflare/mcp-server-cloudflare
     description: Official domain-specific and API MCP servers for Cloudflare products.
+
+mcpRegistryServers:
+  # Cloud, DevOps & Hosting
+  - id: vercel
+    registryName: com.vercel/vercel-mcp
+    name: Vercel
+    author: Vercel
+    tags: [vercel, hosting, deployment, cloud, nextjs]
+    requiresPaidService: true
+  - id: azure
+    registryName: com.microsoft/azure
+    name: Azure
+    author: Microsoft
+    tags: [azure, cloud, microsoft, devops]
+    requiresPaidService: true
+  - id: digitalocean
+    registryName: com.digitalocean/mcp
+    name: DigitalOcean
+    author: DigitalOcean
+    tags: [digitalocean, cloud, hosting, devops]
+    requiresPaidService: true
+  - id: railway
+    registryName: com.railway/mcp
+    name: Railway
+    author: Railway
+    tags: [railway, hosting, deployment, cloud]
+    requiresPaidService: true
+  - id: circleci
+    registryName: com.circleci/mcp
+    name: CircleCI
+    author: CircleCI
+    tags: [circleci, ci-cd, devops, builds]
+    requiresPaidService: true
+  - id: buildkite
+    registryName: io.github.buildkite/buildkite-mcp-server
+    name: Buildkite
+    author: Buildkite
+    tags: [buildkite, ci-cd, devops, pipelines]
+    requiresPaidService: true
+  - id: firebase
+    registryName: io.github.firebase/firebase-mcp
+    name: Firebase
+    author: Google
+    tags: [firebase, cloud, google, firestore, auth]
+    requiresPaidService: true
+
+  # Databases & Search
+  - id: mcp-toolbox
+    registryName: io.github.googleapis/mcp-toolbox
+    name: MCP Toolbox for Databases
+    author: Google
+    tags: [database, sql, postgres, mysql, bigquery]
+  - id: planetscale
+    registryName: com.planetscale/mcp
+    name: PlanetScale
+    author: PlanetScale
+    tags: [planetscale, database, mysql, sql, serverless]
+    requiresPaidService: true
+  - id: prisma
+    registryName: io.prisma/mcp
+    name: Prisma Postgres
+    author: Prisma
+    tags: [prisma, postgres, database, orm, sql]
+    requiresPaidService: true
+  - id: influxdb3
+    registryName: io.github.influxdata/influxdb3-mcp-server
+    name: InfluxDB 3
+    author: InfluxData
+    tags: [influxdb, timeseries, database, metrics]
+  - id: timescale-pg-aiguide
+    registryName: io.github.timescale/pg-aiguide
+    name: Timescale Postgres AI Guide
+    author: Timescale
+    tags: [postgres, timescale, database, docs, sql]
+  - id: typesense-cloud
+    registryName: org.typesense/typesense-cloud
+    name: Typesense Cloud
+    author: Typesense
+    tags: [typesense, search, cloud, database]
+    requiresPaidService: true
+  - id: algolia-docsearch
+    registryName: io.github.algolia/algolia-docsearch
+    name: Algolia DocSearch
+    author: Algolia
+    tags: [algolia, docs, search, documentation]
+  - id: algolia
+    registryName: io.github.algolia/algolia-productivity
+    name: Algolia
+    author: Algolia
+    tags: [algolia, search, analytics, cloud]
+    requiresPaidService: true
+
+  # DevTools, Docs, Quality & Security
+  - id: next-devtools
+    registryName: io.github.vercel/next-devtools-mcp
+    name: Next.js DevTools
+    author: Vercel
+    tags: [nextjs, react, devtools, frontend]
+  - id: storybook
+    registryName: io.github.storybookjs/addon-mcp
+    name: Storybook
+    author: Storybook
+    tags: [storybook, ui, components, testing, frontend]
+  - id: postman
+    registryName: com.postman/postman-mcp-server
+    name: Postman
+    author: Postman
+    tags: [postman, api, testing, collections]
+    requiresPaidService: true
+  - id: microsoft-learn
+    registryName: com.microsoft/microsoft-learn-mcp
+    name: Microsoft Learn
+    author: Microsoft
+    tags: [docs, microsoft, azure, dotnet, reference]
+  - id: sonarqube
+    registryName: io.github.SonarSource/sonarqube-mcp-server
+    name: SonarQube
+    author: SonarSource
+    tags: [sonarqube, code-quality, security, static-analysis]
+  - id: snyk
+    registryName: io.snyk/mcp
+    name: Snyk
+    author: Snyk
+    tags: [snyk, security, vulnerabilities, dependencies]
+    requiresPaidService: true
+  - id: aetherux
+    registryName: io.github.google/aetherux
+    name: AetherUX
+    author: Google
+    tags: [ui, design, google, frontend]
+
+  # Observability, Analytics & Incident Management
+  - id: posthog
+    registryName: com.posthog/mcp
+    name: PostHog
+    author: PostHog
+    tags: [posthog, analytics, feature-flags, observability]
+    requiresPaidService: true
+  - id: amplitude
+    registryName: com.amplitude/mcp-server
+    name: Amplitude
+    author: Amplitude
+    tags: [amplitude, analytics, product, events]
+    requiresPaidService: true
+  - id: newrelic
+    registryName: com.newrelic/mcp-server
+    name: New Relic
+    author: New Relic
+    tags: [newrelic, observability, monitoring, apm]
+    requiresPaidService: true
+  - id: honeycomb
+    registryName: io.honeycomb/mcp
+    name: Honeycomb
+    author: Honeycomb
+    tags: [honeycomb, observability, tracing, opentelemetry]
+    requiresPaidService: true
+  - id: axiom
+    registryName: co.axiom/mcp
+    name: Axiom
+    author: Axiom
+    tags: [axiom, logs, observability, analytics]
+    requiresPaidService: true
+  - id: pagerduty
+    registryName: io.github.PagerDuty/pagerduty-mcp
+    name: PagerDuty
+    author: PagerDuty
+    tags: [pagerduty, incidents, oncall, monitoring]
+    requiresPaidService: true
+  - id: rootly
+    registryName: com.rootly/mcp-server
+    name: Rootly
+    author: Rootly
+    tags: [rootly, incidents, oncall, sre]
+    requiresPaidService: true
+  - id: langfuse-docs
+    registryName: com.langfuse/docs
+    name: Langfuse Docs
+    author: Langfuse
+    tags: [langfuse, docs, llm, observability]
+
+  # Auth, Payments, Email & CMS
+  - id: auth0
+    registryName: com.auth0/mcp
+    name: Auth0
+    author: Auth0
+    tags: [auth0, auth, identity, security]
+    requiresPaidService: true
+  - id: clerk
+    registryName: com.clerk/mcp
+    name: Clerk
+    author: Clerk
+    tags: [clerk, auth, identity, nextjs]
+    requiresPaidService: true
+  - id: workos
+    registryName: com.workos/mcp
+    name: WorkOS
+    author: WorkOS
+    tags: [workos, auth, sso, enterprise]
+    requiresPaidService: true
+  - id: paypal
+    registryName: com.paypal.mcp/mcp
+    name: PayPal
+    author: PayPal
+    tags: [paypal, payments, billing, api]
+    requiresPaidService: true
+  - id: paddle
+    registryName: com.paddle/mcp
+    name: Paddle
+    author: Paddle
+    tags: [paddle, payments, billing, saas]
+    requiresPaidService: true
+  - id: resend
+    registryName: com.resend/mcp
+    name: Resend
+    author: Resend
+    tags: [resend, email, transactional, api]
+    requiresPaidService: true
+  - id: sanity
+    registryName: io.sanity.www/mcp
+    name: Sanity
+    author: Sanity
+    tags: [sanity, cms, content, headless]
+    requiresPaidService: true
+  - id: webflow
+    registryName: com.webflow/mcp
+    name: Webflow
+    author: Webflow
+    tags: [webflow, cms, web, design]
+    requiresPaidService: true
+  - id: typeform
+    registryName: com.typeform/typeform
+    name: Typeform
+    author: Typeform
+    tags: [typeform, forms, surveys, data]
+    requiresPaidService: true
+
+  # Productivity, Design & AI/Media
+  - id: canva
+    registryName: com.canva.mcp/mcp
+    name: Canva
+    author: Canva
+    tags: [canva, design, graphics, presentations]
+    requiresPaidService: true
+  - id: miro
+    registryName: io.github.miroapp/mcp-server
+    name: Miro
+    author: Miro
+    tags: [miro, whiteboard, diagrams, collaboration]
+    requiresPaidService: true
+  - id: airtable
+    registryName: com.airtable/mcp
+    name: Airtable
+    author: Airtable
+    tags: [airtable, database, spreadsheets, productivity]
+    requiresPaidService: true
+  - id: monday
+    registryName: com.monday/monday.com
+    name: monday.com
+    author: monday.com
+    tags: [monday, project-management, tasks, productivity]
+    requiresPaidService: true
+  - id: huggingface
+    registryName: co.huggingface/hf-mcp-server
+    name: Hugging Face
+    author: Hugging Face
+    tags: [huggingface, ml, ai, models, datasets]
+  - id: perplexity
+    registryName: ai.perplexity/mcp-server
+    name: Perplexity
+    author: Perplexity
+    tags: [perplexity, search, research, ai]
+    requiresPaidService: true
+  - id: elevenlabs
+    registryName: io.elevenlabs/mcp
+    name: ElevenLabs
+    author: ElevenLabs
+    tags: [elevenlabs, audio, tts, voice, ai]
+    requiresPaidService: true
+  - id: microsoft-fabric
+    registryName: com.microsoft/microsoft-fabric
+    name: Microsoft Fabric
+    author: Microsoft
+    tags: [microsoft, fabric, data, analytics, cloud]
+    requiresPaidService: true
+  - id: copilot-studio
+    registryName: com.microsoft/copilot-studio
+    name: Microsoft Copilot Studio
+    author: Microsoft
+    tags: [microsoft, copilot, agents, enterprise]
+    requiresPaidService: true

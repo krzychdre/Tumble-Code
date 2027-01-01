@@ -1,0 +1,29 @@
+id: aws-iac
+name: AWS IaC
+description: Official AWS Infrastructure as Code MCP server for CloudFormation, CDK best practices, construct examples, and template validation.
+author: AWS
+authorUrl: https://github.com/awslabs/mcp
+url: https://github.com/awslabs/mcp/tree/main/src/aws-iac-mcp-server
+tags:
+    - aws
+    - iac
+    - cdk
+    - cloudformation
+    - cloud
+prerequisites:
+    - uv (uvx) installed
+    - AWS credentials/profile configured
+parameters:
+    - name: AWS Profile
+      key: awsProfile
+      placeholder: default
+requiresPaidService: true
+content: |
+    {
+      "command": "uvx",
+      "args": ["awslabs.aws-iac-mcp-server@latest"],
+      "env": {
+        "AWS_PROFILE": "{{awsProfile}}",
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      }
+    }

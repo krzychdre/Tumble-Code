@@ -1,7 +1,65 @@
 {
 	"version": 1,
-	"generatedAt": "2027-01-01T22:53:53.608Z",
+	"generatedAt": "2027-01-01T23:00:24.002Z",
 	"items": [
+		{
+			"type": "mcp",
+			"id": "aetherux",
+			"name": "AetherUX",
+			"description": "Headless preview, design fitting, layout audits, and auto-fix for SwiftUI, Compose, Flutter, React",
+			"author": "Google",
+			"authorUrl": "https://github.com/google/aetherux",
+			"url": "https://github.com/google/aetherux",
+			"tags": ["design", "frontend", "google", "ui"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@aetherux/mcp\",\n    \"mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "airtable",
+			"name": "Airtable",
+			"description": "Official Airtable MCP server — database and operations layer for agents.",
+			"author": "Airtable",
+			"authorUrl": "https://mcp.airtable.com/mcp",
+			"url": "https://mcp.airtable.com/mcp",
+			"tags": ["airtable", "database", "productivity", "spreadsheets"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.airtable.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "algolia",
+			"name": "Algolia",
+			"description": "Connect LLM tools to your Algolia account with user-scoped access for internal workflows.",
+			"author": "Algolia",
+			"authorUrl": "https://www.algolia.com/doc/guides/model-context-protocol/productivity-mcp",
+			"url": "https://www.algolia.com/doc/guides/model-context-protocol/productivity-mcp",
+			"tags": ["algolia", "analytics", "cloud", "search"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.algolia.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "algolia-docsearch",
+			"name": "Algolia DocSearch",
+			"description": "Search public developer documentation and retrieve relevant excerpts with source links.",
+			"author": "Algolia",
+			"authorUrl": "https://docsearch.algolia.com/docs/mcp/overview/",
+			"url": "https://docsearch.algolia.com/docs/mcp/overview/",
+			"tags": ["algolia", "docs", "documentation", "search"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://docsearch-mcp.algolia.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "amplitude",
+			"name": "Amplitude",
+			"description": "Search, access, and get insights on your Amplitude data",
+			"author": "Amplitude",
+			"authorUrl": "https://mcp.amplitude.com/mcp",
+			"url": "https://mcp.amplitude.com/mcp",
+			"tags": ["amplitude", "analytics", "events", "product"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.amplitude.com/mcp\"\n  ]\n}"
+		},
 		{
 			"type": "mcp",
 			"id": "apify",
@@ -19,8 +77,8 @@
 					"placeholder": "apify_api_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@apify/actors-mcp-server\"],\n  \"env\": {\n    \"APIFY_TOKEN\": \"{{apifyToken}}\"\n  }\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@apify/actors-mcp-server\"],\n  \"env\": {\n    \"APIFY_TOKEN\": \"{{apifyToken}}\"\n  }\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -55,8 +113,20 @@
 					"optional": true
 				}
 			],
-			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"mcp-atlassian\"],\n  \"env\": {\n    \"JIRA_URL\": \"{{jiraUrl}}\",\n    \"JIRA_USERNAME\": \"{{jiraUsername}}\",\n    \"JIRA_API_TOKEN\": \"{{jiraApiToken}}\",\n    \"CONFLUENCE_URL\": \"{{confluenceUrl}}\"\n  }\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"mcp-atlassian\"],\n  \"env\": {\n    \"JIRA_URL\": \"{{jiraUrl}}\",\n    \"JIRA_USERNAME\": \"{{jiraUsername}}\",\n    \"JIRA_API_TOKEN\": \"{{jiraApiToken}}\",\n    \"CONFLUENCE_URL\": \"{{confluenceUrl}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "auth0",
+			"name": "Auth0",
+			"description": "Set up and debug your Auth0 tenant (apps, APIs, actions, logs, forms) without leaving your agent.",
+			"author": "Auth0",
+			"authorUrl": "https://github.com/auth0/auth0-mcp-server",
+			"url": "https://github.com/auth0/auth0-mcp-server",
+			"tags": ["auth", "auth0", "identity", "security"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@auth0/auth0-mcp-server\",\n    \"run\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -69,6 +139,50 @@
 			"tags": ["aws", "cloud", "docs", "documentation"],
 			"prerequisites": ["uv (uvx) installed"],
 			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"awslabs.aws-documentation-mcp-server@latest\"],\n  \"env\": {\n    \"FASTMCP_LOG_LEVEL\": \"ERROR\",\n    \"AWS_DOCUMENTATION_PARTITION\": \"aws\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "aws-iac",
+			"name": "AWS IaC",
+			"description": "Official AWS Infrastructure as Code MCP server for CloudFormation, CDK best practices, construct examples, and template validation.",
+			"author": "AWS",
+			"authorUrl": "https://github.com/awslabs/mcp",
+			"url": "https://github.com/awslabs/mcp/tree/main/src/aws-iac-mcp-server",
+			"tags": ["aws", "iac", "cdk", "cloudformation", "cloud"],
+			"prerequisites": ["uv (uvx) installed", "AWS credentials/profile configured"],
+			"parameters": [
+				{
+					"name": "AWS Profile",
+					"key": "awsProfile",
+					"placeholder": "default"
+				}
+			],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"awslabs.aws-iac-mcp-server@latest\"],\n  \"env\": {\n    \"AWS_PROFILE\": \"{{awsProfile}}\",\n    \"FASTMCP_LOG_LEVEL\": \"ERROR\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "axiom",
+			"name": "Axiom",
+			"description": "List datasets, schemas, run APL queries, and use prompts for exploration, anomalies, and monitoring.",
+			"author": "Axiom",
+			"authorUrl": "https://github.com/axiomhq/mcp",
+			"url": "https://github.com/axiomhq/mcp",
+			"tags": ["analytics", "axiom", "logs", "observability"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.axiom.co/sse\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "azure",
+			"name": "Azure",
+			"description": "All Azure MCP tools to create a seamless connection between AI agents and Azure services.",
+			"author": "Microsoft",
+			"authorUrl": "https://github.com/microsoft/mcp",
+			"url": "https://github.com/microsoft/mcp",
+			"tags": ["azure", "cloud", "devops", "microsoft"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@azure/mcp\",\n    \"server\",\n    \"start\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -99,8 +213,44 @@
 					"placeholder": "BSAxxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@modelcontextprotocol/server-brave-search\"],\n  \"env\": {\n    \"BRAVE_API_KEY\": \"{{braveApiKey}}\"\n  }\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@modelcontextprotocol/server-brave-search\"],\n  \"env\": {\n    \"BRAVE_API_KEY\": \"{{braveApiKey}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "buildkite",
+			"name": "Buildkite",
+			"description": "MCP server exposing Buildkite API data (pipelines, builds, jobs, tests) to AI tooling and editors.",
+			"author": "Buildkite",
+			"authorUrl": "https://github.com/buildkite/buildkite-mcp-server",
+			"url": "https://github.com/buildkite/buildkite-mcp-server",
+			"tags": ["buildkite", "ci-cd", "devops", "pipelines"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.buildkite.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "canva",
+			"name": "Canva",
+			"description": "Create, search, edit, and export designs and assets from Canva.",
+			"author": "Canva",
+			"authorUrl": "https://mcp.canva.com/mcp",
+			"url": "https://mcp.canva.com/mcp",
+			"tags": ["canva", "design", "graphics", "presentations"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.canva.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "chroma",
+			"name": "Chroma",
+			"description": "Official Chroma open-source vector database MCP server for local semantic search, document embeddings, and collections.",
+			"author": "Chroma",
+			"authorUrl": "https://github.com/chroma-core/chroma-mcp",
+			"url": "https://github.com/chroma-core/chroma-mcp",
+			"tags": ["chroma", "database", "vectors", "rag", "local"],
+			"prerequisites": ["uv (uvx) installed"],
+			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"chroma-mcp\"]\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -113,6 +263,30 @@
 			"tags": ["browser", "chrome", "devtools", "debugging", "testing"],
 			"prerequisites": ["Node.js 20.19 or newer", "Chrome installed locally"],
 			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"chrome-devtools-mcp@latest\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "circleci",
+			"name": "CircleCI",
+			"description": "CircleCI's MCP server: inspect projects, runs, workflows, jobs, logs, tests, and artifacts.",
+			"author": "CircleCI",
+			"authorUrl": "https://mcp.circleci.com/v1/mcp",
+			"url": "https://mcp.circleci.com/v1/mcp",
+			"tags": ["builds", "ci-cd", "circleci", "devops"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.circleci.com/v1/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "clerk",
+			"name": "Clerk",
+			"description": "Manage Clerk applications, users, and production domains, and get Clerk SDK code snippets.",
+			"author": "Clerk",
+			"authorUrl": "https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server",
+			"url": "https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server",
+			"tags": ["auth", "clerk", "identity", "nextjs"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.clerk.com/mcp\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -153,8 +327,8 @@
 			"authorUrl": "https://github.com/cloudflare/mcp-server-cloudflare",
 			"url": "https://github.com/cloudflare/mcp-server-cloudflare",
 			"tags": ["cloudflare", "cloud", "workers", "serverless"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.cloudflare.com/mcp\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.cloudflare.com/mcp\"]\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -169,6 +343,43 @@
 		},
 		{
 			"type": "mcp",
+			"id": "copilot-studio",
+			"name": "Microsoft Copilot Studio",
+			"description": "A single entry point for working across the Copilot Studio agent and automation lifecycle.",
+			"author": "Microsoft",
+			"authorUrl": "https://github.com/microsoft/copilot-studio-mcp",
+			"url": "https://github.com/microsoft/copilot-studio-mcp",
+			"tags": ["agents", "copilot", "enterprise", "microsoft"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@microsoft/copilot-studio-mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "datadog",
+			"name": "Datadog",
+			"description": "Query Datadog metrics, logs, monitors, dashboards, traces, and incidents via the Datadog API.",
+			"author": "winor30",
+			"authorUrl": "https://github.com/winor30/mcp-server-datadog",
+			"url": "https://github.com/winor30/mcp-server-datadog",
+			"tags": ["datadog", "observability", "monitoring", "logs", "apm"],
+			"prerequisites": ["A Datadog API key and Application key"],
+			"parameters": [
+				{
+					"name": "Datadog API Key",
+					"key": "datadogApiKey",
+					"placeholder": "ddog_api_xxxxxxxx"
+				},
+				{
+					"name": "Datadog App Key",
+					"key": "datadogAppKey",
+					"placeholder": "ddog_app_xxxxxxxx"
+				}
+			],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@winor30/mcp-server-datadog\"],\n  \"env\": {\n    \"DATADOG_API_KEY\": \"{{datadogApiKey}}\",\n    \"DATADOG_APP_KEY\": \"{{datadogAppKey}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
 			"id": "dbt",
 			"name": "dbt",
 			"description": "Official dbt MCP server for exploring models, lineage, semantic layers, and running dbt CLI commands.",
@@ -178,6 +389,18 @@
 			"tags": ["dbt", "data", "analytics", "sql", "engineering"],
 			"prerequisites": ["uv (uvx) installed"],
 			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"dbt-mcp\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "digitalocean",
+			"name": "DigitalOcean",
+			"description": "Build, deploy, manage, and troubleshoot applications and infrastructure on DigitalOcean.",
+			"author": "DigitalOcean",
+			"authorUrl": "https://github.com/digitalocean-labs/mcp-digitalocean",
+			"url": "https://github.com/digitalocean-labs/mcp-digitalocean",
+			"tags": ["cloud", "devops", "digitalocean", "hosting"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.digitalocean.com/mcp\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -211,6 +434,18 @@
 		},
 		{
 			"type": "mcp",
+			"id": "elevenlabs",
+			"name": "ElevenLabs",
+			"description": "Manage ElevenLabs voice agents and generate speech, music, sound effects, images, and video.",
+			"author": "ElevenLabs",
+			"authorUrl": "https://github.com/elevenlabs/plugin",
+			"url": "https://github.com/elevenlabs/plugin",
+			"tags": ["ai", "audio", "elevenlabs", "tts", "voice"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://api.us.elevenlabs.io/v1/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
 			"id": "exa",
 			"name": "Exa",
 			"description": "AI-native web search and crawling powered by Exa for finding up-to-date technical references, papers, and code examples.",
@@ -226,8 +461,19 @@
 					"placeholder": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"exa-mcp-server\"],\n  \"env\": {\n    \"EXA_API_KEY\": \"{{exaApiKey}}\"\n  }\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"exa-mcp-server\"],\n  \"env\": {\n    \"EXA_API_KEY\": \"{{exaApiKey}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "excalidraw",
+			"name": "Excalidraw",
+			"description": "Create, edit, and export Excalidraw architecture diagrams and hand-drawn sketches locally via MCP.",
+			"author": "Excalidraw Community",
+			"authorUrl": "https://github.com/yctimlin/mcp_excalidraw",
+			"url": "https://github.com/yctimlin/mcp_excalidraw",
+			"tags": ["excalidraw", "diagrams", "sketching", "visualization", "local"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"excalidraw-mcp\"]\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -246,8 +492,20 @@
 					"placeholder": "figd_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"figma-developer-mcp\", \"--figma-api-key={{figmaApiKey}}\", \"--stdio\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"figma-developer-mcp\", \"--figma-api-key={{figmaApiKey}}\", \"--stdio\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "firebase",
+			"name": "Firebase",
+			"description": "Gives AI development tools Firebase-specific capabilities and expertise.",
+			"author": "Google",
+			"authorUrl": "https://github.com/firebase/firebase-tools",
+			"url": "https://github.com/firebase/firebase-tools",
+			"tags": ["auth", "cloud", "firebase", "firestore", "google"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"firebase-tools\",\n    \"mcp\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -266,8 +524,8 @@
 					"placeholder": "fc-xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"firecrawl-mcp\"],\n  \"env\": {\n    \"FIRECRAWL_API_KEY\": \"{{firecrawlApiKey}}\"\n  }\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"firecrawl-mcp\"],\n  \"env\": {\n    \"FIRECRAWL_API_KEY\": \"{{firecrawlApiKey}}\"\n  }\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -338,6 +596,84 @@
 		},
 		{
 			"type": "mcp",
+			"id": "honeycomb",
+			"name": "Honeycomb",
+			"description": "Query Honeycomb observability data: traces, events, metrics, SLOs, triggers, and boards.",
+			"author": "Honeycomb",
+			"authorUrl": "https://docs.honeycomb.io/integrations/mcp",
+			"url": "https://docs.honeycomb.io/integrations/mcp",
+			"tags": ["honeycomb", "observability", "opentelemetry", "tracing"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.honeycomb.io/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "huggingface",
+			"name": "Hugging Face",
+			"description": "Connect to Hugging Face Hub and thousands of Gradio AI Applications",
+			"author": "Hugging Face",
+			"authorUrl": "https://huggingface.co/mcp?login",
+			"url": "https://huggingface.co/mcp?login",
+			"tags": ["ai", "datasets", "huggingface", "ml", "models"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://huggingface.co/mcp?login\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "influxdb3",
+			"name": "InfluxDB 3",
+			"description": "Official InfluxDB 3 MCP server: query, write and manage Core, Enterprise and Cloud databases.",
+			"author": "InfluxData",
+			"authorUrl": "https://github.com/influxdata/influxdb3_mcp_server",
+			"url": "https://github.com/influxdata/influxdb3_mcp_server",
+			"tags": ["database", "influxdb", "metrics", "timeseries"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@influxdata/influxdb3-mcp-server\"\n  ],\n  \"env\": {\n    \"INFLUX_DB_PRODUCT_TYPE\": \"{{influxDbProductType}}\",\n    \"INFLUX_DB_TOKEN\": \"{{influxDbToken}}\",\n    \"INFLUX_DB_INSTANCE_URL\": \"{{influxDbInstanceUrl}}\",\n    \"INFLUX_DB_MANAGEMENT_TOKEN\": \"{{influxDbManagementToken}}\",\n    \"INFLUX_DB_ACCOUNT_ID\": \"{{influxDbAccountId}}\",\n    \"INFLUX_DB_CLUSTER_ID\": \"{{influxDbClusterId}}\",\n    \"INFLUX_MCP_TOOL_PROFILE\": \"{{influxMcpToolProfile}}\"\n  }\n}",
+			"parameters": [
+				{
+					"name": "INFLUX_DB_PRODUCT_TYPE",
+					"key": "influxDbProductType",
+					"placeholder": "INFLUX_DB_PRODUCT_TYPE",
+					"optional": false
+				},
+				{
+					"name": "INFLUX_DB_TOKEN",
+					"key": "influxDbToken",
+					"placeholder": "INFLUX_DB_TOKEN",
+					"optional": true
+				},
+				{
+					"name": "INFLUX_DB_INSTANCE_URL",
+					"key": "influxDbInstanceUrl",
+					"placeholder": "INFLUX_DB_INSTANCE_URL",
+					"optional": true
+				},
+				{
+					"name": "INFLUX_DB_MANAGEMENT_TOKEN",
+					"key": "influxDbManagementToken",
+					"placeholder": "INFLUX_DB_MANAGEMENT_TOKEN",
+					"optional": true
+				},
+				{
+					"name": "INFLUX_DB_ACCOUNT_ID",
+					"key": "influxDbAccountId",
+					"placeholder": "INFLUX_DB_ACCOUNT_ID",
+					"optional": true
+				},
+				{
+					"name": "INFLUX_DB_CLUSTER_ID",
+					"key": "influxDbClusterId",
+					"placeholder": "INFLUX_DB_CLUSTER_ID",
+					"optional": true
+				},
+				{
+					"name": "INFLUX_MCP_TOOL_PROFILE",
+					"key": "influxMcpToolProfile",
+					"placeholder": "INFLUX_MCP_TOOL_PROFILE",
+					"optional": true
+				}
+			]
+		},
+		{
+			"type": "mcp",
 			"id": "kubernetes",
 			"name": "Kubernetes",
 			"description": "Manage and inspect Kubernetes and OpenShift clusters, pods, deployments, logs, and manifests via MCP.",
@@ -350,6 +686,17 @@
 		},
 		{
 			"type": "mcp",
+			"id": "langfuse-docs",
+			"name": "Langfuse Docs",
+			"description": "Search the Langfuse documentation, fetch docs pages as Markdown, and read the llms.txt index.",
+			"author": "Langfuse",
+			"authorUrl": "https://github.com/langfuse/langfuse-docs",
+			"url": "https://github.com/langfuse/langfuse-docs",
+			"tags": ["docs", "langfuse", "llm", "observability"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://langfuse.com/api/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
 			"id": "linear",
 			"name": "Linear",
 			"description": "Search, create, and update Linear issues, projects, and cycles via the official Linear remote MCP server.",
@@ -357,8 +704,67 @@
 			"authorUrl": "https://linear.app/docs/mcp",
 			"url": "https://linear.app/docs/mcp",
 			"tags": ["issues", "project-management", "linear"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.linear.app/sse\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.linear.app/sse\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "mcp-toolbox",
+			"name": "MCP Toolbox for Databases",
+			"description": "MCP Toolbox for Databases enables your agent to connect to your database.",
+			"author": "Google",
+			"authorUrl": "https://github.com/googleapis/mcp-toolbox",
+			"url": "https://github.com/googleapis/mcp-toolbox",
+			"tags": ["bigquery", "database", "mysql", "postgres", "sql"],
+			"content": "{\n  \"command\": \"docker\",\n  \"args\": [\n    \"run\",\n    \"-i\",\n    \"--rm\",\n    \"us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.21.0@sha256:66d7c88632396bc803930cfe2d3a056df7a50bace5ffee68019c99cf8283bab2\"\n  ]\n}",
+			"prerequisites": ["Docker installed and running"]
+		},
+		{
+			"type": "mcp",
+			"id": "microsoft-fabric",
+			"name": "Microsoft Fabric",
+			"description": "MCP tools for interacting with Microsoft Fabric",
+			"author": "Microsoft",
+			"authorUrl": "https://github.com/microsoft/mcp",
+			"url": "https://github.com/microsoft/mcp",
+			"tags": ["analytics", "cloud", "data", "fabric", "microsoft"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@microsoft/fabric-mcp\",\n    \"server\",\n    \"start\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "microsoft-learn",
+			"name": "Microsoft Learn",
+			"description": "Official Microsoft Learn MCP Server – real-time, trusted docs & code samples for AI and LLMs.",
+			"author": "Microsoft",
+			"authorUrl": "https://github.com/MicrosoftDocs/mcp",
+			"url": "https://github.com/MicrosoftDocs/mcp",
+			"tags": ["azure", "docs", "dotnet", "microsoft", "reference"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://learn.microsoft.com/api/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "miro",
+			"name": "Miro",
+			"description": "Official Miro MCP server - Supports context to code and creating diagrams, docs, and data tables.",
+			"author": "Miro",
+			"authorUrl": "https://github.com/miroapp/miro-ai",
+			"url": "https://github.com/miroapp/miro-ai",
+			"tags": ["collaboration", "diagrams", "miro", "whiteboard"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.miro.com/\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "monday",
+			"name": "monday.com",
+			"description": "MCP server for monday.com integration.",
+			"author": "monday.com",
+			"authorUrl": "https://github.com/mondaycom/mcp",
+			"url": "https://github.com/mondaycom/mcp",
+			"tags": ["monday", "productivity", "project-management", "tasks"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.monday.com/mcp\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -377,6 +783,45 @@
 				}
 			],
 			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mongodb-mcp-server@latest\", \"--readOnly\"],\n  \"env\": {\n    \"MDB_MCP_CONNECTION_STRING\": \"{{mongoConnectionString}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "mysql",
+			"name": "MySQL",
+			"description": "Connect to local or remote MySQL databases for schema inspection and read-only SQL querying.",
+			"author": "benborla29",
+			"authorUrl": "https://github.com/benborla/mcp-server-mysql",
+			"url": "https://github.com/benborla/mcp-server-mysql",
+			"tags": ["mysql", "database", "sql", "local"],
+			"parameters": [
+				{
+					"name": "MySQL Host",
+					"key": "mysqlHost",
+					"placeholder": "127.0.0.1"
+				},
+				{
+					"name": "MySQL Port",
+					"key": "mysqlPort",
+					"placeholder": "3306"
+				},
+				{
+					"name": "MySQL User",
+					"key": "mysqlUser",
+					"placeholder": "root"
+				},
+				{
+					"name": "MySQL Password",
+					"key": "mysqlPassword",
+					"placeholder": "password",
+					"optional": true
+				},
+				{
+					"name": "MySQL Database",
+					"key": "mysqlDb",
+					"placeholder": "mydb"
+				}
+			],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@benborla29/mcp-server-mysql\"],\n  \"env\": {\n    \"MYSQL_HOST\": \"{{mysqlHost}}\",\n    \"MYSQL_PORT\": \"{{mysqlPort}}\",\n    \"MYSQL_USER\": \"{{mysqlUser}}\",\n    \"MYSQL_PASS\": \"{{mysqlPassword}}\",\n    \"MYSQL_DB\": \"{{mysqlDb}}\"\n  }\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -441,8 +886,43 @@
 			"authorUrl": "https://github.com/neondatabase/mcp-server-neon",
 			"url": "https://github.com/neondatabase/mcp-server-neon",
 			"tags": ["database", "neon", "postgres", "serverless", "sql"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.neon.tech/mcp\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.neon.tech/mcp\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "netlify",
+			"name": "Netlify",
+			"description": "Official Netlify MCP server for creating, deploying, and managing Netlify sites, functions, and environment variables.",
+			"author": "Netlify",
+			"authorUrl": "https://github.com/netlify/netlify-mcp",
+			"url": "https://github.com/netlify/netlify-mcp",
+			"tags": ["netlify", "hosting", "deployment", "serverless", "cloud"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@netlify/mcp\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "newrelic",
+			"name": "New Relic",
+			"description": "Access New Relic observability data through MCP - query metrics, logs, traces, entities, and more",
+			"author": "New Relic",
+			"authorUrl": "https://mcp.newrelic.com/mcp",
+			"url": "https://mcp.newrelic.com/mcp",
+			"tags": ["apm", "monitoring", "newrelic", "observability"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.newrelic.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "next-devtools",
+			"name": "Next.js DevTools",
+			"description": "Next.js development tools MCP server with stdio transport",
+			"author": "Vercel",
+			"authorUrl": "https://github.com/vercel/next-devtools-mcp",
+			"url": "https://github.com/vercel/next-devtools-mcp",
+			"tags": ["devtools", "frontend", "nextjs", "react"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"next-devtools-mcp\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -460,8 +940,86 @@
 					"placeholder": "ntn_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@notionhq/notion-mcp-server\"],\n  \"env\": {\n    \"OPENAPI_MCP_HEADERS\": \"{\\\"Authorization\\\": \\\"Bearer {{notionToken}}\\\", \\\"Notion-Version\\\": \\\"2022-06-28\\\"}\"\n  }\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@notionhq/notion-mcp-server\"],\n  \"env\": {\n    \"OPENAPI_MCP_HEADERS\": \"{\\\"Authorization\\\": \\\"Bearer {{notionToken}}\\\", \\\"Notion-Version\\\": \\\"2022-06-28\\\"}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "obsidian",
+			"name": "Obsidian Vault",
+			"description": "Read, search, and manage Markdown notes inside a local Obsidian vault without needing any cloud account.",
+			"author": "calclavia",
+			"authorUrl": "https://github.com/calclavia/mcp-obsidian",
+			"url": "https://github.com/calclavia/mcp-obsidian",
+			"tags": ["obsidian", "notes", "markdown", "pkm", "local"],
+			"parameters": [
+				{
+					"name": "Vault Path",
+					"key": "vaultPath",
+					"placeholder": "/path/to/obsidian-vault"
+				}
+			],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-obsidian\", \"{{vaultPath}}\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "paddle",
+			"name": "Paddle",
+			"description": "Query and manage Paddle Billing: pricing, subscriptions, payments, revenue reports and webhooks.",
+			"author": "Paddle",
+			"authorUrl": "https://github.com/PaddleHQ/paddle-remote-mcp-instructions",
+			"url": "https://github.com/PaddleHQ/paddle-remote-mcp-instructions",
+			"tags": ["billing", "paddle", "payments", "saas"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.paddle.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "pagerduty",
+			"name": "PagerDuty",
+			"description": "PagerDuty's official hosted MCP server: incidents, on-call, services, schedules and more.",
+			"author": "PagerDuty",
+			"authorUrl": "https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server",
+			"url": "https://docs.pagerduty.com/ai-automation/advance/pagerduty-mcp-server",
+			"tags": ["incidents", "monitoring", "oncall", "pagerduty"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.pagerduty.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "paypal",
+			"name": "PayPal",
+			"description": "PayPal MCP server provides access to PayPal services and operations for AI assistants",
+			"author": "PayPal",
+			"authorUrl": "https://mcp.paypal.com/mcp",
+			"url": "https://mcp.paypal.com/mcp",
+			"tags": ["api", "billing", "payments", "paypal"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.paypal.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "perplexity",
+			"name": "Perplexity",
+			"description": "Real-time web search, reasoning, and research through Perplexity's API",
+			"author": "Perplexity",
+			"authorUrl": "https://registry.modelcontextprotocol.io",
+			"url": "https://registry.modelcontextprotocol.io",
+			"tags": ["ai", "perplexity", "research", "search"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@perplexity-ai/mcp-server\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "planetscale",
+			"name": "PlanetScale",
+			"description": "Connect to PlanetScale databases, branches, schema, query insights, and execute SQL.",
+			"author": "PlanetScale",
+			"authorUrl": "https://planetscale.com/docs/mcp-server",
+			"url": "https://planetscale.com/docs/mcp-server",
+			"tags": ["database", "mysql", "planetscale", "serverless", "sql"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.pscale.dev/mcp\"\n  ]\n}"
 		},
 		{
 			"type": "mcp",
@@ -495,6 +1053,80 @@
 		},
 		{
 			"type": "mcp",
+			"id": "posthog",
+			"name": "PostHog",
+			"description": "Query analytics, manage feature flags and experiments, and investigate errors in PostHog.",
+			"author": "PostHog",
+			"authorUrl": "https://github.com/PostHog/posthog",
+			"url": "https://github.com/PostHog/posthog",
+			"tags": ["analytics", "feature-flags", "observability", "posthog"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.posthog.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "postman",
+			"name": "Postman",
+			"description": "Give your AI agents trusted access to the full Postman platform.",
+			"author": "Postman",
+			"authorUrl": "https://github.com/postmanlabs/postman-mcp-server",
+			"url": "https://github.com/postmanlabs/postman-mcp-server",
+			"tags": ["api", "collections", "postman", "testing"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@postman/postman-mcp-server\"\n  ],\n  \"env\": {\n    \"POSTMAN_API_KEY\": \"{{postmanApiKey}}\"\n  }\n}",
+			"parameters": [
+				{
+					"name": "POSTMAN_API_KEY",
+					"key": "postmanApiKey",
+					"placeholder": "POSTMAN_API_KEY",
+					"optional": false
+				}
+			]
+		},
+		{
+			"type": "mcp",
+			"id": "prisma",
+			"name": "Prisma Postgres",
+			"description": "Manage Prisma Postgres and existing Prisma Compute apps. Requires sign-in; does not upload code.",
+			"author": "Prisma",
+			"authorUrl": "https://www.prisma.io/docs/ai/tools/mcp-server",
+			"url": "https://www.prisma.io/docs/ai/tools/mcp-server",
+			"tags": ["database", "orm", "postgres", "prisma", "sql"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.prisma.io/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "prometheus",
+			"name": "Prometheus",
+			"description": "Query Prometheus metrics, PromQL expressions, targets, and alerts from self-hosted or local monitoring stacks.",
+			"author": "pab1it0",
+			"authorUrl": "https://github.com/pab1it0/prometheus-mcp-server",
+			"url": "https://github.com/pab1it0/prometheus-mcp-server",
+			"tags": ["prometheus", "metrics", "monitoring", "observability", "devops"],
+			"prerequisites": ["uv (uvx) installed"],
+			"parameters": [
+				{
+					"name": "Prometheus URL",
+					"key": "prometheusUrl",
+					"placeholder": "http://localhost:9090"
+				}
+			],
+			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"prometheus-mcp-server\"],\n  \"env\": {\n    \"PROMETHEUS_URL\": \"{{prometheusUrl}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "pulumi",
+			"name": "Pulumi",
+			"description": "Official Pulumi MCP server for Infrastructure as Code previews, stacks, registry lookups, and local or cloud deployments.",
+			"author": "Pulumi",
+			"authorUrl": "https://github.com/pulumi/pulumi-mcp-server",
+			"url": "https://github.com/pulumi/pulumi-mcp-server",
+			"tags": ["pulumi", "iac", "devops", "infrastructure", "cloud"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@pulumi/mcp-server@latest\"]\n}\n"
+		},
+		{
+			"type": "mcp",
 			"id": "qdrant",
 			"name": "Qdrant",
 			"description": "Official Qdrant vector database MCP server for semantic storage, search, and RAG collection management.",
@@ -525,6 +1157,18 @@
 		},
 		{
 			"type": "mcp",
+			"id": "railway",
+			"name": "Railway",
+			"description": "Develop, manage, and debug Railway projects, services, and deployments from within agents.",
+			"author": "Railway",
+			"authorUrl": "https://github.com/railwayapp/mono",
+			"url": "https://github.com/railwayapp/mono",
+			"tags": ["cloud", "deployment", "hosting", "railway"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.railway.com/\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
 			"id": "redis",
 			"name": "Redis",
 			"description": "Official Redis MCP server for querying, managing, and searching data structures in Redis instances using natural language.",
@@ -544,6 +1188,51 @@
 		},
 		{
 			"type": "mcp",
+			"id": "resend",
+			"name": "Resend",
+			"description": "Send and receive emails, and manage contacts, broadcasts, templates, domains, and webhooks.",
+			"author": "Resend",
+			"authorUrl": "https://github.com/resend/resend-mcp",
+			"url": "https://github.com/resend/resend-mcp",
+			"tags": ["api", "email", "resend", "transactional"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.resend.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "rootly",
+			"name": "Rootly",
+			"description": "Incident management, on-call scheduling, and intelligent analysis powered by Rootly.",
+			"author": "Rootly",
+			"authorUrl": "https://github.com/rootlyhq/rootly-mcp-server",
+			"url": "https://github.com/rootlyhq/rootly-mcp-server",
+			"tags": ["incidents", "oncall", "rootly", "sre"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\n    \"rootly-mcp-server\"\n  ],\n  \"env\": {\n    \"ROOTLY_API_TOKEN\": \"{{rootlyApiToken}}\"\n  }\n}",
+			"parameters": [
+				{
+					"name": "ROOTLY_API_TOKEN",
+					"key": "rootlyApiToken",
+					"placeholder": "ROOTLY_API_TOKEN",
+					"optional": false
+				}
+			],
+			"prerequisites": ["uv (uvx) installed"]
+		},
+		{
+			"type": "mcp",
+			"id": "sanity",
+			"name": "Sanity",
+			"description": "Gives AI agents direct access to your Sanity projects and guidance for working with them",
+			"author": "Sanity",
+			"authorUrl": "https://github.com/sanity-io/agent-toolkit",
+			"url": "https://github.com/sanity-io/agent-toolkit",
+			"tags": ["cms", "content", "headless", "sanity"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.sanity.io\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
 			"id": "sentry",
 			"name": "Sentry",
 			"description": "Retrieve and analyze Sentry error reports, stack traces, and issues to speed up debugging and triage.",
@@ -559,8 +1248,8 @@
 					"placeholder": "sntrys_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@sentry/mcp-server@latest\", \"--access-token={{sentryAuthToken}}\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@sentry/mcp-server@latest\", \"--access-token={{sentryAuthToken}}\"]\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -598,6 +1287,88 @@
 		},
 		{
 			"type": "mcp",
+			"id": "slack",
+			"name": "Slack",
+			"description": "Search messages, read channel history, list users, and post replies in your Slack workspace.",
+			"author": "Model Context Protocol",
+			"authorUrl": "https://github.com/modelcontextprotocol/servers-archived",
+			"url": "https://github.com/modelcontextprotocol/servers-archived/tree/main/src/slack",
+			"tags": ["slack", "chat", "messaging", "collaboration"],
+			"prerequisites": ["A Slack Bot Token and Team ID"],
+			"parameters": [
+				{
+					"name": "Slack Bot Token",
+					"key": "slackBotToken",
+					"placeholder": "xoxb-xxxxxxxxxxxxxxxxxxxx"
+				},
+				{
+					"name": "Slack Team ID",
+					"key": "slackTeamId",
+					"placeholder": "T01234567"
+				}
+			],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@modelcontextprotocol/server-slack\"],\n  \"env\": {\n    \"SLACK_BOT_TOKEN\": \"{{slackBotToken}}\",\n    \"SLACK_TEAM_ID\": \"{{slackTeamId}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "snowflake",
+			"name": "Snowflake",
+			"description": "Official Snowflake Labs MCP server for running SQL queries, Cortex Search, and inspecting Snowflake warehouses.",
+			"author": "Snowflake",
+			"authorUrl": "https://github.com/Snowflake-Labs/mcp",
+			"url": "https://github.com/Snowflake-Labs/mcp",
+			"tags": ["snowflake", "database", "warehouse", "sql", "analytics"],
+			"prerequisites": ["uv (uvx) installed", "A Snowflake account and credentials"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"snowflake-labs-mcp\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "snyk",
+			"name": "Snyk",
+			"description": "Easily find and fix security issues in your applications leveraging Snyk platform capabilities.",
+			"author": "Snyk",
+			"authorUrl": "https://github.com/snyk/studio-mcp",
+			"url": "https://github.com/snyk/studio-mcp",
+			"tags": ["dependencies", "security", "snyk", "vulnerabilities"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"snyk\",\n    \"mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "sonarqube",
+			"name": "SonarQube",
+			"description": "Analyze code quality and security with SonarQube Server or Cloud directly in AI assistants.",
+			"author": "SonarSource",
+			"authorUrl": "https://github.com/SonarSource/sonarqube-mcp-server",
+			"url": "https://github.com/SonarSource/sonarqube-mcp-server",
+			"tags": ["code-quality", "security", "sonarqube", "static-analysis"],
+			"content": "{\n  \"command\": \"docker\",\n  \"args\": [\n    \"run\",\n    \"-i\",\n    \"--rm\",\n    \"docker.io/sonarsource/sonarqube-mcp\"\n  ],\n  \"env\": {\n    \"SONARQUBE_TOKEN\": \"{{sonarqubeToken}}\",\n    \"SONARQUBE_ORG\": \"{{sonarqubeOrg}}\",\n    \"SONARQUBE_URL\": \"{{sonarqubeUrl}}\"\n  }\n}",
+			"parameters": [
+				{
+					"name": "SONARQUBE_TOKEN",
+					"key": "sonarqubeToken",
+					"placeholder": "SONARQUBE_TOKEN",
+					"optional": false
+				},
+				{
+					"name": "SONARQUBE_ORG",
+					"key": "sonarqubeOrg",
+					"placeholder": "SONARQUBE_ORG",
+					"optional": true
+				},
+				{
+					"name": "SONARQUBE_URL",
+					"key": "sonarqubeUrl",
+					"placeholder": "SONARQUBE_URL",
+					"optional": true
+				}
+			],
+			"prerequisites": ["Docker installed and running"]
+		},
+		{
+			"type": "mcp",
 			"id": "sqlite",
 			"name": "SQLite",
 			"description": "Query, inspect schemas, and analyze local SQLite databases directly from your assistant.",
@@ -624,8 +1395,8 @@
 			"authorUrl": "https://github.com/stripe/ai",
 			"url": "https://github.com/stripe/ai",
 			"tags": ["stripe", "payments", "billing", "api"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.stripe.com\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.stripe.com\"]\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -643,8 +1414,8 @@
 					"placeholder": "sbp_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@supabase/mcp-server-supabase@latest\", \"--access-token\", \"{{supabaseAccessToken}}\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@supabase/mcp-server-supabase@latest\", \"--access-token\", \"{{supabaseAccessToken}}\"]\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -674,8 +1445,8 @@
 					"placeholder": "tvly-xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"tavily-mcp@latest\"],\n  \"env\": {\n    \"TAVILY_API_KEY\": \"{{tavilyApiKey}}\"\n  }\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"tavily-mcp@latest\"],\n  \"env\": {\n    \"TAVILY_API_KEY\": \"{{tavilyApiKey}}\"\n  }\n}\n"
 		},
 		{
 			"type": "mcp",
@@ -691,6 +1462,110 @@
 		},
 		{
 			"type": "mcp",
+			"id": "timescale-pg-aiguide",
+			"name": "Timescale Postgres AI Guide",
+			"description": "Comprehensive PostgreSQL documentation and best practices, including ecosystem tools",
+			"author": "Timescale",
+			"authorUrl": "https://github.com/timescale/pg-aiguide",
+			"url": "https://github.com/timescale/pg-aiguide",
+			"tags": ["database", "docs", "postgres", "sql", "timescale"],
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@tigerdata/pg-aiguide\"\n  ],\n  \"env\": {\n    \"OPENAI_API_KEY\": \"{{openaiApiKey}}\",\n    \"PGHOST\": \"{{pghost}}\",\n    \"PGPORT\": \"{{pgport}}\",\n    \"PGUSER\": \"{{pguser}}\",\n    \"PGPASSWORD\": \"{{pgpassword}}\",\n    \"PGDATABASE\": \"{{pgdatabase}}\",\n    \"DB_SCHEMA\": \"{{dbSchema}}\"\n  }\n}",
+			"parameters": [
+				{
+					"name": "OPENAI_API_KEY",
+					"key": "openaiApiKey",
+					"placeholder": "OPENAI_API_KEY",
+					"optional": false
+				},
+				{
+					"name": "PGHOST",
+					"key": "pghost",
+					"placeholder": "PGHOST",
+					"optional": false
+				},
+				{
+					"name": "PGPORT",
+					"key": "pgport",
+					"placeholder": "PGPORT",
+					"optional": false
+				},
+				{
+					"name": "PGUSER",
+					"key": "pguser",
+					"placeholder": "PGUSER",
+					"optional": false
+				},
+				{
+					"name": "PGPASSWORD",
+					"key": "pgpassword",
+					"placeholder": "PGPASSWORD",
+					"optional": false
+				},
+				{
+					"name": "PGDATABASE",
+					"key": "pgdatabase",
+					"placeholder": "PGDATABASE",
+					"optional": false
+				},
+				{
+					"name": "DB_SCHEMA",
+					"key": "dbSchema",
+					"placeholder": "DB_SCHEMA",
+					"optional": true
+				}
+			]
+		},
+		{
+			"type": "mcp",
+			"id": "turso",
+			"name": "Turso",
+			"description": "Manage Turso edge libSQL databases, inspect schemas, and run queries via MCP.",
+			"author": "Turso",
+			"authorUrl": "https://github.com/tursodatabase/turso-mcp",
+			"url": "https://github.com/tursodatabase/turso-mcp",
+			"tags": ["turso", "libsql", "sqlite", "database", "edge"],
+			"prerequisites": ["A Turso API token and organization name"],
+			"parameters": [
+				{
+					"name": "Turso API Token",
+					"key": "tursoApiToken",
+					"placeholder": "eyJhbGciOi..."
+				},
+				{
+					"name": "Turso Organization",
+					"key": "tursoOrg",
+					"placeholder": "my-org"
+				}
+			],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-turso\"],\n  \"env\": {\n    \"TURSO_API_TOKEN\": \"{{tursoApiToken}}\",\n    \"TURSO_ORGANIZATION\": \"{{tursoOrg}}\"\n  }\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "typeform",
+			"name": "Typeform",
+			"description": "Build and edit forms, manage automations and contacts, and analyze responses.",
+			"author": "Typeform",
+			"authorUrl": "https://www.typeform.com/developers/get-started/mcp/",
+			"url": "https://www.typeform.com/developers/get-started/mcp/",
+			"tags": ["data", "forms", "surveys", "typeform"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://api.typeform.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "typesense-cloud",
+			"name": "Typesense Cloud",
+			"description": "Add fast, typo-tolerant search to your site or app, and run the Typesense clusters behind it.",
+			"author": "Typesense",
+			"authorUrl": "https://github.com/typesense/typesense-cloud-mcp",
+			"url": "https://github.com/typesense/typesense-cloud-mcp",
+			"tags": ["cloud", "database", "search", "typesense"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://cloud.typesense.org/mcp/v1\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
 			"id": "upstash",
 			"name": "Upstash",
 			"description": "Manage Upstash serverless Redis databases, QStash queues, and Vector indexes via the official remote MCP server.",
@@ -698,8 +1573,44 @@
 			"authorUrl": "https://github.com/upstash/mcp-server",
 			"url": "https://github.com/upstash/mcp-server",
 			"tags": ["upstash", "redis", "cloud", "serverless", "database"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.upstash.com/mcp\"]\n}\n",
-			"requiresPaidService": true
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.upstash.com/mcp\"]\n}\n"
+		},
+		{
+			"type": "mcp",
+			"id": "vercel",
+			"name": "Vercel",
+			"description": "An MCP server for Vercel",
+			"author": "Vercel",
+			"authorUrl": "https://github.com/vercel/vercel-mcp-overview",
+			"url": "https://github.com/vercel/vercel-mcp-overview",
+			"tags": ["cloud", "deployment", "hosting", "nextjs", "vercel"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.vercel.com\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "webflow",
+			"name": "Webflow",
+			"description": "AI-powered design and management for Webflow Sites",
+			"author": "Webflow",
+			"authorUrl": "https://github.com/webflow/mcp-server",
+			"url": "https://github.com/webflow/mcp-server",
+			"tags": ["cms", "design", "web", "webflow"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.webflow.com/mcp\"\n  ]\n}"
+		},
+		{
+			"type": "mcp",
+			"id": "workos",
+			"name": "WorkOS",
+			"description": "Manage your WorkOS workspace in plain language: orgs, users, SSO, Directory Sync, and AuthKit.",
+			"author": "WorkOS",
+			"authorUrl": "https://github.com/workos/skills",
+			"url": "https://github.com/workos/skills",
+			"tags": ["auth", "enterprise", "sso", "workos"],
+			"requiresPaidService": true,
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"mcp-remote\",\n    \"https://mcp.workos.com/mcp\"\n  ]\n}"
 		},
 		{
 			"type": "mode",

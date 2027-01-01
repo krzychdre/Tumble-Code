@@ -1,0 +1,30 @@
+id: slack
+name: Slack
+description: Search messages, read channel history, list users, and post replies in your Slack workspace.
+author: Model Context Protocol
+authorUrl: https://github.com/modelcontextprotocol/servers-archived
+url: https://github.com/modelcontextprotocol/servers-archived/tree/main/src/slack
+tags:
+    - slack
+    - chat
+    - messaging
+    - collaboration
+prerequisites:
+    - A Slack Bot Token and Team ID
+parameters:
+    - name: Slack Bot Token
+      key: slackBotToken
+      placeholder: xoxb-xxxxxxxxxxxxxxxxxxxx
+    - name: Slack Team ID
+      key: slackTeamId
+      placeholder: T01234567
+requiresPaidService: true
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-slack"],
+      "env": {
+        "SLACK_BOT_TOKEN": "{{slackBotToken}}",
+        "SLACK_TEAM_ID": "{{slackTeamId}}"
+      }
+    }

@@ -1,0 +1,40 @@
+id: mysql
+name: MySQL
+description: Connect to local or remote MySQL databases for schema inspection and read-only SQL querying.
+author: benborla29
+authorUrl: https://github.com/benborla/mcp-server-mysql
+url: https://github.com/benborla/mcp-server-mysql
+tags:
+    - mysql
+    - database
+    - sql
+    - local
+parameters:
+    - name: MySQL Host
+      key: mysqlHost
+      placeholder: 127.0.0.1
+    - name: MySQL Port
+      key: mysqlPort
+      placeholder: "3306"
+    - name: MySQL User
+      key: mysqlUser
+      placeholder: root
+    - name: MySQL Password
+      key: mysqlPassword
+      placeholder: password
+      optional: true
+    - name: MySQL Database
+      key: mysqlDb
+      placeholder: mydb
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@benborla29/mcp-server-mysql"],
+      "env": {
+        "MYSQL_HOST": "{{mysqlHost}}",
+        "MYSQL_PORT": "{{mysqlPort}}",
+        "MYSQL_USER": "{{mysqlUser}}",
+        "MYSQL_PASS": "{{mysqlPassword}}",
+        "MYSQL_DB": "{{mysqlDb}}"
+      }
+    }

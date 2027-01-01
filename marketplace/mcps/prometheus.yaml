@@ -1,0 +1,26 @@
+id: prometheus
+name: Prometheus
+description: Query Prometheus metrics, PromQL expressions, targets, and alerts from self-hosted or local monitoring stacks.
+author: pab1it0
+authorUrl: https://github.com/pab1it0/prometheus-mcp-server
+url: https://github.com/pab1it0/prometheus-mcp-server
+tags:
+    - prometheus
+    - metrics
+    - monitoring
+    - observability
+    - devops
+prerequisites:
+    - uv (uvx) installed
+parameters:
+    - name: Prometheus URL
+      key: prometheusUrl
+      placeholder: http://localhost:9090
+content: |
+    {
+      "command": "uvx",
+      "args": ["prometheus-mcp-server"],
+      "env": {
+        "PROMETHEUS_URL": "{{prometheusUrl}}"
+      }
+    }
