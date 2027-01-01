@@ -32,6 +32,7 @@ export type ToolPayloadKind =
 	| "searchTaskHistory"
 	| "searchPastSessions"
 	| "readPastSession"
+	| "searchMarketplace"
 	| "runParallelTasks"
 	| "waitForSubagents"
 
@@ -50,6 +51,7 @@ const SAY_TOOL_KINDS: Record<ClineSayTool["tool"], ToolPayloadKind> = {
 	searchTaskHistory: "searchTaskHistory",
 	searchPastSessions: "searchPastSessions",
 	readPastSession: "readPastSession",
+	searchMarketplace: "searchMarketplace",
 	switchMode: "switchMode",
 	newTask: "newTask",
 	finishTask: "finishTask",
@@ -347,6 +349,7 @@ export function toolPayloadSubject(payload: Omit<ToolPayload, "subject">): strin
 		case "codebaseSearch":
 		case "searchTaskHistory":
 		case "searchPastSessions":
+		case "searchMarketplace":
 			return nonEmpty(payload.query)
 		case "readPastSession":
 			// ReadPastSessionTool sends the session's title as the description.

@@ -1,0 +1,18 @@
+id: playwright
+name: Playwright
+description: Browser automation MCP server using structured accessibility snapshots for testing, navigation, and web inspection.
+author: Microsoft
+authorUrl: https://github.com/microsoft/playwright-mcp
+url: https://github.com/microsoft/playwright-mcp
+tags:
+    - browser
+    - automation
+    - testing
+    - web
+prerequisites:
+    - Node.js 18 or newer
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"]
+    }

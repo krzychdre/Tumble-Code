@@ -6,6 +6,7 @@ import { listFilesTool } from "../tools/ListFilesTool"
 import { readFileTool } from "../tools/ReadFileTool"
 import { readArtifactTool } from "../tools/ReadArtifactTool"
 import { searchTaskHistoryTool } from "../tools/SearchTaskHistoryTool"
+import { searchMarketplaceTool } from "../tools/SearchMarketplaceTool"
 import { searchPastSessionsTool } from "../tools/SearchPastSessionsTool"
 import { readPastSessionTool } from "../tools/ReadPastSessionTool"
 import { writeToFileTool } from "../tools/WriteToFileTool"
@@ -73,6 +74,7 @@ const TOOL_HANDLERS: Readonly<Record<ToolName, BaseTool<any>>> = {
 	update_todo_list: updateTodoListTool,
 	skill: skillTool,
 	tools_load: toolsLoadTool,
+	search_marketplace: searchMarketplaceTool,
 }
 
 /**

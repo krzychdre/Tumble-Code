@@ -1,4 +1,4 @@
-import { getSkillsSection } from "../skills"
+import { getSkillsSection, MAX_INLINE_SKILLS } from "../skills"
 
 describe("getSkillsSection", () => {
 	it("should emit <available_skills> XML with name, description, and location", async () => {
@@ -28,5 +28,37 @@ describe("getSkillsSection", () => {
 	it("should return empty string when skillsManager or currentMode is missing", async () => {
 		await expect(getSkillsSection(undefined, "code")).resolves.toBe("")
 		await expect(getSkillsSection({ getSkillsForMode: vi.fn() }, undefined)).resolves.toBe("")
+	})
+
+	it("filters out disableModelInvocation skills and caps inline skills prioritizing project skills", async () => {
+		const skills = [
+			{
+				name: "manual-only",
+				description: "Only run manually",
+				path: "/proj/.roo/skills/manual-only/SKILL.md",
+				source: "project" as const,
+				disableModelInvocation: true,
+			},
+			...Array.from({ length: MAX_INLINE_SKILLS + 5 }, (_, i) => ({
+				name: `global-skill-${String(i).padStart(2, "0")}`,
+				description: `Global ${i}`,
+				path: `/home/.roo/skills/global-skill-${i}/SKILL.md`,
+				source: "global" as const,
+			})),
+			{
+				name: "project-priority",
+				description: "Always kept first",
+				path: "/proj/.roo/skills/project-priority/SKILL.md",
+				source: "project" as const,
+			},
+		]
+
+		const result = await getSkillsSection({ getSkillsForMode: vi.fn().mockReturnValue(skills) }, "code")
+
+		expect(result).not.toContain("<name>manual-only</name>")
+		expect(result).toContain("<name>project-priority</name>")
+		expect(result.match(/<skill>/g)?.length).toBe(MAX_INLINE_SKILLS)
+		expect(result).toContain("6 additional installed skill(s) are omitted")
+		expect(result).toContain("search_marketplace")
 	})
 })

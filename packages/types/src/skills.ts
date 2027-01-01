@@ -13,6 +13,14 @@ export interface SkillMetadata {
 	 * - An array with one or more mode slugs restricts the skill to those modes.
 	 */
 	modeSlugs?: string[]
+	tags?: string[]
+	triggers?: string[]
+	author?: string
+	license?: string
+	version?: string
+	disableModelInvocation?: boolean
+	sourceUrl?: string
+	pluginRoot?: string
 }
 
 /**
@@ -80,4 +88,19 @@ export function validateSkillName(name: string): SkillNameValidationResult {
 	}
 
 	return { valid: true }
+}
+
+/**
+ * Normalize an arbitrary skill name (e.g. from an external repository or folder)
+ * into a valid agentskills.io identifier: lowercase letters, numbers, and single hyphens,
+ * capped at SKILL_NAME_MAX_LENGTH.
+ */
+export function normalizeSkillName(raw: string): string {
+	return raw
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, SKILL_NAME_MAX_LENGTH)
+		.replace(/-+$/g, "")
 }

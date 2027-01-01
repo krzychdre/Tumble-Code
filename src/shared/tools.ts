@@ -63,6 +63,12 @@ export type NativeToolArgs = {
 	codebase_search: { query: string; path?: string }
 	skill: { skill: string; args?: string }
 	search_files: { path: string; regex: string; file_pattern?: string | null }
+	search_marketplace: {
+		query: string
+		item_type?: "skill" | "mcp" | "mode" | "all"
+		tags?: string[]
+		max_results?: number
+	}
 	search_task_history: { query: string; max_results?: number }
 	search_past_sessions: { query: string; scope?: string; max_results?: number }
 	read_past_session: { session_id: string; part?: string; offset?: number }

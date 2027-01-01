@@ -25,7 +25,8 @@ interface MarketplaceInstallModalProps {
 
 /** The global parameters of `item`, overridden by those of installation method `methodIndex`. */
 function effectiveParametersOf(item: MarketplaceItem, methodIndex: number): McpParameter[] {
-	const globalParams = item.type === "mcp" ? item.parameters || [] : []
+	if (item.type !== "mcp") return []
+	const globalParams = item.parameters || []
 	let methodParams: McpParameter[] = []
 
 	if (Array.isArray(item.content)) {
@@ -80,12 +81,12 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 
 	// Check if item has multiple installation methods
 	const hasMultipleMethods = useMemo(() => {
-		return item && Array.isArray(item.content) && item.content.length > 1
+		return item && item.type !== "skill" && Array.isArray(item.content) && item.content.length > 1
 	}, [item])
 
 	// Get installation method names (for display in dropdown)
 	const methodNames = useMemo(() => {
-		if (!item || !Array.isArray(item.content)) return []
+		if (!item || item.type === "skill" || !Array.isArray(item.content)) return []
 
 		// Content is an array of McpInstallationMethod objects
 		return (item.content as Array<{ name: string; content: string }>).map((method) => method.name)
@@ -105,7 +106,7 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 		let methodPrereqs: string[] = []
 
 		// Get method-specific prerequisites if content is an array
-		if (Array.isArray(item.content)) {
+		if (item.type !== "skill" && Array.isArray(item.content)) {
 			const selectedMethod = item.content[selectedMethodIndex] as McpInstallationMethod
 			methodPrereqs = selectedMethod?.prerequisites || []
 		}
@@ -180,8 +181,8 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 		setValidationError(null)
 	}
 
-	const handlePostInstallAction = (tab: "mcp" | "modes") => {
-		const section = tab === "mcp" ? "mcp" : "modes"
+	const handlePostInstallAction = (tab: "mcp" | "modes" | "skills") => {
+		const section = tab
 
 		vscode.postMessage({
 			type: "switchTab",
@@ -208,9 +209,11 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 					<DialogTitle>
 						{installationComplete
 							? t("marketplace:install.successTitle", { name: item.name })
-							: item.type === "mcp"
-								? t("marketplace:install.titleMcp", { name: item.name })
-								: t("marketplace:install.titleMode", { name: item.name })}
+							: item.type === "skill"
+								? t("marketplace:install.titleSkill", { name: item.name })
+								: item.type === "mcp"
+									? t("marketplace:install.titleMcp", { name: item.name })
+									: t("marketplace:install.titleMode", { name: item.name })}
 					</DialogTitle>
 					<DialogDescription>
 						{installationComplete ? (
@@ -221,6 +224,13 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 								className="p-0 h-auto text-primary hover:underline"
 								onClick={() => vscode.postMessage({ type: "openExternal", url: item.url })}>
 								{t("marketplace:install.moreInfoMcp", { name: item.name })}
+							</Button>
+						) : item.type === "skill" && item.repoUrl && isOpenableExternalUrl(item.repoUrl) ? (
+							<Button
+								variant="link"
+								className="p-0 h-auto text-primary hover:underline"
+								onClick={() => vscode.postMessage({ type: "openExternal", url: item.repoUrl })}>
+								{t("marketplace:install.moreInfoSkill", { repo: item.sourceRepo || item.repoUrl })}
 							</Button>
 						) : null}
 					</DialogDescription>
@@ -234,9 +244,11 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 								✓ {t("marketplace:install.installed")}
 							</div>
 							<p className="text-sm text-muted-foreground">
-								{item.type === "mcp"
-									? t("marketplace:install.whatNextMcp")
-									: t("marketplace:install.whatNextMode")}
+								{item.type === "skill"
+									? t("marketplace:install.whatNextSkill")
+									: item.type === "mcp"
+										? t("marketplace:install.whatNextMcp")
+										: t("marketplace:install.whatNextMode")}
 							</p>
 						</div>
 					</div>
@@ -354,10 +366,17 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 							<Button variant="outline" onClick={onClose}>
 								{t("marketplace:install.done")}
 							</Button>
-							<Button onClick={() => handlePostInstallAction(item.type === "mcp" ? "mcp" : "modes")}>
-								{item.type === "mcp"
-									? t("marketplace:install.goToMcp")
-									: t("marketplace:install.goToModes")}
+							<Button
+								onClick={() =>
+									handlePostInstallAction(
+										item.type === "skill" ? "skills" : item.type === "mcp" ? "mcp" : "modes",
+									)
+								}>
+								{item.type === "skill"
+									? t("marketplace:install.goToSkills")
+									: item.type === "mcp"
+										? t("marketplace:install.goToMcp")
+										: t("marketplace:install.goToModes")}
 							</Button>
 						</>
 					) : (

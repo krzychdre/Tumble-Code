@@ -1,0 +1,20 @@
+id: supabase
+name: Supabase
+description: Manage Supabase projects, run SQL queries, inspect schemas, apply migrations, and manage edge functions.
+author: Supabase
+authorUrl: https://github.com/supabase-community/supabase-mcp
+url: https://github.com/supabase-community/supabase-mcp
+tags:
+    - database
+    - supabase
+    - postgres
+    - backend
+parameters:
+    - name: Supabase Access Token
+      key: supabaseAccessToken
+      placeholder: sbp_xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@supabase/mcp-server-supabase@latest", "--access-token", "{{supabaseAccessToken}}"]
+    }

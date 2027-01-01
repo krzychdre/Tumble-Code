@@ -35,6 +35,7 @@ describe("getToolPayloadKind", () => {
 			searchTaskHistory: "searchTaskHistory",
 			searchPastSessions: "searchPastSessions",
 			readPastSession: "readPastSession",
+			searchMarketplace: "searchMarketplace",
 			switchMode: "switchMode",
 			newTask: "newTask",
 			finishTask: "finishTask",

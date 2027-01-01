@@ -260,7 +260,7 @@ export const SkillsSettings: React.FC = () => {
 										{
 											type: "action",
 											action: "marketplaceButtonClicked",
-											values: { marketplaceTab: "mode" },
+											values: { marketplaceTab: "skill" },
 										},
 										"*",
 									)

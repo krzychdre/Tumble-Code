@@ -1,0 +1,22 @@
+id: sqlite
+name: SQLite
+description: Query, inspect schemas, and analyze local SQLite databases directly from your assistant.
+author: Model Context Protocol
+authorUrl: https://github.com/modelcontextprotocol/servers-archived
+url: https://github.com/modelcontextprotocol/servers-archived/tree/main/src/sqlite
+tags:
+    - database
+    - sqlite
+    - sql
+    - local
+prerequisites:
+    - uv (uvx) installed
+parameters:
+    - name: Database File Path
+      key: dbPath
+      placeholder: /path/to/database.db
+content: |
+    {
+      "command": "uvx",
+      "args": ["mcp-server-sqlite", "--db-path", "{{dbPath}}"]
+    }

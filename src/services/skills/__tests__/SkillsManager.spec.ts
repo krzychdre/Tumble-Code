@@ -353,4 +353,42 @@ describe("SkillsManager changing skills", () => {
 	it("refuses to update the modes of a missing skill", async () => {
 		await expect(manager.updateSkillModes("nope", "global", ["code"])).rejects.toThrow("skills:errors.not_found")
 	})
+
+	it("loads imported skills via .tumble-source.json sidecar with relaxed checks and expands runtime variables", async () => {
+		const skillDir = path.join(globalRoo(), "skills", "apple-design")
+		await fs.mkdir(path.join(skillDir, "_plugin/shared"), { recursive: true })
+		await fs.writeFile(
+			path.join(skillDir, "SKILL.md"),
+			`---\nname: Apple Design\ndescription: ${"x".repeat(1200)}\ndisable-model-invocation: true\nmetadata:\n  author: dickwu\n  triggers: apple, hig\n---\n\nSee \${CLAUDE_PLUGIN_ROOT}/shared/guide.md and <skill-dir>/local.md\n`,
+		)
+		await fs.writeFile(
+			path.join(skillDir, ".tumble-source.json"),
+			JSON.stringify({
+				repoUrl: "https://github.com/dickwu/apple-design-skill",
+				ref: "main",
+				skillPath: ".",
+				pluginRoot: "_plugin",
+				originalName: "Apple Design",
+				normalizedName: "apple-design",
+				installedAt: new Date().toISOString(),
+				hasSharedPluginAssets: true,
+			}),
+		)
+
+		await manager.discoverSkills()
+
+		const meta = manager.getSkill("apple-design", "global")
+		expect(meta).toBeDefined()
+		expect(meta?.description.length).toBeLessThanOrEqual(1024)
+		expect(meta?.disableModelInvocation).toBe(true)
+		expect(meta?.author).toBe("dickwu")
+		expect(meta?.triggers).toEqual(["apple", "hig"])
+		expect(meta?.sourceUrl).toBe("https://github.com/dickwu/apple-design-skill")
+		expect(meta?.pluginRoot).toBe(path.join(skillDir, "_plugin"))
+
+		const content = await manager.getSkillContent("apple-design", "code")
+		expect(content?.instructions).toBe(
+			`See ${path.join(skillDir, "_plugin")}/shared/guide.md and ${skillDir}/local.md`,
+		)
+	})
 })

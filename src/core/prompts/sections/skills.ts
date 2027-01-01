@@ -11,10 +11,14 @@ function escapeXml(value: string): string {
 		.replace(/'/g, "&apos;")
 }
 
+export const MAX_INLINE_SKILLS = 25
+
 /**
  * Generate the skills section for the system prompt.
- * Only includes skills relevant to the current mode.
- * Format matches the modes section style.
+ * Only includes skills relevant to the current mode and eligible for model invocation.
+ * Caps inline entries at MAX_INLINE_SKILLS (project skills prioritized over global) so
+ * large skill libraries never bloat the system prompt; overflow skills remain discoverable
+ * via `search_marketplace`.
  *
  * @param skillsManager - The SkillsManager instance
  * @param currentMode - The current mode slug (e.g., 'code', 'architect')
@@ -31,24 +35,23 @@ export async function getSkillsSection(
 	// callers valid.
 	await skillsManager.whenReady?.()
 
-	// Get skills filtered by current mode (with override resolution)
-	const skills = skillsManager.getSkillsForMode(currentMode)
-	if (skills.length === 0) return ""
+	// Get skills filtered by current mode (with override resolution), excluding manual-only skills
+	const eligibleSkills = skillsManager.getSkillsForMode(currentMode).filter((s) => !s.disableModelInvocation)
+	if (eligibleSkills.length === 0) return ""
 
-	// Byte stability (WS-F): the manager returns skills in Map insertion order,
-	// which is `fs.readdir` order, which the filesystem does not guarantee to be
-	// sorted and which can change after a rescan. Two builds of the same prompt
-	// would then differ, invalidating the provider's prefix cache for no reason.
-	// Sort by name, then path, so the order is a pure function of the skill set.
-	// Plain code-unit comparison on purpose: `localeCompare` depends on the
-	// runtime locale and would reintroduce machine-dependent bytes.
-	const sortedSkills = [...skills].sort((a, b) => {
+	// Byte stability (WS-F): sort deterministically by source priority (project first),
+	// then name, then path. Plain code-unit comparison avoids locale variance.
+	const sortedSkills = [...eligibleSkills].sort((a, b) => {
+		if (a.source !== b.source) return a.source === "project" ? -1 : 1
 		if (a.name !== b.name) return a.name < b.name ? -1 : 1
 		if (a.path !== b.path) return a.path < b.path ? -1 : 1
 		return 0
 	})
 
-	const skillsXml = sortedSkills
+	const inlinedSkills = sortedSkills.slice(0, MAX_INLINE_SKILLS)
+	const omittedCount = sortedSkills.length - inlinedSkills.length
+
+	const skillsXml = inlinedSkills
 		.map((skill) => {
 			const name = escapeXml(skill.name)
 			const description = escapeXml(skill.description)
@@ -56,6 +59,11 @@ export async function getSkillsSection(
 			return `  <skill>\n    <name>${name}</name>\n    <description>${description}</description>${locationLine}\n  </skill>`
 		})
 		.join("\n")
+
+	const overflowNote =
+		omittedCount > 0
+			? `\n- ${omittedCount} additional installed skill(s) are omitted from this list to keep the prompt compact. Use search_marketplace to discover them and load any matching skill with the skill tool.`
+			: ""
 
 	return `====
 
@@ -110,7 +118,7 @@ CONSTRAINTS:
 
 <context_notes>
 - The skill list is already filtered for the current mode: "${currentMode}".
-- Mode-specific skills may come from skills-${currentMode}/ with project-level overrides taking precedence over global skills.
+- Mode-specific skills may come from skills-${currentMode}/ with project-level overrides taking precedence over global skills.${overflowNote}
 </context_notes>
 
 <internal_verification>

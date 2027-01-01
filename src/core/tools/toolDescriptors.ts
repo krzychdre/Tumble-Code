@@ -19,6 +19,7 @@ import {
 	parseReadPastSessionArgs,
 	parseRunParallelTasksArgs,
 	parseSearchFilesArgs,
+	parseSearchMarketplaceArgs,
 	parseSearchPastSessionsArgs,
 	parseSearchReplaceArgs,
 	parseSearchTaskHistoryArgs,
@@ -468,6 +469,14 @@ export const TOOL_DESCRIPTORS: Readonly<Record<ToolName, ToolDescriptor>> = {
 			const summary = Array.isArray(names) && names.length > 0 ? names.join(", ") : "(no names)"
 			return `[${block.name} for ${summary}]`
 		},
+	},
+	search_marketplace: {
+		parseArgs: parseSearchMarketplaceArgs,
+		approvalCategory: "none",
+		workspaceReadOnly: true,
+		compactable: true,
+		slimAllowed: true,
+		describe: forParam("query"),
 	},
 }
 

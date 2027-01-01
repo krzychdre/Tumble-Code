@@ -1,0 +1,22 @@
+id: sentry
+name: Sentry
+description: Retrieve and analyze Sentry error reports, stack traces, and issues to speed up debugging and triage.
+author: Sentry
+authorUrl: https://github.com/getsentry/sentry-mcp
+url: https://github.com/getsentry/sentry-mcp
+tags:
+    - monitoring
+    - debugging
+    - errors
+    - sentry
+prerequisites:
+    - A Sentry Auth Token
+parameters:
+    - name: Sentry Auth Token
+      key: sentryAuthToken
+      placeholder: sntrys_xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@sentry/mcp-server@latest", "--access-token={{sentryAuthToken}}"]
+    }

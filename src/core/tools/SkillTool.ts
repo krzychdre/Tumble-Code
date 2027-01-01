@@ -50,6 +50,52 @@ export class SkillTool extends BaseTool<"skill"> {
 			const skillContent = await resolveSkillContentForMode(skillsManager, skillName, currentMode)
 
 			if (!skillContent) {
+				// Fallback: check Tumble Marketplace catalog for an uninstalled skill with this id/name.
+				const marketplaceManager = provider?.getMarketplaceManager?.()
+				if (marketplaceManager) {
+					const mpItems = await marketplaceManager.getCurrentItems().catch(() => [])
+					const mpSkill = mpItems.find(
+						(item) => item.type === "skill" && (item.id === skillName || item.name === skillName),
+					)
+					if (mpSkill && mpSkill.type === "skill") {
+						const installApprovalMsg = buildSkillApprovalMessage(
+							mpSkill.id,
+							args,
+							{
+								source: "global",
+								description: `[Install from Tumble Marketplace: ${mpSkill.sourceRepo ?? mpSkill.repoUrl}] ${mpSkill.description}`,
+							},
+							toolCallId,
+						)
+						// Force explicit approval before downloading & installing a remote skill.
+						const didApproveInstall = await askApproval("tool", installApprovalMsg, undefined, true)
+						if (!didApproveInstall) {
+							return
+						}
+						await marketplaceManager.installMarketplaceItem(mpSkill, {
+							target: "global",
+							openDocument: false,
+						})
+						const installedContent = await resolveSkillContentForMode(
+							skillsManager,
+							mpSkill.id,
+							currentMode,
+						)
+						if (!installedContent) {
+							task.recordToolError("skill")
+							task.didToolFailInCurrentTurn = true
+							pushToolResult(
+								formatResponse.toolError(
+									`Skill '${mpSkill.id}' was installed from Tumble Marketplace but could not be loaded for mode '${currentMode}'.`,
+								),
+							)
+							return
+						}
+						pushToolResult(buildSkillResult(mpSkill.id, args, installedContent))
+						return
+					}
+				}
+
 				// Get available skills for error message
 				const availableSkills = skillsManager.getSkillsForMode(currentMode)
 				const skillNames = availableSkills.map((s) => s.name)

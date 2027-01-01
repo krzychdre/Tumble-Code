@@ -4,7 +4,8 @@
 		"search": {
 			"placeholder": "Marketplace 아이템 검색...",
 			"placeholderMcp": "MCP 검색...",
-			"placeholderMode": "모드 검색..."
+			"placeholderMode": "모드 검색...",
+			"placeholderSkill": "Search Skills..."
 		},
 		"installed": {
 			"all": "모든 항목",
@@ -15,7 +16,8 @@
 			"label": "유형별 필터:",
 			"all": "모든 유형",
 			"mode": "모드",
-			"mcpServer": "MCP 서버"
+			"mcpServer": "MCP 서버",
+			"skill": "Skill"
 		},
 		"sort": {
 			"label": "정렬 기준:",
@@ -59,7 +61,9 @@
 			"removeGlobalTooltip": "전역 설정에서 삭제"
 		},
 		"removeFailed": "항목을 제거하지 못했습니다: {{error}}",
-		"unknownError": "알 수 없는 오류가 발생했습니다"
+		"unknownError": "알 수 없는 오류가 발생했습니다",
+		"showing": "Showing {{shown}} of {{total}} items",
+		"showMore": "Show more"
 	},
 	"install": {
 		"titleMode": "{{name}} 모드 설치",
@@ -81,7 +85,11 @@
 		"goToModes": "모드 설정으로 이동",
 		"moreInfoMcp": "{{name}} MCP 문서 보기",
 		"validationRequired": "{{paramName}}에 대한 값을 입력해주세요",
-		"prerequisites": "전제 조건"
+		"prerequisites": "전제 조건",
+		"titleSkill": "Install {{name}} Skill",
+		"moreInfoSkill": "View source repository ({{repo}})",
+		"whatNextSkill": "You can now use this skill from chat or configure its modes in Skills Settings.",
+		"goToSkills": "Go to Skills Settings"
 	},
 	"removeConfirm": {
 		"mode": {
@@ -94,6 +102,26 @@
 			"message": "정말로 '{{mcpName}}' MCP 서버를 제거하시겠습니까?"
 		},
 		"cancel": "취소",
-		"confirm": "제거"
+		"confirm": "제거",
+		"skill": {
+			"title": "Remove Skill",
+			"message": "Are you sure you want to remove the skill \"{{skillName}}\"?"
+		}
+	},
+	"tabs": {
+		"skills": "Skills"
+	},
+	"importUrl": {
+		"button": "Import from URL",
+		"title": "Import Skills from GitHub URL",
+		"description": "Paste a GitHub repository URL or owner/repo shorthand to discover and install compatible SKILL.md skills.",
+		"placeholder": "owner/repo or https://github.com/owner/repo",
+		"preview": "Preview",
+		"filterPlaceholder": "Filter discovered skills...",
+		"selectAll": "Select all",
+		"clearAll": "Clear all",
+		"installing": "Installing...",
+		"installSelected": "Install selected ({{count}})",
+		"success": "Installed {{count}} skill(s) successfully."
 	}
 }

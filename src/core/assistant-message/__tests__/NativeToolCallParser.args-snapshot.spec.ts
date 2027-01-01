@@ -248,6 +248,11 @@ const CASES: Record<ToolName | "write_file", Case[]> = {
 		{ label: "full", args: { url: "https://example.com/docs" } },
 		{ label: "missing url", args: { href: "https://example.com" } },
 	],
+	search_marketplace: [
+		{ label: "full", args: { query: "apple design", item_type: "skill", tags: ["ui"], max_results: 5 } },
+		{ label: "query only", args: { query: "blender" } },
+		{ label: "missing query", args: { item_type: "mcp" } },
+	],
 }
 
 /** Inputs that are not tied to one tool's argument shape. */

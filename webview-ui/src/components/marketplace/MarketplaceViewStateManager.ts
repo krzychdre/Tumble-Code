@@ -6,7 +6,7 @@ export interface ViewState {
 	allItems: MarketplaceItem[]
 	organizationMcps: MarketplaceItem[]
 	isFetching: boolean
-	activeTab: "mcp" | "mode"
+	activeTab: "skill" | "mcp" | "mode"
 	filters: {
 		type: string
 		search: string
@@ -37,17 +37,20 @@ export function filterItems(
 	installedMetadata?: MarketplaceInstalledMetadata,
 ): MarketplaceItem[] {
 	const { type, search, tags, installed } = filters
-	const searchLower = search?.toLowerCase()
+	const tokens = (search || "").toLowerCase().split(/\s+/).filter(Boolean)
 
 	return items.filter((item) => {
 		if (type && item.type !== type) {
 			return false
 		}
 
-		if (searchLower) {
-			const nameMatch = item.name.toLowerCase().includes(searchLower)
-			const descriptionMatch = (item.description || "").toLowerCase().includes(searchLower)
-			if (!nameMatch && !descriptionMatch) {
+		if (tokens.length > 0) {
+			const parts = [item.id, item.name, item.description || "", item.author || "", ...(item.tags || [])]
+			if (item.type === "skill") {
+				parts.push(item.sourceRepo || "", item.packName || "", ...(item.triggers || []))
+			}
+			const searchable = parts.join(" ").toLowerCase()
+			if (!tokens.every((token) => searchable.includes(token))) {
 				return false
 			}
 		}

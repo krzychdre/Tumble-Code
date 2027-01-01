@@ -13,7 +13,12 @@ import type { ProviderSettings, ProviderSettingsEntry } from "./provider-setting
 import type { HistoryItem } from "./history.js"
 import type { ModeConfig, PromptComponent } from "./mode.js"
 import type { ClineMessage, QueuedMessage } from "./message.js"
-import type { MarketplaceItem, MarketplaceInstalledMetadata, InstallMarketplaceItemOptions } from "./marketplace.js"
+import type {
+	MarketplaceItem,
+	MarketplaceInstalledMetadata,
+	InstallMarketplaceItemOptions,
+	DiscoveredSkillPreview,
+} from "./marketplace.js"
 import type { OrganizationAllowList, ShareVisibility } from "./cloud.js"
 import type { GitCommit } from "./git.js"
 import type { McpServer } from "./mcp.js"
@@ -252,6 +257,20 @@ export interface ExtensionMessage {
 	marketplaceItems?: MarketplaceItem[]
 	organizationMcps?: MarketplaceItem[]
 	marketplaceInstalledMetadata?: MarketplaceInstalledMetadata
+	skillSourcePreview?: {
+		url: string
+		repoUrl: string
+		ref: string
+		sourceRepo?: string
+		skills: DiscoveredSkillPreview[]
+		error?: string
+	}
+	skillImportResult?: {
+		success: boolean
+		installed?: string[]
+		failed?: Array<{ name: string; error: string }>
+		error?: string
+	}
 	errors?: string[]
 	visibility?: ShareVisibility
 	rulesFolderPath?: string
@@ -393,6 +412,9 @@ export interface WebviewMessage {
 	url?: string // For openExternal
 	mpItem?: MarketplaceItem
 	mpInstallOptions?: InstallMarketplaceItemOptions
+	skillSourceUrl?: string
+	skillPaths?: string[]
+	skillImportTarget?: "global" | "project"
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	config?: Record<string, any> // Add config to the payload
 	visibility?: ShareVisibility // For share visibility

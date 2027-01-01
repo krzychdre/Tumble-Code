@@ -610,5 +610,8 @@
 		"open": "पूर्वावलोकन में खोलें",
 		"openAriaLabel": "मार्कडाउन को पूर्वावलोकन में खोलें",
 		"copyAsMarkdown": "मार्कडाउन के रूप में कॉपी करें"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

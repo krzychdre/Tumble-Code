@@ -610,5 +610,8 @@
 		"open": "미리 보기에서 열기",
 		"openAriaLabel": "마크다운을 미리 보기에서 열기",
 		"copyAsMarkdown": "마크다운으로 복사"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

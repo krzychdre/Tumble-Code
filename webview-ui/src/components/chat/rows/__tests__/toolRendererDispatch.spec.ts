@@ -21,6 +21,7 @@ import {
 	PastSessionSayRow,
 	ReadArtifactSayRow,
 	SAY_TOOL_RENDERERS,
+	SearchMarketplaceSayRow,
 	SearchTaskHistorySayRow,
 	WaitForSubagentsSayRow,
 } from "../renderers/say/SayToolRows"
@@ -75,6 +76,7 @@ describe("say tool rows by payload tool name", () => {
 			searchTaskHistory: SearchTaskHistorySayRow,
 			searchPastSessions: PastSessionSayRow,
 			readPastSession: PastSessionSayRow,
+			searchMarketplace: SearchMarketplaceSayRow,
 			readArtifact: ReadArtifactSayRow,
 			readCommandOutput: ReadArtifactSayRow,
 			waitForSubagents: WaitForSubagentsSayRow,

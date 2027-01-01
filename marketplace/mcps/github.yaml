@@ -1,0 +1,25 @@
+id: github
+name: GitHub
+description: Interact with GitHub repositories, issues, pull requests, branches, and code search via the official GitHub MCP server.
+author: GitHub
+authorUrl: https://github.com/github/github-mcp-server
+url: https://github.com/github/github-mcp-server
+tags:
+    - github
+    - git
+    - vcs
+    - pull-requests
+prerequisites:
+    - A GitHub Personal Access Token
+parameters:
+    - name: GitHub Personal Access Token
+      key: githubPersonalAccessToken
+      placeholder: ghp_xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "{{githubPersonalAccessToken}}"
+      }
+    }

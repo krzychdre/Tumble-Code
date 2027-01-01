@@ -9,7 +9,13 @@ import * as fs from "fs"
 import * as path from "path"
 import * as yaml from "yaml"
 
-import { mcpMarketplaceItemSchema, modeConfigSchema, modeMarketplaceItemSchema } from "@tumble-code/types"
+import {
+	marketplaceCatalogSchema,
+	marketplaceSourcesSchema,
+	mcpMarketplaceItemSchema,
+	modeConfigSchema,
+	modeMarketplaceItemSchema,
+} from "@tumble-code/types"
 
 const marketplaceDir = path.resolve(__dirname, "../../../../marketplace")
 
@@ -60,9 +66,35 @@ describe("marketplace files in the repo", () => {
 	})
 
 	describe.each(mcpFiles)("mcps/%s", (fileName) => {
-		it("matches the MCP item schema", () => {
-			const result = mcpMarketplaceItemSchema.safeParse(readYaml("mcps", fileName))
-			expect(result.success, JSON.stringify(result.error?.issues)).toBe(true)
+		const item = mcpMarketplaceItemSchema.parse(readYaml("mcps", fileName))
+
+		it("has an id equal to the file name", () => {
+			expect(item.id).toBe(fileName.replace(/\.ya?ml$/i, ""))
 		})
+
+		it("has no emoji in its name", () => {
+			expect(item.name).not.toMatch(/\p{Extended_Pictographic}/u)
+		})
+	})
+
+	it("has a valid sources.yaml registry", () => {
+		const sourcesPath = path.join(marketplaceDir, "sources.yaml")
+		const raw = yaml.parse(fs.readFileSync(sourcesPath, "utf-8"))
+		const result = marketplaceSourcesSchema.safeParse(raw)
+		expect(result.success, JSON.stringify(result.error?.issues)).toBe(true)
+	})
+
+	it("has a valid catalog.json with unique (type, id) entries", () => {
+		const catalogPath = path.join(marketplaceDir, "catalog.json")
+		const raw = JSON.parse(fs.readFileSync(catalogPath, "utf-8"))
+		const result = marketplaceCatalogSchema.safeParse(raw)
+		expect(result.success, JSON.stringify(result.error?.issues)).toBe(true)
+
+		const seen = new Set<string>()
+		for (const item of result.data!.items) {
+			const key = `${item.type}:${item.id}`
+			expect(seen.has(key), `Duplicate catalog item ${key}`).toBe(false)
+			seen.add(key)
+		}
 	})
 })

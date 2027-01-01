@@ -84,6 +84,7 @@ export const TOOL_MINIMAL_EXAMPLES = {
 	},
 	search_and_replace: { file_path: "src/app.ts", old_string: "const a = 1", new_string: "const a = 2" },
 	search_files: { path: "src", regex: "retryPolicy", file_pattern: null },
+	search_marketplace: { query: "apple design" },
 	search_past_sessions: { query: "retry wrapper" },
 	search_replace: { file_path: "src/app.ts", old_string: "const a = 1", new_string: "const a = 2" },
 	// `max_results` is deliberately absent: the schema is not strict, the

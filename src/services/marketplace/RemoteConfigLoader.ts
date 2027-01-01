@@ -1,3 +1,4 @@
+import * as fs from "fs/promises"
 import axios from "axios"
 import * as yaml from "yaml"
 import { z } from "zod"
@@ -5,25 +6,26 @@ import { z } from "zod"
 import {
 	type MarketplaceItem,
 	type MarketplaceItemType,
+	marketplaceCatalogSchema,
 	modeMarketplaceItemSchema,
 	mcpMarketplaceItemSchema,
+	skillMarketplaceItemSchema,
 } from "@tumble-code/types"
 import { backoffDelayMsNoJitter } from "@tumble-code/core"
 import { logger } from "../../utils/logging"
 
-// The marketplace lives in the public GitHub repo, one YAML file per item:
-// marketplace/modes/<id>.yaml and marketplace/mcps/<id>.yaml.
+// The marketplace lives in the public GitHub repo:
+//   - marketplace/catalog.json (compact metadata index for modes, MCPs, and skill references)
+//   - fallback: marketplace/modes/<id>.yaml and marketplace/mcps/<id>.yaml
 const MARKETPLACE_REPO_OWNER = "krzychdre"
 const MARKETPLACE_REPO_NAME = "Tumble-Code"
 const MARKETPLACE_REPO_BRANCH = "main"
 const MARKETPLACE_REPO_PATH = "marketplace"
 
-// The folder listing goes through the GitHub contents API, which allows 60
-// unauthenticated requests per hour per IP. With the 5-minute cache below that
-// is at most 2 listing calls (modes + MCPs) per 5 minutes. The item files
-// themselves come from raw.githubusercontent.com, which is not counted
-// against that limit.
 const GITHUB_API_URL = "https://api.github.com"
+const CATALOG_URL =
+	`https://raw.githubusercontent.com/${MARKETPLACE_REPO_OWNER}/${MARKETPLACE_REPO_NAME}` +
+	`/${MARKETPLACE_REPO_BRANCH}/${MARKETPLACE_REPO_PATH}/catalog.json`
 
 const REQUEST_TIMEOUT_MS = 10_000
 
@@ -37,11 +39,26 @@ const githubContentsListingSchema = z.array(githubContentsEntrySchema)
 
 type ItemFile = { name: string; downloadUrl: string }
 
+export interface RemoteConfigLoaderOptions {
+	localCatalogPath?: string
+}
+
 export class RemoteConfigLoader {
 	private cache: Map<string, { data: MarketplaceItem[]; timestamp: number }> = new Map()
+	private catalogMissingAt: number | null = null
 	private cacheDuration = 5 * 60 * 1000 // 5 minutes
+	private readonly localCatalogPath?: string
+
+	constructor(options?: RemoteConfigLoaderOptions) {
+		this.localCatalogPath = options?.localCatalogPath
+	}
 
 	async loadAllItems(hideMarketplaceMcps = false): Promise<MarketplaceItem[]> {
+		const catalogItems = await this.tryLoadCatalog()
+		if (catalogItems) {
+			return hideMarketplaceMcps ? catalogItems.filter((item) => item.type !== "mcp") : catalogItems
+		}
+
 		const items: MarketplaceItem[] = []
 
 		const modesPromise = this.fetchItems("mode")
@@ -51,6 +68,53 @@ export class RemoteConfigLoader {
 
 		items.push(...modes, ...mcps)
 		return items
+	}
+
+	private async tryLoadCatalog(): Promise<MarketplaceItem[] | null> {
+		const cacheKey = "catalog"
+		const cached = this.getFromCache(cacheKey)
+		if (cached) {
+			return cached
+		}
+
+		if (this.catalogMissingAt !== null && Date.now() - this.catalogMissingAt <= this.cacheDuration) {
+			return null
+		}
+
+		try {
+			const response = await axios.get<unknown>(CATALOG_URL, {
+				timeout: REQUEST_TIMEOUT_MS,
+			})
+			const parsed = typeof response.data === "string" ? JSON.parse(response.data) : response.data
+			const result = marketplaceCatalogSchema.safeParse(parsed)
+			if (result.success) {
+				this.catalogMissingAt = null
+				this.setCache(cacheKey, result.data.items)
+				return result.data.items
+			}
+			logger.warn(`[Marketplace] Invalid remote catalog.json: ${formatIssues(result.error)}`)
+		} catch (error) {
+			if (isNotFound(error)) {
+				this.catalogMissingAt = Date.now()
+			} else {
+				logger.warn("[Marketplace] Could not fetch catalog.json, falling back to folder listings:", error)
+			}
+		}
+
+		if (this.localCatalogPath) {
+			try {
+				const raw = await fs.readFile(this.localCatalogPath, "utf-8")
+				const result = marketplaceCatalogSchema.safeParse(JSON.parse(raw))
+				if (result.success) {
+					this.setCache(cacheKey, result.data.items)
+					return result.data.items
+				}
+			} catch {
+				// No readable local catalog — fall back to folder listings
+			}
+		}
+
+		return null
 	}
 
 	private async fetchItems(type: MarketplaceItemType): Promise<MarketplaceItem[]> {
@@ -136,6 +200,15 @@ export class RemoteConfigLoader {
 			return { type: "mode", ...result.data }
 		}
 
+		if (type === "skill") {
+			const result = skillMarketplaceItemSchema.safeParse(parsed)
+			if (!result.success) {
+				logger.warn(`[Marketplace] Skipping ${type} file ${fileName}: ${formatIssues(result.error)}`)
+				return null
+			}
+			return { type: "skill", ...result.data }
+		}
+
 		const result = mcpMarketplaceItemSchema.safeParse(parsed)
 		if (!result.success) {
 			logger.warn(`[Marketplace] Skipping ${type} file ${fileName}: ${formatIssues(result.error)}`)
@@ -202,6 +275,7 @@ export class RemoteConfigLoader {
 
 	clearCache(): void {
 		this.cache.clear()
+		this.catalogMissingAt = null
 	}
 }
 

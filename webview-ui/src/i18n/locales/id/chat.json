@@ -616,5 +616,8 @@
 		"open": "Buka di pratinjau",
 		"openAriaLabel": "Buka markdown di pratinjau",
 		"copyAsMarkdown": "Salin sebagai markdown"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

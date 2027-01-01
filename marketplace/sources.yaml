@@ -1,0 +1,141 @@
+# Tumble Code Marketplace - External Sources Registry
+#
+# Reference-only registry of external Skill repositories and MCP server registries.
+# NO third-party repositories are vendored or merged into Tumble Code.
+# Run `pnpm marketplace:sync` to automatically extract lightweight metadata into
+# `marketplace/catalog.json`, and `pnpm marketplace:verify` to validate all entries.
+# See `marketplace/README.md` for contribution, verification, and refresh instructions.
+
+skillRepos:
+  - repo: DeadInternetStudios/100x-engineer-skill
+    url: https://github.com/DeadInternetStudios/100x-engineer-skill
+    branch: main
+    category: software-engineering
+    tags:
+      - software-engineering
+      - testing
+      - workflow
+      - tdd
+    description: Build and test features in small steps with receipts, recovery paths, and verification.
+
+  - repo: dickwu/apple-design-skill
+    url: https://github.com/dickwu/apple-design-skill
+    branch: main
+    category: design
+    tags:
+      - design
+      - ui
+      - apple
+      - hig
+      - ios
+      - macos
+    description: Review and improve iOS, macOS, and cross-platform UIs against Apple's Human Interface Guidelines.
+
+  - repo: 0x0funky/agent-sprite-forge
+    url: https://github.com/0x0funky/agent-sprite-forge
+    branch: main
+    category: gaming
+    tags:
+      - gaming
+      - sprites
+      - 2d-art
+      - animation
+      - gamedev
+    description: Turn character art and prompts into game-ready animated 2D sprites, sheets, and maps.
+
+  - repo: arjun988/blender-skills
+    url: https://github.com/arjun988/blender-skills
+    branch: main
+    category: design
+    tags:
+      - design
+      - 3d
+      - blender
+      - animation
+      - rendering
+    description: Specialized Blender production skills for modeling, animation, lighting, and rendering via Blender MCP.
+
+  - repo: backnotprop/pstack
+    url: https://github.com/backnotprop/pstack
+    branch: main
+    category: software-engineering
+    tags:
+      - software-engineering
+      - planning
+      - architecture
+      - verification
+      - workflow
+    description: Plan, architect, test, and verify code changes with structured engineering workflows.
+
+  - repo: google-gemini/gemini-skills
+    url: https://github.com/google-gemini/gemini-skills
+    branch: main
+    category: software-engineering
+    tags:
+      - software-engineering
+      - gemini
+      - ai
+      - api
+      - sdk
+    description: Official skills for building apps with the Gemini API, SDK, Live API, and embeddings RAG.
+
+  - repo: wondelai/skills
+    url: https://github.com/wondelai/skills
+    branch: main
+    category: business
+    tags:
+      - business
+      - product
+      - strategy
+      - architecture
+      - clean-code
+    description: Practical frameworks from well-known business, product, design, and software engineering books.
+
+  - repo: doorlessai/stickman-video-director
+    url: https://github.com/doorlessai/stickman-video-director
+    branch: main
+    category: media
+    tags:
+      - media
+      - video
+      - animation
+      - storytelling
+      - ffmpeg
+    description: Turn topics, notes, and scripts into animated 2D stickman and whiteboard videos.
+
+  - repo: heydamir/unslop
+    url: https://github.com/heydamir/unslop
+    branch: main
+    category: design
+    tags:
+      - design
+      - ui
+      - css
+      - react
+      - tailwind
+    description: Redesign generic AI-looking app interfaces into crafted UIs with deliberate visual direction.
+
+  - repo: DannyMac180/skills
+    url: https://github.com/DannyMac180/skills
+    branch: main
+    category: skill-creation
+    tags:
+      - skill-creation
+      - writing
+      - prompting
+      - editing
+      - workflow
+    description: Authoring, prompting, research, and prose editing skills including Slop Editor and ModSmith.
+
+mcpRegistries:
+  - name: Model Context Protocol Official Servers
+    url: https://github.com/modelcontextprotocol/servers
+    description: Reference MCP server implementations maintained by the MCP organization.
+
+  - name: MCP Registry
+    url: https://registry.modelcontextprotocol.io
+    description: Official public registry of published MCP servers and metadata.
+
+  - name: Awesome MCP Servers
+    url: https://github.com/punkpeye/awesome-mcp-servers
+    description: Community-curated directory of MCP servers across databases, APIs, devtools, and media.

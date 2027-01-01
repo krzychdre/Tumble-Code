@@ -630,5 +630,8 @@
 		"open": "Otwórz w podglądzie",
 		"openAriaLabel": "Otwórz markdown w podglądzie",
 		"copyAsMarkdown": "Kopiuj jako markdown"
+	},
+	"searchMarketplace": {
+		"title": "Tumble przeszukał skille i marketplace"
 	}
 }

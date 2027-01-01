@@ -54,6 +54,7 @@ export const toolNames = [
 	"web_fetch",
 	"search_past_sessions",
 	"read_past_session",
+	"search_marketplace",
 ] as const
 
 export const toolNamesSchema = z.enum(toolNames)
@@ -151,6 +152,9 @@ export const toolParamNames = [
 	"scope",
 	"session_id",
 	"part",
+	// search_marketplace parameters
+	"item_type",
+	"tags",
 ] as const
 
 export type ToolParamName = (typeof toolParamNames)[number]
@@ -193,6 +197,7 @@ export const TOOL_DISPLAY_NAMES: Record<ToolName, string> = {
 	web_fetch: "fetch web pages",
 	search_past_sessions: "search past sessions",
 	read_past_session: "read a past session",
+	search_marketplace: "search marketplace and skills",
 } as const
 
 // Define available tool groups.
@@ -249,6 +254,7 @@ export const ALWAYS_AVAILABLE_TOOLS: ToolName[] = [
 	"tools_load",
 	"run_parallel_tasks",
 	"wait_for_subagents",
+	"search_marketplace",
 ] as const
 
 /**

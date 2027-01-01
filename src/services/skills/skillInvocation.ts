@@ -1,3 +1,4 @@
+import * as path from "path"
 import type { SkillContent } from "@tumble-code/types"
 
 export interface SkillLookup {
@@ -16,7 +17,8 @@ export async function resolveSkillContentForMode(
 	return skillsManager.getSkillContent(skillName, currentMode)
 }
 
-type SkillContentForFormatting = Pick<SkillContent, "source" | "description" | "instructions">
+type SkillContentForFormatting = Pick<SkillContent, "source" | "description" | "instructions"> &
+	Partial<Pick<SkillContent, "path" | "pluginRoot" | "sourceUrl">>
 
 export function buildSkillApprovalMessage(
 	skillName: string,
@@ -52,6 +54,16 @@ export function buildSkillResult(
 	}
 
 	result += `\nSource: ${skillContent.source}`
+
+	if (skillContent.path && (skillContent.sourceUrl || skillContent.pluginRoot)) {
+		const skillDir = path.dirname(skillContent.path)
+		result += `\nSkill directory: ${skillDir}`
+		if (skillContent.pluginRoot && skillContent.pluginRoot !== skillDir) {
+			result += `\nPlugin root: ${skillContent.pluginRoot}`
+		}
+		result += `\nRelative paths in the instructions (e.g. references/, scripts/, assets/) resolve from the skill directory above.`
+	}
+
 	result += `\n\n--- Skill Instructions ---\n\n${skillContent.instructions}`
 
 	return result

@@ -4,7 +4,7 @@ import * as fs from "fs/promises"
 import * as yaml from "yaml"
 import type {
 	MarketplaceItem,
-	MarketplaceItemType,
+	SkillMarketplaceItem,
 	InstallMarketplaceItemOptions,
 	McpParameter,
 } from "@tumble-code/types"
@@ -12,6 +12,9 @@ import { GlobalFileNames } from "../../shared/globalFileNames"
 import { ensureSettingsDirectoryExists } from "../../utils/globalContext"
 import { getGlobalMcpSettingsPath } from "../mcp/mcpSettingsPath"
 import { McpConfigStore } from "../mcp/McpConfigStore"
+import { getGlobalRooDirectory } from "../roo-config"
+import { installSkillsFromSource } from "../skills/SkillImporter"
+import type { SkillsManager } from "../skills/SkillsManager"
 import type { CustomModesManager } from "../../core/config/CustomModesManager"
 
 export interface InstallOptions extends InstallMarketplaceItemOptions {
@@ -39,6 +42,7 @@ export class SimpleInstaller {
 	constructor(
 		private readonly context: vscode.ExtensionContext,
 		private readonly customModesManager?: CustomModesManager,
+		private readonly skillsManager?: SkillsManager,
 	) {
 		this.mcpConfigStore = new McpConfigStore({
 			settingsDirectory: () => ensureSettingsDirectoryExists(context),
@@ -54,6 +58,8 @@ export class SimpleInstaller {
 				return await this.installMode(item, target)
 			case "mcp":
 				return await this.installMcp(item, target, options)
+			case "skill":
+				return await this.installSkill(item, target)
 			default: {
 				const unsupported: never = item
 				throw new Error(`Unsupported item type: ${(unsupported as { type?: unknown }).type}`)
@@ -61,8 +67,30 @@ export class SimpleInstaller {
 		}
 	}
 
+	private async installSkill(
+		item: SkillMarketplaceItem & { type: "skill" },
+		target: "project" | "global",
+	): Promise<{ filePath: string; line?: number }> {
+		const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
+		const result = await installSkillsFromSource({
+			repoUrl: item.repoUrl,
+			ref: item.ref,
+			skillPaths: [item.skillPath],
+			target,
+			workspacePath,
+		})
+
+		if (result.installed.length === 0) {
+			const detail = result.failed[0]?.error || `Failed to install skill "${item.name}"`
+			throw new Error(detail)
+		}
+
+		await this.skillsManager?.discoverSkills()
+		return { filePath: result.installed[0].skillMdPath }
+	}
+
 	private async installMode(
-		item: MarketplaceItem,
+		item: Extract<MarketplaceItem, { type: "mode" }>,
 		target: "project" | "global",
 	): Promise<{ filePath: string; line?: number }> {
 		if (!item.content) {
@@ -117,7 +145,7 @@ export class SimpleInstaller {
 	}
 
 	private async installMcp(
-		item: MarketplaceItem,
+		item: Extract<MarketplaceItem, { type: "mcp" }>,
 		target: "project" | "global",
 		options?: InstallOptions,
 	): Promise<{ filePath: string; line?: number }> {
@@ -224,6 +252,9 @@ export class SimpleInstaller {
 			case "mcp":
 				await this.removeMcp(item, target)
 				break
+			case "skill":
+				await this.removeSkill(item, target)
+				break
 			default: {
 				const unsupported: never = item
 				throw new Error(`Unsupported item type: ${(unsupported as { type?: unknown }).type}`)
@@ -231,7 +262,38 @@ export class SimpleInstaller {
 		}
 	}
 
-	private async removeMode(item: MarketplaceItem, target: "project" | "global"): Promise<void> {
+	private async removeSkill(
+		item: SkillMarketplaceItem & { type: "skill" },
+		target: "project" | "global",
+	): Promise<void> {
+		if (this.skillsManager) {
+			const existing = this.skillsManager.findSkillByNameAndSource(item.id, target)
+			if (existing) {
+				await this.skillsManager.deleteSkill(existing.name, target, existing.modeSlugs?.[0])
+				return
+			}
+		}
+
+		const baseDir =
+			target === "global"
+				? getGlobalRooDirectory()
+				: (() => {
+						const workspaceFolder = vscode.workspace.workspaceFolders?.[0]
+						if (!workspaceFolder) {
+							throw new Error("No workspace folder found")
+						}
+						return path.join(workspaceFolder.uri.fsPath, ".roo")
+					})()
+
+		const skillDir = path.join(baseDir, "skills", item.id)
+		await fs.rm(skillDir, { recursive: true, force: true })
+		await this.skillsManager?.discoverSkills()
+	}
+
+	private async removeMode(
+		item: Extract<MarketplaceItem, { type: "mode" }>,
+		target: "project" | "global",
+	): Promise<void> {
 		if (!this.customModesManager) {
 			throw new Error("CustomModesManager is not available")
 		}

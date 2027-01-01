@@ -382,19 +382,48 @@ describe("SimpleInstaller", () => {
 		})
 	})
 
+	describe("skill items", () => {
+		const skillItem: MarketplaceItem = {
+			id: "unslop",
+			name: "Unslop",
+			description: "Polish UI",
+			type: "skill",
+			repoUrl: "https://github.com/heydamir/unslop",
+			ref: "main",
+			skillPath: "skills/unslop",
+		}
+
+		it("removes a skill directory and refreshes SkillsManager", async () => {
+			const mockSkillsManager = {
+				discoverSkills: vi.fn().mockResolvedValue(undefined),
+				findSkillByNameAndSource: vi.fn().mockReturnValue({
+					name: "unslop",
+					source: "project",
+					modeSlugs: undefined,
+				}),
+				deleteSkill: vi.fn().mockResolvedValue(undefined),
+			} as any
+			const skillInstaller = new SimpleInstaller(mockContext, mockCustomModesManager, mockSkillsManager)
+
+			await skillInstaller.removeItem(skillItem, { target: "project" })
+
+			expect(mockSkillsManager.deleteSkill).toHaveBeenCalledWith("unslop", "project", undefined)
+		})
+	})
+
 	describe("unsupported item types", () => {
 		// Pins the error text of the exhaustive switch default branches.
-		const unsupportedItem = { id: "x", name: "x", description: "", type: "skill" } as unknown as MarketplaceItem
+		const unsupportedItem = { id: "x", name: "x", description: "", type: "widget" } as unknown as MarketplaceItem
 
 		it("installItem rejects with the item type in the message", async () => {
 			await expect(installer.installItem(unsupportedItem, { target: "project" })).rejects.toThrow(
-				"Unsupported item type: skill",
+				"Unsupported item type: widget",
 			)
 		})
 
 		it("removeItem rejects with the item type in the message", async () => {
 			await expect(installer.removeItem(unsupportedItem, { target: "project" })).rejects.toThrow(
-				"Unsupported item type: skill",
+				"Unsupported item type: widget",
 			)
 		})
 	})

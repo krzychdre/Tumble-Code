@@ -611,5 +611,8 @@
 		"open": "Önizlemede aç",
 		"openAriaLabel": "Markdown'ı önizlemede aç",
 		"copyAsMarkdown": "Markdown olarak kopyala"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

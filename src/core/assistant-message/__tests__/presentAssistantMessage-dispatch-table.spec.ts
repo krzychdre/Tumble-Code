@@ -24,6 +24,7 @@ const handles = vi.hoisted(() => {
 		readFileTool: stub(),
 		readArtifactTool: stub(),
 		searchTaskHistoryTool: stub(),
+		searchMarketplaceTool: stub(),
 		searchPastSessionsTool: stub(),
 		readPastSessionTool: stub(),
 		writeToFileTool: stub(),
@@ -64,6 +65,7 @@ vi.mock("../../tools/ReadFileTool", async (importOriginal) => {
 })
 vi.mock("../../tools/ReadArtifactTool", () => ({ readArtifactTool: handles.readArtifactTool }))
 vi.mock("../../tools/SearchTaskHistoryTool", () => ({ searchTaskHistoryTool: handles.searchTaskHistoryTool }))
+vi.mock("../../tools/SearchMarketplaceTool", () => ({ searchMarketplaceTool: handles.searchMarketplaceTool }))
 vi.mock("../../tools/SearchPastSessionsTool", () => ({ searchPastSessionsTool: handles.searchPastSessionsTool }))
 vi.mock("../../tools/ReadPastSessionTool", () => ({ readPastSessionTool: handles.readPastSessionTool }))
 vi.mock("../../tools/WriteToFileTool", () => ({ writeToFileTool: handles.writeToFileTool }))
@@ -193,6 +195,12 @@ const DISPATCH: Record<ToolName, DispatchCase> = {
 		checkpoint: false,
 		params: { query: "auth bug" },
 		description: "[search_task_history for 'auth bug']",
+	},
+	search_marketplace: {
+		handler: "searchMarketplaceTool",
+		checkpoint: false,
+		params: { query: "apple design" },
+		description: "[search_marketplace for 'apple design']",
 	},
 	search_past_sessions: {
 		handler: "searchPastSessionsTool",

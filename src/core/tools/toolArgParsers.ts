@@ -418,3 +418,20 @@ export const parseReadPastSessionArgs: ToolArgParser = (raw) => {
 		? built({ session_id: sessionId, part: coerceOptionalWord(raw.part), offset: coerceOptionalNumber(raw.offset) })
 		: undefined
 }
+
+export const parseSearchMarketplaceArgs: ToolArgParser = (raw) =>
+	raw.query !== undefined
+		? built({
+				query: raw.query,
+				item_type: coerceOptionalWord(raw.item_type),
+				tags: Array.isArray(raw.tags)
+					? raw.tags.filter((t: unknown): t is string => typeof t === "string")
+					: typeof raw.tags === "string"
+						? raw.tags
+								.split(",")
+								.map((t) => t.trim())
+								.filter(Boolean)
+						: undefined,
+				max_results: coerceOptionalNumber(raw.max_results),
+			})
+		: undefined

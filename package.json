@@ -20,6 +20,8 @@
 		"install:vsix:nightly": "pnpm install --frozen-lockfile && pnpm clean && pnpm vsix:nightly && node scripts/install-vsix.js --nightly",
 		"code-server:install": "node scripts/code-server.js",
 		"changeset:version": "cp CHANGELOG.md src/CHANGELOG.md && changeset version && node scripts/format-changelog.mjs src/CHANGELOG.md && node scripts/sync-cli-version.mjs && cp -vf src/CHANGELOG.md .",
+		"marketplace:sync": "node scripts/sync-marketplace.mjs --sync",
+		"marketplace:verify": "node scripts/sync-marketplace.mjs --verify",
 		"knip": "knip"
 	},
 	"devDependencies": {

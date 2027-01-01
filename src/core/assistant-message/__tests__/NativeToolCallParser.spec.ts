@@ -25,6 +25,7 @@ const MINIMAL_VALID_ARGS: Record<ToolName, Record<string, unknown>> = {
 	edit_file: { file_path: "src/x.ts", old_string: "a", new_string: "b" },
 	apply_patch: { patch: "*** Begin Patch\n*** End Patch" },
 	search_files: { path: ".", regex: "x" },
+	search_marketplace: { query: "apple design" },
 	search_task_history: { query: "retry wrapper" },
 	search_past_sessions: { query: "retry wrapper" },
 	read_past_session: { session_id: "task-1" },

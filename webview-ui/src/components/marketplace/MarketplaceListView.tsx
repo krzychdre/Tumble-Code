@@ -12,11 +12,13 @@ import { useAppTranslation } from "@/i18n/TranslationContext"
 import { useStateManager } from "./useStateManager"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 
+const PAGE_SIZE = 40
+
 export interface MarketplaceListViewProps {
 	stateManager: MarketplaceViewStateManager
 	allTags: string[]
 	filteredTags: string[]
-	filterByType?: "mcp" | "mode"
+	filterByType?: "skill" | "mcp" | "mode"
 }
 
 export function MarketplaceListView({ stateManager, allTags, filteredTags, filterByType }: MarketplaceListViewProps) {
@@ -25,6 +27,9 @@ export function MarketplaceListView({ stateManager, allTags, filteredTags, filte
 	const { marketplaceInstalledMetadata, cloudUserInfo } = useExtensionState()
 	const [isTagPopoverOpen, setIsTagPopoverOpen] = React.useState(false)
 	const [tagSearch, setTagSearch] = React.useState("")
+	const filterKey = `${filterByType ?? ""}|${state.filters.search}|${state.filters.installed}|${state.filters.tags.join(",")}`
+	const [pagination, setPagination] = React.useState({ key: filterKey, count: PAGE_SIZE })
+	const visibleCount = pagination.key === filterKey ? pagination.count : PAGE_SIZE
 
 	// NOTE: installed metadata is already synchronized into the state manager via handleMessage("state"/"marketplaceData")
 	// in MarketplaceViewStateManager; avoid dispatching UPDATE_FILTERS here to prevent render loops.
@@ -40,6 +45,8 @@ export function MarketplaceListView({ stateManager, allTags, filteredTags, filte
 
 	// Filter items by type if specified
 	const items = filterByType ? displayItems.filter((item) => item.type === filterByType) : displayItems
+	const visibleItems = items.slice(0, visibleCount)
+	const hasMore = items.length > visibleCount
 	const orgMcps = filterByType === "mcp" ? displayOrganizationMcps : []
 
 	const isEmpty = items.length === 0 && orgMcps.length === 0
@@ -51,11 +58,13 @@ export function MarketplaceListView({ stateManager, allTags, filteredTags, filte
 					<Input
 						type="text"
 						placeholder={
-							filterByType === "mcp"
-								? t("marketplace:filters.search.placeholderMcp")
-								: filterByType === "mode"
-									? t("marketplace:filters.search.placeholderMode")
-									: t("marketplace:filters.search.placeholder")
+							filterByType === "skill"
+								? t("marketplace:filters.search.placeholderSkill")
+								: filterByType === "mcp"
+									? t("marketplace:filters.search.placeholderMcp")
+									: filterByType === "mode"
+										? t("marketplace:filters.search.placeholderMode")
+										: t("marketplace:filters.search.placeholder")
 						}
 						value={state.filters.search}
 						onChange={(e) =>
@@ -275,7 +284,7 @@ export function MarketplaceListView({ stateManager, allTags, filteredTags, filte
 								</div>
 							)}
 							<div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
-								{items.map((item) => (
+								{visibleItems.map((item) => (
 									<MarketplaceItemCard
 										key={item.id}
 										item={item}
@@ -293,6 +302,24 @@ export function MarketplaceListView({ stateManager, allTags, filteredTags, filte
 									/>
 								))}
 							</div>
+							{hasMore && (
+								<div className="mt-4 flex flex-col items-center gap-2">
+									<div className="text-xs text-vscode-descriptionForeground">
+										{t("marketplace:items.showing", {
+											shown: visibleItems.length,
+											total: items.length,
+										})}
+									</div>
+									<Button
+										variant="secondary"
+										size="sm"
+										onClick={() =>
+											setPagination({ key: filterKey, count: visibleCount + PAGE_SIZE })
+										}>
+										{t("marketplace:items.showMore")}
+									</Button>
+								</div>
+							)}
 						</div>
 					)}
 				</div>
