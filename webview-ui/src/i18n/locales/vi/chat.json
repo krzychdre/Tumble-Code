@@ -611,5 +611,8 @@
 		"open": "Mở trong bản xem trước",
 		"openAriaLabel": "Mở markdown trong bản xem trước",
 		"copyAsMarkdown": "Sao chép dưới dạng markdown"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

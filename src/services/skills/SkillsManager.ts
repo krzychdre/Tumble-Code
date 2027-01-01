@@ -11,9 +11,16 @@ import { SkillMetadata, SkillContent } from "@tumble-code/types"
 import { modes, getAllModes } from "../../shared/modes"
 import {
 	validateSkillName as validateSkillNameShared,
+	normalizeSkillName,
 	SkillNameValidationError,
 	SKILL_NAME_MAX_LENGTH,
 } from "@tumble-code/types"
+import {
+	expandSkillRuntimeVariables,
+	extractOptionalSkillMetadata,
+	parseSkillFrontmatter,
+	readSkillSourceSidecar,
+} from "./SkillImporter"
 import { t } from "../../i18n"
 import { logger } from "../../utils/logging"
 
@@ -142,9 +149,10 @@ export class SkillsManager {
 
 		try {
 			const fileContent = await fs.readFile(skillMdPath, "utf-8")
+			const sidecar = await readSkillSourceSidecar(skillDir)
 
-			// Use gray-matter to parse frontmatter
-			const { data: frontmatter, content: body } = matter(fileContent)
+			// Use gray-matter (with safe fallback for external skills) to parse frontmatter
+			const { data: frontmatter } = sidecar ? parseSkillFrontmatter(fileContent) : matter(fileContent)
 
 			// Validate required fields (only name and description for now)
 			if (!frontmatter.name || typeof frontmatter.name !== "string") {
@@ -158,8 +166,14 @@ export class SkillsManager {
 
 			// Validate that frontmatter name matches the skill name (directory name or symlink name)
 			// Per the Agent Skills spec: "name field must match the parent directory name"
+			// For imported external skills (marked with .tumble-source.json), allow normalized matches.
 			const effectiveSkillName = skillName || path.basename(skillDir)
-			if (frontmatter.name !== effectiveSkillName) {
+			const matchesName =
+				frontmatter.name === effectiveSkillName ||
+				(sidecar !== null &&
+					(normalizeSkillName(frontmatter.name) === effectiveSkillName ||
+						sidecar.normalizedName === effectiveSkillName))
+			if (!matchesName) {
 				logger.error(`Skill name "${frontmatter.name}" doesn't match directory "${effectiveSkillName}"`)
 				return
 			}
@@ -173,14 +187,24 @@ export class SkillsManager {
 			}
 
 			// Description constraints:
-			// - 1-1024 chars
+			// - 1-1024 chars (external imported skills are truncated cleanly instead of rejected)
 			// - non-empty (after trimming)
-			const description = frontmatter.description.trim()
-			if (description.length < 1 || description.length > 1024) {
+			let description = frontmatter.description.trim()
+			if (description.length < 1) {
 				logger.error(
 					`Skill "${effectiveSkillName}" has an invalid description length: must be 1-1024 characters (got ${description.length})`,
 				)
 				return
+			}
+			if (description.length > 1024) {
+				if (sidecar) {
+					description = `${description.slice(0, 1023).trimEnd()}…`
+				} else {
+					logger.error(
+						`Skill "${effectiveSkillName}" has an invalid description length: must be 1-1024 characters (got ${description.length})`,
+					)
+					return
+				}
 			}
 
 			// Parse modeSlugs from frontmatter (new format) or fall back to directory-based mode
@@ -199,6 +223,12 @@ export class SkillsManager {
 				modeSlugs = [mode]
 			}
 
+			const optionalMetadata = extractOptionalSkillMetadata(frontmatter as Record<string, unknown>)
+			const resolvedPluginRoot =
+				sidecar?.hasSharedPluginAssets && sidecar.pluginRoot
+					? path.resolve(skillDir, sidecar.pluginRoot)
+					: undefined
+
 			// Create unique key combining name, source, and modeSlugs for override resolution
 			// For backward compatibility, use first mode slug or undefined for the key
 			const primaryMode = modeSlugs?.[0]
@@ -210,6 +240,9 @@ export class SkillsManager {
 				path: skillMdPath,
 				source,
 				modeSlugs, // Mode slugs, undefined = any mode
+				...optionalMetadata,
+				...(sidecar?.repoUrl ? { sourceUrl: sidecar.repoUrl } : {}),
+				...(resolvedPluginRoot ? { pluginRoot: resolvedPluginRoot } : {}),
 			})
 		} catch (error) {
 			logger.error(`Failed to load skill at ${skillDir}:`, error)
@@ -322,11 +355,16 @@ export class SkillsManager {
 
 		// Read skill content from disk
 		const fileContent = await fs.readFile(skill.path, "utf-8")
-		const { content: body } = matter(fileContent)
+		const { content: body } = parseSkillFrontmatter(fileContent)
+		const skillDir = path.dirname(skill.path)
+		const expandedBody = expandSkillRuntimeVariables(body, {
+			skillDir,
+			pluginRoot: skill.pluginRoot,
+		})
 
 		return {
 			...skill,
-			instructions: body.trim(),
+			instructions: expandedBody.trim(),
 		}
 	}
 

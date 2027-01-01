@@ -487,7 +487,7 @@ export class ClineProvider
 			logger.error(`Failed to initialize Skills Manager: ${error}`)
 		})
 
-		this.marketplaceManager = new MarketplaceManager(this.context, this.customModesManager)
+		this.marketplaceManager = new MarketplaceManager(this.context, this.customModesManager, this.skillsManager)
 
 		// Forward <most> task events to the provider (the table lives in
 		// taskEventForwarding.ts, CORE-R6 f). We do something fairly similar
@@ -1473,6 +1473,10 @@ export class ClineProvider
 
 	public getSkillsManager(): SkillsManager | undefined {
 		return this.skillsManager
+	}
+
+	public getMarketplaceManager(): MarketplaceManager {
+		return this.marketplaceManager
 	}
 
 	/**

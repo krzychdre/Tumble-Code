@@ -286,7 +286,7 @@ const App = () => {
 					<MarketplaceView
 						stateManager={marketplaceStateManager}
 						onDone={() => switchTab("chat")}
-						targetTab={currentMarketplaceTab as "mcp" | "mode" | undefined}
+						targetTab={currentMarketplaceTab as "skill" | "mcp" | "mode" | undefined}
 					/>
 				</Suspense>
 			)}

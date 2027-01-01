@@ -4,7 +4,8 @@
 		"search": {
 			"placeholder": "Search marketplace items...",
 			"placeholderMcp": "Search MCPs...",
-			"placeholderMode": "Search Modes..."
+			"placeholderMode": "Search Modes...",
+			"placeholderSkill": "Search Skills..."
 		},
 		"installed": {
 			"all": "All Items",
@@ -15,7 +16,8 @@
 			"label": "Filter by type:",
 			"all": "All types",
 			"mode": "Mode",
-			"mcpServer": "MCP Server"
+			"mcpServer": "MCP Server",
+			"skill": "Skill"
 		},
 		"sort": {
 			"label": "Sort by:",
@@ -59,7 +61,9 @@
 			"removeGlobalTooltip": "Remove from global configuration"
 		},
 		"removeFailed": "Failed to remove item: {{error}}",
-		"unknownError": "Unknown error occurred"
+		"unknownError": "Unknown error occurred",
+		"showing": "Showing {{shown}} of {{total}} items",
+		"showMore": "Show more"
 	},
 	"install": {
 		"titleMode": "Install {{name}} Mode",
@@ -81,7 +85,11 @@
 		"goToMcp": "Go to MCP Tab",
 		"goToModes": "Go to Modes Settings",
 		"moreInfoMcp": "View {{name}} MCP documentation",
-		"validationRequired": "Please provide a value for {{paramName}}"
+		"validationRequired": "Please provide a value for {{paramName}}",
+		"titleSkill": "Install {{name}} Skill",
+		"moreInfoSkill": "View source repository ({{repo}})",
+		"whatNextSkill": "You can now use this skill from chat or configure its modes in Skills Settings.",
+		"goToSkills": "Go to Skills Settings"
 	},
 	"removeConfirm": {
 		"mode": {
@@ -94,6 +102,26 @@
 			"message": "Are you sure you want to remove the MCP server \"{{mcpName}}\"?"
 		},
 		"cancel": "Cancel",
-		"confirm": "Remove"
+		"confirm": "Remove",
+		"skill": {
+			"title": "Remove Skill",
+			"message": "Are you sure you want to remove the skill \"{{skillName}}\"?"
+		}
+	},
+	"tabs": {
+		"skills": "Skills"
+	},
+	"importUrl": {
+		"button": "Import from URL",
+		"title": "Import Skills from GitHub URL",
+		"description": "Paste a GitHub repository URL or owner/repo shorthand to discover and install compatible SKILL.md skills.",
+		"placeholder": "owner/repo or https://github.com/owner/repo",
+		"preview": "Preview",
+		"filterPlaceholder": "Filter discovered skills...",
+		"selectAll": "Select all",
+		"clearAll": "Clear all",
+		"installing": "Installing...",
+		"installSelected": "Install selected ({{count}})",
+		"success": "Installed {{count}} skill(s) successfully."
 	}
 }

@@ -10,10 +10,20 @@ import { marketplaceItemSchema } from "../marketplace.js"
 
 /** Marketplace browsing, install and removal. */
 export type MarketplaceWebviewMessageType =
-	"filterMarketplaceItems" | "fetchMarketplaceData" | "installMarketplaceItem" | "removeInstalledMarketplaceItem"
+	| "filterMarketplaceItems"
+	| "fetchMarketplaceData"
+	| "installMarketplaceItem"
+	| "removeInstalledMarketplaceItem"
+	| "previewSkillSource"
+	| "importSkillsFromUrl"
 
 /** Marketplace data and install or removal results. */
-export type MarketplaceExtensionMessageType = "marketplaceInstallResult" | "marketplaceRemoveResult" | "marketplaceData"
+export type MarketplaceExtensionMessageType =
+	| "marketplaceInstallResult"
+	| "marketplaceRemoveResult"
+	| "marketplaceData"
+	| "skillSourcePreview"
+	| "skillImportResult"
 
 export const installMarketplaceItemWithParametersPayloadSchema = z.object({
 	item: marketplaceItemSchema,

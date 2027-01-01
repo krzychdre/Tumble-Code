@@ -19,9 +19,9 @@ describe("message handler registry", () => {
 		expect(claimedTwice).toEqual([])
 	})
 
-	it("routes the 131 message types the old switch handled (137 minus showMdmAuthRequiredNotification, #709, telemetrySetting, consent setting removed, the custom command file messages openCommandFile, deleteCommand and createCommand, and refreshCustomTools), plus resyncClineMessages (#472), openDiff and reloadWindow (#791), setTaskPinned (#891), startOpenRouterSignIn, lockModeApiConfig, the CLI's cliSwitchProfile, the subagent worktree actions, and resolveLocalImage, each to a function", () => {
+	it("routes the 131 message types the old switch handled (137 minus showMdmAuthRequiredNotification, #709, telemetrySetting, consent setting removed, the custom command file messages openCommandFile, deleteCommand and createCommand, and refreshCustomTools), plus resyncClineMessages (#472), openDiff and reloadWindow (#791), setTaskPinned (#891), startOpenRouterSignIn, lockModeApiConfig, the CLI's cliSwitchProfile, the subagent worktree actions, resolveLocalImage, previewSkillSource, and importSkillsFromUrl, each to a function", () => {
 		const entries = Object.entries(messageHandlers)
-		expect(entries).toHaveLength(143)
+		expect(entries).toHaveLength(145)
 		for (const [, handler] of entries) {
 			expect(typeof handler).toBe("function")
 		}

@@ -4,7 +4,8 @@
 		"search": {
 			"placeholder": "Szukaj elementów marketplace...",
 			"placeholderMcp": "Szukaj MCPs...",
-			"placeholderMode": "Szukaj trybów..."
+			"placeholderMode": "Szukaj trybów...",
+			"placeholderSkill": "Szukaj skilli..."
 		},
 		"installed": {
 			"all": "Wszystkie elementy",
@@ -15,7 +16,8 @@
 			"label": "Filtruj według typu:",
 			"all": "Wszystkie typy",
 			"mode": "Tryb",
-			"mcpServer": "Serwer MCP"
+			"mcpServer": "Serwer MCP",
+			"skill": "Skill"
 		},
 		"sort": {
 			"label": "Sortuj według:",
@@ -59,7 +61,9 @@
 			"removeGlobalTooltip": "Usuń z konfiguracji globalnej"
 		},
 		"removeFailed": "Nie udało się usunąć elementu: {{error}}",
-		"unknownError": "Wystąpił nieznany błąd"
+		"unknownError": "Wystąpił nieznany błąd",
+		"showing": "Pokazano {{shown}} z {{total}} elementów",
+		"showMore": "Pokaż więcej"
 	},
 	"install": {
 		"titleMode": "Zainstaluj tryb {{name}}",
@@ -81,7 +85,11 @@
 		"goToModes": "Przejdź do ustawień Trybów",
 		"moreInfoMcp": "Zobacz dokumentację MCP {{name}}",
 		"validationRequired": "Podaj wartość dla {{paramName}}",
-		"prerequisites": "Wymagania wstępne"
+		"prerequisites": "Wymagania wstępne",
+		"titleSkill": "Zainstaluj skill {{name}}",
+		"moreInfoSkill": "Zobacz repozytorium źródłowe ({{repo}})",
+		"whatNextSkill": "Możesz teraz używać tego skilla na czacie lub skonfigurować jego tryby w ustawieniach skilli.",
+		"goToSkills": "Przejdź do ustawień skilli"
 	},
 	"removeConfirm": {
 		"mode": {
@@ -94,6 +102,26 @@
 			"message": "Czy na pewno chcesz usunąć serwer MCP „{{mcpName}}”?"
 		},
 		"cancel": "Anuluj",
-		"confirm": "Usuń"
+		"confirm": "Usuń",
+		"skill": {
+			"title": "Usuń skill",
+			"message": "Czy na pewno chcesz usunąć skill \"{{skillName}}\"?"
+		}
+	},
+	"tabs": {
+		"skills": "Skille"
+	},
+	"importUrl": {
+		"button": "Importuj z URL",
+		"title": "Importuj skille z URL GitHub",
+		"description": "Wklej adres repozytorium GitHub lub skrót owner/repo, aby wykryć i zainstalować kompatybilne skille SKILL.md.",
+		"placeholder": "owner/repo lub https://github.com/owner/repo",
+		"preview": "Podgląd",
+		"filterPlaceholder": "Filtruj wykryte skille...",
+		"selectAll": "Zaznacz wszystkie",
+		"clearAll": "Odznacz wszystkie",
+		"installing": "Instalowanie...",
+		"installSelected": "Zainstaluj wybrane ({{count}})",
+		"success": "Zainstalowano pomyślnie {{count}} skill(i)."
 	}
 }

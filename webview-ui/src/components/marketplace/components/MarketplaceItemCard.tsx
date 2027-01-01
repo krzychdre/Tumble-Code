@@ -64,6 +64,7 @@ export const MarketplaceItemCard: React.FC<MarketplaceItemCardProps> = ({ item, 
 
 	const typeLabel = useMemo(() => {
 		const labels: Partial<Record<MarketplaceItem["type"], string>> = {
+			skill: t("marketplace:filters.type.skill"),
 			mode: t("marketplace:filters.type.mode"),
 			mcp: t("marketplace:filters.type.mcpServer"),
 		}
@@ -92,6 +93,13 @@ export const MarketplaceItemCard: React.FC<MarketplaceItemCardProps> = ({ item, 
 										variant="link"
 										className="p-0 h-auto text-base font-semibold text-vscode-foreground hover:underline"
 										onClick={() => vscode.postMessage({ type: "openExternal", url: item.url })}>
+										{item.name}
+									</Button>
+								) : item.type === "skill" && item.repoUrl && isOpenableExternalUrl(item.repoUrl) ? (
+									<Button
+										variant="link"
+										className="p-0 h-auto text-base font-semibold text-vscode-foreground hover:underline"
+										onClick={() => vscode.postMessage({ type: "openExternal", url: item.repoUrl })}>
 										{item.name}
 									</Button>
 								) : (
@@ -204,12 +212,16 @@ export const MarketplaceItemCard: React.FC<MarketplaceItemCardProps> = ({ item, 
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle>
-							{item.type === "mode"
-								? t("marketplace:removeConfirm.mode.title")
-								: t("marketplace:removeConfirm.mcp.title")}
+							{item.type === "skill"
+								? t("marketplace:removeConfirm.skill.title")
+								: item.type === "mode"
+									? t("marketplace:removeConfirm.mode.title")
+									: t("marketplace:removeConfirm.mcp.title")}
 						</AlertDialogTitle>
 						<AlertDialogDescription>
-							{item.type === "mode" ? (
+							{item.type === "skill" ? (
+								t("marketplace:removeConfirm.skill.message", { skillName: item.name })
+							) : item.type === "mode" ? (
 								<>
 									{t("marketplace:removeConfirm.mode.message", { modeName: item.name })}
 									<div className="mt-2 text-sm">

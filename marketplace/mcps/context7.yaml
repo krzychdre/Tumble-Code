@@ -1,0 +1,16 @@
+id: context7
+name: Context7
+description: Pull up-to-date, version-specific documentation and code examples for libraries directly into your prompt.
+author: Upstash
+authorUrl: https://github.com/upstash/context7
+url: https://github.com/upstash/context7
+tags:
+    - docs
+    - documentation
+    - libraries
+    - reference
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp"]
+    }

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next"
-import { FileCode2, History, Hourglass } from "lucide-react"
+import { FileCode2, History, Hourglass, Search } from "lucide-react"
 
 import type { ClineSayTool } from "@tumble-code/types"
 
@@ -78,6 +78,22 @@ export const WaitForSubagentsSayRow = () => {
 	)
 }
 
+/** A search of the local skills and Tumble Marketplace catalog. */
+export const SearchMarketplaceSayRow = ({ tool: sayTool }: ToolRendererProps) => {
+	const { t } = useTranslation()
+	return (
+		<div style={headerStyle}>
+			<Search className="w-4 shrink-0" aria-hidden="true" />
+			<span style={{ fontWeight: "bold" }}>{t("chat:searchMarketplace.title")}</span>
+			{sayTool.query && (
+				<span className="text-xs ml-1" style={{ color: "var(--vscode-descriptionForeground)" }}>
+					({sayTool.query})
+				</span>
+			)}
+		</div>
+	)
+}
+
 /** Renderers for a say "tool" message, by the payload's `tool`. A tool with no entry renders nothing. */
 export const SAY_TOOL_RENDERERS: SayToolRendererMap = {
 	// The same row as the tool ask: the say kind only changes the title to "ran".
@@ -85,6 +101,7 @@ export const SAY_TOOL_RENDERERS: SayToolRendererMap = {
 	searchTaskHistory: SearchTaskHistorySayRow,
 	searchPastSessions: PastSessionSayRow,
 	readPastSession: PastSessionSayRow,
+	searchMarketplace: SearchMarketplaceSayRow,
 	readArtifact: ReadArtifactSayRow,
 	readCommandOutput: ReadArtifactSayRow,
 	waitForSubagents: WaitForSubagentsSayRow,

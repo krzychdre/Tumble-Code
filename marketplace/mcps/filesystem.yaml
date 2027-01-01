@@ -1,0 +1,19 @@
+id: filesystem
+name: Filesystem
+description: Reference MCP server for controlled read, write, search, and directory operations within explicitly allowed paths.
+author: Model Context Protocol
+authorUrl: https://github.com/modelcontextprotocol/servers
+url: https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem
+tags:
+    - filesystem
+    - files
+    - local
+parameters:
+    - name: Allowed Directory
+      key: allowedDirectory
+      placeholder: /path/to/directory
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "{{allowedDirectory}}"]
+    }

@@ -142,4 +142,71 @@ describe("skillTool", () => {
 			true,
 		)
 	})
+
+	it("offers approval-gated Marketplace install when a skill is missing locally but present in Marketplace", async () => {
+		const installed = { ...skill, name: "unslop", description: "Polish UI" }
+		const manager = {
+			getSkillContent: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(installed),
+			getSkillsForMode: vi.fn().mockReturnValue([]),
+		}
+		const mpSkill = {
+			type: "skill",
+			id: "unslop",
+			name: "unslop",
+			description: "Polish UI",
+			repoUrl: "https://github.com/heydamir/unslop",
+			sourceRepo: "heydamir/unslop",
+			ref: "main",
+			skillPath: "skills/unslop",
+		}
+		const marketplaceManager = {
+			getCurrentItems: vi.fn().mockResolvedValue([mpSkill]),
+			installMarketplaceItem: vi.fn().mockResolvedValue("/home/.roo/skills/unslop/SKILL.md"),
+		}
+		const task = {
+			consecutiveMistakeCount: 0,
+			recordToolError: vi.fn(),
+			didToolFailInCurrentTurn: false,
+			sayAndCreateMissingParamError: vi.fn(),
+			ask: vi.fn(),
+			getTaskMode: vi.fn().mockResolvedValue("code"),
+			providerRef: {
+				deref: () => ({
+					getSkillsManager: () => manager,
+					getMarketplaceManager: () => marketplaceManager,
+				}),
+			},
+		}
+		const callbacks = {
+			askApproval: vi.fn().mockResolvedValue(true),
+			handleError: vi.fn(),
+			pushToolResult: vi.fn(),
+			toolCallId: "call-mp",
+		}
+
+		await skillTool.handle(
+			task as unknown as Task,
+			{
+				type: "tool_use",
+				name: "skill",
+				id: "call-mp",
+				params: { skill: "unslop" },
+				partial: false,
+				nativeArgs: { skill: "unslop" },
+			} as ToolUse<"skill">,
+			callbacks,
+		)
+
+		expect(callbacks.askApproval).toHaveBeenCalledWith(
+			"tool",
+			expect.stringContaining("[Install from Tumble Marketplace: heydamir/unslop]"),
+			undefined,
+			true,
+		)
+		expect(marketplaceManager.installMarketplaceItem).toHaveBeenCalledWith(mpSkill, {
+			target: "global",
+			openDocument: false,
+		})
+		expect(callbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("Skill: unslop"))
+	})
 })

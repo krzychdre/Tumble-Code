@@ -4,7 +4,8 @@
 		"search": {
 			"placeholder": "Marketplaceアイテムを検索...",
 			"placeholderMcp": "MCPを検索...",
-			"placeholderMode": "モードを検索..."
+			"placeholderMode": "モードを検索...",
+			"placeholderSkill": "Search Skills..."
 		},
 		"installed": {
 			"all": "すべてのアイテム",
@@ -15,7 +16,8 @@
 			"label": "タイプでフィルター:",
 			"all": "すべてのタイプ",
 			"mode": "モード",
-			"mcpServer": "MCPサーバー"
+			"mcpServer": "MCPサーバー",
+			"skill": "Skill"
 		},
 		"sort": {
 			"label": "並び順:",
@@ -59,7 +61,9 @@
 			"removeGlobalTooltip": "グローバル設定から削除"
 		},
 		"removeFailed": "アイテムの削除に失敗しました: {{error}}",
-		"unknownError": "不明なエラーが発生しました"
+		"unknownError": "不明なエラーが発生しました",
+		"showing": "Showing {{shown}} of {{total}} items",
+		"showMore": "Show more"
 	},
 	"install": {
 		"titleMode": "{{name}}モードをインストール",
@@ -81,7 +85,11 @@
 		"goToModes": "モード設定に移動",
 		"moreInfoMcp": "{{name}} MCPドキュメントを表示",
 		"validationRequired": "{{paramName}}の値を入力してください",
-		"prerequisites": "前提条件"
+		"prerequisites": "前提条件",
+		"titleSkill": "Install {{name}} Skill",
+		"moreInfoSkill": "View source repository ({{repo}})",
+		"whatNextSkill": "You can now use this skill from chat or configure its modes in Skills Settings.",
+		"goToSkills": "Go to Skills Settings"
 	},
 	"removeConfirm": {
 		"mode": {
@@ -94,6 +102,26 @@
 			"message": "MCPサーバー「{{mcpName}}」を本当に削除しますか？"
 		},
 		"cancel": "キャンセル",
-		"confirm": "削除"
+		"confirm": "削除",
+		"skill": {
+			"title": "Remove Skill",
+			"message": "Are you sure you want to remove the skill \"{{skillName}}\"?"
+		}
+	},
+	"tabs": {
+		"skills": "Skills"
+	},
+	"importUrl": {
+		"button": "Import from URL",
+		"title": "Import Skills from GitHub URL",
+		"description": "Paste a GitHub repository URL or owner/repo shorthand to discover and install compatible SKILL.md skills.",
+		"placeholder": "owner/repo or https://github.com/owner/repo",
+		"preview": "Preview",
+		"filterPlaceholder": "Filter discovered skills...",
+		"selectAll": "Select all",
+		"clearAll": "Clear all",
+		"installing": "Installing...",
+		"installSelected": "Install selected ({{count}})",
+		"success": "Installed {{count}} skill(s) successfully."
 	}
 }

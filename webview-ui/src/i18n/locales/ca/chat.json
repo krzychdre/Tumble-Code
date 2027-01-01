@@ -619,5 +619,8 @@
 		"open": "Obre a la previsualització",
 		"openAriaLabel": "Obre el markdown a la previsualització",
 		"copyAsMarkdown": "Copia com a markdown"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

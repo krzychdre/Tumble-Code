@@ -17,6 +17,7 @@ import skill from "./skill"
 import searchReplace from "./search_replace"
 import edit_file from "./edit_file"
 import searchFiles from "./search_files"
+import searchMarketplace from "./search_marketplace"
 import searchPastSessions from "./search_past_sessions"
 import searchTaskHistory from "./search_task_history"
 import switchMode from "./switch_mode"
@@ -82,6 +83,7 @@ export function getNativeTools(options: NativeToolsOptions = {}): OpenAI.Chat.Ch
 		waitForSubagents,
 		searchPastSessions,
 		readPastSession,
+		searchMarketplace,
 	] satisfies OpenAI.Chat.ChatCompletionTool[]
 }
 

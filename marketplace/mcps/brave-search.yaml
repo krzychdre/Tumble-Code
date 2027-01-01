@@ -1,0 +1,24 @@
+id: brave-search
+name: Brave Search
+description: Web and local search powered by the Brave Search API for fresh external information and references.
+author: Model Context Protocol
+authorUrl: https://github.com/modelcontextprotocol/servers-archived
+url: https://github.com/modelcontextprotocol/servers-archived/tree/main/src/brave-search
+tags:
+    - search
+    - web
+    - research
+prerequisites:
+    - A Brave Search API key
+parameters:
+    - name: Brave API Key
+      key: braveApiKey
+      placeholder: BSAxxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-brave-search"],
+      "env": {
+        "BRAVE_API_KEY": "{{braveApiKey}}"
+      }
+    }

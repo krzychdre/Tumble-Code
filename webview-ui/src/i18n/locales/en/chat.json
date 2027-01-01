@@ -598,5 +598,8 @@
 		"open": "Open in preview",
 		"openAriaLabel": "Open markdown in preview",
 		"copyAsMarkdown": "Copy as markdown"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

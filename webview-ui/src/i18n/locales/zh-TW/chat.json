@@ -601,5 +601,8 @@
 		"open": "在預覽中開啟",
 		"openAriaLabel": "在預覽中開啟 Markdown",
 		"copyAsMarkdown": "複製為 Markdown"
+	},
+	"searchMarketplace": {
+		"title": "Tumble searched skills & marketplace"
 	}
 }

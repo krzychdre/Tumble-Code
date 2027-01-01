@@ -1,0 +1,19 @@
+id: postgres
+name: PostgreSQL
+description: Connect to a PostgreSQL database for read-only schema inspection and SQL querying.
+author: Model Context Protocol
+authorUrl: https://github.com/modelcontextprotocol/servers-archived
+url: https://github.com/modelcontextprotocol/servers-archived/tree/main/src/postgres
+tags:
+    - database
+    - postgres
+    - sql
+parameters:
+    - name: PostgreSQL Connection URL
+      key: postgresUrl
+      placeholder: postgresql://localhost/mydb
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres", "{{postgresUrl}}"]
+    }

@@ -22,6 +22,7 @@ export interface ClineSayTool {
 		| "searchTaskHistory"
 		| "searchPastSessions"
 		| "readPastSession"
+		| "searchMarketplace"
 		| "switchMode"
 		| "newTask"
 		| "finishTask"

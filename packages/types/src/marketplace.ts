@@ -27,7 +27,7 @@ export type McpInstallationMethod = z.infer<typeof mcpInstallationMethodSchema>
 /**
  * Component type validation
  */
-export const marketplaceItemTypeSchema = z.enum(["mode", "mcp"] as const)
+export const marketplaceItemTypeSchema = z.enum(["mode", "mcp", "skill"] as const)
 
 export type MarketplaceItemType = z.infer<typeof marketplaceItemTypeSchema>
 
@@ -59,6 +59,23 @@ export const mcpMarketplaceItemSchema = baseMarketplaceItemSchema.extend({
 
 export type McpMarketplaceItem = z.infer<typeof mcpMarketplaceItemSchema>
 
+export const skillMarketplaceItemSchema = baseMarketplaceItemSchema.extend({
+	repoUrl: z.string().url(),
+	ref: z.string().min(1).optional().default("main"),
+	skillPath: z.string().min(1),
+	pluginRoot: z.string().optional(),
+	sourceRepo: z.string().optional(),
+	packName: z.string().optional(),
+	license: z.string().optional(),
+	version: z.string().optional(),
+	triggers: z.array(z.string()).optional(),
+	disableModelInvocation: z.boolean().optional(),
+	hasReferences: z.boolean().optional(),
+	hasScripts: z.boolean().optional(),
+})
+
+export type SkillMarketplaceItem = z.infer<typeof skillMarketplaceItemSchema>
+
 /**
  * Unified marketplace item schema using discriminated union
  */
@@ -71,9 +88,72 @@ export const marketplaceItemSchema = z.discriminatedUnion("type", [
 	mcpMarketplaceItemSchema.extend({
 		type: z.literal("mcp"),
 	}),
+	// Skill marketplace item (reference to an external repository)
+	skillMarketplaceItemSchema.extend({
+		type: z.literal("skill"),
+	}),
 ])
 
 export type MarketplaceItem = z.infer<typeof marketplaceItemSchema>
+
+/**
+ * Compact catalog index generated from marketplace/sources.yaml, modes/, mcps/, and skills/.
+ */
+export const marketplaceCatalogSchema = z.object({
+	version: z.literal(1),
+	generatedAt: z.string(),
+	items: z.array(marketplaceItemSchema),
+})
+
+export type MarketplaceCatalog = z.infer<typeof marketplaceCatalogSchema>
+
+/**
+ * Declarative registry of external Skill repositories and MCP registries (marketplace/sources.yaml).
+ */
+export const marketplaceSkillSourceSchema = z.object({
+	repo: z.string().min(1),
+	url: z.string().url(),
+	branch: z.string().min(1).optional(),
+	category: z.string().min(1).optional(),
+	tags: z.array(z.string()).optional(),
+	description: z.string().optional(),
+	includePaths: z.array(z.string()).optional(),
+	excludePaths: z.array(z.string()).optional(),
+})
+
+export type MarketplaceSkillSource = z.infer<typeof marketplaceSkillSourceSchema>
+
+export const marketplaceMcpRegistrySchema = z.object({
+	name: z.string().min(1),
+	url: z.string().url(),
+	description: z.string().optional(),
+})
+
+export type MarketplaceMcpRegistry = z.infer<typeof marketplaceMcpRegistrySchema>
+
+export const marketplaceSourcesSchema = z.object({
+	skillRepos: z.array(marketplaceSkillSourceSchema).default([]),
+	mcpRegistries: z.array(marketplaceMcpRegistrySchema).optional(),
+})
+
+export type MarketplaceSources = z.infer<typeof marketplaceSourcesSchema>
+
+/**
+ * Lightweight preview of a skill discovered in a remote GitHub repo or local directory.
+ */
+export interface DiscoveredSkillPreview {
+	id: string
+	name: string
+	description: string
+	skillPath: string
+	pluginRoot?: string
+	tags?: string[]
+	triggers?: string[]
+	author?: string
+	license?: string
+	hasReferences?: boolean
+	hasScripts?: boolean
+}
 
 /**
  * Installation options for marketplace items

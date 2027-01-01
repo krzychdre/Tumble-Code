@@ -9,6 +9,7 @@ import { logger } from "../../../utils/logging"
 vi.mock("axios")
 const mockedAxios = axios as any
 
+const CATALOG_URL = "https://raw.githubusercontent.com/krzychdre/Tumble-Code/main/marketplace/catalog.json"
 const MODES_LISTING_URL = "https://api.github.com/repos/krzychdre/Tumble-Code/contents/marketplace/modes?ref=main"
 const MCPS_LISTING_URL = "https://api.github.com/repos/krzychdre/Tumble-Code/contents/marketplace/mcps?ref=main"
 const RAW_BASE = "https://raw.githubusercontent.com/krzychdre/Tumble-Code/main/marketplace"
@@ -44,6 +45,9 @@ function notFoundError() {
  */
 function serveRepo(files: Record<string, string>, extraListing: Record<string, object[]> = {}) {
 	mockedAxios.get.mockImplementation((url: string) => {
+		if (url === CATALOG_URL) {
+			return Promise.reject(notFoundError())
+		}
 		for (const folder of ["modes", "mcps"]) {
 			const listingUrl = folder === "modes" ? MODES_LISTING_URL : MCPS_LISTING_URL
 			if (url === listingUrl) {
@@ -114,7 +118,7 @@ describe("RemoteConfigLoader", () => {
 				`${RAW_BASE}/modes/test-mode.yaml`,
 				expect.objectContaining({ timeout: 10000, responseType: "text" }),
 			)
-			expect(mockedAxios.get).toHaveBeenCalledTimes(4)
+			expect(mockedAxios.get).toHaveBeenCalledTimes(5)
 
 			expect(items).toEqual([
 				{
@@ -197,10 +201,10 @@ describe("RemoteConfigLoader", () => {
 			})
 
 			const items1 = await loader.loadAllItems()
-			expect(mockedAxios.get).toHaveBeenCalledTimes(4)
+			expect(mockedAxios.get).toHaveBeenCalledTimes(5)
 
 			const items2 = await loader.loadAllItems()
-			expect(mockedAxios.get).toHaveBeenCalledTimes(4)
+			expect(mockedAxios.get).toHaveBeenCalledTimes(5)
 
 			expect(items1).toEqual(items2)
 		})
@@ -333,6 +337,45 @@ describe("RemoteConfigLoader", () => {
 
 			await loader.loadAllItems()
 			expect(listingCalls()).toBe(4)
+		})
+	})
+
+	describe("catalog.json", () => {
+		it("loads modes, mcps, and skills in a single request and filters mcps when hidden", async () => {
+			mockedAxios.get.mockResolvedValue({
+				data: {
+					version: 1,
+					generatedAt: "2027-01-01T00:00:00Z",
+					items: [
+						{ type: "mode", id: "m1", name: "Mode 1", description: "d", content: "slug: m1\nname: M1" },
+						{
+							type: "mcp",
+							id: "s1",
+							name: "MCP 1",
+							description: "d",
+							url: "https://github.com/test/mcp",
+							content: "{}",
+						},
+						{
+							type: "skill",
+							id: "k1",
+							name: "Skill 1",
+							description: "d",
+							repoUrl: "https://github.com/test/skill",
+							skillPath: "skills/k1",
+						},
+					],
+				},
+			})
+
+			const all = await loader.loadAllItems()
+			expect(all).toHaveLength(3)
+			expect(mockedAxios.get).toHaveBeenCalledTimes(1)
+			expect(mockedAxios.get).toHaveBeenCalledWith(CATALOG_URL, expect.objectContaining({ timeout: 10000 }))
+
+			const hiddenMcps = await loader.loadAllItems(true)
+			expect(hiddenMcps.map((i) => i.type)).toEqual(["mode", "skill"])
+			expect(mockedAxios.get).toHaveBeenCalledTimes(1)
 		})
 	})
 })

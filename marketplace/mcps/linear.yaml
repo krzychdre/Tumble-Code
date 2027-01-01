@@ -1,0 +1,15 @@
+id: linear
+name: Linear
+description: Search, create, and update Linear issues, projects, and cycles via the official Linear remote MCP server.
+author: Linear
+authorUrl: https://linear.app/docs/mcp
+url: https://linear.app/docs/mcp
+tags:
+    - issues
+    - project-management
+    - linear
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.linear.app/sse"]
+    }

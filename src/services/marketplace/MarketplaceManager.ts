@@ -14,6 +14,7 @@ import { ensureSettingsDirectoryExists } from "../../utils/globalContext"
 import { getGlobalMcpSettingsPath } from "../mcp/mcpSettingsPath"
 import { t } from "../../i18n"
 import type { CustomModesManager } from "../../core/config/CustomModesManager"
+import type { SkillsManager } from "../skills/SkillsManager"
 
 import { RemoteConfigLoader } from "./RemoteConfigLoader"
 import { SimpleInstaller } from "./SimpleInstaller"
@@ -32,9 +33,10 @@ export class MarketplaceManager {
 	constructor(
 		private readonly context: vscode.ExtensionContext,
 		private readonly customModesManager?: CustomModesManager,
+		private readonly skillsManager?: SkillsManager,
 	) {
 		this.configLoader = new RemoteConfigLoader()
-		this.installer = new SimpleInstaller(context, customModesManager)
+		this.installer = new SimpleInstaller(context, customModesManager, skillsManager)
 	}
 
 	async getMarketplaceItems(): Promise<MarketplaceItemsResponse> {
@@ -99,17 +101,22 @@ export class MarketplaceManager {
 		items: MarketplaceItem[],
 		filters: { type?: MarketplaceItemType; search?: string; tags?: string[] },
 	): MarketplaceItem[] {
+		const tokens = (filters.search ?? "").toLowerCase().split(/\s+/).filter(Boolean)
+
 		return items.filter((item) => {
 			// Type filter
 			if (filters.type && item.type !== filters.type) {
 				return false
 			}
 
-			// Search filter
-			if (filters.search) {
-				const searchTerm = filters.search.toLowerCase()
-				const searchableText = `${item.name} ${item.description}`.toLowerCase()
-				if (!searchableText.includes(searchTerm)) {
+			// Search filter (multi-token match across metadata)
+			if (tokens.length > 0) {
+				const parts = [item.id, item.name, item.description, item.author ?? "", ...(item.tags ?? [])]
+				if (item.type === "skill") {
+					parts.push(item.sourceRepo ?? "", item.packName ?? "", ...(item.triggers ?? []))
+				}
+				const searchableText = parts.join(" ").toLowerCase()
+				if (!tokens.every((token) => searchableText.includes(token))) {
 					return false
 				}
 			}
@@ -123,6 +130,45 @@ export class MarketplaceManager {
 
 			return true
 		})
+	}
+
+	async searchItems(
+		query: string,
+		options?: { type?: MarketplaceItemType; tags?: string[]; limit?: number },
+	): Promise<MarketplaceItem[]> {
+		const allItems = await this.getCurrentItems()
+		const tokens = query.toLowerCase().split(/\s+/).filter(Boolean)
+		const filtered = this.filterItems(allItems, {
+			type: options?.type,
+			search: query,
+			tags: options?.tags,
+		})
+
+		const score = (item: MarketplaceItem): number => {
+			const id = item.id.toLowerCase()
+			const name = item.name.toLowerCase()
+			const desc = item.description.toLowerCase()
+			const tags = (item.tags ?? []).map((t) => t.toLowerCase())
+			const triggers = item.type === "skill" ? (item.triggers ?? []).map((t) => t.toLowerCase()) : []
+			let pts = 0
+			for (const token of tokens) {
+				if (id === token || name === token) pts += 10
+				else if (id.includes(token) || name.includes(token)) pts += 6
+				if (triggers.some((t) => t.includes(token))) pts += 5
+				if (tags.some((t) => t.includes(token))) pts += 4
+				if (desc.includes(token)) pts += 2
+			}
+			return pts
+		}
+
+		const sorted = [...filtered].sort((a, b) => {
+			const diff = score(b) - score(a)
+			if (diff !== 0) return diff
+			return a.name.localeCompare(b.name)
+		})
+
+		const limit = options?.limit ?? 10
+		return sorted.slice(0, limit)
 	}
 
 	async updateWithFilteredItems(filters: {
@@ -141,9 +187,9 @@ export class MarketplaceManager {
 
 	async installMarketplaceItem(
 		item: MarketplaceItem,
-		options?: { target?: "global" | "project"; parameters?: Record<string, any> },
+		options?: { target?: "global" | "project"; parameters?: Record<string, any>; openDocument?: boolean },
 	): Promise<string> {
-		const { target = "project", parameters } = options || {}
+		const { target = "project", parameters, openDocument = true } = options || {}
 
 		vscode.window.showInformationMessage(t("marketplace:installation.installing", { itemName: item.name }))
 
@@ -172,16 +218,18 @@ export class MarketplaceManager {
 				...telemetryProperties,
 			})
 
-			// Open the config file that was modified, optionally at the specific line
-			const document = await vscode.workspace.openTextDocument(result.filePath)
-			const options: vscode.TextDocumentShowOptions = {}
+			if (openDocument) {
+				// Open the config file that was modified, optionally at the specific line
+				const document = await vscode.workspace.openTextDocument(result.filePath)
+				const showOptions: vscode.TextDocumentShowOptions = {}
 
-			if (result.line !== undefined) {
-				// Position cursor at the line where content was added
-				options.selection = new vscode.Range(result.line - 1, 0, result.line - 1, 0)
+				if (result.line !== undefined) {
+					// Position cursor at the line where content was added
+					showOptions.selection = new vscode.Range(result.line - 1, 0, result.line - 1, 0)
+				}
+
+				await vscode.window.showTextDocument(document, showOptions)
 			}
-
-			await vscode.window.showTextDocument(document, options)
 
 			return result.filePath
 		} catch (error) {
@@ -243,6 +291,22 @@ export class MarketplaceManager {
 
 		// Check global-level installations
 		await this.checkGlobalInstallations(metadata.global)
+
+		// Include installed skills from SkillsManager when available
+		if (this.skillsManager) {
+			try {
+				await this.skillsManager.whenReady()
+				for (const skill of this.skillsManager.getAllSkills()) {
+					if (skill.source === "project") {
+						metadata.project[skill.name] = { type: "skill" }
+					} else {
+						metadata.global[skill.name] = { type: "skill" }
+					}
+				}
+			} catch (error) {
+				logger.error("Error checking installed skills:", error)
+			}
+		}
 
 		return metadata
 	}

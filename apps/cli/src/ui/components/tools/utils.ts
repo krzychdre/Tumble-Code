@@ -45,6 +45,7 @@ const KIND_DISPLAY_NAMES: Record<ToolPayloadKind, string> = {
 	searchTaskHistory: "Search Task History",
 	searchPastSessions: "Search Past Sessions",
 	readPastSession: "Read Past Session",
+	searchMarketplace: "Search Marketplace",
 	runParallelTasks: "Run Parallel Tasks",
 	waitForSubagents: "Wait for Subagents",
 }
