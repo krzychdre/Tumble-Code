@@ -1,0 +1,16 @@
+id: cloudflare
+name: Cloudflare
+description: Access Cloudflare APIs, Workers, KV, R2, D1, and documentation via Cloudflare's official remote MCP server.
+author: Cloudflare
+authorUrl: https://github.com/cloudflare/mcp-server-cloudflare
+url: https://github.com/cloudflare/mcp-server-cloudflare
+tags:
+    - cloudflare
+    - cloud
+    - workers
+    - serverless
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.cloudflare.com/mcp"]
+    }

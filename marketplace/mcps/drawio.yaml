@@ -1,0 +1,16 @@
+id: drawio
+name: Draw.io Diagrams
+description: Create and edit draw.io architecture diagrams, flowcharts, and system visuals directly through natural language prompts.
+author: DayuanJiang
+authorUrl: https://github.com/DayuanJiang/next-ai-draw-io
+url: https://github.com/DayuanJiang/next-ai-draw-io
+tags:
+    - diagrams
+    - drawio
+    - architecture
+    - visualization
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "@next-ai-drawio/mcp-server@latest"]
+    }

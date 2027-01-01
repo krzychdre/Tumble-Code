@@ -1,0 +1,23 @@
+id: mongodb
+name: MongoDB
+description: Official MongoDB MCP server for inspecting collections, schemas, and running read-only queries against MongoDB or Atlas clusters.
+author: MongoDB
+authorUrl: https://github.com/mongodb-js/mongodb-mcp-server
+url: https://github.com/mongodb-js/mongodb-mcp-server
+tags:
+    - database
+    - mongodb
+    - nosql
+    - atlas
+parameters:
+    - name: MongoDB Connection String
+      key: mongoConnectionString
+      placeholder: mongodb://localhost:27017/mydb
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server@latest", "--readOnly"],
+      "env": {
+        "MDB_MCP_CONNECTION_STRING": "{{mongoConnectionString}}"
+      }
+    }

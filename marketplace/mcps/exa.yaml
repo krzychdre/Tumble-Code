@@ -1,0 +1,25 @@
+id: exa
+name: Exa
+description: AI-native web search and crawling powered by Exa for finding up-to-date technical references, papers, and code examples.
+author: Exa Labs
+authorUrl: https://github.com/exa-labs/exa-mcp-server
+url: https://github.com/exa-labs/exa-mcp-server
+tags:
+    - search
+    - web
+    - research
+    - crawling
+prerequisites:
+    - An Exa API key
+parameters:
+    - name: Exa API Key
+      key: exaApiKey
+      placeholder: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "exa-mcp-server"],
+      "env": {
+        "EXA_API_KEY": "{{exaApiKey}}"
+      }
+    }

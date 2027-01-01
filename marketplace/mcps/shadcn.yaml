@@ -1,0 +1,17 @@
+id: shadcn
+name: shadcn/ui
+description: Browse, inspect, and install shadcn/ui components and registry blocks directly from your coding agent.
+author: shadcn
+authorUrl: https://github.com/shadcn-ui/ui
+url: https://github.com/shadcn-ui/ui
+tags:
+    - ui
+    - react
+    - tailwind
+    - components
+    - frontend
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "shadcn@latest", "mcp"]
+    }

@@ -1,0 +1,22 @@
+id: redis
+name: Redis
+description: Official Redis MCP server for querying, managing, and searching data structures in Redis instances using natural language.
+author: Redis
+authorUrl: https://github.com/redis/mcp-redis
+url: https://github.com/redis/mcp-redis
+tags:
+    - database
+    - redis
+    - cache
+    - key-value
+prerequisites:
+    - uv (uvx) installed
+parameters:
+    - name: Redis URL
+      key: redisUrl
+      placeholder: redis://localhost:6379/0
+content: |
+    {
+      "command": "uvx",
+      "args": ["redis-mcp-server", "--url", "{{redisUrl}}"]
+    }

@@ -1,0 +1,16 @@
+id: stripe
+name: Stripe
+description: Interact with Stripe payments, customers, subscriptions, invoices, and documentation via Stripe's hosted remote MCP server.
+author: Stripe
+authorUrl: https://github.com/stripe/ai
+url: https://github.com/stripe/ai
+tags:
+    - stripe
+    - payments
+    - billing
+    - api
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.stripe.com"]
+    }

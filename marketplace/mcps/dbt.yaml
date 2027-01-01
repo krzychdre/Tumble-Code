@@ -1,0 +1,19 @@
+id: dbt
+name: dbt
+description: Official dbt MCP server for exploring models, lineage, semantic layers, and running dbt CLI commands.
+author: dbt Labs
+authorUrl: https://github.com/dbt-labs/dbt-mcp
+url: https://github.com/dbt-labs/dbt-mcp
+tags:
+    - dbt
+    - data
+    - analytics
+    - sql
+    - engineering
+prerequisites:
+    - uv (uvx) installed
+content: |
+    {
+      "command": "uvx",
+      "args": ["dbt-mcp"]
+    }

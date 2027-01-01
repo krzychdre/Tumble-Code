@@ -1,0 +1,34 @@
+id: clickhouse
+name: ClickHouse
+description: Connect to ClickHouse analytical databases to list tables, inspect schemas, and run SQL queries.
+author: ClickHouse
+authorUrl: https://github.com/ClickHouse/mcp-clickhouse
+url: https://github.com/ClickHouse/mcp-clickhouse
+tags:
+    - database
+    - clickhouse
+    - sql
+    - analytics
+prerequisites:
+    - uv (uvx) installed
+parameters:
+    - name: ClickHouse Host
+      key: clickhouseHost
+      placeholder: localhost
+    - name: ClickHouse User
+      key: clickhouseUser
+      placeholder: default
+    - name: ClickHouse Password
+      key: clickhousePassword
+      placeholder: password
+      optional: true
+content: |
+    {
+      "command": "uvx",
+      "args": ["mcp-clickhouse"],
+      "env": {
+        "CLICKHOUSE_HOST": "{{clickhouseHost}}",
+        "CLICKHOUSE_USER": "{{clickhouseUser}}",
+        "CLICKHOUSE_PASSWORD": "{{clickhousePassword}}"
+      }
+    }

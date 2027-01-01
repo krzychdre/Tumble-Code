@@ -1,0 +1,25 @@
+id: tavily
+name: Tavily
+description: Real-time web search, extraction, site mapping, and crawling built for AI coding and research agents.
+author: Tavily
+authorUrl: https://github.com/tavily-ai/tavily-mcp
+url: https://github.com/tavily-ai/tavily-mcp
+tags:
+    - search
+    - web
+    - research
+    - extraction
+prerequisites:
+    - A Tavily API key
+parameters:
+    - name: Tavily API Key
+      key: tavilyApiKey
+      placeholder: tvly-xxxxxxxxxxxxxxxxxxxx
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "tavily-mcp@latest"],
+      "env": {
+        "TAVILY_API_KEY": "{{tavilyApiKey}}"
+      }
+    }

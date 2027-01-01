@@ -1,0 +1,40 @@
+id: atlassian
+name: Atlassian (Jira & Confluence)
+description: Search, read, create, and update Jira issues and Confluence pages using your Atlassian instance.
+author: sooperset
+authorUrl: https://github.com/sooperset/mcp-atlassian
+url: https://github.com/sooperset/mcp-atlassian
+tags:
+    - jira
+    - confluence
+    - atlassian
+    - issues
+    - project-management
+prerequisites:
+    - uv (uvx) installed
+    - An Atlassian API token
+parameters:
+    - name: Jira URL
+      key: jiraUrl
+      placeholder: https://your-company.atlassian.net
+    - name: Jira Username / Email
+      key: jiraUsername
+      placeholder: you@company.com
+    - name: Jira API Token
+      key: jiraApiToken
+      placeholder: ATATT3xFfGF0...
+    - name: Confluence URL
+      key: confluenceUrl
+      placeholder: https://your-company.atlassian.net/wiki
+      optional: true
+content: |
+    {
+      "command": "uvx",
+      "args": ["mcp-atlassian"],
+      "env": {
+        "JIRA_URL": "{{jiraUrl}}",
+        "JIRA_USERNAME": "{{jiraUsername}}",
+        "JIRA_API_TOKEN": "{{jiraApiToken}}",
+        "CONFLUENCE_URL": "{{confluenceUrl}}"
+      }
+    }
