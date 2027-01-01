@@ -344,6 +344,276 @@ skillRepos:
       - design
     description: Generate polished editorial and Swiss-style HTML slide decks with presentation runtime.
 
+  - repo: morluto/rea
+    url: https://github.com/morluto/rea
+    branch: main
+    category: security
+    tags:
+      - reverse-engineering
+      - binaries
+      - security
+      - analysis
+    description: Reverse-engineering skills for analyzing app behavior down to native binaries.
+
+  - repo: DietrichGebert/ponytail
+    url: https://github.com/DietrichGebert/ponytail
+    branch: main
+    category: software-engineering
+    tags:
+      - software-engineering
+      - simplicity
+      - architecture
+      - code-review
+    description: Minimalist engineering skills focused on avoiding unnecessary code and complexity.
+
+  - repo: garrytan/gstack
+    url: https://github.com/garrytan/gstack
+    branch: main
+    category: software-engineering
+    tags:
+      - software-engineering
+      - qa
+      - code-review
+      - workflow
+      - pr
+    description: Shipping-focused engineering skills for review, QA, safety guards, and evidence-backed PRs.
+
+  - repo: pbakaus/impeccable
+    url: https://github.com/pbakaus/impeccable
+    branch: main
+    category: design
+    tags:
+      - design
+      - ui
+      - critique
+      - polish
+      - frontend
+    description: Design vocabulary skills for steering, critiquing, auditing, and polishing frontend interfaces.
+
+  - repo: heygen-com/hyperframes
+    url: https://github.com/heygen-com/hyperframes
+    branch: main
+    category: media
+    tags:
+      - video
+      - html
+      - mp4
+      - animation
+      - media
+    description: Open-source AI video creation and editing skills turning HTML compositions into MP4 videos.
+
+  - repo: mvanhorn/last30days-skill
+    url: https://github.com/mvanhorn/last30days-skill
+    branch: main
+    category: research
+    tags:
+      - research
+      - social
+      - trends
+      - reddit
+      - news
+    description: Topic research skill scanning recent discussions across Reddit, X, YouTube, HN, and more.
+
+  - repo: cathrynlavery/diagram-design
+    url: https://github.com/cathrynlavery/diagram-design
+    branch: main
+    category: design
+    tags:
+      - diagrams
+      - svg
+      - editorial
+      - visualization
+      - design
+    description: Editorial diagram design skill supporting 54 self-contained HTML and SVG diagram types.
+
+  - repo: coreyhaines31/marketingskills
+    url: https://github.com/coreyhaines31/marketingskills
+    branch: main
+    category: marketing
+    tags:
+      - marketing
+      - cro
+      - copywriting
+      - seo
+      - growth
+    description: Marketing engineering skills covering CRO, copywriting, SEO, analytics, and growth experiments.
+
+  - repo: emilkowalski/skills
+    url: https://github.com/emilkowalski/skills
+    branch: main
+    category: design
+    tags:
+      - design
+      - frontend
+      - ui
+      - animation
+      - react
+    description: Craft-focused UI design, motion, and frontend engineering skills for designers and engineers.
+
+  - repo: Vincentwei1021/video-shotcraft
+    url: https://github.com/Vincentwei1021/video-shotcraft
+    branch: main
+    category: media
+    tags:
+      - video
+      - remotion
+      - motion
+      - promo
+      - media
+    description: Cinematic product promo video skill with Remotion shot recipes, beat sync, and motion previews.
+
+  - repo: latent-spaces/brag
+    url: https://github.com/latent-spaces/brag
+    branch: main
+    category: media
+    tags:
+      - video
+      - launch
+      - demo
+      - media
+    description: Turn a newly built project into a short, shareable launch video.
+
+  - repo: kajisho5/ffmpeg-skill
+    url: https://github.com/kajisho5/ffmpeg-skill
+    branch: main
+    category: media
+    tags:
+      - ffmpeg
+      - video
+      - audio
+      - media
+      - cli
+    description: Local FFmpeg video editing skill for captions, vertical crops, pause removal, and loudness.
+
+  - repo: Leonxlnx/cinetic
+    url: https://github.com/Leonxlnx/cinetic
+    branch: main
+    category: media
+    tags:
+      - video
+      - motion
+      - launch
+      - animation
+      - media
+    description: Cinematic launch films and motion design generated from code by your coding agent.
+
+  - repo: flutter/agent-plugins
+    url: https://github.com/flutter/agent-plugins
+    branch: main
+    category: mobile
+    tags:
+      - flutter
+      - dart
+      - mobile
+      - ui
+      - cross-platform
+    description: Official Flutter agent plugins and skills for building and testing cross-platform Dart apps.
+
+  - repo: getsentry/skills
+    url: https://github.com/getsentry/skills
+    branch: main
+    category: monitoring
+    tags:
+      - sentry
+      - monitoring
+      - debugging
+      - errors
+      - observability
+    description: Official Sentry engineering skills used by the Sentry team for development and debugging.
+
+  - repo: hashicorp/agent-skills
+    url: https://github.com/hashicorp/agent-skills
+    branch: main
+    category: devops
+    tags:
+      - hashicorp
+      - terraform
+      - vault
+      - iac
+      - devops
+    description: Official HashiCorp agent skills for Terraform, Vault, Packer, and infrastructure automation.
+
+  - repo: angular/skills
+    url: https://github.com/angular/skills
+    branch: main
+    category: frontend
+    tags:
+      - angular
+      - typescript
+      - frontend
+      - web
+    description: Official Angular agent skills for modern Angular architecture and best practices.
+
+  - repo: docker/skills
+    url: https://github.com/docker/skills
+    branch: main
+    category: devops
+    tags:
+      - docker
+      - containers
+      - compose
+      - devops
+    description: Official Docker skills for building, testing, debugging, and optimizing containerized apps.
+
+  - repo: firebase/agent-skills
+    url: https://github.com/firebase/agent-skills
+    branch: main
+    category: cloud
+    tags:
+      - firebase
+      - firestore
+      - cloud
+      - auth
+      - serverless
+    description: Official Firebase agent skills for Firestore, Authentication, Hosting, and Cloud Functions.
+
+  - repo: mongodb/agent-skills
+    url: https://github.com/mongodb/agent-skills
+    branch: main
+    category: database
+    tags:
+      - mongodb
+      - nosql
+      - database
+      - atlas
+    description: Official MongoDB skills for schema design, indexing, queries, and Atlas development.
+
+  - repo: neondatabase/agent-skills
+    url: https://github.com/neondatabase/agent-skills
+    branch: main
+    category: database
+    tags:
+      - neon
+      - postgres
+      - database
+      - serverless
+      - sql
+    description: Official Neon skills for serverless Postgres branching, migrations, and performance tuning.
+
+  - repo: clerk/skills
+    url: https://github.com/clerk/skills
+    branch: main
+    category: auth
+    tags:
+      - clerk
+      - auth
+      - authentication
+      - nextjs
+      - security
+    description: Official Clerk skills for integrating authentication, organizations, and middleware.
+
+  - repo: prisma/skills
+    url: https://github.com/prisma/skills
+    branch: main
+    category: database
+    tags:
+      - prisma
+      - orm
+      - database
+      - sql
+      - typescript
+    description: Official Prisma ORM skills for schema modeling, migrations, and type-safe queries.
+
 mcpRegistries:
   - name: Model Context Protocol Official Servers
     url: https://github.com/modelcontextprotocol/servers

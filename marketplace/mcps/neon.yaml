@@ -1,0 +1,17 @@
+id: neon
+name: Neon
+description: Manage Neon serverless Postgres projects, branches, endpoints, schemas, and SQL queries via the official remote MCP server.
+author: Neon
+authorUrl: https://github.com/neondatabase/mcp-server-neon
+url: https://github.com/neondatabase/mcp-server-neon
+tags:
+    - database
+    - neon
+    - postgres
+    - serverless
+    - sql
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.neon.tech/mcp"]
+    }

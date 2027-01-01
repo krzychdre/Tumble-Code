@@ -1,0 +1,29 @@
+id: n8n
+name: n8n
+description: Build, validate, debug, test, and operate n8n automation workflows directly from Tumble Code.
+author: czlonkowski
+authorUrl: https://github.com/czlonkowski/n8n-mcp
+url: https://github.com/czlonkowski/n8n-mcp
+tags:
+    - n8n
+    - automation
+    - workflows
+    - integrations
+parameters:
+    - name: n8n API URL
+      key: n8nApiUrl
+      placeholder: https://your-n8n.example.com
+      optional: true
+    - name: n8n API Key
+      key: n8nApiKey
+      placeholder: n8n_api_xxxxxxxxxxxxxxxxxxxx
+      optional: true
+content: |
+    {
+      "command": "npx",
+      "args": ["-y", "n8n-mcp"],
+      "env": {
+        "N8N_API_URL": "{{n8nApiUrl}}",
+        "N8N_API_KEY": "{{n8nApiKey}}"
+      }
+    }

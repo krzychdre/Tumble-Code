@@ -1,0 +1,33 @@
+id: neo4j
+name: Neo4j
+description: Inspect graph schemas and run Cypher queries against Neo4j graph databases via Neo4j Labs MCP server.
+author: Neo4j
+authorUrl: https://github.com/neo4j-contrib/mcp-neo4j
+url: https://github.com/neo4j-contrib/mcp-neo4j
+tags:
+    - database
+    - neo4j
+    - graph
+    - cypher
+prerequisites:
+    - uv (uvx) installed
+parameters:
+    - name: Neo4j URI
+      key: neo4jUri
+      placeholder: bolt://localhost:7687
+    - name: Neo4j Username
+      key: neo4jUsername
+      placeholder: neo4j
+    - name: Neo4j Password
+      key: neo4jPassword
+      placeholder: password
+content: |
+    {
+      "command": "uvx",
+      "args": ["mcp-neo4j-cypher"],
+      "env": {
+        "NEO4J_URI": "{{neo4jUri}}",
+        "NEO4J_USERNAME": "{{neo4jUsername}}",
+        "NEO4J_PASSWORD": "{{neo4jPassword}}"
+      }
+    }
