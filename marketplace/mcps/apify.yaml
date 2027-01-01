@@ -16,6 +16,7 @@ parameters:
     - name: Apify API Token
       key: apifyToken
       placeholder: apify_api_xxxxxxxxxxxxxxxxxxxx
+requiresPaidService: true
 content: |
     {
       "command": "npx",

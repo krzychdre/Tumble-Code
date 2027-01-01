@@ -1,6 +1,6 @@
 {
 	"version": 1,
-	"generatedAt": "2027-01-01T22:11:17.785Z",
+	"generatedAt": "2027-01-01T22:53:53.608Z",
 	"items": [
 		{
 			"type": "mcp",
@@ -19,7 +19,8 @@
 					"placeholder": "apify_api_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@apify/actors-mcp-server\"],\n  \"env\": {\n    \"APIFY_TOKEN\": \"{{apifyToken}}\"\n  }\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@apify/actors-mcp-server\"],\n  \"env\": {\n    \"APIFY_TOKEN\": \"{{apifyToken}}\"\n  }\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -54,7 +55,8 @@
 					"optional": true
 				}
 			],
-			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"mcp-atlassian\"],\n  \"env\": {\n    \"JIRA_URL\": \"{{jiraUrl}}\",\n    \"JIRA_USERNAME\": \"{{jiraUsername}}\",\n    \"JIRA_API_TOKEN\": \"{{jiraApiToken}}\",\n    \"CONFLUENCE_URL\": \"{{confluenceUrl}}\"\n  }\n}\n"
+			"content": "{\n  \"command\": \"uvx\",\n  \"args\": [\"mcp-atlassian\"],\n  \"env\": {\n    \"JIRA_URL\": \"{{jiraUrl}}\",\n    \"JIRA_USERNAME\": \"{{jiraUsername}}\",\n    \"JIRA_API_TOKEN\": \"{{jiraApiToken}}\",\n    \"CONFLUENCE_URL\": \"{{confluenceUrl}}\"\n  }\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -97,7 +99,8 @@
 					"placeholder": "BSAxxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@modelcontextprotocol/server-brave-search\"],\n  \"env\": {\n    \"BRAVE_API_KEY\": \"{{braveApiKey}}\"\n  }\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@modelcontextprotocol/server-brave-search\"],\n  \"env\": {\n    \"BRAVE_API_KEY\": \"{{braveApiKey}}\"\n  }\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -150,7 +153,8 @@
 			"authorUrl": "https://github.com/cloudflare/mcp-server-cloudflare",
 			"url": "https://github.com/cloudflare/mcp-server-cloudflare",
 			"tags": ["cloudflare", "cloud", "workers", "serverless"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.cloudflare.com/mcp\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.cloudflare.com/mcp\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -222,7 +226,8 @@
 					"placeholder": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"exa-mcp-server\"],\n  \"env\": {\n    \"EXA_API_KEY\": \"{{exaApiKey}}\"\n  }\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"exa-mcp-server\"],\n  \"env\": {\n    \"EXA_API_KEY\": \"{{exaApiKey}}\"\n  }\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -241,7 +246,8 @@
 					"placeholder": "figd_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"figma-developer-mcp\", \"--figma-api-key={{figmaApiKey}}\", \"--stdio\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"figma-developer-mcp\", \"--figma-api-key={{figmaApiKey}}\", \"--stdio\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -260,7 +266,8 @@
 					"placeholder": "fc-xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"firecrawl-mcp\"],\n  \"env\": {\n    \"FIRECRAWL_API_KEY\": \"{{firecrawlApiKey}}\"\n  }\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"firecrawl-mcp\"],\n  \"env\": {\n    \"FIRECRAWL_API_KEY\": \"{{firecrawlApiKey}}\"\n  }\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -350,7 +357,8 @@
 			"authorUrl": "https://linear.app/docs/mcp",
 			"url": "https://linear.app/docs/mcp",
 			"tags": ["issues", "project-management", "linear"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.linear.app/sse\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.linear.app/sse\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -433,7 +441,8 @@
 			"authorUrl": "https://github.com/neondatabase/mcp-server-neon",
 			"url": "https://github.com/neondatabase/mcp-server-neon",
 			"tags": ["database", "neon", "postgres", "serverless", "sql"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.neon.tech/mcp\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.neon.tech/mcp\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -451,7 +460,8 @@
 					"placeholder": "ntn_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@notionhq/notion-mcp-server\"],\n  \"env\": {\n    \"OPENAPI_MCP_HEADERS\": \"{\\\"Authorization\\\": \\\"Bearer {{notionToken}}\\\", \\\"Notion-Version\\\": \\\"2022-06-28\\\"}\"\n  }\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@notionhq/notion-mcp-server\"],\n  \"env\": {\n    \"OPENAPI_MCP_HEADERS\": \"{\\\"Authorization\\\": \\\"Bearer {{notionToken}}\\\", \\\"Notion-Version\\\": \\\"2022-06-28\\\"}\"\n  }\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -549,7 +559,8 @@
 					"placeholder": "sntrys_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@sentry/mcp-server@latest\", \"--access-token={{sentryAuthToken}}\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@sentry/mcp-server@latest\", \"--access-token={{sentryAuthToken}}\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -613,7 +624,8 @@
 			"authorUrl": "https://github.com/stripe/ai",
 			"url": "https://github.com/stripe/ai",
 			"tags": ["stripe", "payments", "billing", "api"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.stripe.com\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.stripe.com\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -631,7 +643,8 @@
 					"placeholder": "sbp_xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@supabase/mcp-server-supabase@latest\", \"--access-token\", \"{{supabaseAccessToken}}\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"@supabase/mcp-server-supabase@latest\", \"--access-token\", \"{{supabaseAccessToken}}\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -661,7 +674,8 @@
 					"placeholder": "tvly-xxxxxxxxxxxxxxxxxxxx"
 				}
 			],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"tavily-mcp@latest\"],\n  \"env\": {\n    \"TAVILY_API_KEY\": \"{{tavilyApiKey}}\"\n  }\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"tavily-mcp@latest\"],\n  \"env\": {\n    \"TAVILY_API_KEY\": \"{{tavilyApiKey}}\"\n  }\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mcp",
@@ -684,7 +698,8 @@
 			"authorUrl": "https://github.com/upstash/mcp-server",
 			"url": "https://github.com/upstash/mcp-server",
 			"tags": ["upstash", "redis", "cloud", "serverless", "database"],
-			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.upstash.com/mcp\"]\n}\n"
+			"content": "{\n  \"command\": \"npx\",\n  \"args\": [\"-y\", \"mcp-remote\", \"https://mcp.upstash.com/mcp\"]\n}\n",
+			"requiresPaidService": true
 		},
 		{
 			"type": "mode",

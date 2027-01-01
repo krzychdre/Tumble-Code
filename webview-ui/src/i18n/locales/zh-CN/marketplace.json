@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "打开工作区以安装 Marketplace 项目",
 			"installed": "已安装",
 			"removeProjectTooltip": "从当前项目中移除",
-			"removeGlobalTooltip": "从全局配置中移除"
+			"removeGlobalTooltip": "从全局配置中移除",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "删除失败: {{error}}",
 		"unknownError": "发生未知错误",

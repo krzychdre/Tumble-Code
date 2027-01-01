@@ -55,6 +55,7 @@ export const mcpMarketplaceItemSchema = baseMarketplaceItemSchema.extend({
 	url: z.string().url(), // Required url field
 	content: z.union([z.string().min(1), z.array(mcpInstallationMethodSchema)]), // Single config or array of methods
 	parameters: z.array(mcpParameterSchema).optional(),
+	requiresPaidService: z.boolean().optional(),
 })
 
 export type McpMarketplaceItem = z.infer<typeof mcpMarketplaceItemSchema>

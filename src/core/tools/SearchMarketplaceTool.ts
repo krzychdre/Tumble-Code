@@ -19,6 +19,7 @@ interface SearchHit {
 	tags?: string[]
 	sourceRepo?: string
 	url?: string
+	requiresPaidService?: boolean
 	score: number
 }
 
@@ -192,6 +193,7 @@ export class SearchMarketplaceTool extends BaseTool<"search_marketplace"> {
 								tags: item.tags,
 								sourceRepo: item.type === "skill" ? item.sourceRepo : undefined,
 								url: item.type === "skill" ? item.repoUrl : item.type === "mcp" ? item.url : undefined,
+								requiresPaidService: item.type === "mcp" ? item.requiresPaidService : undefined,
 								score: status === "marketplace" ? score : score + 3,
 							})
 						}
@@ -233,10 +235,11 @@ export class SearchMarketplaceTool extends BaseTool<"search_marketplace"> {
 
 			for (const hit of topHits) {
 				const tagStr = hit.tags?.length ? ` [tags: ${hit.tags.slice(0, 6).join(", ")}]` : ""
+				const paidStr = hit.requiresPaidService ? " [$]" : ""
 				const repoStr = hit.sourceRepo ? ` (repo: ${hit.sourceRepo})` : ""
 				const urlStr = hit.url ? `\n    url: ${hit.url}` : ""
 				lines.push(
-					`- [${hit.type}] ${hit.id} — ${hit.name} (${hit.status})${repoStr}${tagStr}\n    ${hit.description}${urlStr}`,
+					`- [${hit.type}] ${hit.id} — ${hit.name}${paidStr} (${hit.status})${repoStr}${tagStr}\n    ${hit.description}${urlStr}`,
 				)
 			}
 

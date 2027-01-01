@@ -10,6 +10,7 @@ tags:
     - postgres
     - serverless
     - sql
+requiresPaidService: true
 content: |
     {
       "command": "npx",

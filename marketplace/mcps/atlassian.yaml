@@ -27,6 +27,7 @@ parameters:
       key: confluenceUrl
       placeholder: https://your-company.atlassian.net/wiki
       optional: true
+requiresPaidService: true
 content: |
     {
       "command": "uvx",

@@ -60,7 +60,8 @@
 			"removeProjectTooltip": "Aus aktuellem Projekt entfernen",
 			"removeGlobalTooltip": "Aus globaler Konfiguration entfernen",
 			"official": "Offiziell",
-			"verified": "Verifiziert"
+			"verified": "Verifiziert",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Element konnte nicht entfernt werden: {{error}}",
 		"unknownError": "Unbekannter Fehler aufgetreten",

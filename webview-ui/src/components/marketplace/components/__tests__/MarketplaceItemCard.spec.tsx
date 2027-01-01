@@ -231,4 +231,31 @@ describe("MarketplaceItemCard", () => {
 		// Should show Remove button
 		expect(screen.getByText("Remove")).toBeInTheDocument()
 	})
+
+	it("renders a $ badge for MCP servers marked requiresPaidService", () => {
+		const paidMcp: MarketplaceItem = {
+			id: "stripe",
+			name: "Stripe",
+			description: "Stripe remote MCP",
+			type: "mcp",
+			url: "https://github.com/stripe/ai",
+			content: "{}",
+			requiresPaidService: true,
+		}
+		renderWithProviders(<MarketplaceItemCard {...defaultProps} item={paidMcp} />)
+		expect(screen.getByText("$")).toBeInTheDocument()
+	})
+
+	it("does not render a $ badge for local MCP servers", () => {
+		const localMcp: MarketplaceItem = {
+			id: "blender",
+			name: "Blender",
+			description: "Local Blender MCP",
+			type: "mcp",
+			url: "https://github.com/ahujasid/blender-mcp",
+			content: "{}",
+		}
+		renderWithProviders(<MarketplaceItemCard {...defaultProps} item={localMcp} />)
+		expect(screen.queryByText("$")).not.toBeInTheDocument()
+	})
 })

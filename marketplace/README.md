@@ -64,18 +64,19 @@ Users can also import any public GitHub skill repository directly from Tumble Ma
 
 Each file in `mcps/` describes one MCP server reference and install snippet. The fields are validated by `mcpMarketplaceItemSchema` in `packages/types/src/marketplace.ts`.
 
-| Field           | Required | Meaning                                                              |
-| --------------- | -------- | -------------------------------------------------------------------- |
-| `id`            | yes      | Unique id, use the file name without `.yaml`                         |
-| `name`          | yes      | Name shown in the Marketplace (no emoji, the UI draws its own icons) |
-| `description`   | yes      | One or two sentences shown on the card                               |
-| `url`           | yes      | Upstream repository or official documentation URL                    |
-| `author`        | no       | Upstream maintainer or organization                                  |
-| `authorUrl`     | no       | Valid URL to the author or organization                              |
-| `tags`          | no       | Short tags used by search and tag filters                            |
-| `prerequisites` | no       | Prerequisites (e.g. API key, `uvx`, Docker)                          |
-| `parameters`    | no       | User-supplied values interpolated into `{{key}}` placeholders        |
-| `content`       | yes      | JSON MCP server config string (or array of installation methods)     |
+| Field                 | Required | Meaning                                                                          |
+| --------------------- | -------- | -------------------------------------------------------------------------------- |
+| `id`                  | yes      | Unique id, use the file name without `.yaml`                                     |
+| `name`                | yes      | Name shown in the Marketplace (no emoji, the UI draws its own icons)             |
+| `description`         | yes      | One or two sentences shown on the card                                           |
+| `url`                 | yes      | Upstream repository or official documentation URL                                |
+| `author`              | no       | Upstream maintainer or organization                                              |
+| `authorUrl`           | no       | Valid URL to the author or organization                                          |
+| `tags`                | no       | Short tags used by search and tag filters                                        |
+| `prerequisites`       | no       | Prerequisites (e.g. API key, `uvx`, Docker)                                      |
+| `parameters`          | no       | User-supplied values interpolated into `{{key}}` placeholders                    |
+| `requiresPaidService` | no       | `true` if the server requires a paid/hosted cloud service and cannot run locally |
+| `content`             | yes      | JSON MCP server config string (or array of installation methods)                 |
 
 See [`mcps/github.yaml`](mcps/github.yaml) or [`mcps/blender.yaml`](mcps/blender.yaml) for complete examples. After adding or editing a file, run `pnpm marketplace:sync` and `pnpm marketplace:verify`.
 

@@ -87,7 +87,7 @@ export const MarketplaceItemCard: React.FC<MarketplaceItemCardProps> = ({ item, 
 				<div className="flex gap-2 items-start justify-between">
 					<div className="flex gap-2 items-start">
 						<div>
-							<h3 className="text-base font-semibold text-vscode-foreground mt-0 mb-1 leading-none">
+							<h3 className="flex items-center gap-1.5 text-base font-semibold text-vscode-foreground mt-0 mb-1 leading-none">
 								{item.type === "mcp" && item.url && isOpenableExternalUrl(item.url) ? (
 									<Button
 										variant="link"
@@ -104,6 +104,15 @@ export const MarketplaceItemCard: React.FC<MarketplaceItemCardProps> = ({ item, 
 									</Button>
 								) : (
 									item.name
+								)}
+								{item.type === "mcp" && item.requiresPaidService && (
+									<StandardTooltip content={t("marketplace:items.card.paidServiceTooltip")}>
+										<span
+											aria-label={t("marketplace:items.card.paidServiceTooltip")}
+											className="inline-flex items-center justify-center text-xs font-semibold px-1.5 h-[18px] rounded-control border border-[var(--vscode-charts-yellow,#d97706)]/50 text-[var(--vscode-charts-yellow,#d97706)] shrink-0">
+											$
+										</span>
+									</StandardTooltip>
 								)}
 							</h3>
 							<AuthorInfo item={item} typeLabel={typeLabel} />

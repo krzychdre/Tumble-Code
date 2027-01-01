@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Otwórz obszar roboczy, aby zainstalować elementy marketplace",
 			"installed": "Zainstalowane",
 			"removeProjectTooltip": "Usuń z bieżącego projektu",
-			"removeGlobalTooltip": "Usuń z konfiguracji globalnej"
+			"removeGlobalTooltip": "Usuń z konfiguracji globalnej",
+			"paidServiceTooltip": "Wymaga płatnego serwisu chmurowego (nie można uruchomić lokalnie)"
 		},
 		"removeFailed": "Nie udało się usunąć elementu: {{error}}",
 		"unknownError": "Wystąpił nieznany błąd",

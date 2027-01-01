@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Marketplace आइटम इंस्टॉल करने के लिए एक वर्कस्पेस खोलें",
 			"installed": "इंस्टॉल किया गया",
 			"removeProjectTooltip": "वर्तमान प्रोजेक्ट से हटाएं",
-			"removeGlobalTooltip": "ग्लोबल कॉन्फ़िगरेशन से हटाएं"
+			"removeGlobalTooltip": "ग्लोबल कॉन्फ़िगरेशन से हटाएं",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "आइटम हटाने में विफल: {{error}}",
 		"unknownError": "अज्ञात त्रुटि हुई",

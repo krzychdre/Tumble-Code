@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Откройте рабочую область для установки элементов marketplace",
 			"installed": "Установлено",
 			"removeProjectTooltip": "Удалить из текущего проекта",
-			"removeGlobalTooltip": "Удалить из глобальной конфигурации"
+			"removeGlobalTooltip": "Удалить из глобальной конфигурации",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Не удалось удалить элемент: {{error}}",
 		"unknownError": "Произошла неизвестная ошибка",

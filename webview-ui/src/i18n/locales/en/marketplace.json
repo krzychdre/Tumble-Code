@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Open a workspace to install marketplace items",
 			"installed": "Installed",
 			"removeProjectTooltip": "Remove from current project",
-			"removeGlobalTooltip": "Remove from global configuration"
+			"removeGlobalTooltip": "Remove from global configuration",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Failed to remove item: {{error}}",
 		"unknownError": "Unknown error occurred",

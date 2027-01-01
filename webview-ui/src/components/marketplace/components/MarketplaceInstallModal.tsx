@@ -255,6 +255,12 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 				) : (
 					// Installation configuration
 					<div className="space-y-4 py-2">
+						{item.type === "mcp" && item.requiresPaidService && (
+							<div className="flex items-center gap-2 text-xs rounded-control border border-[var(--vscode-charts-yellow,#d97706)]/40 bg-[var(--vscode-charts-yellow,#d97706)]/10 text-[var(--vscode-charts-yellow,#d97706)] px-2.5 py-2">
+								<span className="font-semibold shrink-0">$</span>
+								<span>{t("marketplace:items.card.paidServiceTooltip")}</span>
+							</div>
+						)}
 						{/* Installation Scope */}
 						<div className="space-y-2">
 							<div className="text-base font-semibold">{t("marketplace:install.scope")}</div>

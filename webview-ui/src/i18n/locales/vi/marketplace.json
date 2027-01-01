@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Mở không gian làm việc để cài đặt các mục marketplace",
 			"installed": "Đã cài đặt",
 			"removeProjectTooltip": "Xóa khỏi dự án hiện tại",
-			"removeGlobalTooltip": "Xóa khỏi cấu hình toàn cục"
+			"removeGlobalTooltip": "Xóa khỏi cấu hình toàn cục",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Không thể xóa mục: {{error}}",
 		"unknownError": "Đã xảy ra lỗi không xác định",

@@ -58,7 +58,8 @@
 			"noWorkspaceTooltip": "Apri un'area di lavoro per installare elementi del Marketplace",
 			"installed": "Installato",
 			"removeProjectTooltip": "Rimuovi dal progetto corrente",
-			"removeGlobalTooltip": "Rimuovi dalla configurazione globale"
+			"removeGlobalTooltip": "Rimuovi dalla configurazione globale",
+			"paidServiceTooltip": "Requires a paid / hosted cloud service (cannot run locally)"
 		},
 		"removeFailed": "Impossibile rimuovere l'elemento: {{error}}",
 		"unknownError": "Si è verificato un errore sconosciuto",
