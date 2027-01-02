@@ -74,7 +74,7 @@ export function installProcessGuards({
 	onExit = (code) => process.exit(code),
 	target = process,
 }: ProcessGuardsOptions): () => Promise<void> {
-	let cleanupDone = false
+	let cleanupPromise: Promise<void> | null = null
 	let exited = false
 	let timeoutHandle: NodeJS.Timeout | undefined
 
@@ -87,23 +87,23 @@ export function installProcessGuards({
 		onExit(code)
 	}
 
-	const runCleanup = async (cause: GuardCause): Promise<void> => {
-		if (cleanupDone) {
-			return
+	const runCleanup = (cause: GuardCause): Promise<void> => {
+		if (!cleanupPromise) {
+			cleanupPromise = (async () => {
+				try {
+					await onCleanup(cause)
+				} catch (error) {
+					// Cleanup must never throw out of a signal or error handler.
+					onError?.(error, cause === "dispose" ? "uncaughtException" : cause)
+				}
+			})()
 		}
 
-		cleanupDone = true
-
-		try {
-			await onCleanup(cause)
-		} catch (error) {
-			// Cleanup must never throw out of a signal or error handler.
-			onError?.(error, cause === "dispose" ? "uncaughtException" : cause)
-		}
+		return cleanupPromise
 	}
 
 	const exitAfterCleanup = (code: number, cause: GuardCause): void => {
-		if (exitTimeoutMs > 0) {
+		if (exitTimeoutMs > 0 && !timeoutHandle) {
 			// Force exit even if cleanup hangs, so a crashing process never
 			// keeps the terminal in raw mode forever.
 			timeoutHandle = setTimeout(() => finish(code), exitTimeoutMs)
@@ -112,6 +112,7 @@ export function installProcessGuards({
 		void runCleanup(cause).finally(() => {
 			if (timeoutHandle) {
 				clearTimeout(timeoutHandle)
+				timeoutHandle = undefined
 			}
 
 			finish(code)

@@ -126,6 +126,44 @@ export function buildVscodeSection(contextProxy: Pick<ContextProxy, "getValue" |
 	return { settings, codeIndexSecrets }
 }
 
+function isDeepEqual(a: unknown, b: unknown): boolean {
+	if (Object.is(a, b)) {
+		return true
+	}
+	if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
+		return false
+	}
+	const aIsArray = Array.isArray(a)
+	const bIsArray = Array.isArray(b)
+	if (aIsArray !== bIsArray) {
+		return false
+	}
+	if (aIsArray && bIsArray) {
+		if (a.length !== b.length) {
+			return false
+		}
+		for (let i = 0; i < a.length; i++) {
+			if (!isDeepEqual(a[i], b[i])) {
+				return false
+			}
+		}
+		return true
+	}
+	const aRecord = a as Record<string, unknown>
+	const bRecord = b as Record<string, unknown>
+	const aKeys = Object.keys(aRecord)
+	const bKeys = Object.keys(bRecord)
+	if (aKeys.length !== bKeys.length) {
+		return false
+	}
+	for (const key of aKeys) {
+		if (!Object.hasOwn(bRecord, key) || !isDeepEqual(aRecord[key], bRecord[key])) {
+			return false
+		}
+	}
+	return true
+}
+
 /** Replace the `vscode` section of the settings file, keeping every other key; no write when nothing changed. */
 export async function writeVscodeSection(settingsPath: string, section: VscodeSection): Promise<void> {
 	await withLockedJsonTransaction(settingsPath, settingsPath, async (writeJson) => {
@@ -137,8 +175,12 @@ export async function writeVscodeSection(settingsPath: string, section: VscodeSe
 				throw error
 			}
 		}
-		const existing = parseJsonFile(text, settingsPath) as Record<string, unknown>
-		if (JSON.stringify(existing.vscode) !== JSON.stringify(section)) {
+		const parsed = parseJsonFile(text, settingsPath)
+		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+			throw new Error(`${settingsPath} root must be a JSON object`)
+		}
+		const existing = parsed as Record<string, unknown>
+		if (!isDeepEqual(existing.vscode, section)) {
 			// The file may hold an API key: only the user may read it.
 			await writeJson({ ...existing, vscode: section }, { prettyPrint: true, mode: 0o600 })
 		}
@@ -158,17 +200,29 @@ export function startCliSettingsMirror(
 	contextProxy: ContextProxy,
 	settingsPath: string,
 ): { dispose(): void } {
-	const write = async (refreshSecrets = false) => {
-		try {
-			if (refreshSecrets) {
-				await contextProxy.refreshSecrets()
+	let disposed = false
+	let inFlight: Promise<void> = Promise.resolve()
+	const write = (refreshSecrets = false) => {
+		const run = async () => {
+			if (disposed) {
+				return
 			}
-			await writeVscodeSection(settingsPath, buildVscodeSection(contextProxy))
-		} catch (error) {
-			logger.error(
-				`[cliSettingsMirror] Could not write ${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
-			)
+			try {
+				if (refreshSecrets) {
+					await contextProxy.refreshSecrets()
+				}
+				if (disposed) {
+					return
+				}
+				await writeVscodeSection(settingsPath, buildVscodeSection(contextProxy))
+			} catch (error) {
+				logger.error(
+					`[cliSettingsMirror] Could not write ${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			}
 		}
+		inFlight = inFlight.then(run, run)
+		return inFlight
 	}
 	let timer: NodeJS.Timeout | undefined
 	let shouldRefreshSecrets = false
@@ -190,6 +244,7 @@ export function startCliSettingsMirror(
 	void write()
 	return {
 		dispose() {
+			disposed = true
 			clearTimeout(timer)
 			subscriptions.forEach((subscription) => subscription.dispose())
 		},

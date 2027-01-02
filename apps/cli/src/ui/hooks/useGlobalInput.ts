@@ -62,7 +62,6 @@ export function useGlobalInput({
 		setShowMcpPanel,
 		showModelPicker,
 		setShowExitHint,
-		pendingExit,
 		setPendingExit,
 		verboseTranscript,
 		toggleVerboseTranscript,
@@ -70,6 +69,7 @@ export function useGlobalInput({
 
 	// Track Ctrl+C presses for "press again to exit" behavior
 	const exitHintTimeout = useRef<NodeJS.Timeout | null>(null)
+	const isExitingRef = useRef(false)
 
 	// Cleanup timeout on unmount
 	useEffect(() => {
@@ -211,15 +211,22 @@ export function useGlobalInput({
 				return
 			}
 
-			if (pendingExit) {
+			if (useUIStateStore.getState().pendingExit) {
+				if (isExitingRef.current) {
+					return
+				}
+				isExitingRef.current = true
 				// Second press - exit immediately
 				if (exitHintTimeout.current) {
 					clearTimeout(exitHintTimeout.current)
+					exitHintTimeout.current = null
 				}
-				cleanup().finally(() => {
-					exit()
-					process.exit(0)
-				})
+				cleanup()
+					.catch(() => {})
+					.finally(() => {
+						exit()
+						process.exit(0)
+					})
 			} else {
 				// First press - show hint and wait for second press
 				setPendingExit(true)

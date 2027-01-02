@@ -77,6 +77,9 @@ const GLOB_CHARACTERS = new Set(["*", "?", "["])
  */
 const MAX_NESTING = 64
 
+/** Matches a variable name or special parameter at the current cursor offset without slicing. */
+const VAR_NAME_STICKY = /(?:[A-Za-z_][A-Za-z0-9_]*|[0-9?!#$@*-])/y
+
 /** Characters that end an unquoted heredoc delimiter word. */
 const DELIMITER_TERMINATORS = new Set([" ", "\t", "\n", "\r", ";", "&", "|", "<", ">", "(", ")"])
 
@@ -548,7 +551,8 @@ class ShellScanner {
 			return
 		}
 
-		const name = /^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9?!#$@*-])/.exec(this.src.slice(this.pos + 1))
+		VAR_NAME_STICKY.lastIndex = this.pos + 1
+		const name = VAR_NAME_STICKY.exec(this.src)
 		if (name) {
 			word.isLiteral = false
 			this.pos += 1 + name[0].length
@@ -572,6 +576,10 @@ class ShellScanner {
 			const c = this.src[this.pos]
 			if (c === "\\") {
 				this.pos += 2
+			} else if (c === "$" && this.src[this.pos + 1] === "'" && !inDoubleQuotes) {
+				this.consumeAnsiC()
+			} else if (c === "$" && this.src[this.pos + 1] === '"' && !inDoubleQuotes) {
+				this.consumeDoubleQuoted(scratch)
 			} else if (c === "'" && !inDoubleQuotes) {
 				const end = this.src.indexOf("'", this.pos + 1)
 				this.pos = end === -1 ? this.src.length : end + 1
@@ -605,6 +613,10 @@ class ShellScanner {
 			const c = this.src[this.pos]
 			if (c === "\\") {
 				this.pos += 2
+			} else if (c === "$" && this.src[this.pos + 1] === "'") {
+				this.consumeAnsiC()
+			} else if (c === "$" && this.src[this.pos + 1] === '"') {
+				this.consumeDoubleQuoted(scratch)
 			} else if (c === "'") {
 				const end = this.src.indexOf("'", this.pos + 1)
 				this.pos = end === -1 ? this.src.length : end + 1

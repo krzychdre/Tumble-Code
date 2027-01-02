@@ -65,9 +65,17 @@ export function consolidateApiRequests(messages: ClineMessage[]): ClineMessage[]
 			const startMessage = result[startIndex]
 			if (!startMessage) continue
 
-			// Unparseable payloads merge as empty objects, quietly.
-			const startData = safeJsonParse<object>(startMessage.text, {}, false)
-			const finishData = safeJsonParse<object>(message.text, {}, false)
+			// Unparseable or non-object payloads merge as empty objects, quietly.
+			const parsedStart = safeJsonParse<unknown>(startMessage.text, {}, false)
+			const parsedFinish = safeJsonParse<unknown>(message.text, {}, false)
+			const startData =
+				typeof parsedStart === "object" && parsedStart !== null && !Array.isArray(parsedStart)
+					? (parsedStart as Record<string, unknown>)
+					: {}
+			const finishData =
+				typeof parsedFinish === "object" && parsedFinish !== null && !Array.isArray(parsedFinish)
+					? (parsedFinish as Record<string, unknown>)
+					: {}
 
 			result[startIndex] = { ...startMessage, text: JSON.stringify({ ...startData, ...finishData }) }
 		}

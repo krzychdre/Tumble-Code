@@ -145,4 +145,36 @@ describe("consolidateCommands", () => {
 			withText(request, JSON.stringify({ serverName: "s", response: "r" })),
 		])
 	})
+
+	it("keeps distinct messages that share the same timestamp", () => {
+		const cmd1: ClineMessage = { type: "ask", ask: "command", text: "ls", ts: 100 }
+		const out1: ClineMessage = { type: "ask", ask: "command_output", text: "a", ts: 101 }
+		const cmd2: ClineMessage = { type: "ask", ask: "command", text: "pwd", ts: 100 }
+		const out2: ClineMessage = { type: "ask", ask: "command_output", text: "/tmp", ts: 102 }
+
+		expect(consolidateCommands([cmd1, out1, cmd2, out2])).toEqual([
+			withText(cmd1, "ls\nOutput:a"),
+			withText(cmd2, "pwd\nOutput:/tmp"),
+		])
+	})
+
+	it("tracks the appended Output: marker even when the command itself contains Output:", () => {
+		const command = ask("command", "echo Output:")
+		const out1 = ask("command_output", "")
+		const out2 = ask("command_output", "line1")
+
+		expect(consolidateCommands([command, out1, out2])).toEqual([withText(command, "echo Output:\nOutput:line1")])
+	})
+
+	it("replaces non-object MCP request JSON with an object holding response", () => {
+		const arrReq = ask("use_mcp_server", "[1,2]")
+		const numReq = ask("use_mcp_server", "42")
+
+		expect(consolidateCommands([arrReq, say("mcp_server_response", "r1")])).toEqual([
+			withText(arrReq, JSON.stringify({ response: "r1" })),
+		])
+		expect(consolidateCommands([numReq, say("mcp_server_response", "r2")])).toEqual([
+			withText(numReq, JSON.stringify({ response: "r2" })),
+		])
+	})
 })

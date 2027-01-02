@@ -15,6 +15,7 @@
  */
 
 import readline from "readline"
+import { StringDecoder } from "string_decoder"
 
 // =============================================================================
 // Types
@@ -95,20 +96,28 @@ export class PromptManager {
 				output: this.stdout,
 			})
 
-			rl.question(prompt, (answer) => {
-				rl.close()
+			let settled = false
+			const settle = (fn: () => void) => {
+				if (settled) {
+					return
+				}
+				settled = true
 				this.afterPrompt()
-				resolve(answer)
+				fn()
+			}
+
+			rl.question(prompt, (answer) => {
+				settle(() => resolve(answer))
+				rl.close()
 			})
 
 			rl.on("close", () => {
-				this.afterPrompt()
+				settle(() => reject(new Error("Input stream closed")))
 			})
 
 			rl.on("error", (err) => {
+				settle(() => reject(err))
 				rl.close()
-				this.afterPrompt()
-				reject(err)
 			})
 		})
 	}
@@ -155,24 +164,15 @@ export class PromptManager {
 			let inputBuffer = ""
 			let timeoutCancelled = false
 			let resolved = false
-
-			// Set up timeout
-			const timeout = setTimeout(() => {
-				if (!resolved) {
-					resolved = true
-					cleanup()
-					this.stdout.write(`\n[Timeout - using default: ${defaultValue || "(empty)"}]\n`)
-					resolve({ value: defaultValue, timedOut: true, cancelled: false })
-				}
-			}, timeoutMs)
-
-			// Display prompt
-			this.stdout.write(prompt)
+			const decoder = new StringDecoder("utf8")
 
 			// Cleanup function to restore state
 			const cleanup = () => {
 				clearTimeout(timeout)
 				this.stdin.removeListener("data", onData)
+				this.stdin.removeListener("end", onEnd)
+				this.stdin.removeListener("close", onEnd)
+				this.stdin.removeListener("error", onEnd)
 
 				if (this.stdin.isTTY && wasRaw !== undefined) {
 					this.stdin.setRawMode(wasRaw)
@@ -182,51 +182,84 @@ export class PromptManager {
 				this.afterPrompt()
 			}
 
-			// Handle incoming data
-			const onData = (data: Buffer) => {
-				const char = data.toString()
-
-				// Handle Ctrl+C
-				if (char === "\x03") {
-					cleanup()
-					resolved = true
-					this.stdout.write("\n[cancelled]\n")
-					resolve({ value: defaultValue, timedOut: false, cancelled: true })
+			const finish = (result: TimedPromptResult, message?: string) => {
+				if (resolved) {
 					return
 				}
-
-				// Cancel timeout on first input
-				if (!timeoutCancelled) {
-					timeoutCancelled = true
-					clearTimeout(timeout)
+				resolved = true
+				cleanup()
+				if (message !== undefined) {
+					this.stdout.write(message)
 				}
+				resolve(result)
+			}
 
-				// Handle Enter
-				if (char === "\r" || char === "\n") {
-					if (!resolved) {
-						resolved = true
-						cleanup()
-						this.stdout.write("\n")
-						resolve({ value: inputBuffer, timedOut: false, cancelled: false })
+			// Set up timeout
+			const timeout = setTimeout(() => {
+				finish(
+					{ value: defaultValue, timedOut: true, cancelled: false },
+					`\n[Timeout - using default: ${defaultValue || "(empty)"}]\n`,
+				)
+			}, timeoutMs)
+
+			// Display prompt
+			this.stdout.write(prompt)
+
+			const onEnd = () => {
+				finish({ value: defaultValue, timedOut: false, cancelled: true }, "\n[cancelled]\n")
+			}
+
+			// Handle incoming data (including pasted chunks and multi-byte UTF-8)
+			const onData = (data: Buffer | string) => {
+				if (resolved) {
+					return
+				}
+				const chunk = typeof data === "string" ? data : decoder.write(data)
+
+				for (const char of chunk) {
+					if (resolved) {
+						return
 					}
-					return
-				}
 
-				// Handle Backspace
-				if (char === "\x7f" || char === "\b") {
-					if (inputBuffer.length > 0) {
-						inputBuffer = inputBuffer.slice(0, -1)
-						this.stdout.write("\b \b")
+					// Handle Ctrl+C
+					if (char === "\x03") {
+						finish({ value: defaultValue, timedOut: false, cancelled: true }, "\n[cancelled]\n")
+						return
 					}
-					return
-				}
 
-				// Normal character - add to buffer and echo
-				inputBuffer += char
-				this.stdout.write(char)
+					// Cancel timeout on first input
+					if (!timeoutCancelled) {
+						timeoutCancelled = true
+						clearTimeout(timeout)
+					}
+
+					// Handle Enter
+					if (char === "\r" || char === "\n") {
+						finish({ value: inputBuffer, timedOut: false, cancelled: false }, "\n")
+						return
+					}
+
+					// Handle Backspace
+					if (char === "\x7f" || char === "\b") {
+						if (inputBuffer.length > 0) {
+							const codePoints = Array.from(inputBuffer)
+							codePoints.pop()
+							inputBuffer = codePoints.join("")
+							this.stdout.write("\b \b")
+						}
+						continue
+					}
+
+					// Normal character - add to buffer and echo
+					inputBuffer += char
+					this.stdout.write(char)
+				}
 			}
 
 			this.stdin.on("data", onData)
+			this.stdin.once("end", onEnd)
+			this.stdin.once("close", onEnd)
+			this.stdin.once("error", onEnd)
 		})
 	}
 

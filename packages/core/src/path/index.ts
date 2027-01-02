@@ -1,14 +1,22 @@
 import * as path from "path"
 
+const WINDOWS_DRIVE_ROOT = /^[A-Za-z]:[\\/]+$/
+const UNC_SHARE_ROOT = /^[\\/]{2}[^\\/]+[\\/]+[^\\/]+[\\/]+$/
+
 /**
  * Normalize a path for comparison: resolve `.`/`..` segments and duplicate
  * separators, use the platform separator, and drop one trailing separator
- * (a lone separator stays).
+ * (root paths stay intact).
  */
 function normalizePath(p: string): string {
 	let normalized = path.normalize(p)
 
-	if (normalized.length > 1 && (normalized.endsWith("/") || normalized.endsWith("\\"))) {
+	if (
+		normalized.length > 1 &&
+		(normalized.endsWith("/") || normalized.endsWith("\\")) &&
+		!WINDOWS_DRIVE_ROOT.test(normalized) &&
+		!UNC_SHARE_ROOT.test(normalized)
+	) {
 		normalized = normalized.slice(0, -1)
 	}
 

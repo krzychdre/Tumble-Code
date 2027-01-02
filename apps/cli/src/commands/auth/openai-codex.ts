@@ -29,10 +29,6 @@ export type OpenAiCodexLoginResult = { success: true; email?: string } | { succe
 export type OpenAiCodexLogoutResult = { success: true } | { success: false; error: string }
 export type OpenAiCodexStatusResult = { authenticated: true; email?: string } | { authenticated: false; error?: string }
 
-let extensionRuntime: {
-	manager: OpenAiCodexOAuthManager
-} | null = null
-
 async function withManager<T>(
 	dependencies: OpenAiCodexAuthDependencies,
 	callback: (manager: OpenAiCodexOAuthManager) => Promise<T>,
@@ -45,35 +41,30 @@ async function withManager<T>(
 			manager.cancelAuthorizationFlow()
 		}
 	}
-	if (extensionRuntime) {
-		try {
-			return await callback(extensionRuntime.manager)
-		} finally {
-			extensionRuntime.manager.cancelAuthorizationFlow()
-		}
-	}
 
-	// Kept for the life of the process (see extensionRuntime), so never disposed.
-	const { api: activated } = await activateHeadlessExtension({
+	const extension = await activateHeadlessExtension({
 		authOnlyEnv: CLI_RUNTIME_ENV.codexAuthOnly,
 		openExternal,
 	})
-	const api = activated as OpenAiCodexExtensionApi | undefined
-	if (!api || typeof api.getOpenAiCodexOAuthManager !== "function") {
-		throw new Error(
-			"The installed extension does not expose CLI OpenAI Codex authentication; rebuild or upgrade it.",
-		)
-	}
-	const manager = api.getOpenAiCodexOAuthManager()
-	if (!manager) {
-		throw new Error("Failed to initialize OpenAI Codex authentication")
-	}
-	extensionRuntime = { manager }
-
 	try {
-		return await callback(manager)
+		const api = extension.api as OpenAiCodexExtensionApi | undefined
+		if (!api || typeof api.getOpenAiCodexOAuthManager !== "function") {
+			throw new Error(
+				"The installed extension does not expose CLI OpenAI Codex authentication; rebuild or upgrade it.",
+			)
+		}
+		const manager = api.getOpenAiCodexOAuthManager()
+		if (!manager) {
+			throw new Error("Failed to initialize OpenAI Codex authentication")
+		}
+
+		try {
+			return await callback(manager)
+		} finally {
+			manager.cancelAuthorizationFlow()
+		}
 	} finally {
-		manager.cancelAuthorizationFlow()
+		extension.dispose()
 	}
 }
 

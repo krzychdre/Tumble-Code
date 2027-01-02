@@ -54,6 +54,11 @@ export interface AnalyzedCommand {
 	 * command that runs another one (`env rm`, `sh -c '...'`, `find -exec`).
 	 */
 	words: ShellWord[]
+	/**
+	 * Leading variable assignments before the command word (e.g. `FOO=1`,
+	 * `LD_PRELOAD=/evil.so`), preserved so callers can inspect overrides.
+	 */
+	assignments: ShellWord[]
 }
 
 export interface CommandAnalysis {
@@ -379,28 +384,67 @@ export function analyzeCommand(command: string): CommandAnalysis {
 	const unterminatedQuote = scanTopLevelQuotes(command)
 	if (unterminatedQuote !== null) {
 		return {
-			commands: [{ text: command, matchText: command, commandIsLiteral: false, words: [] }],
+			commands: [{ text: command, matchText: command, commandIsLiteral: false, words: [], assignments: [] }],
 			parseError: unterminatedQuote,
 			uncertainty: null,
 		}
 	}
 
 	const scan = scanShellCommand(command)
-	return { commands: scan.commands.map(toAnalyzedCommand), parseError: null, uncertainty: scan.uncertainty }
+	let uncertainty = scan.uncertainty
+	const commands = scan.commands.map((cmd) => {
+		const analyzed = toAnalyzedCommand(cmd)
+		if (uncertainty === null && !analyzed.commandIsLiteral) {
+			const dangerousVar = findDangerousEnvAssignment(analyzed.assignments)
+			if (dangerousVar) {
+				uncertainty = `dangerous environment variable override: ${dangerousVar}`
+			}
+		}
+		return analyzed
+	})
+	return { commands, parseError: null, uncertainty }
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/
+const ASSIGNMENT_NAME = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\+?=/
+const DANGEROUS_ENV_VARS = new Set([
+	"LD_PRELOAD",
+	"LD_LIBRARY_PATH",
+	"PATH",
+	"BASH_ENV",
+	"ENV",
+	"NODE_OPTIONS",
+	"PYTHONPATH",
+])
+
+function findDangerousEnvAssignment(assignments: ShellWord[]): string | undefined {
+	for (const word of assignments) {
+		for (const candidate of [word.literal, word.raw]) {
+			if (!candidate) continue
+			const match = ASSIGNMENT_NAME.exec(candidate)
+			const varName = match?.[1]
+			if (varName && DANGEROUS_ENV_VARS.has(varName)) {
+				return varName
+			}
+		}
+	}
+	return undefined
+}
 
 function toAnalyzedCommand(command: ScannedCommand): AnalyzedCommand {
 	const text = [command.words.map((w) => w.raw).join(" "), ...command.heredocs].join("\n")
 	const firstCommandWord = command.words.findIndex((w) => !ASSIGNMENT.test(w.raw))
+	const assignments = firstCommandWord === -1 ? command.words : command.words.slice(0, firstCommandWord)
 	const commandWords = firstCommandWord === -1 ? [] : command.words.slice(firstCommandWord)
 	const commandWord = commandWords[0]
+	const dangerousEnvVar = findDangerousEnvAssignment(assignments)
 
 	return {
 		text,
 		matchText: commandWords.map((w) => w.literal ?? w.raw).join(" "),
-		commandIsLiteral: commandWord === undefined || commandWord.literal === commandWord.raw,
+		commandIsLiteral:
+			dangerousEnvVar === undefined && (commandWord === undefined || commandWord.literal === commandWord.raw),
 		words: commandWords,
+		assignments,
 	}
 }
