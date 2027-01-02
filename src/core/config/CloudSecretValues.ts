@@ -7,21 +7,56 @@ import { onDidChangeStoredProfiles, type ProviderSettingsManager } from "./Provi
 
 const OPENAI_CODEX_CREDENTIALS_KEY = "openai-codex-oauth-credentials"
 
-interface McpServerSecretFields {
+export interface McpServerSecretFields {
 	env?: Record<string, string>
 	headers?: Record<string, string>
 }
 
 type McpServerSecretSource = () => readonly McpServerSecretFields[]
 
-/** Extracts env values and custom header values from configured MCP servers. */
+const MCP_SECRET_KEY_PATTERN =
+	/(?:token|key|secret|pass(?:word|phrase)?|auth|cred|cookie|bearer|private|session|(?:^|[_-])(?:pat|sid)(?:$|[_-]))/i
+
+const AUTH_SCHEME_VALUE_PATTERN = /^(?:Bearer|Basic|Token)\s+(\S.*)$/i
+
+function extractSecretEntries(record: Record<string, string> | undefined, out: string[]): void {
+	if (!record) {
+		return
+	}
+	for (const [key, value] of Object.entries(record)) {
+		if (!MCP_SECRET_KEY_PATTERN.test(key) || typeof value !== "string") {
+			continue
+		}
+		const trimmed = value.trim()
+		if (!trimmed) {
+			continue
+		}
+		out.push(trimmed)
+		const schemeMatch = trimmed.match(AUTH_SCHEME_VALUE_PATTERN)
+		if (schemeMatch) {
+			const rawToken = schemeMatch[1].trim()
+			if (rawToken && rawToken !== trimmed) {
+				out.push(rawToken)
+			}
+		}
+	}
+}
+
+/**
+ * Extracts secret-like env values and custom header values from configured MCP
+ * servers, skipping common non-secret config entries (e.g. `Content-Type`,
+ * `Accept`, `NODE_ENV`, `PATH`) to avoid over-redacting telemetry and exchanges.
+ */
 function extractMcpServerSecrets(servers: readonly McpServerSecretFields[] | undefined): string[] {
 	if (!servers || servers.length === 0) {
 		return []
 	}
-	return servers
-		.flatMap((server) => [...Object.values(server.env ?? {}), ...Object.values(server.headers ?? {})])
-		.filter((value): value is string => typeof value === "string" && value.length > 0)
+	const out: string[] = []
+	for (const server of servers) {
+		extractSecretEntries(server.env, out)
+		extractSecretEntries(server.headers, out)
+	}
+	return out
 }
 
 /** The credentials and custom header values of one settings object. */

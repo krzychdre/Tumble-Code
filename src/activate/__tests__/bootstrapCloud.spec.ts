@@ -34,12 +34,35 @@ describe("bootstrapCloud", () => {
 		vi.clearAllMocks()
 	})
 
-	it("wires MCP server env and header secrets from server.config into CloudSecretValues", async () => {
+	it("wires secret-like MCP env/header values, skips non-secret keys and malformed configs, and refreshes on MCP changes", async () => {
 		let secretGetter: (() => readonly string[]) | undefined
+		let onMcpChanged: (() => void) | undefined
 		createInstanceMock.mockImplementation(async (_ctx: unknown, getSecrets: () => readonly string[]) => {
 			secretGetter = getSecrets
 			return { telemetryClient: undefined }
 		})
+
+		let servers: Array<{ name: string; config: unknown }> = [
+			{
+				name: "mcp-1",
+				config: JSON.stringify({
+					env: {
+						GITHUB_TOKEN: "mcp-env-secret-123",
+						NODE_ENV: "production",
+						PATH: "/usr/local/bin",
+					},
+					headers: {
+						Authorization: "Bearer mcp-header-secret-456",
+						"X-Api-Key": "mcp-api-key-789",
+						"Content-Type": "application/json",
+						Accept: "text/event-stream",
+					},
+				}),
+			},
+			{ name: "mcp-bad-json", config: "{not valid json" },
+			{ name: "mcp-array", config: JSON.stringify(["not-an-object"]) },
+			{ name: "mcp-non-string", config: 42 },
+		]
 
 		const context = {
 			subscriptions: [] as vscode.Disposable[],
@@ -56,17 +79,12 @@ describe("bootstrapCloud", () => {
 				listProfileSettings: async () => [],
 			},
 			getMcpHub: () => ({
-				getAllServers: () => [
-					{
-						name: "mcp-1",
-						config: JSON.stringify({
-							env: { API_TOKEN: "mcp-env-secret-123" },
-							headers: { Authorization: "Bearer mcp-header-secret-456" },
-						}),
-					},
-					{ name: "mcp-bad-json", config: "{not valid json" },
-				],
+				getAllServers: () => servers,
 			}),
+			onDidChangeMcpServers: (listener: () => void) => {
+				onMcpChanged = listener
+				return { dispose: vi.fn() }
+			},
 			initializeCloudProfileSyncWhenReady: vi.fn().mockResolvedValue(undefined),
 		} as unknown as ClineProvider
 
@@ -76,7 +94,32 @@ describe("bootstrapCloud", () => {
 		await handle.cloudStart
 
 		expect(secretGetter).toBeDefined()
-		expect(secretGetter!()).toEqual(expect.arrayContaining(["mcp-env-secret-123", "Bearer mcp-header-secret-456"]))
+		const initial = secretGetter!()
+		expect(initial).toEqual(
+			expect.arrayContaining([
+				"mcp-env-secret-123",
+				"Bearer mcp-header-secret-456",
+				"mcp-header-secret-456",
+				"mcp-api-key-789",
+			]),
+		)
+		expect(initial).not.toContain("application/json")
+		expect(initial).not.toContain("text/event-stream")
+		expect(initial).not.toContain("production")
+		expect(initial).not.toContain("/usr/local/bin")
+
+		// Adding/updating an MCP server after startup refreshes the cached secret list.
+		servers = [
+			{
+				name: "mcp-2",
+				config: JSON.stringify({
+					env: { SERVICE_SECRET: "late-mcp-secret-999" },
+				}),
+			},
+		]
+		expect(onMcpChanged).toBeDefined()
+		onMcpChanged!()
+		await vi.waitFor(() => expect(secretGetter!()).toEqual(["late-mcp-secret-999"]))
 
 		handle.cleanupHandlers()
 		expect(offMock).toHaveBeenCalledTimes(3)

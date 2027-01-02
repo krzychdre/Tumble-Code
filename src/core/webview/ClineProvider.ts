@@ -159,6 +159,8 @@ export class ClineProvider
 	private readonly codeIndexBridge: CodeIndexStatusBridge
 	private _workspaceTracker?: WorkspaceTracker // workSpaceTracker read-only for access outside this class
 	protected mcpHub?: McpHub // Change from private to protected
+	private readonly mcpServerChangeListeners = new Set<() => void>()
+	private mcpHubChangeSubscription?: { dispose(): void }
 	protected skillsManager?: SkillsManager
 	private marketplaceManager: MarketplaceManager
 	private taskCreationCallback: (task: Task) => void
@@ -501,6 +503,9 @@ export class ClineProvider
 				}
 				this.mcpHub = hub
 				this.mcpHub.registerClient(this)
+				this.mcpHubChangeSubscription?.dispose()
+				this.mcpHubChangeSubscription = hub.onDidChangeServers?.(() => this.emitMcpServersChanged())
+				this.emitMcpServersChanged()
 			})
 			.catch((error) => {
 				logger.error(`Failed to initialize MCP Hub: ${error}`)
@@ -848,6 +853,9 @@ export class ClineProvider
 
 		this._workspaceTracker?.dispose()
 		this._workspaceTracker = undefined
+		this.mcpHubChangeSubscription?.dispose()
+		this.mcpHubChangeSubscription = undefined
+		this.mcpServerChangeListeners.clear()
 		await this.mcpHub?.unregisterClient(this)
 		this.mcpHub = undefined
 		await this.skillsManager?.dispose()
@@ -1341,6 +1349,26 @@ export class ClineProvider
 
 	public getMcpHub(): McpHub | undefined {
 		return this.mcpHub
+	}
+
+	/** Subscribes to MCP hub readiness and subsequent server config changes. */
+	public onDidChangeMcpServers(listener: () => void): vscode.Disposable {
+		this.mcpServerChangeListeners.add(listener)
+		return {
+			dispose: () => {
+				this.mcpServerChangeListeners.delete(listener)
+			},
+		}
+	}
+
+	private emitMcpServersChanged(): void {
+		for (const listener of this.mcpServerChangeListeners) {
+			try {
+				listener()
+			} catch (error) {
+				logger.debug(`[ClineProvider] MCP server change listener failed: ${String(error)}`)
+			}
+		}
 	}
 
 	public getSkillsManager(): SkillsManager | undefined {

@@ -4,31 +4,45 @@ import { type AuthState, type CloudUserInfo } from "@tumble-code/types"
 import { CloudService } from "@tumble-code/cloud"
 import { TelemetryService } from "@tumble-code/telemetry"
 
-import { CloudSecretValues } from "../core/config/CloudSecretValues"
+import { CloudSecretValues, type McpServerSecretFields } from "../core/config/CloudSecretValues"
 import type { ContextProxy } from "../core/config/ContextProxy"
 import type { ClineProvider } from "../core/webview/ClineProvider"
 import { startCloudInBackground } from "../extension/cloudStartup"
 import { logger } from "../utils/logging"
 
-interface McpServerSecretFields {
-	env?: Record<string, string>
-	headers?: Record<string, string>
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+function toStringRecord(value: unknown): Record<string, string> | undefined {
+	if (!isPlainRecord(value)) {
+		return undefined
+	}
+	const out: Record<string, string> = {}
+	for (const [key, entry] of Object.entries(value)) {
+		if (typeof entry === "string") {
+			out[key] = entry
+		}
+	}
+	return Object.keys(out).length > 0 ? out : undefined
 }
 
 function readMcpServerSecrets(provider: ClineProvider): McpServerSecretFields[] {
 	const servers = provider.getMcpHub()?.getAllServers() ?? []
 	return servers.map((server) => {
+		if (typeof server.config !== "string") {
+			return {}
+		}
 		try {
 			const parsed = JSON.parse(server.config) as unknown
-			if (!parsed || typeof parsed !== "object") {
+			if (!isPlainRecord(parsed)) {
 				return {}
 			}
-			const record = parsed as { env?: unknown; headers?: unknown }
+			const env = toStringRecord(parsed.env)
+			const headers = toStringRecord(parsed.headers)
 			return {
-				...(record.env && typeof record.env === "object" ? { env: record.env as Record<string, string> } : {}),
-				...(record.headers && typeof record.headers === "object"
-					? { headers: record.headers as Record<string, string> }
-					: {}),
+				...(env ? { env } : {}),
+				...(headers ? { headers } : {}),
 			}
 		} catch {
 			return {}
@@ -59,13 +73,14 @@ export function bootstrapCloud(params: {
 	const cloudLogger = (...args: unknown[]) => logger.info(...args)
 
 	// Every payload for the cloud is redacted with these values (provider keys of all profiles
-	// plus any configured MCP server env/header values).
+	// plus secret-like env/header values from configured MCP servers).
 	const cloudSecretValues = new CloudSecretValues(contextProxy, provider.providerSettingsManager, () =>
 		readMcpServerSecrets(provider),
 	)
 	context.subscriptions.push(
 		cloudSecretValues,
 		context.secrets.onDidChange(() => void cloudSecretValues.refresh()),
+		provider.onDidChangeMcpServers(() => void cloudSecretValues.refresh()),
 	)
 
 	let cloudService: CloudService | undefined
