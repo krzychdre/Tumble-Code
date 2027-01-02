@@ -98,4 +98,15 @@ describe("apiMessages.readApiMessages", () => {
 		expect(await fs.readFile(oldPath, "utf8")).toBe(JSON.stringify([{ role: "user", content: "old" }]))
 		await expect(fs.access(path.join(taskDir, "api_conversation_history.json"))).rejects.toThrow()
 	})
+
+	it("returns [] without quarantining when fs.readFile fails", async () => {
+		const taskId = "task-read-error"
+		const taskDir = path.join(tmpBaseDir, "tasks", taskId)
+		const filePath = path.join(taskDir, "api_conversation_history.json")
+		// A directory triggers EISDIR from fs.readFile while fileExistsAtPath returns true.
+		await fs.mkdir(filePath, { recursive: true })
+
+		expect(await readApiMessages({ taskId, globalStoragePath: tmpBaseDir })).toEqual([])
+		expect(await listCorruptCopies(taskDir, "api_conversation_history.json")).toEqual([])
+	})
 })

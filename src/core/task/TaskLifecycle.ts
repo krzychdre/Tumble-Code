@@ -141,6 +141,7 @@ export interface TaskLifecycleAccess
 	initiateTaskLoop: (userContent: Anthropic.Messages.ContentBlockParam[]) => Promise<void>
 	emitFinalTokenUsageUpdate: () => void
 	cancelCurrentRequest: (destroyClient?: boolean) => void
+	dispose?: () => void
 }
 
 /**
@@ -152,6 +153,7 @@ export interface TaskLifecycleAccess
 export class TaskLifecycle {
 	// Delegate resumption logic to TaskResumption
 	private readonly taskResumption: TaskResumption
+	private isDisposing = false
 
 	constructor(private readonly access: TaskLifecycleAccess) {
 		// Pass the live access reference, not a destructured snapshot. `history`
@@ -671,11 +673,24 @@ export class TaskLifecycle {
 	 * we await background work that might reference them).
 	 */
 	private async cleanupAbort(): Promise<void> {
-		try {
-			this.dispose() // Call the centralized dispose method
-		} catch (error) {
-			logger.error(`Error during task ${this.access.taskId}.${this.access.instanceId} disposal:`, error)
-			// Don't rethrow - we want abort to always succeed
+		if (!this.isDisposing) {
+			this.isDisposing = true
+			try {
+				// Call Task.dispose() when available so task-level cleanup
+				// (flushExchanges, dropHeldPartialPost, api.dispose,
+				// condenseResolver.dispose, removeAllListeners) runs on abort.
+				// Fall back to lifecycle-only dispose() for partial test stubs.
+				if (typeof this.access.dispose === "function") {
+					this.access.dispose()
+				} else {
+					this.dispose()
+				}
+			} catch (error) {
+				logger.error(`Error during task ${this.access.taskId}.${this.access.instanceId} disposal:`, error)
+				// Don't rethrow - we want abort to always succeed
+			} finally {
+				this.isDisposing = false
+			}
 		}
 		// Save the countdown message in the automatic retry or other content.
 		try {

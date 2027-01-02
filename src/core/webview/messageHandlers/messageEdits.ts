@@ -6,7 +6,6 @@ import type { ClineMessage } from "@tumble-code/types"
 
 import { t } from "../../../i18n"
 import type { ApiMessage } from "../../task-persistence/apiMessages"
-import { saveTaskMessages } from "../../task-persistence"
 import { handleCheckpointRestoreOperation } from "../checkpointRestoreHandler"
 import { type HandlerContext, resolveIncomingImages } from "./context"
 import type { DomainHandlerMap } from "./types"
@@ -75,12 +74,9 @@ const rewindKeepingCheckpoints = async (
 		}
 	}
 
-	// Save the updated messages with restored checkpoints
-	await saveTaskMessages({
-		messages: currentCline.clineMessages,
-		taskId: currentCline.taskId,
-		globalStoragePath: provider.contextProxy.globalStorageUri.fsPath,
-	})
+	// Save the updated messages with restored checkpoints through the task's
+	// serialized TaskMessageLog write chain (flushing any pending coalesced save).
+	await currentCline.history.flushClineMessages()
 
 	// Update the UI to reflect the deletion
 	await provider.postStateToWebview()

@@ -722,4 +722,36 @@ describe("CustomModesManager", () => {
 			expect((await readModes(roomodesPath)).map((m) => m.slug)).toEqual(["original", "renamed"])
 		})
 	})
+
+	describe("queueWrite serialization and error recovery", () => {
+		it("serializes concurrent writes, lets each caller await its own write, and recovers after an error", async () => {
+			const order: string[] = []
+			let releaseFirst!: () => void
+
+			const first = (manager as any).queueWrite(async () => {
+				order.push("first:start")
+				await new Promise<void>((resolve) => {
+					releaseFirst = resolve
+				})
+				order.push("first:end")
+			})
+
+			const second = (manager as any).queueWrite(async () => {
+				order.push("second:fail")
+				throw new Error("disk full")
+			})
+
+			const third = (manager as any).queueWrite(async () => {
+				order.push("third:ok")
+			})
+
+			await vi.waitFor(() => expect(order).toEqual(["first:start"]))
+			releaseFirst()
+
+			await expect(first).resolves.toBeUndefined()
+			await expect(second).rejects.toThrow("disk full")
+			await expect(third).resolves.toBeUndefined()
+			expect(order).toEqual(["first:start", "first:end", "second:fail", "third:ok"])
+		})
+	})
 })

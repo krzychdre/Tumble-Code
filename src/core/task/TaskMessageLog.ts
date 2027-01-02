@@ -149,6 +149,8 @@ export class TaskMessageLog {
 	private pendingSave?: { idle: NodeJS.Timeout; maxWait: NodeJS.Timeout }
 	/** Writes run one after another, each with the list as it is when it starts. */
 	private saveChain: Promise<unknown> = Promise.resolve()
+	/** API conversation history writes run one after another so older snapshots cannot overwrite newer ones. */
+	private saveApiChain: Promise<unknown> = Promise.resolve()
 	private hasWrittenClineMessages = false
 	/** The image limits the history was last fitted to, as JSON. */
 	private historyImageLimits?: string
@@ -432,6 +434,12 @@ export class TaskMessageLog {
 	}
 
 	async saveApiConversationHistory(): Promise<boolean> {
+		const write = this.saveApiChain.then(() => this.writeApiConversationHistory())
+		this.saveApiChain = write
+		return write
+	}
+
+	private async writeApiConversationHistory(): Promise<boolean> {
 		try {
 			await saveApiMessages({
 				messages: structuredClone(this.access.apiConversationHistory),
@@ -553,9 +561,11 @@ export class TaskMessageLog {
 		// conversation; without it the user only ever sees the trailing
 		// resume_task ask added later by ask(), and tab-switching to chat shows
 		// an empty (or stale) message list.
-		await this.access.providerRef.deref()?.postStateToWebviewWithoutTaskHistory()
+		if (!this.access.isBackground && this.isOnScreen()) {
+			await this.access.providerRef.deref()?.postStateToWebviewWithoutTaskHistory()
+		}
 
-		await this.saveClineMessages()
+		await this.flushClineMessages()
 
 		// When overwriting messages (e.g., during task resume), repopulate the cloud sync tracking Set
 		// with timestamps from all non-partial messages to prevent re-syncing previously synced messages
@@ -720,13 +730,15 @@ export class TaskMessageLog {
 		if (this.pendingSave) {
 			clearTimeout(this.pendingSave.idle)
 			this.pendingSave.idle = setTimeout(fire, CLINE_MESSAGES_SAVE_IDLE_MS)
+			this.pendingSave.idle.unref?.()
 			return
 		}
 
-		this.pendingSave = {
-			idle: setTimeout(fire, CLINE_MESSAGES_SAVE_IDLE_MS),
-			maxWait: setTimeout(fire, CLINE_MESSAGES_SAVE_MAX_WAIT_MS),
-		}
+		const idle = setTimeout(fire, CLINE_MESSAGES_SAVE_IDLE_MS)
+		const maxWait = setTimeout(fire, CLINE_MESSAGES_SAVE_MAX_WAIT_MS)
+		idle.unref?.()
+		maxWait.unref?.()
+		this.pendingSave = { idle, maxWait }
 		historiesWithPendingSave.add(this)
 	}
 

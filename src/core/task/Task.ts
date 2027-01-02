@@ -350,6 +350,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 * signal — so waiters like `awaitTaskCompletion` resolve instead of hanging.
 	 */
 	private terminalEventEmitted = false
+	private isDisposing = false
 
 	// API
 	/**
@@ -1258,44 +1259,53 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 * direct `dispose()` calls that bypass `abortTask()` (e.g. test cleanup,
 	 * extension shutdown). The `terminalEventEmitted` flag prevents
 	 * double-emission when `dispose()` is reached via `abortTask()` (which
-	 * already emitted `TaskAborted` before calling `this.lifecycle.dispose()`).
+	 * already emitted `TaskAborted` before calling `Task.dispose()` through
+	 * `TaskLifecycle.cleanupAbort()`).
 	 */
 	public dispose(): void {
-		// If no terminal event has fired, emit TaskAborted now so waiters
-		// (awaitTaskCompletion, provider event forwarding)
-		// resolve. This MUST happen before removeAllListeners() so the handlers
-		// are still attached and can run.
-		if (!this.terminalEventEmitted) {
-			try {
-				this.emit(TumbleCodeEventName.TaskAborted)
-			} catch (error) {
-				logger.error(
-					`[Task#${this.taskId}.${this.instanceId}] Error emitting final TaskAborted during dispose:`,
-					error instanceof Error ? error.message : String(error),
-				)
-			}
+		if (this.isDisposing) {
+			return
 		}
-
-		// The last recorded LLM exchange sends what it still owes (an unfinished
-		// exchange records the partial answer).
-		flushExchanges(this)
-
-		// A held partial message post and its timer go with the task.
-		this.history.dropHeldPartialPost()
-
-		// Delegate most cleanup to lifecycle module
-		this.lifecycle.dispose()
-
-		// Handlers release their subscriptions (e.g. VS Code LM's configuration listener).
-		this.api?.dispose?.()
-		this.condenseResolver.dispose()
-
-		// Task-specific cleanup: remove all event listeners
-		// (EventEmitter is on Task itself, not accessible through lifecycle interface)
+		this.isDisposing = true
 		try {
-			this.removeAllListeners()
-		} catch (error) {
-			logger.error("Error removing event listeners:", error)
+			// If no terminal event has fired, emit TaskAborted now so waiters
+			// (awaitTaskCompletion, provider event forwarding)
+			// resolve. This MUST happen before removeAllListeners() so the handlers
+			// are still attached and can run.
+			if (!this.terminalEventEmitted) {
+				try {
+					this.emit(TumbleCodeEventName.TaskAborted)
+				} catch (error) {
+					logger.error(
+						`[Task#${this.taskId}.${this.instanceId}] Error emitting final TaskAborted during dispose:`,
+						error instanceof Error ? error.message : String(error),
+					)
+				}
+			}
+
+			// The last recorded LLM exchange sends what it still owes (an unfinished
+			// exchange records the partial answer).
+			flushExchanges(this)
+
+			// A held partial message post and its timer go with the task.
+			this.history.dropHeldPartialPost()
+
+			// Delegate most cleanup to lifecycle module
+			this.lifecycle.dispose()
+
+			// Handlers release their subscriptions (e.g. VS Code LM's configuration listener).
+			this.api?.dispose?.()
+			this.condenseResolver.dispose()
+
+			// Task-specific cleanup: remove all event listeners
+			// (EventEmitter is on Task itself, not accessible through lifecycle interface)
+			try {
+				this.removeAllListeners()
+			} catch (error) {
+				logger.error("Error removing event listeners:", error)
+			}
+		} finally {
+			this.isDisposing = false
 		}
 	}
 

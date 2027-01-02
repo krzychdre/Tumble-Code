@@ -1,12 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { webviewMessageHandler } from "../webviewMessageHandler"
-import { saveTaskMessages } from "../../task-persistence"
 import { handleCheckpointRestoreOperation } from "../checkpointRestoreHandler"
 import { MessageManager } from "../../message-manager"
 import * as vscode from "vscode"
 
 // Mock dependencies
-vi.mock("../../task-persistence")
 vi.mock("../checkpointRestoreHandler")
 vi.mock("vscode", () => ({
 	window: {
@@ -40,6 +38,9 @@ describe("webviewMessageHandler - checkpoint operations", () => {
 			],
 			overwriteClineMessages: vi.fn(),
 			overwriteApiConversationHistory: vi.fn(),
+			history: {
+				flushClineMessages: vi.fn().mockResolvedValue(true),
+			},
 			api: { getModel: () => ({ id: "m", info: { supportsImages: true } }) },
 		}
 		mockCline.messageManager = new MessageManager(mockCline)
@@ -92,12 +93,8 @@ describe("webviewMessageHandler - checkpoint operations", () => {
 				restoreCheckpoint: false,
 			})
 
-			// Verify saveTaskMessages was called
-			expect(saveTaskMessages).toHaveBeenCalledWith({
-				messages: expect.any(Array),
-				taskId: "test-task-123",
-				globalStoragePath: "/test/storage",
-			})
+			// Verify messages were persisted through TaskMessageLog.flushClineMessages
+			expect(mockCline.history.flushClineMessages).toHaveBeenCalledTimes(1)
 
 			expect(handleCheckpointRestoreOperation).not.toHaveBeenCalled()
 		})
@@ -107,7 +104,7 @@ describe("webviewMessageHandler - checkpoint operations", () => {
 
 			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("errors.message.message_not_found")
 			expect(mockCline.overwriteClineMessages).not.toHaveBeenCalled()
-			expect(saveTaskMessages).not.toHaveBeenCalled()
+			expect(mockCline.history.flushClineMessages).not.toHaveBeenCalled()
 		})
 	})
 

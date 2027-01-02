@@ -131,7 +131,6 @@ export class TaskResumption {
 			const existingApiConversationHistory = await this.access.history.getSavedApiConversationHistory()
 			const { modifiedApiConversationHistory, newUserContent } = this.prepareResumptionContent(
 				existingApiConversationHistory,
-				lastClineMessage,
 				responseText,
 				responseImages,
 			)
@@ -215,10 +214,17 @@ export class TaskResumption {
 
 		if (lastApiReqStartedIndex !== -1) {
 			const lastApiReqStarted = modifiedClineMessages[lastApiReqStartedIndex]
-			const { cost, cancelReason }: ClineApiReqInfo = JSON.parse(lastApiReqStarted.text || "{}")
+			try {
+				const { cost, cancelReason }: ClineApiReqInfo = JSON.parse(lastApiReqStarted.text || "{}")
 
-			if (cost === undefined && cancelReason === undefined) {
-				modifiedClineMessages.splice(lastApiReqStartedIndex, 1)
+				if (cost === undefined && cancelReason === undefined) {
+					modifiedClineMessages.splice(lastApiReqStartedIndex, 1)
+				}
+			} catch (error) {
+				logger.warn(
+					`[TaskResumption#${this.access.taskId}] Failed to parse last api_req_started message:`,
+					error,
+				)
 			}
 		}
 
@@ -250,7 +256,6 @@ export class TaskResumption {
 	 */
 	private prepareResumptionContent(
 		existingApiConversationHistory: ApiMessage[],
-		lastClineMessage: ClineMessage | undefined,
 		responseText?: string,
 		responseImages?: string[],
 	): ResumptionContent {
@@ -260,13 +265,14 @@ export class TaskResumption {
 		if (existingApiConversationHistory.length > 0) {
 			const lastMessage = existingApiConversationHistory[existingApiConversationHistory.length - 1]
 
-			if (lastMessage.isSummary) {
-				// IMPORTANT: If the last message is a condensation summary, we must preserve it
-				// intact. The summary message carries critical metadata (isSummary, condenseId)
-				// that getEffectiveApiHistory() uses to filter out condensed messages.
-				// Removing or merging it would destroy this metadata, causing all condensed
+			if (lastMessage.isSummary || lastMessage.isTruncationMarker) {
+				// IMPORTANT: If the last message is a condensation summary or truncation marker,
+				// we must preserve it intact. These messages carry critical metadata
+				// (isSummary/condenseId or isTruncationMarker/truncationId) that
+				// getEffectiveApiHistory() uses to filter out hidden messages.
+				// Removing or merging it would destroy this metadata, causing hidden
 				// messages to become "orphaned" and restored to active status — effectively
-				// undoing the condensation and sending the full history to the API.
+				// undoing the condensation or truncation and sending the full history to the API.
 				// See: upstream issue #11487
 				modifiedApiConversationHistory = [...existingApiConversationHistory]
 				modifiedOldUserContent = []
@@ -282,14 +288,21 @@ export class TaskResumption {
 				throw new Error("Unexpected: Last message is not a user or assistant message")
 			}
 		} else {
-			throw new Error("Unexpected: No existing API conversation history")
+			modifiedApiConversationHistory = []
+			modifiedOldUserContent = []
+			if (!responseText) {
+				const fallbackTaskText = this.access.clineMessages[0]?.text
+				if (fallbackTaskText) {
+					modifiedOldUserContent.push({
+						type: "text",
+						text: `<user_message>\n${fallbackTaskText}\n</user_message>`,
+					})
+				}
+			}
 		}
 
 		// Build new user content
 		const newUserContent: Anthropic.Messages.ContentBlockParam[] = [...modifiedOldUserContent]
-
-		// Add "ago" text for context
-		const agoText = this.buildAgoText(lastClineMessage)
 
 		if (responseText) {
 			newUserContent.push({
@@ -458,28 +471,5 @@ export class TaskResumption {
 			modifiedApiConversationHistory: existingApiConversationHistory.slice(0, -1),
 			modifiedOldUserContent: [...existingUserContent],
 		}
-	}
-
-	/**
-	 * Build "ago" text for resumption context.
-	 */
-	private buildAgoText(lastClineMessage: ClineMessage | undefined): string {
-		const timestamp = lastClineMessage?.ts ?? Date.now()
-		const now = Date.now()
-		const diff = now - timestamp
-		const minutes = Math.floor(diff / 60000)
-		const hours = Math.floor(minutes / 60)
-		const days = Math.floor(hours / 24)
-
-		if (days > 0) {
-			return `${days} day${days > 1 ? "s" : ""} ago`
-		}
-		if (hours > 0) {
-			return `${hours} hour${hours > 1 ? "s" : ""} ago`
-		}
-		if (minutes > 0) {
-			return `${minutes} minute${minutes > 1 ? "s" : ""} ago`
-		}
-		return "just now"
 	}
 }

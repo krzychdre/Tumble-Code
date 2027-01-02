@@ -106,3 +106,83 @@ describe("TaskMessageLog.saveClineMessages — background guard", () => {
 		expect(access.providerRef.deref()?.updateTaskHistory).toHaveBeenCalled()
 	})
 })
+
+describe("TaskMessageLog — serialization, overwrite, and timer unref", () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+		readTaskMessages.mockResolvedValue([])
+	})
+
+	it("serializes concurrent saveApiConversationHistory calls so older snapshots cannot overwrite newer ones", async () => {
+		const written: number[] = []
+		let releaseFirst!: () => void
+		vi.mocked(taskPersistence.saveApiMessages).mockImplementation(async ({ messages }) => {
+			if (written.length === 0) {
+				await new Promise<void>((resolve) => {
+					releaseFirst = resolve
+				})
+			}
+			written.push(messages.length)
+		})
+
+		const access = buildAccess({
+			apiConversationHistory: [{ role: "user", content: "first" }] as any,
+		})
+		const history = new TaskMessageLog(access)
+
+		const firstSave = history.saveApiConversationHistory()
+		await vi.waitFor(() => expect(releaseFirst).toBeDefined())
+		access.apiConversationHistory.push({ role: "assistant", content: "second" } as any)
+		const secondSave = history.saveApiConversationHistory()
+
+		releaseFirst()
+		await Promise.all([firstSave, secondSave])
+
+		expect(written).toEqual([1, 2])
+	})
+
+	it("overwriteClineMessages flushes immediately and skips webview push for off-screen or background tasks", async () => {
+		const postStateToWebviewWithoutTaskHistory = vi.fn().mockResolvedValue(undefined)
+		const provider = {
+			updateTaskHistory: vi.fn().mockResolvedValue(undefined),
+			postStateToWebviewWithoutTaskHistory,
+			getCurrentTask: () => ({ taskId: "other-task" }),
+		}
+		const access = buildAccess({
+			isBackground: false,
+			providerRef: { deref: () => provider } as unknown as TaskMessageLogAccess["providerRef"],
+		})
+		const history = new TaskMessageLog(access)
+
+		// First write creates history item.
+		await history.saveClineMessages()
+		saveTaskMessages.mockClear()
+
+		// Off-screen overwrite must still flush synchronously and skip state push.
+		await history.overwriteClineMessages([{ type: "say", say: "text", text: "replaced", ts: 2 }])
+
+		expect(postStateToWebviewWithoutTaskHistory).not.toHaveBeenCalled()
+		expect(saveTaskMessages).toHaveBeenCalledTimes(1)
+	})
+
+	it("scheduleClineMessagesSave unrefs pending idle and maxWait timers", async () => {
+		const unref = vi.fn()
+		const originalSetTimeout = globalThis.setTimeout
+		const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation((fn: any, ms?: number) => {
+			const handle = originalSetTimeout(fn, ms)
+			handle.unref = unref as any
+			return handle
+		})
+		try {
+			const access = buildAccess()
+			const history = new TaskMessageLog(access)
+			await history.saveClineMessages() // initial write sets hasWrittenClineMessages = true
+
+			await history.saveClineMessages() // schedules coalesced save
+			expect(unref).toHaveBeenCalledTimes(2)
+			await history.flushClineMessages()
+		} finally {
+			setTimeoutSpy.mockRestore()
+		}
+	})
+})

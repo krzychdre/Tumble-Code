@@ -326,7 +326,7 @@ export class TaskContextManager {
 			condenseId,
 		} = await summarizeConversation({
 			messages: this.access.apiConversationHistory,
-			clearedIds: this.access.microcompactedIds,
+			clearedIds: new Set(this.access.microcompactedIds),
 			apiHandler: condenseApiHandler,
 			systemPrompt,
 			taskId: this.access.taskId,
@@ -353,6 +353,11 @@ export class TaskContextManager {
 		}
 
 		await this.access.history.overwriteApiConversationHistory(messages)
+
+		// Match automatic condense: the history shape just changed, so drop any
+		// stale microcompaction state carried over from before the summary.
+		this.access.microcompactedIds.clear()
+		this.access.microcompactStrippedTokens = 0
 
 		const contextCondense: ContextCondense = {
 			summary,

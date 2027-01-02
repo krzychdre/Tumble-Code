@@ -105,6 +105,16 @@ describe("subagentSummariesStore", () => {
 		it("returns [] when the sidecar does not exist (pre-fix history item)", async () => {
 			const loaded = await loadSubagentSummaries(tmpRoot, "never-fanned-out")
 			expect(loaded).toEqual([])
+			await expect(fs.access(path.join(tmpRoot, "tasks", "never-fanned-out"))).rejects.toThrow()
+		})
+
+		it("serializes concurrent mergeSubagentSummaries calls without losing entries", async () => {
+			await Promise.all([
+				mergeSubagentSummaries(tmpRoot, "parent-concurrent", [makeSummary({ taskId: "c1", index: 0 })]),
+				mergeSubagentSummaries(tmpRoot, "parent-concurrent", [makeSummary({ taskId: "c2", index: 1 })]),
+			])
+			const loaded = await loadSubagentSummaries(tmpRoot, "parent-concurrent")
+			expect(loaded.map((s) => s.taskId).sort()).toEqual(["c1", "c2"])
 		})
 
 		it("returns [] when the sidecar is not valid JSON (corrupt file, never throws)", async () => {

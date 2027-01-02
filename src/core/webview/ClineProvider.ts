@@ -398,7 +398,13 @@ export class ClineProvider
 			postStateToWebview: () => this.postStateToWebview(),
 		})
 
-		this.updateGlobalState("codebaseIndexModels", EMBEDDING_MODEL_PROFILES)
+		void this.updateGlobalState("codebaseIndexModels", EMBEDDING_MODEL_PROFILES).catch((error) => {
+			if (!this._disposed) {
+				logger.error(
+					`Failed to update codebaseIndexModels: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			}
+		})
 
 		// Acquire a shared, ref-counted TaskHistoryStore for this storage
 		// path. Multiple ClineProvider instances (sidebar + editor tab,
@@ -474,6 +480,9 @@ export class ClineProvider
 		// Initialize MCP Hub through the singleton manager
 		McpServerManager.getInstance(this)
 			.then((hub) => {
+				if (this._disposed) {
+					return
+				}
 				this.mcpHub = hub
 				this.mcpHub.registerClient(this)
 			})
@@ -677,7 +686,7 @@ export class ClineProvider
 				await providerEntry.preloadModel(cline.apiConfiguration)
 			} catch (error) {
 				logger.error(`Failed to load full model details for ${cline.apiConfiguration.apiProvider}: ${error}`)
-				vscode.window.showErrorMessage(error.message)
+				vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error))
 			}
 		}
 	}
@@ -799,6 +808,7 @@ export class ClineProvider
 			await this.clearCurrentTask()
 		}
 		await this.taskSlot.destroyDetached()
+		await this.backgroundTaskRunner.dispose()
 
 		logger.debug("Cleared all tasks")
 
@@ -869,12 +879,23 @@ export class ClineProvider
 		panelRegistry.markActivated(this)
 
 		// Hydrate the Terminal integration's process-wide settings from global state.
-		this.getState().then((state) => {
-			for (const [key, setValue] of Object.entries(TERMINAL_SETTERS)) {
-				setValue(state[key as keyof ProviderState])
-			}
-			Terminal.setTerminalProfile(state.terminalProfile)
-		})
+		this.getState()
+			.then((state) => {
+				if (this._disposed) {
+					return
+				}
+				for (const [key, setValue] of Object.entries(TERMINAL_SETTERS)) {
+					setValue(state[key as keyof ProviderState])
+				}
+				Terminal.setTerminalProfile(state.terminalProfile)
+			})
+			.catch((error) => {
+				if (!this._disposed) {
+					logger.error(
+						`Failed to hydrate terminal settings: ${error instanceof Error ? error.message : String(error)}`,
+					)
+				}
+			})
 
 		await this.webviewBinder.bind(webviewView, {
 			onWebviewReady: () => {
@@ -908,6 +929,7 @@ export class ClineProvider
 			// The subagents of the task being opened are restored after it is
 			// on the stack, via `rehydrateSubagents` below.
 			await this.switchAwayFromCurrentTask()
+			await this.taskSlot.waitForPendingDestroy(historyItem.id)
 		}
 
 		// Restore the saved mode and its provider profile (or the CLI's
@@ -1202,6 +1224,8 @@ export class ClineProvider
 			}
 
 			const historyItem = await this.getHistoryItem(id)
+
+			await this.taskSlot.waitForPendingDestroy(id)
 
 			// A task the user left while it was working is still running:
 			// put that instance back on screen instead of rebuilding it.
@@ -1946,7 +1970,7 @@ export class ClineProvider
 		// Use the existing showTaskWithId method which handles both current and
 		// historical tasks.
 		this.showTaskWithId(taskId).catch((error) => {
-			logger.error(`Failed to resume task ${taskId}: ${error.message}`)
+			logger.error(`Failed to resume task ${taskId}: ${error instanceof Error ? error.message : String(error)}`)
 		})
 	}
 
