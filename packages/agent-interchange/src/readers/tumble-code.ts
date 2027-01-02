@@ -1,7 +1,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 
-import { isDirectory, listDirectories, samePath, tumbleTaskRoots } from "../locate.js"
+import { isDirectory, isSafeId, listDirectories, samePath, tumbleTaskRoots } from "../locate.js"
 import { normalizeContent, oneLine } from "../normalize.js"
 import type { InterchangeMessage, ListOptions, ReadOptions, Session, SessionSummary } from "../types.js"
 
@@ -30,6 +30,8 @@ interface HistoryItemFile {
 	parentTaskId?: string
 	rootTaskId?: string
 	childIds?: string[]
+	parallelChildIds?: string[]
+	isSubagent?: boolean
 	completionResultSummary?: string
 }
 
@@ -46,6 +48,11 @@ interface ApiMessageFile {
 	content?: unknown
 	ts?: number
 	isSummary?: boolean
+	condenseId?: string
+	condenseParent?: string
+	truncationId?: string
+	truncationParent?: string
+	isTruncationMarker?: boolean
 }
 
 /**
@@ -74,11 +81,13 @@ export function listTumbleSessions(options: ListOptions & TumbleStoreOptions = {
 
 	for (const root of taskRootsFor(options.storageRoots)) {
 		for (const dir of listDirectories(root)) {
-			const summary = summarize(dir)
+			const result = summarizeWithMeta(dir)
 
-			if (!summary || seen.has(summary.id)) {
+			if (!result || result.isSubagent || seen.has(result.summary.id)) {
 				continue
 			}
+
+			const { summary } = result
 
 			if (options.cwd && !samePath(summary.cwd, options.cwd)) {
 				continue
@@ -103,7 +112,7 @@ export function listTumbleSessions(options: ListOptions & TumbleStoreOptions = {
 }
 
 export function findTumbleTaskDir(id: string, storageRoots?: string[]): string | undefined {
-	if (!/^[A-Za-z0-9._-]+$/.test(id)) {
+	if (!isSafeId(id)) {
 		return undefined
 	}
 
@@ -134,10 +143,45 @@ export async function readTumbleSession(
 		return undefined
 	}
 
-	const history = readJsonFile<ApiMessageFile[]>(path.join(dir, "api_conversation_history.json")) ?? []
+	const rawHistory = readJsonFile<unknown>(path.join(dir, "api_conversation_history.json"))
+	const history = Array.isArray(rawHistory) ? (rawHistory as ApiMessageFile[]) : []
+
+	const presentCondenseIds = new Set<string>()
+	const presentTruncationIds = new Set<string>()
+
+	for (const entry of history) {
+		if (!entry || typeof entry !== "object") {
+			continue
+		}
+
+		if (entry.isSummary && typeof entry.condenseId === "string" && entry.condenseId) {
+			presentCondenseIds.add(entry.condenseId)
+		}
+
+		if (entry.isTruncationMarker && typeof entry.truncationId === "string" && entry.truncationId) {
+			presentTruncationIds.add(entry.truncationId)
+		}
+	}
+
 	const messages: InterchangeMessage[] = []
 
 	for (const entry of history) {
+		if (!entry || typeof entry !== "object") {
+			continue
+		}
+
+		if (entry.isTruncationMarker) {
+			continue
+		}
+
+		if (typeof entry.condenseParent === "string" && presentCondenseIds.has(entry.condenseParent)) {
+			continue
+		}
+
+		if (typeof entry.truncationParent === "string" && presentTruncationIds.has(entry.truncationParent)) {
+			continue
+		}
+
 		const role = entry.role === "assistant" ? "assistant" : entry.role === "user" ? "user" : undefined
 
 		if (!role) {
@@ -157,34 +201,43 @@ export async function readTumbleSession(
 }
 
 function summarize(dir: string): SessionSummary | undefined {
+	return summarizeWithMeta(dir)?.summary
+}
+
+function summarizeWithMeta(dir: string): { summary: SessionSummary; isSubagent: boolean } | undefined {
 	const id = path.basename(dir)
 	const item = readJsonFile<HistoryItemFile>(path.join(dir, "history_item.json"))
 	const stat = statOrUndefined(dir)
 
 	if (!item) {
-		return summarizeWithoutHistoryItem(dir, id, stat)
+		const summary = summarizeWithoutHistoryItem(dir, id, stat)
+		return summary ? { summary, isSubagent: false } : undefined
 	}
 
 	const updatedAt = item.ts ?? stat?.mtimeMs ?? 0
+	const combinedChildIds = [...new Set([...(item.childIds ?? []), ...(item.parallelChildIds ?? [])])]
 
 	return {
-		agent: "tumble-code",
-		id,
-		title: oneLine(item.task ?? "", 100) || `Task ${id.slice(0, 8)}`,
-		cwd: item.workspace,
-		createdAt: stat?.birthtimeMs || updatedAt,
-		updatedAt,
-		path: dir,
-		sizeBytes: item.size,
-		mode: item.mode,
-		apiConfigName: item.apiConfigName,
-		status: item.status,
-		parentId: item.parentTaskId,
-		childIds: item.childIds,
-		resultSummary: item.completionResultSummary,
-		tokensIn: item.tokensIn,
-		tokensOut: item.tokensOut,
-		totalCost: item.totalCost,
+		isSubagent: item.isSubagent === true,
+		summary: {
+			agent: "tumble-code",
+			id,
+			title: oneLine(item.task ?? "", 100) || `Task ${id.slice(0, 8)}`,
+			cwd: item.workspace,
+			createdAt: stat?.birthtimeMs || updatedAt,
+			updatedAt,
+			path: dir,
+			sizeBytes: item.size,
+			mode: item.mode,
+			apiConfigName: item.apiConfigName,
+			status: item.status,
+			parentId: item.parentTaskId,
+			childIds: combinedChildIds.length > 0 ? combinedChildIds : undefined,
+			resultSummary: item.completionResultSummary,
+			tokensIn: item.tokensIn,
+			tokensOut: item.tokensOut,
+			totalCost: item.totalCost,
+		},
 	}
 }
 
@@ -195,14 +248,14 @@ function summarize(dir: string): SessionSummary | undefined {
  * unfiltered listings.
  */
 function summarizeWithoutHistoryItem(dir: string, id: string, stat: fs.Stats | undefined): SessionSummary | undefined {
-	const messages = readJsonFile<UiMessage[]>(path.join(dir, "ui_messages.json"))
+	const messages = readJsonFile<unknown>(path.join(dir, "ui_messages.json"))
 
-	if (!messages || messages.length === 0) {
+	if (!Array.isArray(messages) || messages.length === 0) {
 		return undefined
 	}
 
-	const first = messages[0]
-	const last = messages[messages.length - 1]
+	const first = messages[0] as UiMessage | undefined
+	const last = messages[messages.length - 1] as UiMessage | undefined
 
 	return {
 		agent: "tumble-code",

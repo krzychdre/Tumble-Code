@@ -38,10 +38,12 @@ describe("useExtensionHost", () => {
 		const createExtensionHost = vi.fn((_options: ExtensionHostOptions) => {
 			const host = {
 				on: vi.fn(),
+				off: vi.fn(),
 				client: { on: vi.fn(), transcript: { attach: vi.fn(() => () => {}) } },
 				activate: vi.fn(async () => {}),
 				startSession: vi.fn(async () => {}),
 				sendToExtension: vi.fn(),
+				dispose: vi.fn(async () => {}),
 			}
 			return host as unknown as ExtensionHostInterface
 		})
@@ -85,6 +87,7 @@ describe("useExtensionHost task completion", () => {
 		const dispose = vi.fn(async () => {})
 		const host = {
 			on: vi.fn(),
+			off: vi.fn(),
 			client,
 			activate: vi.fn(async () => {}),
 			startSession: vi.fn(async () => {}),
@@ -276,5 +279,99 @@ describe("useExtensionHost session start", () => {
 		useCLIStore.getState().setApiConfiguration({ apiProvider: "ollama" })
 
 		await vi.waitFor(() => expect(requests()).toEqual(["openrouter", "ollama"]))
+	})
+
+	it("aborts initialization without using a disposed host when unmounted mid-activate", async () => {
+		let resolveActivate!: () => void
+		const host = Object.assign(new EventEmitter(), {
+			client: Object.assign(new EventEmitter(), { transcript: new TranscriptReader() }),
+			activate: vi.fn(
+				() =>
+					new Promise<void>((resolve) => {
+						resolveActivate = resolve
+					}),
+			),
+			startSession: vi.fn(async () => {}),
+			runTask: vi.fn(async () => {}),
+			sendToExtension: vi.fn(),
+			dispose: vi.fn(async () => {}),
+		})
+
+		function Harness() {
+			useExtensionHost({
+				mode: "code",
+				workspacePath: "/tmp/ws",
+				extensionPath: "/tmp/ext",
+				ephemeral: true,
+				debug: false,
+				initialPrompt: "should not run",
+				exitOnComplete: false,
+				transcript: sink,
+				createExtensionHost: () => host as unknown as ExtensionHostInterface,
+			})
+			return <Text>harness</Text>
+		}
+
+		const { unmount } = render(<Harness />)
+		await pWaitFor(() => host.activate.mock.calls.length > 0, { timeout: 2000 })
+
+		unmount()
+		resolveActivate()
+		await new Promise((resolve) => setTimeout(resolve, 25))
+
+		expect(host.dispose).toHaveBeenCalledTimes(1)
+		expect(host.startSession).not.toHaveBeenCalled()
+		expect(host.sendToExtension).not.toHaveBeenCalled()
+		expect(host.runTask).not.toHaveBeenCalled()
+	})
+
+	it("detaches the one-shot taskHistory listener after receiving the snapshot when resuming", async () => {
+		const host = Object.assign(new EventEmitter(), {
+			client: Object.assign(new EventEmitter(), { transcript: new TranscriptReader() }),
+			activate: vi.fn(async () => {}),
+			startSession: vi.fn(async () => {}),
+			sendToExtension: vi.fn((msg: { type: string }) => {
+				if (msg.type === "requestModes") {
+					host.emit("extensionWebviewMessage", {
+						type: "taskHistoryUpdated",
+						taskHistory: [
+							{
+								id: "sess-1",
+								number: 1,
+								ts: 1,
+								task: "Resumed",
+								tokensIn: 0,
+								tokensOut: 0,
+								totalCost: 0,
+							},
+						],
+					})
+				}
+			}),
+			dispose: vi.fn(async () => {}),
+		})
+
+		function Harness() {
+			useExtensionHost({
+				mode: "code",
+				workspacePath: "/tmp/ws",
+				extensionPath: "/tmp/ext",
+				ephemeral: false,
+				debug: false,
+				initialSessionId: "sess-1",
+				exitOnComplete: false,
+				transcript: sink,
+				createExtensionHost: () => host as unknown as ExtensionHostInterface,
+			})
+			return <Text>harness</Text>
+		}
+
+		render(<Harness />)
+		await pWaitFor(
+			() => host.sendToExtension.mock.calls.some(([m]) => (m as { type: string }).type === "showTaskWithId"),
+			{ timeout: 2000 },
+		)
+
+		expect(host.listenerCount("extensionWebviewMessage")).toBe(0)
 	})
 })

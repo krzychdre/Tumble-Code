@@ -45,6 +45,7 @@ export type TaskLifecycleExtensionMessageType =
 	| "interactionRequired"
 	| "taskCompletedOffScreen"
 	| "taskWithAggregatedCosts"
+	| "taskStartError"
 	| "commandExecutionStatus"
 	| "action"
 	| "invoke"

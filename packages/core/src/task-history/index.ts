@@ -75,9 +75,11 @@ export async function readTaskSessionsFromStoragePath(storageBasePath: string): 
 	}
 
 	let taskDirs: string[] = []
+	let didReadTasksDir = false
 
 	try {
 		const entries = await fs.readdir(tasksDir, { withFileTypes: true })
+		didReadTasksDir = true
 		taskDirs = entries
 			.filter((entry) => entry.isDirectory() && !entry.name.startsWith("_") && !entry.name.startsWith("."))
 			.map((entry) => entry.name)
@@ -98,7 +100,7 @@ export async function readTaskSessionsFromStoragePath(storageBasePath: string): 
 		}
 	}
 
-	if (taskDirs.length > 0) {
+	if (didReadTasksDir) {
 		const onDiskIds = new Set(taskDirs)
 		for (const sessionId of sessionsById.keys()) {
 			if (!onDiskIds.has(sessionId)) {

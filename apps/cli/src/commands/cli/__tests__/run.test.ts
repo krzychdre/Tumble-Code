@@ -837,6 +837,22 @@ describe("run --resume", () => {
 		await expect(run(undefined, baseFlags({ ...flags, resume: true }))).rejects.toBe(exitError)
 		expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--resume"))
 	})
+
+	it.each([
+		["--continue", { print: false, continue: true }],
+		["--session-id", { print: false, sessionId: "8b3e0f65-3a3c-4c55-9f0d-2c1b4f1f7a11" }],
+		["--resume", { print: false, resume: true }],
+	] as const)("rejects --ephemeral together with %s", async (_name, flags) => {
+		const exitError = new Error("process.exit")
+		vi.spyOn(process, "exit").mockImplementation((() => {
+			throw exitError
+		}) as unknown as typeof process.exit)
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+		writeSettings()
+
+		await expect(run(undefined, baseFlags({ ...flags, ephemeral: true }))).rejects.toBe(exitError)
+		expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("--ephemeral"))
+	})
 })
 
 describe("piped stdin in --print mode", () => {

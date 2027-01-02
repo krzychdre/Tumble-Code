@@ -17,6 +17,13 @@ const EXTENSION_IDS = ["qub-it.tumble-code", "rooveterinaryinc.roo-cline"]
 /** VS Code-family user-data directory names, relative to the platform root. */
 const VSCODE_APP_DIRS = ["Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"]
 
+/** Safe session / task / handoff identifier: rejects `.`, `..`, leading dots, slashes, and overly long strings. */
+export const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+
+export function isSafeId(id: string): boolean {
+	return SAFE_ID_RE.test(id)
+}
+
 function homeDir(): string {
 	return process.env.HOME || process.env.USERPROFILE || os.homedir()
 }
@@ -84,6 +91,14 @@ export function tumbleStorageRoots(): string[] {
 		roots.push(override)
 	}
 
+	const cliCustom = readRooCustomStoragePath(path.join(homeDir(), ".roo", "settings.json"))
+
+	if (cliCustom) {
+		roots.push(cliCustom)
+	}
+
+	roots.push(path.join(homeDir(), ".vscode-mock", "global-storage"))
+
 	for (const dir of vscodeUserDirs()) {
 		const custom = readCustomStoragePath(path.join(dir, "settings.json"))
 
@@ -135,6 +150,53 @@ function vscodeUserDirs(): string[] {
 	dirs.push(path.join(home, ".vscode-server-insiders", "data", "User"))
 
 	return dirs.filter((dir) => isDirectory(dir))
+}
+
+/**
+ * Best-effort read of `customStoragePath` out of `~/.roo/settings.json`
+ * (either under `vscode.settings.customStoragePath` or top-level).
+ */
+function readRooCustomStoragePath(settingsFile: string): string | undefined {
+	let raw: string
+
+	try {
+		raw = fs.readFileSync(settingsFile, "utf8")
+	} catch {
+		return undefined
+	}
+
+	let parsed: unknown
+
+	try {
+		parsed = JSON.parse(raw)
+	} catch {
+		return undefined
+	}
+
+	if (!parsed || typeof parsed !== "object") {
+		return undefined
+	}
+
+	const record = parsed as Record<string, unknown>
+	const vscode = record.vscode
+	const vscodeSettings =
+		vscode && typeof vscode === "object" ? (vscode as Record<string, unknown>).settings : undefined
+	const nested =
+		vscodeSettings && typeof vscodeSettings === "object"
+			? (vscodeSettings as Record<string, unknown>).customStoragePath
+			: undefined
+
+	if (typeof nested === "string" && nested.trim()) {
+		return nested.trim()
+	}
+
+	const topLevel = record.customStoragePath
+
+	if (typeof topLevel === "string" && topLevel.trim()) {
+		return topLevel.trim()
+	}
+
+	return undefined
 }
 
 /**
@@ -303,20 +365,30 @@ export function samePath(a: string | undefined, b: string | undefined): boolean 
 	return canonicalPath(a) === canonicalPath(b)
 }
 
+const CANONICAL_PATH_CACHE_MAX = 1024
+const CANONICAL_PATH_CACHE_TTL_MS = 30_000
+
+const canonicalPaths = new Map<string, { value: string; expiresAt: number }>()
+
 /**
  * A path reduced to the one name the filesystem agrees on, or its resolved form
  * when there is nothing on disk to ask — a store records the workspace a session
  * ran in, which may since have been moved or deleted.
  *
- * Memoized: a listing resolves the same handful of workspaces hundreds of times,
- * and the server already pins its own workspace identity for its lifetime.
+ * Memoized with a bounded size and TTL: a listing resolves the same handful of
+ * workspaces hundreds of times, while failed `realpathSync` lookups are not
+ * cached so a transiently missing path can resolve later.
  */
 export function canonicalPath(candidate: string): string {
 	const resolved = path.resolve(candidate)
+	const now = Date.now()
 	const cached = canonicalPaths.get(resolved)
 
 	if (cached !== undefined) {
-		return cached
+		if (cached.expiresAt > now) {
+			return cached.value
+		}
+		canonicalPaths.delete(resolved)
 	}
 
 	let canonical: string
@@ -324,12 +396,17 @@ export function canonicalPath(candidate: string): string {
 	try {
 		canonical = fs.realpathSync(resolved)
 	} catch {
-		canonical = resolved
+		return resolved
 	}
 
-	canonicalPaths.set(resolved, canonical)
+	if (canonicalPaths.size >= CANONICAL_PATH_CACHE_MAX) {
+		const oldestKey = canonicalPaths.keys().next().value
+		if (oldestKey !== undefined) {
+			canonicalPaths.delete(oldestKey)
+		}
+	}
+
+	canonicalPaths.set(resolved, { value: canonical, expiresAt: now + CANONICAL_PATH_CACHE_TTL_MS })
 
 	return canonical
 }
-
-const canonicalPaths = new Map<string, string>()

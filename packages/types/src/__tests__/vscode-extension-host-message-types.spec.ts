@@ -78,6 +78,7 @@ type ExpectedExtensionMessageType =
 	| "taskCompletedOffScreen"
 	| "modes"
 	| "taskWithAggregatedCosts"
+	| "taskStartError"
 	| "openAiCodexModels"
 	| "worktreeList"
 	| "worktreeResult"

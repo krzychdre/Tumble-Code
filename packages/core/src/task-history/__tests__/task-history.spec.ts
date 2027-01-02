@@ -134,4 +134,17 @@ describe("readTaskSessionsFromStoragePath", () => {
 	it("returns an empty list when tasks directory does not exist", async () => {
 		await expect(readTaskSessionsFromStoragePath(tempDir)).resolves.toEqual([])
 	})
+
+	it("prunes stale index entries when tasks directory exists but is empty", async () => {
+		const tasksDir = path.join(tempDir, "tasks")
+		await fs.mkdir(tasksDir, { recursive: true })
+		await fs.writeFile(
+			path.join(tasksDir, "_index.json"),
+			JSON.stringify({
+				entries: [{ id: "stale", task: "Deleted Task", ts: 999 }],
+			}),
+		)
+
+		await expect(readTaskSessionsFromStoragePath(tempDir)).resolves.toEqual([])
+	})
 })

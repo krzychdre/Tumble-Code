@@ -495,7 +495,14 @@ export class TaskHistoryGateway {
 
 		if (fileExists) {
 			try {
-				apiConversationHistory = JSON.parse(await fs.readFile(apiConversationHistoryFilePath, "utf8"))
+				const parsed: unknown = JSON.parse(await fs.readFile(apiConversationHistoryFilePath, "utf8"))
+				if (Array.isArray(parsed)) {
+					apiConversationHistory = parsed as Anthropic.MessageParam[]
+				} else {
+					logger.warn(
+						`[getTaskWithId] api_conversation_history.json for task ${id} is not an array (got ${typeof parsed}), returning empty history`,
+					)
+				}
 			} catch (error) {
 				logger.warn(
 					`[getTaskWithId] api_conversation_history.json corrupted for task ${id}, returning empty history: ${error instanceof Error ? error.message : String(error)}`,
@@ -543,7 +550,12 @@ export class TaskHistoryGateway {
 
 	// this function deletes a task from task history, and deletes its checkpoints and delete the task folder
 	// If the task has subtasks (childIds) or parallel subagents (parallelChildIds), they are deleted recursively too
-	async deleteTaskWithId(id: string, cascadeSubtasks: boolean = true): Promise<void> {
+	async deleteTaskWithId(
+		id: string,
+		cascadeSubtasks: boolean = true,
+		options: { postState?: boolean } = {},
+	): Promise<void> {
+		const { postState = true } = options
 		try {
 			// Existence check: throws "Task not found" (handled below).
 			await this.getHistoryItem(id)
@@ -630,18 +642,21 @@ export class TaskHistoryGateway {
 				}
 			}
 
-			await this.host.postStateToWebview()
+			if (postState) {
+				await this.host.postStateToWebview()
+			}
 		} catch (error) {
 			// If task is not found, just remove it from state
 			if (error instanceof Error && error.message === "Task not found") {
-				await this.deleteTaskFromState(id)
+				await this.deleteTaskFromState(id, { postState })
 				return
 			}
 			throw error
 		}
 	}
 
-	async deleteTaskFromState(id: string): Promise<void> {
+	async deleteTaskFromState(id: string, options: { postState?: boolean } = {}): Promise<void> {
+		const { postState = true } = options
 		// Mark this as a self-originated mutation so the shared store's
 		// `onChange` echo (external:false) is suppressed for us; we send
 		// our own targeted delete message below. Other providers sharing the
@@ -666,7 +681,9 @@ export class TaskHistoryGateway {
 				})
 		}
 
-		await this.host.postStateToWebview()
+		if (postState) {
+			await this.host.postStateToWebview()
+		}
 	}
 
 	/**

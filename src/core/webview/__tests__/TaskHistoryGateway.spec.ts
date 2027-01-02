@@ -25,7 +25,6 @@ vi.mock("../../../utils/storage", () => ({
 	getTaskDirectoryPath: vi.fn(async (_base: string, id: string) => `/storage/tasks/${id}`),
 }))
 
-
 vi.mock("../../../integrations/misc/export-markdown", () => ({
 	getTaskFileName: vi.fn((ts: number) => `task-${ts}.md`),
 	downloadTask: vi.fn().mockResolvedValue(undefined),
@@ -560,6 +559,33 @@ describe("TaskHistoryGateway", () => {
 
 			expect(historyItem.id).toBe("p")
 			expect(aggregatedCosts.totalCost).toBe(3)
+		})
+
+		it("getTaskWithId returns empty history for non-array JSON so exportTaskWithId does not throw", async () => {
+			const { gateway, records } = await ready()
+			records.set("corrupt", item("corrupt", { ts: 1_700_000_000_000 }))
+			vi.mocked(fs.readFile).mockResolvedValueOnce(JSON.stringify({ not: "an-array" }) as never)
+			const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+
+			const result = await gateway.getTaskWithId("corrupt")
+			expect(result.apiConversationHistory).toEqual([])
+			expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("is not an array"))
+
+			vi.mocked(fs.readFile).mockResolvedValueOnce(JSON.stringify("string-payload") as never)
+			await expect(gateway.exportTaskWithId("corrupt")).resolves.toBeUndefined()
+			expect(downloadTask).toHaveBeenCalledWith(1_700_000_000_000, [], { fsPath: "/downloads/default.md" })
+			warnSpy.mockRestore()
+		})
+
+		it("deleteTaskWithId skips postStateToWebview when postState is false", async () => {
+			const { gateway, host, records } = await ready()
+			records.set("d1", item("d1"))
+
+			await gateway.deleteTaskWithId("d1", true, { postState: false })
+			expect(host.postStateToWebview).not.toHaveBeenCalled()
+
+			await gateway.deleteTaskWithId("missing", true, { postState: false })
+			expect(host.postStateToWebview).not.toHaveBeenCalled()
 		})
 	})
 })
