@@ -56,11 +56,36 @@ const SECRET_ENV_NAME_RE = /(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE
 const MAX_JSON_ESCAPE_DEPTH = 8
 const DIGEST_AUTH_PREFIX_RE = /Authorization/gi
 const DIGEST_PARAM_NAME_RE = /[A-Za-z0-9_-]+/y
-const COOKIE_HEADER_PREFIX_RE = /((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)/gi
+const COOKIE_HEADER_PREFIX_RE = /(?:Set-)?Cookie/gi
 const AUTH_SCHEME_VALUE_RE = /(?:Token|ApiKey|Bot|Negotiate)[^\S\r\n]+/iy
 const DIGEST_SCHEME_RE = /Digest[^\S\r\n]+/iy
 const SECRET_PAIR_KEY_RE =
 	/(authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)/gi
+
+const STANDALONE_SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+	[/eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[redacted-key]"],
+	[/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer [redacted]"],
+	// Basic credentials are base64 of "user:pass", not a word like
+	// "authentication": require a digit, symbol or capital after the first character.
+	[
+		/[Bb]asic\s+(?=[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=]))(?=[A-Za-z0-9+/][A-Za-z0-9+/]*[A-Z0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g,
+		"Basic [redacted]",
+	],
+]
+
+const PROVIDER_KEY_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+	[/sk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{8,}/g, "[redacted-key]"],
+	[/AIza[0-9A-Za-z_-]{30,}/g, "[redacted-key]"],
+	[/(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/g, "[redacted-key]"],
+	[/glpat-[A-Za-z0-9_-]{20,}/g, "[redacted-key]"],
+	[/hf_[A-Za-z0-9]{30,}/g, "[redacted-key]"],
+	[/xox[abposr]-[A-Za-z0-9-]{10,}/g, "[redacted-key]"],
+	[/(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[redacted-key]"],
+	[/npm_[A-Za-z0-9]{20,}/g, "[redacted-key]"],
+	[/pypi-[A-Za-z0-9_-]{20,}/g, "[redacted-key]"],
+	[/(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g, "[redacted-key]"],
+	[/SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g, "[redacted-key]"],
+]
 
 function isWordCharCode(code: number): boolean {
 	return (
@@ -71,12 +96,26 @@ function isWordCharCode(code: number): boolean {
 	)
 }
 
+/** Return `[isNewline, backupBs]` for JSON-escaped `\r` / `\n` at `outerDepth`. */
+function isEscapedNewline(ch: string, bs: number, outerDepth: number): [boolean, number] {
+	if ((ch !== "r" && ch !== "n") || bs <= 0) {
+		return [false, 0]
+	}
+	if (outerDepth <= 0) {
+		return [bs % 2 === 1, 1]
+	}
+	const step = 1 << outerDepth
+	if (bs % (step << 1) === step) {
+		return [true, step]
+	}
+	return [false, 0]
+}
+
 /**
  * True when `index` starts a header/key boundary: start-of-string, non-word
- * character, or immediately after an unescaped JSON `\r` / `\n` escape (an odd
- * number of backslashes before `r` or `n`).
+ * character, or immediately after a JSON-escaped `\r` / `\n` at `outerDepth`.
  */
-function hasPrefixBoundary(text: string, index: number): boolean {
+function hasPrefixBoundary(text: string, index: number, outerDepth = 0): boolean {
 	if (index <= 0) {
 		return true
 	}
@@ -85,7 +124,8 @@ function hasPrefixBoundary(text: string, index: number): boolean {
 		return true
 	}
 	if (prev === 110 || prev === 114) {
-		return countBackslashesBefore(text, index - 1) % 2 === 1
+		const bs = countBackslashesBefore(text, index - 1)
+		return isEscapedNewline(text[index - 1]!, bs, outerDepth)[0]
 	}
 	return false
 }
@@ -190,13 +230,16 @@ function countBackslashesBefore(text: string, index: number): number {
 	return count
 }
 
-function isJsonLikeOpener(text: string, beforePos: number): boolean {
+function isJsonLikeOpener(text: string, beforePos: number, parentIsJsonLike = false): boolean {
 	let pos = beforePos - 1
 	while (pos >= 0 && (text[pos] === " " || text[pos] === "\t")) {
 		pos--
 	}
-	const ch = pos >= 0 ? text[pos] : undefined
-	return ch === ":" || ch === "," || ch === "[" || ch === "{" || ch === "="
+	if (pos < 0) {
+		return true
+	}
+	const ch = text[pos]
+	return ch === ":" || ch === "," || ch === "[" || ch === "{" || ch === "=" || (parentIsJsonLike && ch === '"')
 }
 
 /** Monotonic O(n) tracker of enclosing `"` JSON-string nesting depth. */
@@ -228,11 +271,11 @@ class QuoteTracker {
 					} else if (topD + 1 < MAX_JSON_ESCAPE_DEPTH) {
 						const [inMod, inRem] = closeParams(topD + 1)
 						if (bs % inMod === inRem) {
-							stack.push([topD + 1, isJsonLikeOpener(text, i - bs)])
+							stack.push([topD + 1, isJsonLikeOpener(text, i - bs, stack[stack.length - 1]![1])])
 						}
 					}
 				} else {
-					stack.push([trailingOnes(bs), isJsonLikeOpener(text, i - bs)])
+					stack.push([trailingOnes(bs), isJsonLikeOpener(text, i - bs, false)])
 				}
 				bs = 0
 			} else {
@@ -307,11 +350,12 @@ function parseOptionalQuote(text: string, pos: number): ParsedQuote | undefined 
 }
 
 interface ParsedKeyValueHeader {
+	keyQuote?: ParsedQuote
 	valStart: number
 	valQuote?: ParsedQuote
 }
 
-function parseKeyValueHeader(text: string, afterKey: number): ParsedKeyValueHeader | undefined {
+function parseKeyValueHeader(text: string, afterKey: number, allowEquals = true): ParsedKeyValueHeader | undefined {
 	const n = text.length
 	let i = afterKey
 	const keyQuote = parseOptionalQuote(text, i)
@@ -321,7 +365,7 @@ function parseKeyValueHeader(text: string, afterKey: number): ParsedKeyValueHead
 	while (i < n && (text[i] === " " || text[i] === "\t")) {
 		i++
 	}
-	if (i >= n || (text[i] !== ":" && text[i] !== "=")) {
+	if (i >= n || (text[i] !== ":" && (!allowEquals || text[i] !== "="))) {
 		return undefined
 	}
 	i++
@@ -330,9 +374,9 @@ function parseKeyValueHeader(text: string, afterKey: number): ParsedKeyValueHead
 	}
 	const valQuote = parseOptionalQuote(text, i)
 	if (valQuote) {
-		return { valStart: valQuote.end, valQuote }
+		return { keyQuote, valStart: valQuote.end, valQuote }
 	}
-	return { valStart: i }
+	return { keyQuote, valStart: i }
 }
 
 function scanQuotedDigestValue(
@@ -406,8 +450,9 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 							break
 						}
 					}
-					if (bs % 2 === 1 && (text[i] === "r" || text[i] === "n")) {
-						i -= 1
+					const [isNl, nlBackup] = isEscapedNewline(text[i]!, bs, outerDepth)
+					if (isNl) {
+						i -= nlBackup
 						break
 					}
 					bs = 0
@@ -464,8 +509,9 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 								break
 							}
 						}
-						if (bs % 2 === 1 && (text[i] === "r" || text[i] === "n")) {
-							i -= 1
+						const [isNl, nlBackup] = isEscapedNewline(text[i]!, bs, outerDepth)
+						if (isNl) {
+							i -= nlBackup
 							break
 						}
 						bs = 0
@@ -494,7 +540,8 @@ function replaceDigestAuth(text: string): string {
 	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
-		if (!hasPrefixBoundary(text, match.index)) {
+		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
 			continue
 		}
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
@@ -514,7 +561,8 @@ function replaceDigestAuth(text: string): string {
 			outerDepth = trailingOnes(header.valQuote.bs)
 			tracker.advanceTo(paramsStart)
 		} else {
-			;[outerQuote, outerDepth] = tracker.contextAt(match.index)
+			outerQuote = ctxQuote
+			outerDepth = ctxDepth
 		}
 		const end = scanDigestParamsEnd(text, paramsStart, outerQuote, outerDepth)
 		if (end <= paramsStart) {
@@ -542,7 +590,8 @@ function replaceAuthSchemeHeaders(text: string): string {
 	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
-		if (!hasPrefixBoundary(text, match.index)) {
+		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
 			continue
 		}
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
@@ -562,7 +611,8 @@ function replaceAuthSchemeHeaders(text: string): string {
 			outerDepth = trailingOnes(header.valQuote.bs)
 			tracker.advanceTo(tokStart)
 		} else {
-			;[outerQuote, outerDepth] = tracker.contextAt(match.index)
+			outerQuote = ctxQuote
+			outerDepth = ctxDepth
 		}
 		let i = tokStart
 		let bs = 0
@@ -575,6 +625,11 @@ function replaceAuthSchemeHeaders(text: string): string {
 				bs++
 				i++
 				continue
+			}
+			const [isNl, nlBackup] = isEscapedNewline(ch, bs, outerDepth)
+			if (isNl) {
+				i -= nlBackup
+				break
 			}
 			if (outerQuote !== null && ch === outerQuote) {
 				const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
@@ -623,11 +678,33 @@ function replaceCookieHeaders(text: string): string {
 	COOKIE_HEADER_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = COOKIE_HEADER_PREFIX_RE.exec(text)) !== null) {
-		if (!hasPrefixBoundary(text, match.index)) {
+		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
 			continue
 		}
-		const [outerQuote, outerDepth] = tracker.contextAt(match.index)
-		const valStart = match.index + match[0].length
+		const header = parseKeyValueHeader(text, match.index + match[0].length, false)
+		if (!header) {
+			continue
+		}
+		const isClosingOuterQuote =
+			header.valQuote !== undefined &&
+			!header.keyQuote &&
+			ctxQuote !== null &&
+			isOuterClose(header.valQuote.quoteChar, header.valQuote.bs, ctxQuote, ctxDepth)[0]
+		if (isClosingOuterQuote) {
+			continue
+		}
+		const valStart = header.valStart
+		let outerQuote: OuterQuote
+		let outerDepth: number
+		if (header.valQuote) {
+			outerQuote = header.valQuote.quoteChar
+			outerDepth = trailingOnes(header.valQuote.bs)
+			tracker.advanceTo(valStart)
+		} else {
+			outerQuote = ctxQuote
+			outerDepth = ctxDepth
+		}
 		let i = valStart
 		let bs = 0
 		while (i < n) {
@@ -639,6 +716,11 @@ function replaceCookieHeaders(text: string): string {
 				bs++
 				i++
 				continue
+			}
+			const [isNl, nlBackup] = isEscapedNewline(ch, bs, outerDepth)
+			if (isNl) {
+				i -= nlBackup
+				break
 			}
 			if (outerQuote !== null && ch === outerQuote) {
 				const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
@@ -675,11 +757,20 @@ function replaceSecretPairs(text: string): string {
 	SECRET_PAIR_KEY_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = SECRET_PAIR_KEY_RE.exec(text)) !== null) {
-		if (!hasPrefixBoundary(text, match.index)) {
+		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
 			continue
 		}
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
 		if (!header) {
+			continue
+		}
+		const isClosingOuterQuote =
+			header.valQuote !== undefined &&
+			!header.keyQuote &&
+			ctxQuote !== null &&
+			isOuterClose(header.valQuote.quoteChar, header.valQuote.bs, ctxQuote, ctxDepth)[0]
+		if (isClosingOuterQuote) {
 			continue
 		}
 		const valStart = header.valStart
@@ -725,7 +816,8 @@ function replaceSecretPairs(text: string): string {
 			}
 			valEnd = i
 		} else {
-			const [outerQuote, outerDepth] = tracker.contextAt(match.index)
+			const outerQuote = ctxQuote
+			const outerDepth = ctxDepth
 			let i = valStart
 			let bs = 0
 			while (i < n) {
@@ -737,6 +829,11 @@ function replaceSecretPairs(text: string): string {
 					bs++
 					i++
 					continue
+				}
+				const [isNl, nlBackup] = isEscapedNewline(ch, bs, outerDepth)
+				if (isNl) {
+					i -= nlBackup
+					break
 				}
 				if (outerQuote !== null && ch === outerQuote) {
 					const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
@@ -772,6 +869,8 @@ function replaceSecretPairs(text: string): string {
 			continue
 		}
 		if (PLACEHOLDER_RE.test(val)) {
+			SECRET_PAIR_KEY_RE.lastIndex = valEnd
+			tracker.skipTo(valEnd)
 			continue
 		}
 		if (isBroadWord && !header.valQuote && !looksLikeSecretValue(val)) {
@@ -782,6 +881,31 @@ function replaceSecretPairs(text: string): string {
 		SECRET_PAIR_KEY_RE.lastIndex = valEnd
 		tracker.skipTo(valEnd)
 	}
+	if (out.length === 0) {
+		return text
+	}
+	out.push(text.slice(emitPos))
+	return out.join("")
+}
+
+function replaceWithBoundary(text: string, pattern: RegExp, replacement: string): string {
+	pattern.lastIndex = 0
+	let match = pattern.exec(text)
+	if (!match) {
+		return text
+	}
+	const out: string[] = []
+	let emitPos = 0
+	const tracker = new QuoteTracker(text)
+	do {
+		const [, ctxDepth] = tracker.contextAt(match.index)
+		if (hasPrefixBoundary(text, match.index, ctxDepth)) {
+			out.push(text.slice(emitPos, match.index), replacement)
+			emitPos = match.index + match[0].length
+			tracker.skipTo(emitPos)
+		}
+		match = pattern.exec(text)
+	} while (match !== null)
 	if (out.length === 0) {
 		return text
 	}
@@ -802,15 +926,10 @@ function scrubSecrets(text: string): string {
 		return text
 	}
 
-	// Basic credentials are base64 of "user:pass", not a word like
-	// "authentication": require a digit, symbol or capital after the first character.
 	let out = replacePrivateKeys(text)
-		.replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[redacted-key]")
-		.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer [redacted]")
-		.replace(
-			/\b[Bb]asic\s+(?=[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=]))(?=[A-Za-z0-9+/][A-Za-z0-9+/]*[A-Z0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g,
-			"Basic [redacted]",
-		)
+	for (const [pattern, replacement] of STANDALONE_SECRET_PATTERNS) {
+		out = replaceWithBoundary(out, pattern, replacement)
+	}
 	out = replaceCookieHeaders(out)
 	out = out.replace(
 		/^([^\S\n]*(?:export\s+)?([A-Z][A-Z0-9_]*)[^\S\n]*=[^\S\n]*)(["']?)([^\s"'#()[\]{}$]+)(\3)(?=\s|$)/gm,
@@ -824,7 +943,7 @@ function scrubSecrets(text: string): string {
 	out = replaceDigestAuth(out)
 	out = replaceAuthSchemeHeaders(out)
 	out = replaceSecretPairs(out)
-	return out
+	out = out
 		.replace(
 			/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#@:"']+:[^\s/?#@"']*|[^\s/?#@:"']*:[^\s/?#@"']+)@/gi,
 			"$1[redacted]@",
@@ -839,17 +958,10 @@ function scrubSecrets(text: string): string {
 			/([?&](?:key|api[-_]?key|token|access_token|auth|sig|signature|password|passwd)=)[^&\s"'#]+/gi,
 			"$1[redacted]",
 		)
-		.replace(/\bsk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{8,}/g, "[redacted-key]")
-		.replace(/\bAIza[0-9A-Za-z_-]{30,}/g, "[redacted-key]")
-		.replace(/\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/g, "[redacted-key]")
-		.replace(/\bglpat-[A-Za-z0-9_-]{20,}/g, "[redacted-key]")
-		.replace(/\bhf_[A-Za-z0-9]{30,}/g, "[redacted-key]")
-		.replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, "[redacted-key]")
-		.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[redacted-key]")
-		.replace(/\bnpm_[A-Za-z0-9]{20,}/g, "[redacted-key]")
-		.replace(/\bpypi-[A-Za-z0-9_-]{20,}/g, "[redacted-key]")
-		.replace(/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g, "[redacted-key]")
-		.replace(/\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g, "[redacted-key]")
+	for (const [pattern, replacement] of PROVIDER_KEY_PATTERNS) {
+		out = replaceWithBoundary(out, pattern, replacement)
+	}
+	return out
 }
 
 function redactText(text: string, secrets: readonly string[]): string {
