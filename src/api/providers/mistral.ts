@@ -318,25 +318,31 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 	): Promise<CompletionResult> {
 		const settings = this.requestSettings()
 		const { model } = settings
-		const { controller: timeoutController, cleanup: cleanupTimeoutAbort } = createRequestAbortController(
-			options?.signal,
-		)
 		let timedOut = false
-		const timer = setTimeout(() => {
-			timedOut = true
-			timeoutController.abort(
-				new DOMException(`Mistral request timed out after ${this.timeoutMs}ms`, "TimeoutError"),
-			)
-		}, this.timeoutMs)
+		let timer: ReturnType<typeof setTimeout> | undefined
+		let cleanupTimeoutAbort: (() => void) | undefined
 
 		try {
 			const request = {
 				...settings,
 				messages: [{ role: "user" as const, content: prompt }],
 			}
-			const response = options?.signal
-				? await this.client.chat.complete(request, { fetchOptions: { signal: timeoutController.signal } })
-				: await this.client.chat.complete(request)
+			let response
+			if (options?.signal) {
+				const handle = createRequestAbortController(options.signal)
+				cleanupTimeoutAbort = handle.cleanup
+				timer = setTimeout(() => {
+					timedOut = true
+					handle.controller.abort(
+						new DOMException(`Mistral request timed out after ${this.timeoutMs}ms`, "TimeoutError"),
+					)
+				}, this.timeoutMs)
+				response = await this.client.chat.complete(request, {
+					fetchOptions: { signal: handle.controller.signal },
+				})
+			} else {
+				response = await this.client.chat.complete(request)
+			}
 
 			// SDK 2.x types the choice's message as optional.
 			const content = response.choices?.[0]?.message?.content
@@ -363,8 +369,10 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			TelemetryService.instance.captureException(apiError)
 			throw handleProviderError(effectiveError, this.providerName)
 		} finally {
-			clearTimeout(timer)
-			cleanupTimeoutAbort()
+			if (timer !== undefined) {
+				clearTimeout(timer)
+			}
+			cleanupTimeoutAbort?.()
 		}
 	}
 }

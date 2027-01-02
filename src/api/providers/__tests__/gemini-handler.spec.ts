@@ -605,4 +605,37 @@ describe("GeminiHandler backend support", () => {
 			expect(schema.required).toEqual(expect.arrayContaining(["default", "additionalProperties"]))
 		})
 	})
+
+	it("clears previous turn thought signatures and response id when the next turn fails", async () => {
+		const handler = new GeminiHandler({
+			apiProvider: "gemini",
+			apiModelId: "gemini-3.1-pro-preview",
+		} as ApiHandlerOptions)
+		handler["client"].models.generateContentStream = vi
+			.fn()
+			.mockResolvedValueOnce({
+				async *[Symbol.asyncIterator]() {
+					yield {
+						responseId: "resp_turn1",
+						candidates: [
+							{
+								finishReason: "STOP",
+								content: { parts: [{ text: "ok", thoughtSignature: "sig_1" }] },
+							},
+						],
+					}
+				},
+			})
+			.mockRejectedValueOnce(new Error("boom"))
+
+		for await (const _chunk of handler.createMessage("sys", [] as any)) {
+			// drain turn 1
+		}
+		expect(handler.getResponseId()).toBe("resp_turn1")
+		expect(handler.getThoughtSignatures()).toEqual([{ type: "thoughtSignature", thoughtSignature: "sig_1" }])
+
+		await expect(handler.createMessage("sys", [] as any).next()).rejects.toThrow()
+		expect(handler.getResponseId()).toBeUndefined()
+		expect(handler.getThoughtSignatures()).toEqual([])
+	})
 })

@@ -219,9 +219,10 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 
 		const { id: modelId, maxTokens, temperature, topP, reasoning } = model
 
-		// Accumulate reasoning_details locally so overlapping calls never clobber each other;
-		// publish to the handler field once the stream completes.
-		let reasoningDetails: any[] = []
+		// Clear any prior turn's details so a failed/aborted turn never leaks stale metadata,
+		// and accumulate locally so overlapping calls never clobber each other.
+		this.currentReasoningDetails = []
+		let reasoningDetails: ReasoningDetail[] = []
 
 		// Convert Anthropic messages to OpenAI format.
 		// Pass normalization function for Mistral compatibility (requires 9-char alphanumeric IDs)

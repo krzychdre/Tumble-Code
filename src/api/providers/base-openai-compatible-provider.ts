@@ -255,10 +255,11 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 	}
 
 	cancelRequest(destroyClient: boolean = false): void {
-		for (const controller of this.activeControllers) {
+		const controllers = [...this.activeControllers]
+		this.activeControllers.clear()
+		for (const controller of controllers) {
 			controller.abort()
 		}
-		this.activeControllers.clear()
 
 		if (destroyClient && this.client) {
 			this.client = null

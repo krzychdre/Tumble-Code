@@ -129,6 +129,8 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		// Use Responses API for ALL models
+		// Clear any prior turn's metadata before building the request so a failed/aborted turn never leaks stale data.
+		this.core.clearResponseMetadata()
 		const model = this.getModel()
 		const state = this.core.createState()
 

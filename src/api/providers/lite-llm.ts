@@ -148,9 +148,9 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 				content: [withEphemeralCache({ type: "text" as const, text: systemPrompt })],
 			}
 
-			// Apply cache_control to the last two user messages, skipping non-text trailing blocks.
+			// Apply cache_control to the last two user messages, skipping trailing image_url blocks.
 			enhancedMessages = openAiMessages
-			markUserMessagesForCaching(enhancedMessages, { skipNonTextLastPart: true })
+			markUserMessagesForCaching(enhancedMessages, { skipImageUrlLastPart: true })
 		} else {
 			// No cache control - use simple format
 			systemMessage = { role: "system", content: systemPrompt }

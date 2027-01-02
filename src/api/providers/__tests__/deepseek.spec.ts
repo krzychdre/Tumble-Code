@@ -155,6 +155,14 @@ describe("thinking and reasoning effort", () => {
 		expect(fields(mocks.create.mock.calls.at(-1)![0])).toEqual(streamed)
 	})
 
+	it("a one-shot completion sends max_tokens (respecting modelMaxTokens)", async () => {
+		await handlerFor().completePromptWithUsage("p")
+		expect(mocks.create.mock.calls.at(-1)![0].max_tokens).toBe(209_716)
+
+		await handlerFor({ modelMaxTokens: 16_000 }).completePromptWithUsage("p")
+		expect(mocks.create.mock.calls.at(-1)![0].max_tokens).toBe(16_000)
+	})
+
 	// The retired names: deepseek-reasoner was the thinking mode and keeps thinking on (a
 	// compatible endpoint may still serve it); deepseek-chat and custom ids get no thinking fields.
 	it("keeps thinking on for the retired deepseek-reasoner name", async () => {

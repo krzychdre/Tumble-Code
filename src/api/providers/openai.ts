@@ -94,10 +94,11 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 	 */
 	cancelRequest(destroyClient: boolean = false): void {
 		// Abort all in-flight requests
-		for (const controller of this.activeControllers) {
+		const controllers = [...this.activeControllers]
+		this.activeControllers.clear()
+		for (const controller of controllers) {
 			controller.abort()
 		}
-		this.activeControllers.clear()
 
 		// Optionally destroy the client to sever HTTP connections
 		if (destroyClient && this.client) {

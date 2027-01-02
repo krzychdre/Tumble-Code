@@ -217,6 +217,12 @@ export class ResponsesApiCore {
 		return createStreamState()
 	}
 
+	/** Clears published response metadata at the start of a foreground turn without resetting active stream state. */
+	clearResponseMetadata(): void {
+		this.lastCompletedResponseOutput = undefined
+		this.lastCompletedResponseId = undefined
+	}
+
 	/** Publishes the completed response metadata from a foreground request. */
 	recordResponseMetadata(state: ResponsesApiStreamState): void {
 		this.lastCompletedResponseOutput = state.lastResponseOutput
@@ -290,12 +296,13 @@ export class ResponsesApiCore {
 
 	/** Cancels all requests in flight (the Stop button). */
 	cancel(): void {
-		for (const controller of this.activeControllers) {
+		const controllers = [...this.activeControllers]
+		this.activeControllers.clear()
+		for (const controller of controllers) {
 			controller.abort()
 			this.controllerCleanups.get(controller)?.()
 			this.controllerCleanups.delete(controller)
 		}
-		this.activeControllers.clear()
 	}
 
 	/** Reads a Responses API usage block (Chat Completions and Anthropic names accepted). */

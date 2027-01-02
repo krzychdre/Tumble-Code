@@ -16,8 +16,10 @@ import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 import { getModelParams } from "../transform/model-params"
 import { convertToR1Format } from "../transform/r1-format"
 
+import type { CompletionResult } from "../index"
 import { BaseOpenAiCompatibleProvider } from "./base-openai-compatible-provider"
 import { getModelsFromCache } from "./fetchers/modelCache"
+import { openAiCompletionUsage } from "./utils/completion-usage"
 
 type DeepSeekThinkingParams = {
 	thinking?: { type: "enabled" | "disabled" }
@@ -130,5 +132,26 @@ export class DeepSeekHandler extends BaseOpenAiCompatibleProvider<string> {
 		// getModelParams passes only a level the model lists: low, high or max.
 		const effort = isThinkingModel ? reasoningEffort : undefined
 		return { ...(thinking && { thinking }), ...(effort && { reasoning_effort: effort }) }
+	}
+
+	/** Matches pre-refactor OpenAiHandler behavior: DeepSeek one-shot completions always send `max_tokens`. */
+	override async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
+		const { id, maxTokens } = this.getModel()
+		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+			model: id,
+			messages: [{ role: "user", content: prompt }],
+			max_tokens: this.options.modelMaxTokens || maxTokens,
+			...this.getExtraStreamParams(),
+		}
+
+		const response = await this.sendCompletion(params, options?.signal)
+
+		return {
+			text: response.choices?.[0]?.message.content || "",
+			usage: openAiCompletionUsage(response.usage),
+		}
 	}
 }

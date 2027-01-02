@@ -13,13 +13,13 @@ export function withEphemeralCache<T extends object>(part: T): T & EphemeralCach
  *
  * Options control the small per-provider differences:
  * - `normalizeAllUserMessages`: wrap string content on every user message into a text-part array.
- * - `skipNonTextLastPart`: when a user message's content is an array, mark only the last element
- *   and skip it if it is not a text part (LiteLLM). Otherwise mark the last text part, appending
+ * - `skipImageUrlLastPart`: when a user message's content is an array, mark only the last element
+ *   and skip it if it is an `image_url` part (LiteLLM). Otherwise mark the last text part, appending
  *   a placeholder `"..."` text part when none exists.
  */
 export function markUserMessagesForCaching(
 	messages: OpenAI.Chat.ChatCompletionMessageParam[],
-	options?: { normalizeAllUserMessages?: boolean; skipNonTextLastPart?: boolean },
+	options?: { normalizeAllUserMessages?: boolean; skipImageUrlLastPart?: boolean },
 ): void {
 	if (options?.normalizeAllUserMessages) {
 		for (const msg of messages) {
@@ -46,9 +46,9 @@ export function markUserMessagesForCaching(
 				return
 			}
 
-			if (options?.skipNonTextLastPart) {
+			if (options?.skipImageUrlLastPart) {
 				const lastIndex = msg.content.length - 1
-				if (lastIndex >= 0 && msg.content[lastIndex].type === "text") {
+				if (lastIndex >= 0 && msg.content[lastIndex].type !== "image_url") {
 					msg.content = msg.content.map((part, idx) => (idx === lastIndex ? withEphemeralCache(part) : part))
 				}
 				return

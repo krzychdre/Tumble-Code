@@ -112,8 +112,10 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 	): ApiStream {
 		const { id: model, info } = this.getModel()
 		const generationConfig = this.generationConfig()
-		// Keep per-request metadata local so overlapping calls never clobber each other;
-		// publish to the handler fields only once the stream completes.
+		// Clear any prior turn's metadata so a failed/aborted turn never leaks stale data,
+		// and keep per-request metadata local so overlapping calls never clobber each other.
+		this.thoughtSignatures = []
+		this.lastResponseId = undefined
 		const thoughtSignatures: ThoughtSignatureContentBlock[] = []
 		let lastResponseId: string | undefined
 

@@ -140,6 +140,8 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
+		// Clear any prior turn's metadata before async token lookup so a failed/aborted turn never leaks stale data.
+		this.core.clearResponseMetadata()
 		const model = this.getModel()
 		yield* this.handleResponsesApiMessage(model, systemPrompt, messages, metadata, true)
 	}

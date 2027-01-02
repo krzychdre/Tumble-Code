@@ -383,4 +383,31 @@ describe("completePrompt", () => {
 			operation: "completePrompt",
 		})
 	})
+
+	it("clears previous turn response metadata when the next turn fails", async () => {
+		const handler = handlerFor({ apiModelId: "gpt-4.1" })
+		mocks.create
+			.mockResolvedValueOnce({
+				async *[Symbol.asyncIterator]() {
+					yield {
+						type: "response.completed",
+						response: {
+							id: "resp_turn1",
+							output: [{ type: "reasoning", id: "rs_1", encrypted_content: "enc_1" }],
+						},
+					}
+				},
+			})
+			.mockRejectedValueOnce(Object.assign(new Error("boom"), { status: 500 }))
+
+		for await (const _chunk of handler.createMessage("sys", [])) {
+			// drain turn 1
+		}
+		expect(handler.getResponseId()).toBe("resp_turn1")
+		expect(handler.getEncryptedContent()).toEqual({ encrypted_content: "enc_1", id: "rs_1" })
+
+		await expect(handler.createMessage("sys", []).next()).rejects.toThrow("boom")
+		expect(handler.getResponseId()).toBeUndefined()
+		expect(handler.getEncryptedContent()).toBeUndefined()
+	})
 })
