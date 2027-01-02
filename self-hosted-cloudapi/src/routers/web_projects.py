@@ -22,6 +22,7 @@ from src.models.task import Task
 from src.models.user import User
 from src.realtime.sio import START_TIMEOUT_S, project_windows, start_task
 from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
+from src.services.model_scorecard import compute_model_scorecard
 from src.services.organizations import membership_of
 from src.services.projects import (
     NAME_MAX,
@@ -117,6 +118,17 @@ async def project_page(
     project_sessions, sessions_note = await _project_sessions(
         web["db"], access.project, web["user"]["user_id"]
     )
+    scorecard_org_id = await _scorecard_org_scope(
+        web["db"], access.project, web["user"]["user_id"], can_manage=access.can_manage
+    )
+    scorecard = await compute_model_scorecard(
+        web["db"],
+        web["user"]["user_id"],
+        period="all",
+        zone=web["zone"],
+        organization_id=scorecard_org_id,
+        project_id=access.project.id,
+    )
     return render_page(
         request,
         web,
@@ -135,6 +147,7 @@ async def project_page(
         window=windows.get(access.project.id),
         project_sessions=project_sessions,
         sessions_note=sessions_note,
+        scorecard=scorecard,
     )
 
 
@@ -280,6 +293,26 @@ async def _project_sessions(
         row["author"] = author_label(author, user_id)
         out.append(row)
     return out, note
+
+
+async def _scorecard_org_scope(
+    db, project: Project, user_id: str, *, can_manage: bool
+) -> str | None:
+    """Return ``project.organization_id`` only when the viewer may see team
+    metrics for this org project; otherwise ``None`` (viewer's own tasks)."""
+    if project.organization_id is None:
+        return None
+    if can_manage:
+        return project.organization_id
+    membership = await membership_of(db, project.organization_id, user_id)
+    if membership is None:
+        return None
+    if project.recall_scope not in (SCOPE_MEMBERS, SCOPE_ORGANIZATION):
+        return None
+    org_settings = await org_settings_for(db, project.organization_id)
+    if org_feed_verdict(membership.role, org_settings) is TeamTaskVerdict.NONE:
+        return None
+    return project.organization_id
 
 
 def _list_url(filters: dict, page: int) -> str:

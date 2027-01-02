@@ -1,0 +1,104 @@
+<section class="panel settings-panel" id="budgets" aria-labelledby="budgets-heading">
+  <h2 class="chart-title" id="budgets-heading">{{ budget_heading }}</h2>
+  <p class="settings-lead">{{ budget_lead }}</p>
+
+  {% if budget_error %}<div class="notice notice-error" role="alert">{{ budget_error }}</div>{% endif %}
+  {% if budget_saved %}<div class="notice notice-success" role="status">Budget updated.</div>{% endif %}
+
+  {% if budgets %}
+  <div class="budget-list">
+    {% for item in budgets %}
+    <div class="budget-item">
+      <div class="budget-item-head">
+        <span class="budget-label">{{ item.label }}</span>
+        <span class="badge {{ 'budget-badge-exceeded' if item.status == 'exceeded' else ('budget-badge-warning' if item.status == 'warning' else 'budget-badge-ok') }}">
+          {% if not item.budget.enabled %}Paused{% elif item.status == 'exceeded' %}Exceeded{% elif item.status == 'warning' %}Warning{% else %}OK{% endif %}
+        </span>
+      </div>
+      <div class="budget-usage">
+        <progress class="budget-meter budget-meter-{{ item.status }}" max="100" value="{{ item.meter_value }}" aria-label="{{ item.label }} spend progress">{{ item.pct_fmt }}</progress>
+        <span class="settings-meta">{{ item.spend_fmt }} of {{ item.limit_fmt }} ({{ item.pct_fmt }})</span>
+      </div>
+      <form method="post" action="{{ budget_base_url }}/{{ item.budget.id }}" class="budget-edit-form">
+        <select name="period" aria-label="Period for {{ item.label }}">
+          {% for key, label in budget_period_labels.items() %}
+          <option value="{{ key }}"{{ ' selected' if key == item.budget.period }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select name="project_id" aria-label="Project scope for {{ item.label }}">
+          <option value="">All projects</option>
+          {% for proj in budget_projects %}
+          <option value="{{ proj.id }}"{{ ' selected' if proj.id == item.budget.project_id }}>{{ proj.name }}</option>
+          {% endfor %}
+        </select>
+        <label class="budget-inline-field">
+          <span class="field-unit">$</span>
+          <input type="number" name="limit_usd" step="0.01" min="0.01" max="1000000" value="{{ item.limit_input }}" required aria-label="Limit in USD for {{ item.label }}">
+        </label>
+        <label class="budget-inline-field">
+          <input type="number" name="warn_pct" min="1" max="100" value="{{ item.warn_pct }}" required aria-label="Warning percent for {{ item.label }}">
+          <span class="field-unit">%</span>
+        </label>
+        <label class="budget-toggle">
+          <input type="checkbox" name="enabled" value="1"{{ ' checked' if item.budget.enabled }}>
+          <span>Enabled</span>
+        </label>
+        <button class="btn small" type="submit">Update</button>
+      </form>
+      <form method="post" action="{{ budget_base_url }}/{{ item.budget.id }}/delete" class="budget-delete-form"
+            data-confirm="Delete the budget for {{ item.label }}?">
+        <button class="btn ghost small btn-danger" type="submit">Delete</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="field-hint">No spend budgets configured yet.</p>
+  {% endif %}
+
+  <hr class="settings-rule">
+  <h3 class="chart-title">Add budget</h3>
+  <form method="post" action="{{ budget_base_url }}" class="settings-form budget-create-form">
+    <div class="field-grid">
+      <label class="field">
+        <span class="field-label">Period</span>
+        <span class="field-input">
+          <select name="period">
+            {% for key, label in budget_period_labels.items() %}
+            <option value="{{ key }}"{{ ' selected' if key == 'monthly' }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </span>
+      </label>
+      <label class="field">
+        <span class="field-label">Project scope</span>
+        <span class="field-input">
+          <select name="project_id">
+            <option value="">All projects</option>
+            {% for proj in budget_projects %}
+            <option value="{{ proj.id }}">{{ proj.name }}</option>
+            {% endfor %}
+          </select>
+        </span>
+      </label>
+      <label class="field">
+        <span class="field-label">Limit (USD)</span>
+        <span class="field-input">
+          <input type="number" name="limit_usd" step="0.01" min="0.01" max="1000000" placeholder="50.00" required>
+          <span class="field-unit">USD</span>
+        </span>
+      </label>
+      <label class="field">
+        <span class="field-label">Alert at</span>
+        <span class="field-input">
+          <input type="number" name="warn_pct" min="1" max="100" value="80" required>
+          <span class="field-unit">%</span>
+        </span>
+      </label>
+    </div>
+    <input type="hidden" name="enabled" value="1">
+    <div class="settings-actions">
+      <button class="btn" type="submit">Add budget</button>
+    </div>
+  </form>
+</section>

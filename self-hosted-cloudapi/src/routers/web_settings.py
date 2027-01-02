@@ -11,6 +11,11 @@ from src.models.retention import (
     SUGGESTED_MAX_TASKS,
     SUGGESTED_TELEMETRY_MAX_AGE_DAYS,
 )
+from src.services.budgets import (
+    PERIOD_LABELS as BUDGET_PERIOD_LABELS,
+    list_personal_budgets,
+    personal_projects_for,
+)
 from src.services.retention_service import (
     apply_sweep,
     get_policy,
@@ -27,6 +32,7 @@ async def settings_page(
     request: Request,
     ran: str = Query(""),
     size: str = Query(""),
+    budget_saved: str = Query(""),
     web: WebPage = Depends(require_web_page),
 ):
     """Retention settings, with a preview of exactly what a sweep would remove.
@@ -40,7 +46,9 @@ async def settings_page(
     (the "Calculate" link on the page), because summing it reads every
     selected conversation and event and was most of this page's cost.
     """
-    return await _settings_response(request, web, ran=ran, size=size)
+    return await _settings_response(
+        request, web, ran=ran, size=size, budget_saved=budget_saved == "1"
+    )
 
 
 async def _settings_response(
@@ -50,15 +58,20 @@ async def _settings_response(
     ran: str = "",
     size: str = "",
     error: Optional[str] = None,
+    budget_saved: bool = False,
+    budget_error: Optional[str] = None,
     status_code: int = 200,
 ) -> HTMLResponse:
     db = web["db"]
+    user_id = web["user"]["user_id"]
     # read_policy, not get_policy: a GET must not write, so a user who has
     # never saved a policy sees the unsaved default instead of getting a row.
-    policy = await read_policy(db, web["user"]["user_id"])
-    plan = await plan_sweep(
-        db, web["user"]["user_id"], policy, measure_size=size == "1"
+    policy = await read_policy(db, user_id)
+    plan = await plan_sweep(db, user_id, policy, measure_size=size == "1")
+    budgets = await list_personal_budgets(
+        db, user_id, zone=web["zone"], include_disabled=True
     )
+    budget_projects = await personal_projects_for(db, user_id)
 
     response = render_page(
         request,
@@ -74,6 +87,14 @@ async def _settings_response(
         },
         ran=ran,
         error=error,
+        budgets=budgets,
+        budget_projects=budget_projects,
+        budget_period_labels=BUDGET_PERIOD_LABELS,
+        budget_base_url="/app/settings/budgets",
+        budget_heading="Spend budgets",
+        budget_lead="Track personal spend from durable usage rollups. Alerts appear across the panel when spend reaches your threshold.",
+        budget_saved=budget_saved,
+        budget_error=budget_error,
     )
     response.status_code = status_code
     return response

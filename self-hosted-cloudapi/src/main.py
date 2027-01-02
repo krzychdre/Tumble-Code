@@ -25,6 +25,7 @@ from src.services.organizations import run_organization_sync_loop
 from src.services.recall_cards import run_recall_loop
 from src.routers import (
     auth,
+    budgets,
     extension,
     settings as settings_router,
     events,
@@ -201,6 +202,10 @@ app.include_router(recall.router)
 
 # Cloud sessions JSON API for the extension and CLI
 app.include_router(sessions.router)
+
+# Spend budgets JSON API (/api/budgets/summary) and settings CRUD
+app.include_router(budgets.router)
+app.include_router(budgets.web_router)
 
 # Settings API
 app.include_router(settings_router.router)

@@ -13,6 +13,7 @@ from src.models.error_report import ErrorReport
 from src.models.llm_exchange import DatasetSettings, LlmBlob, LlmExchange
 from src.models.oauth import AuthentikStateStore
 from src.models.retention import RetentionPolicy
+from src.models.budget import SpendBudget
 
 __all__ = [
     "Base",
@@ -43,6 +44,7 @@ __all__ = [
     "DatasetSettings",
     "AuthentikStateStore",
     "RetentionPolicy",
+    "SpendBudget",
     "RETIRED_TABLES",
     "include_name",
 ]
