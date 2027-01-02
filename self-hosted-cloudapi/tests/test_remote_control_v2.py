@@ -7,7 +7,7 @@ so tests survive ``src.main`` reloads in other test modules.
 from __future__ import annotations
 
 import base64
-import re
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -528,6 +528,36 @@ async def test_live_subtask_tree_emitted_only_to_owner_room(
 # --- CSP & DOM safety --------------------------------------------------------
 
 
+class _ScriptAndHandlerParser(HTMLParser):
+    """Collect ``<script>`` tags/bodies and non-script inline event handlers."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.scripts: list[tuple[dict[str, str | None], str]] = []
+        self.inline_handlers: list[tuple[str, str]] = []
+        self._current_attrs: dict[str, str | None] | None = None
+        self._current_body: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "script":
+            self._current_attrs = {k.lower(): v for k, v in attrs}
+            self._current_body = []
+            return
+        for name, _value in attrs:
+            if name.lower().startswith("on"):
+                self.inline_handlers.append((tag, name))
+
+    def handle_data(self, data: str) -> None:
+        if self._current_attrs is not None:
+            self._current_body.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._current_attrs is not None:
+            self.scripts.append((self._current_attrs, "".join(self._current_body)))
+            self._current_attrs = None
+            self._current_body = []
+
+
 async def test_remote_control_v2_pages_keep_strict_csp_and_safe_dom(
     rc_env, client, monkeypatch
 ):
@@ -545,15 +575,14 @@ async def test_remote_control_v2_pages_keep_strict_csp_and_safe_dom(
             assert resp.status_code == 200, path
             csp = resp.headers.get("content-security-policy", "")
             assert "script-src 'self'" in csp, path
-            for tag, body in re.findall(
-                r"(<script\b[^>]*>)(.*?)</script>",
-                resp.text,
-                re.DOTALL | re.IGNORECASE,
-            ):
-                if 'src="' in tag:
+            parser = _ScriptAndHandlerParser()
+            parser.feed(resp.text)
+            parser.close()
+            for attrs, body in parser.scripts:
+                if "src" in attrs:
                     assert not body.strip(), path
                 else:
-                    assert 'type="application/json"' in tag, (path, tag)
+                    assert attrs.get("type") == "application/json", (path, attrs)
     finally:
         client.app.dependency_overrides.pop(get_web_user_optional, None)
 

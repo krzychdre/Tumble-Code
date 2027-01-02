@@ -160,7 +160,7 @@ describe("FileContextTracker", () => {
 		await tracker.trackFileContext("/other/repo/ext.ts", "read_tool")
 		expect(vscode.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(2)
 		expect(vscode.workspace.createFileSystemWatcher).toHaveBeenLastCalledWith({
-			base: "/other/repo",
+			base: path.resolve("/other/repo"),
 			pattern: "ext.ts",
 		})
 

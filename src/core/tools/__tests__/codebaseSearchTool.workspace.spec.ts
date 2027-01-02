@@ -6,6 +6,7 @@
 // index and not the one CodeIndexManager.getInstance() picks from the active editor
 // when it is called without a workspace path.
 
+import * as path from "path"
 import type { Task } from "../../task/Task"
 import type { ToolCallbacks } from "../BaseTool"
 import { CodebaseSearchTool } from "../CodebaseSearchTool"
@@ -89,8 +90,8 @@ describe("CodebaseSearchTool workspace selection", () => {
 
 		await new CodebaseSearchTool().execute({ query: "key" }, task, callbacks)
 
-		expect(validateAccess).toHaveBeenCalledWith(expect.stringMatching(/\/second\/secret\.env$/))
-		expect(validateAccess).toHaveBeenCalledWith(expect.stringMatching(/\/second\/src\/ok\.ts$/))
+		expect(validateAccess).toHaveBeenCalledWith(path.resolve("/second/secret.env"))
+		expect(validateAccess).toHaveBeenCalledWith(path.resolve("/second/src/ok.ts"))
 		const result = (callbacks.pushToolResult as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
 		expect(result).toContain("src/ok.ts")
 		expect(result).not.toContain("secret.env")

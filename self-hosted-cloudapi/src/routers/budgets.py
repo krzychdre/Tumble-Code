@@ -217,7 +217,7 @@ async def create_org_budget(
         await create_budget(
             web["db"],
             user_id=web["user"]["user_id"],
-            organization_id=org_id,
+            organization_id=organization["id"],
             project_id=str(form.get("project_id", "")),
             period_raw=form.get("period"),
             limit_raw=form.get("limit_usd"),
@@ -230,7 +230,7 @@ async def create_org_budget(
     await web["db"].commit()
     return RedirectResponse(
         url=safe_local_redirect(
-            f"/app/organizations/{quote(org_id, safe='')}/settings?budget_saved=1#budgets",
+            f"/app/organizations/{quote(organization['id'], safe='')}/settings?budget_saved=1#budgets",
             "/app/organizations",
         ),
         status_code=303,
@@ -247,12 +247,12 @@ async def update_org_budget(
     organization, error_resp = await _require_org_admin(request, web, org_id)
     if error_resp is not None:
         return error_resp
-    budget = await get_org_budget(web["db"], org_id, budget_id)
+    budget = await get_org_budget(web["db"], organization["id"], budget_id)
     if budget is None:
         return _budget_not_found(
             request,
             web,
-            f"/app/organizations/{quote(org_id, safe='')}/settings",
+            f"/app/organizations/{quote(organization['id'], safe='')}/settings",
             "Back to organization settings",
         )
     form = await request.form()
@@ -273,7 +273,7 @@ async def update_org_budget(
     await web["db"].commit()
     return RedirectResponse(
         url=safe_local_redirect(
-            f"/app/organizations/{quote(org_id, safe='')}/settings?budget_saved=1#budgets",
+            f"/app/organizations/{quote(organization['id'], safe='')}/settings?budget_saved=1#budgets",
             "/app/organizations",
         ),
         status_code=303,
@@ -287,22 +287,22 @@ async def delete_org_budget(
     budget_id: str,
     web: WebPage = Depends(require_web_page),
 ):
-    _organization, error_resp = await _require_org_admin(request, web, org_id)
+    organization, error_resp = await _require_org_admin(request, web, org_id)
     if error_resp is not None:
         return error_resp
-    budget = await get_org_budget(web["db"], org_id, budget_id)
+    budget = await get_org_budget(web["db"], organization["id"], budget_id)
     if budget is None:
         return _budget_not_found(
             request,
             web,
-            f"/app/organizations/{quote(org_id, safe='')}/settings",
+            f"/app/organizations/{quote(organization['id'], safe='')}/settings",
             "Back to organization settings",
         )
     await delete_budget(web["db"], budget, actor_user_id=web["user"]["user_id"])
     await web["db"].commit()
     return RedirectResponse(
         url=safe_local_redirect(
-            f"/app/organizations/{quote(org_id, safe='')}/settings?budget_saved=1#budgets",
+            f"/app/organizations/{quote(organization['id'], safe='')}/settings?budget_saved=1#budgets",
             "/app/organizations",
         ),
         status_code=303,

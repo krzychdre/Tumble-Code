@@ -3,6 +3,7 @@ CSP, optimistic version locking, audit logging, and owner-only bridge checks
 for Wave 3 Feature F3.
 """
 
+from html.parser import HTMLParser
 import logging
 import re
 
@@ -64,7 +65,35 @@ PROJECT_A = "prj_org_a"
 PROJECT_B = "prj_org_b"
 SHARE_TOKEN_A = "tok_org_a"
 
-_HANDLER_RE = re.compile(r"\son[a-z]+\s*=", re.IGNORECASE)
+
+class _ScriptAndHandlerParser(HTMLParser):
+    """Collect ``<script>`` tags/bodies and non-script inline event handlers."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.scripts: list[tuple[dict[str, str | None], str]] = []
+        self.inline_handlers: list[tuple[str, str]] = []
+        self._current_attrs: dict[str, str | None] | None = None
+        self._current_body: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "script":
+            self._current_attrs = {k.lower(): v for k, v in attrs}
+            self._current_body = []
+            return
+        for name, _value in attrs:
+            if name.lower().startswith("on"):
+                self.inline_handlers.append((tag, name))
+
+    def handle_data(self, data: str) -> None:
+        if self._current_attrs is not None:
+            self._current_body.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._current_attrs is not None:
+            self.scripts.append((self._current_attrs, "".join(self._current_body)))
+            self._current_attrs = None
+            self._current_body = []
 
 
 async def _seed_world(
@@ -490,23 +519,15 @@ async def test_org_settings_rbac_and_read_only_get(client, db_session, session_f
         assert resp.status_code == 200
         assert "Authentik-synced (read-only)" in resp.text
         assert "script-src 'self'" in resp.headers.get("content-security-policy", "")
-        for tag, body in re.findall(
-            r"(<script\b[^>]*>)(.*?)</script>",
-            resp.text,
-            re.DOTALL | re.IGNORECASE,
-        ):
-            if 'src="' in tag:
+        parser = _ScriptAndHandlerParser()
+        parser.feed(resp.text)
+        parser.close()
+        for attrs, body in parser.scripts:
+            if "src" in attrs:
                 assert not body.strip()
             else:
-                assert 'type="application/json"' in tag
-        assert not _HANDLER_RE.search(
-            re.sub(
-                r"<script\b.*?</script>",
-                "",
-                resp.text,
-                flags=re.DOTALL | re.IGNORECASE,
-            )
-        )
+                assert attrs.get("type") == "application/json"
+        assert not parser.inline_handlers
     finally:
         app.dependency_overrides.pop(get_web_user_optional, None)
 

@@ -511,19 +511,24 @@ async def delete_task(
     the view last looked at, so the POST is idempotent and refresh-safe. A
     live task is kept and the task page shown again, which says to stop it.
     """
+    db = web["db"]
+    user_id = web["user"]["user_id"]
+    task = await db.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        return RedirectResponse(url="/app", status_code=303)
     form = await request.form()
     include_subtasks = form.get("include_subtasks") == "1"
     if await _subtree_delete_blocked(
-        web["db"], web["user"]["user_id"], task_id, include_subtasks=include_subtasks
+        db, user_id, task.id, include_subtasks=include_subtasks
     ):
         return RedirectResponse(
-            url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+            url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
             status_code=303,
         )
     await delete_tasks(
-        web["db"],
-        [task_id],
-        web["user"]["user_id"],
+        db,
+        [task.id],
+        user_id,
         include_subtasks=include_subtasks,
     )
     return RedirectResponse(url="/app", status_code=303)
@@ -548,7 +553,7 @@ async def share_task_page(
     form = await request.form()
     requested = str(form.get("visibility") or "organization")
     visibility = "public" if requested == "public" else "organization"
-    result = await share_task(db, task_id, user_id, visibility=visibility)
+    result = await share_task(db, task.id, user_id, visibility=visibility)
     if not result.success:
         err = (result.error or "").lower()
         if "public" in err:
@@ -559,13 +564,13 @@ async def share_task_page(
             code = "failed"
         return RedirectResponse(
             url=safe_local_redirect(
-                f"/app/tasks/{quote(task_id, safe='')}?share_error={code}"
+                f"/app/tasks/{quote(task.id, safe='')}?share_error={code}"
             ),
             status_code=303,
         )
     await db.commit()
     return RedirectResponse(
-        url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+        url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
         status_code=303,
     )
 
@@ -581,9 +586,14 @@ async def unshare_task_page(
     the panel's other forms it is covered by the cross-site check
     (middleware/csrf.py). Redirects back to the task page.
     """
-    await unshare_task(web["db"], task_id, web["user"]["user_id"])
+    db = web["db"]
+    user_id = web["user"]["user_id"]
+    task = await db.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        return RedirectResponse(url="/app", status_code=303)
+    await unshare_task(db, task.id, user_id)
     return RedirectResponse(
-        url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+        url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
         status_code=303,
     )
 
@@ -602,10 +612,10 @@ async def toggle_task_recall(
         return not_found_page(request, web["user"])
     task.recall_excluded = not task.recall_excluded
     await db.flush()
-    await rebuild_card(db, task_id)
+    await rebuild_card(db, task.id)
     await db.commit()
     return RedirectResponse(
-        url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+        url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
         status_code=303,
     )
 
