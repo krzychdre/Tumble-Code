@@ -207,7 +207,11 @@ export function apiKeyEnvVarFor(settings: ProviderSettings): string | undefined 
 			return isLoopbackUrl(trimmed) ? envVar : undefined
 		}
 		const officialUrls = OFFICIAL_REGIONAL_BASE_URLS[provider]
-		const normalized = trimmed.replace(/\/+$/, "")
+		let end = trimmed.length
+		while (end > 0 && trimmed[end - 1] === "/") {
+			end--
+		}
+		const normalized = trimmed.slice(0, end)
 		if (!officialUrls?.includes(normalized)) {
 			return undefined
 		}

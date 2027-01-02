@@ -546,7 +546,9 @@ async def test_remote_control_v2_pages_keep_strict_csp_and_safe_dom(
             csp = resp.headers.get("content-security-policy", "")
             assert "script-src 'self'" in csp, path
             for tag, body in re.findall(
-                r"(<script\b[^>]*>)(.*?)</script>", resp.text, re.DOTALL
+                r"(<script\b[^>]*>)(.*?)</script>",
+                resp.text,
+                re.DOTALL | re.IGNORECASE,
             ):
                 if 'src="' in tag:
                     assert not body.strip(), path

@@ -161,9 +161,10 @@ async def update_task_knowledge_api(
             set_note="note" in fields,
             note=body.note,
         )
-    except ValueError as exc:
+    except ValueError:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid knowledge update payload",
         )
     await db.commit()
     return _serialize_knowledge(task)
@@ -221,9 +222,9 @@ async def update_task_knowledge_web(
                 set_note="note" in fields,
                 note=body.note,
             )
-        except ValueError as exc:
+        except ValueError:
             return JSONResponse(
-                {"detail": str(exc)},
+                {"detail": "Invalid knowledge update payload"},
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             )
         await db.commit()

@@ -71,7 +71,9 @@ describe("arePathsEqual platform rules", () => {
 	it("preserves Windows drive roots and UNC share roots", () => {
 		expect(arePathsEqual("C:\\", "C:")).toBe(false)
 		expect(arePathsEqual("C:\\", "C:\\")).toBe(true)
-		expect(arePathsEqual("\\\\server\\share\\", "\\\\server\\share")).toBe(false)
+		// On Windows, path.win32.normalize("\\\\server\\share") appends a trailing backslash,
+		// so both inputs normalize to "\\\\server\\share\\".
+		expect(arePathsEqual("\\\\server\\share\\", "\\\\server\\share")).toBe(process.platform === "win32")
 	})
 })
 

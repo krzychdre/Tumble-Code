@@ -95,12 +95,22 @@ export function validateSkillName(name: string): SkillNameValidationResult {
  * into a valid agentskills.io identifier: lowercase letters, numbers, and single hyphens,
  * capped at SKILL_NAME_MAX_LENGTH.
  */
+function trimHyphens(value: string): string {
+	let start = 0
+	let end = value.length
+	while (start < end && value[start] === "-") {
+		start++
+	}
+	while (end > start && value[end - 1] === "-") {
+		end--
+	}
+	return value.slice(start, end)
+}
+
 export function normalizeSkillName(raw: string): string {
-	return raw
+	const slug = raw
 		.trim()
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, SKILL_NAME_MAX_LENGTH)
-		.replace(/-+$/g, "")
+	return trimHyphens(trimHyphens(slug).slice(0, SKILL_NAME_MAX_LENGTH))
 }

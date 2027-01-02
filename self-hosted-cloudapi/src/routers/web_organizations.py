@@ -11,7 +11,7 @@ settings page.
 
 from functools import partial
 from typing import Optional
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -19,7 +19,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from config.auth import front_channel
 from config.settings import settings
 from src.models.settings import OrganizationSettings
-from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
+from src.routers.web_page import (
+    WebPage,
+    not_found_page,
+    render_page,
+    require_web_page,
+    safe_local_redirect,
+)
 from src.services.budgets import (
     PERIOD_LABELS as BUDGET_PERIOD_LABELS,
     list_org_budgets,
@@ -338,7 +344,11 @@ async def save_organization_settings(
 
     await db.commit()
     return RedirectResponse(
-        url=f"/app/organizations/{org_id}/settings?saved=1", status_code=303
+        url=safe_local_redirect(
+            f"/app/organizations/{quote(org_id, safe='')}/settings?saved=1",
+            "/app/organizations",
+        ),
+        status_code=303,
     )
 
 

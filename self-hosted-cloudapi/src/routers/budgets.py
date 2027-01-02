@@ -14,13 +14,20 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_db
 from src.dependencies import get_current_user
-from src.routers.web_page import WebPage, not_found_page, require_web_page
+from src.routers.web_page import (
+    WebPage,
+    not_found_page,
+    require_web_page,
+    safe_local_redirect,
+)
 from src.schemas.budgets import BudgetSummaryItem, BudgetSummaryResponse
 from src.services.budgets import (
     BudgetValidationError,
@@ -222,7 +229,10 @@ async def create_org_budget(
         return await _render_org_error(request, web, organization, str(exc))
     await web["db"].commit()
     return RedirectResponse(
-        url=f"/app/organizations/{org_id}/settings?budget_saved=1#budgets",
+        url=safe_local_redirect(
+            f"/app/organizations/{quote(org_id, safe='')}/settings?budget_saved=1#budgets",
+            "/app/organizations",
+        ),
         status_code=303,
     )
 
@@ -242,7 +252,7 @@ async def update_org_budget(
         return _budget_not_found(
             request,
             web,
-            f"/app/organizations/{org_id}/settings",
+            f"/app/organizations/{quote(org_id, safe='')}/settings",
             "Back to organization settings",
         )
     form = await request.form()
@@ -262,7 +272,10 @@ async def update_org_budget(
         return await _render_org_error(request, web, organization, str(exc))
     await web["db"].commit()
     return RedirectResponse(
-        url=f"/app/organizations/{org_id}/settings?budget_saved=1#budgets",
+        url=safe_local_redirect(
+            f"/app/organizations/{quote(org_id, safe='')}/settings?budget_saved=1#budgets",
+            "/app/organizations",
+        ),
         status_code=303,
     )
 
@@ -282,12 +295,15 @@ async def delete_org_budget(
         return _budget_not_found(
             request,
             web,
-            f"/app/organizations/{org_id}/settings",
+            f"/app/organizations/{quote(org_id, safe='')}/settings",
             "Back to organization settings",
         )
     await delete_budget(web["db"], budget, actor_user_id=web["user"]["user_id"])
     await web["db"].commit()
     return RedirectResponse(
-        url=f"/app/organizations/{org_id}/settings?budget_saved=1#budgets",
+        url=safe_local_redirect(
+            f"/app/organizations/{quote(org_id, safe='')}/settings?budget_saved=1#budgets",
+            "/app/organizations",
+        ),
         status_code=303,
     )

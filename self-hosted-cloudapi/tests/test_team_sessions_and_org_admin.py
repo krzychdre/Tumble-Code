@@ -491,14 +491,21 @@ async def test_org_settings_rbac_and_read_only_get(client, db_session, session_f
         assert "Authentik-synced (read-only)" in resp.text
         assert "script-src 'self'" in resp.headers.get("content-security-policy", "")
         for tag, body in re.findall(
-            r"(<script\b[^>]*>)(.*?)</script>", resp.text, re.DOTALL
+            r"(<script\b[^>]*>)(.*?)</script>",
+            resp.text,
+            re.DOTALL | re.IGNORECASE,
         ):
             if 'src="' in tag:
                 assert not body.strip()
             else:
                 assert 'type="application/json"' in tag
         assert not _HANDLER_RE.search(
-            re.sub(r"<script\b.*?</script>", "", resp.text, flags=re.DOTALL)
+            re.sub(
+                r"<script\b.*?</script>",
+                "",
+                resp.text,
+                flags=re.DOTALL | re.IGNORECASE,
+            )
         )
     finally:
         app.dependency_overrides.pop(get_web_user_optional, None)
