@@ -600,5 +600,66 @@ describe("LlmExchangeClient", () => {
 			const org2Ref = JSON.parse(gunzipSync(mockFetch.mock.calls.at(-1)![1].body).toString("utf8")) as LlmExchange
 			expect(org2Ref.request.system.sha256).toBe(origSha)
 		})
+
+		it("does not apply redacted hash updates when session epoch changes while awaiting readAnswer (R7-A-M6)", async () => {
+			let currentUser = { id: "user-a", organizationId: "org-1" }
+			let currentToken = "token-a-1"
+			authService.getSessionToken = vi.fn(() => currentToken)
+			authService.getUserInfo = vi.fn(() => currentUser)
+			authService.getStoredOrganizationId = vi.fn(() => currentUser.organizationId)
+			client = new LlmExchangeClient(
+				authService,
+				() => ["epoch-secret-value-55"],
+				() => {},
+				{ sleep, now: () => now },
+			)
+			const sysText = "Prompt with epoch-secret-value-55"
+			const origSha = sha256(sysText)
+			const fullExchange: LlmExchange = {
+				...EXCHANGE,
+				request: { ...EXCHANGE.request, system: { sha256: origSha, text: sysText } },
+			}
+			const refExchange: LlmExchange = {
+				...EXCHANGE,
+				id: "8b0d2f6e-6a7e-4d55-9d36-3c1f0e7a9b14",
+				baseId: EXCHANGE.id,
+				sequence: 1,
+				request: { ...EXCHANGE.request, system: { sha256: origSha } },
+			}
+
+			let jsonStartedResolve!: () => void
+			const jsonStarted = new Promise<void>((resolve) => {
+				jsonStartedResolve = resolve
+			})
+			let jsonDefResolve!: (value: unknown) => void
+			const jsonDef = new Promise<unknown>((resolve) => {
+				jsonDefResolve = resolve
+			})
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				json: () => {
+					jsonStartedResolve()
+					return jsonDef
+				},
+			})
+
+			const upload = client.sendExchange(fullExchange)
+			await jsonStarted
+			// A -> B -> A epoch bump while readAnswer awaits response.json()
+			currentUser = { id: "user-b", organizationId: "org-2" }
+			currentToken = "token-b"
+			expect(client.getRecordingState()).toBeUndefined()
+			currentUser = { id: "user-a", organizationId: "org-1" }
+			currentToken = "token-a-2"
+			jsonDefResolve({ success: true, stored: true, recording: true })
+			expect(await upload).toBe(false)
+
+			// Stale upload must NOT have committed the redacted hash mapping for user-a/org-1.
+			mockFetch.mockResolvedValueOnce(ok())
+			expect(await client.sendExchange(refExchange)).toBe(true)
+			const refSent = JSON.parse(gunzipSync(mockFetch.mock.calls.at(-1)![1].body).toString("utf8")) as LlmExchange
+			expect(refSent.request.system.sha256).toBe(origSha)
+		})
 	})
 })

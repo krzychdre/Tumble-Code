@@ -406,7 +406,12 @@ export class LlmExchangeClient {
 					const accepted =
 						(await this.readAnswer(initialIdentity, initialEpoch, response)).resnapshot !== true
 					if (accepted && rehashed) {
-						this.applyRedactedHashUpdates(rehashed.hashUpdates)
+						const afterAnswer = this.syncSessionEpoch()
+						if (afterAnswer?.identityKey === initialIdentity && afterAnswer.epoch === initialEpoch) {
+							this.applyRedactedHashUpdates(rehashed.hashUpdates)
+						} else {
+							return false
+						}
 					}
 					return accepted
 				}
