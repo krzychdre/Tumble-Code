@@ -31,13 +31,13 @@
 		"esbuild": "catalog:",
 		"eslint": "catalog:",
 		"husky": "^9.1.7",
-		"knip": "^6.57.0",
+		"knip": "^6.59.0",
 		"lint-staged": "^17.7.1",
 		"mkdirp": "catalog:",
 		"prettier": "^3.10.3",
 		"rimraf": "catalog:",
 		"tsx": "catalog:",
-		"turbo": "^2.11.17",
+		"turbo": "^2.11.18",
 		"typescript": "6.0.3"
 	},
 	"lint-staged": {
