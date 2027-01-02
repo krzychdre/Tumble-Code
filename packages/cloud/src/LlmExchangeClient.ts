@@ -55,7 +55,7 @@ interface ClientOptions {
  */
 export class LlmExchangeClient {
 	private flag: RecordingFlag | undefined
-	private pendingFlag: Promise<boolean> | undefined
+	private pendingFlag: { identityKey: string; promise: Promise<boolean> } | undefined
 	private readonly sleep: (ms: number) => Promise<void>
 	private readonly now: () => number
 	/** Maps `${userId}\0${orgId}\0${taskId}\0${originalSha}` -> `redactedSha` for blobs modified by redaction. */
@@ -87,6 +87,11 @@ export class LlmExchangeClient {
 		return `token:${token}`
 	}
 
+	private currentIdentityKey(): string | undefined {
+		const token = this.sessionToken()
+		return token ? this.sessionIdentity(token) : undefined
+	}
+
 	private redactedHashScope(token: string): string {
 		const userInfo = this.authService.getUserInfo?.()
 		const orgId = this.authService.getStoredOrganizationId?.() ?? userInfo?.organizationId ?? ""
@@ -116,23 +121,30 @@ export class LlmExchangeClient {
 
 	/** The recording switch, read from the cloud when not known or stale. False when signed out. */
 	public async resolveRecordingEnabled(): Promise<boolean> {
-		const known = this.getRecordingState()
-		if (known !== undefined) {
-			return known
-		}
-		if (!this.pendingFlag) {
-			this.pendingFlag = this.fetchRecordingFlag().finally(() => {
-				this.pendingFlag = undefined
-			})
-		}
-		return this.pendingFlag
-	}
-
-	private async fetchRecordingFlag(): Promise<boolean> {
 		const token = this.sessionToken()
 		if (!token) {
+			this.flag = undefined
 			return false
 		}
+		const identityKey = this.sessionIdentity(token)
+		if (this.flag && this.flag.identityKey === identityKey && this.flag.expiresAt > this.now()) {
+			return this.flag.enabled
+		}
+		if (!this.pendingFlag || this.pendingFlag.identityKey !== identityKey) {
+			const entry: { identityKey: string; promise: Promise<boolean> } = {
+				identityKey,
+				promise: this.fetchRecordingFlag(token, identityKey).finally(() => {
+					if (this.pendingFlag === entry) {
+						this.pendingFlag = undefined
+					}
+				}),
+			}
+			this.pendingFlag = entry
+		}
+		return this.pendingFlag.promise
+	}
+
+	private async fetchRecordingFlag(token: string, identityKey: string): Promise<boolean> {
 		let enabled = false
 		let ttl = RECORDING_FLAG_FAILURE_TTL_MS
 		try {
@@ -151,9 +163,11 @@ export class LlmExchangeClient {
 		} catch (error) {
 			this.log(`[LlmExchangeClient] recording config failed: ${error}`)
 		}
-		const identityKey = this.sessionIdentity(token)
-		this.flag = { identityKey, enabled, expiresAt: this.now() + ttl }
-		return enabled
+		if (this.currentIdentityKey() === identityKey) {
+			this.flag = { identityKey, enabled, expiresAt: this.now() + ttl }
+			return enabled
+		}
+		return false
 	}
 
 	/**
@@ -396,7 +410,7 @@ export class LlmExchangeClient {
 	private async readAnswer(identityKey: string, response: Response): Promise<{ resnapshot?: unknown }> {
 		try {
 			const body = (await response.json()) as { recording?: unknown; resnapshot?: unknown }
-			if (typeof body?.recording === "boolean") {
+			if (typeof body?.recording === "boolean" && this.currentIdentityKey() === identityKey) {
 				this.flag = {
 					identityKey,
 					enabled: body.recording,

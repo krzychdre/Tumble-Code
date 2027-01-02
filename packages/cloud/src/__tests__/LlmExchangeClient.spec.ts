@@ -136,6 +136,82 @@ describe("LlmExchangeClient", () => {
 			now += 60_000
 			expect(client.getRecordingState()).toBeUndefined()
 		})
+
+		it("does not apply User A's in-flight flag after sign-out, account switch, or org switch", async () => {
+			let currentUser: { id: string; organizationId: string } | undefined = {
+				id: "user-a",
+				organizationId: "org-1",
+			}
+			let currentToken = "token-a"
+			let authenticated = true
+			authService.isAuthenticated = vi.fn(() => authenticated)
+			authService.getSessionToken = vi.fn(() => currentToken)
+			authService.getUserInfo = vi.fn(() => currentUser)
+			authService.getStoredOrganizationId = vi.fn(() => currentUser?.organizationId)
+
+			const deferred = () => {
+				let resolve!: (value: any) => void
+				const promise = new Promise<any>((r) => {
+					resolve = r
+				})
+				return { promise, resolve }
+			}
+
+			// Case 1: sign-out mid-flight
+			const reqSignOut = deferred()
+			mockFetch.mockReturnValueOnce(reqSignOut.promise)
+			const pSignOut = client.resolveRecordingEnabled()
+			authenticated = false
+			reqSignOut.resolve(ok({ enabled: true }))
+			expect(await pSignOut).toBe(false)
+			authenticated = true
+			expect(client.getRecordingState()).toBeUndefined()
+
+			// Case 2: account switch mid-flight — User B starts a separate fetch; User A's stale finish does not overwrite User B
+			const reqA = deferred()
+			const reqB = deferred()
+			mockFetch.mockReturnValueOnce(reqA.promise).mockReturnValueOnce(reqB.promise)
+
+			const pA = client.resolveRecordingEnabled()
+			currentUser = { id: "user-b", organizationId: "org-1" }
+			currentToken = "token-b"
+			const pB = client.resolveRecordingEnabled()
+			expect(mockFetch).toHaveBeenCalledTimes(3)
+
+			// User B resolves false first; wait — test User A resolving true after User B starts AND after User B finishes
+			reqB.resolve(ok({ enabled: false }))
+			expect(await pB).toBe(false)
+			expect(client.getRecordingState()).toBe(false)
+
+			reqA.resolve(ok({ enabled: true }))
+			expect(await pA).toBe(false)
+			expect(client.getRecordingState()).toBe(false)
+
+			// Case 3: org switch mid-flight — org-1's late true must not leak into org-2 or clear org-2's pending entry
+			const reqOrg1 = deferred()
+			const reqOrg2 = deferred()
+			mockFetch.mockReturnValueOnce(reqOrg1.promise).mockReturnValueOnce(reqOrg2.promise)
+			now += 5 * 60_000 // expire cached false for user-b:org-1
+
+			const pOrg1 = client.resolveRecordingEnabled()
+			currentUser = { id: "user-b", organizationId: "org-2" }
+			const pOrg2a = client.resolveRecordingEnabled()
+			const pOrg2b = client.resolveRecordingEnabled()
+			expect(mockFetch).toHaveBeenCalledTimes(5)
+
+			// org-1 resolves while org-2 is still pending; must NOT clobber org-2's pendingFlag
+			reqOrg1.resolve(ok({ enabled: true }))
+			expect(await pOrg1).toBe(false)
+			expect(client.getRecordingState()).toBeUndefined()
+
+			// A third org-2 caller still joins org-2's in-flight promise (not duplicated)
+			const pOrg2c = client.resolveRecordingEnabled()
+			expect(mockFetch).toHaveBeenCalledTimes(5)
+
+			reqOrg2.resolve(ok({ enabled: false }))
+			expect(await Promise.all([pOrg2a, pOrg2b, pOrg2c])).toEqual([false, false, false])
+			expect(client.getRecordingState()).toBe(false)
+		})
 	})
 
 	describe("uploads", () => {
@@ -224,6 +300,55 @@ describe("LlmExchangeClient", () => {
 			await client.sendExchange(EXCHANGE)
 
 			expect(client.getRecordingState()).toBe(false)
+		})
+
+		it("does not overwrite this.flag when account or org switches while readAnswer awaits fetch or json()", async () => {
+			let currentUser = { id: "user-a", organizationId: "org-1" }
+			let currentToken = "token-a"
+			authService.getSessionToken = vi.fn(() => currentToken)
+			authService.getUserInfo = vi.fn(() => currentUser)
+			authService.getStoredOrganizationId = vi.fn(() => currentUser.organizationId)
+
+			const deferred = () => {
+				let resolve!: (value: any) => void
+				const promise = new Promise<any>((r) => {
+					resolve = r
+				})
+				return { promise, resolve }
+			}
+
+			// Switch account while awaiting fetch()
+			const fetchStarted = deferred()
+			const fetchDef = deferred()
+			mockFetch.mockImplementationOnce(() => {
+				fetchStarted.resolve(undefined)
+				return fetchDef.promise
+			})
+			const upload1 = client.sendExchange(EXCHANGE)
+			await fetchStarted.promise
+			currentUser = { id: "user-b", organizationId: "org-1" }
+			currentToken = "token-b"
+			fetchDef.resolve(ok({ success: true, stored: false, recording: false }))
+			await upload1
+			expect(client.getRecordingState()).toBeUndefined()
+
+			// Switch org while awaiting response.json() inside readAnswer()
+			const jsonStarted = deferred()
+			const jsonDef = deferred()
+			mockFetch.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				json: () => {
+					jsonStarted.resolve(undefined)
+					return jsonDef.promise
+				},
+			})
+			const upload2 = client.sendExchange(EXCHANGE)
+			await jsonStarted.promise
+			currentUser = { id: "user-b", organizationId: "org-2" }
+			jsonDef.resolve({ success: true, stored: false, recording: true })
+			await upload2
+			expect(client.getRecordingState()).toBeUndefined()
 		})
 
 		it("recomputes blob SHA-256 hashes and wire body metadata after secret redaction", async () => {
