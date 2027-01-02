@@ -4,6 +4,7 @@ import path from "path"
 
 import {
 	DREAM_SYSTEM_PROMPT,
+	consolidateMemories,
 	executeAutoDream,
 	drainPendingDreams,
 	resetAutoDreamState,
@@ -15,7 +16,9 @@ import { CLAIM_CHECK_SYSTEM_PROMPT } from "../claimCheck"
 import { getAutoMemPath, initMemoryPaths, resetMemoryPaths } from "../paths"
 import * as lock from "../consolidationLock"
 import { readLastConsolidatedAt } from "../consolidationLock"
+import * as dreamCandidates from "../dreamCandidates"
 import { PAIR_STATE_FILE } from "../dreamCandidates"
+import * as memoryScan from "../memoryScan"
 import { ONE_PAIR_STORE, writeNotes } from "./dreamFixtures"
 
 /** Two memories the candidate finder pairs up, so a dream asks the model once. */
@@ -655,5 +658,22 @@ describe("autoDream claim check", () => {
 		expect(improved).toEqual([tokens])
 		expect(await fs.readFile(tokens, "utf-8")).toContain("description: UI tokens merged\n")
 		acquireSpy.mockRestore()
+	})
+
+	it("scans memory files once and loads dream notes once per consolidation pass", async () => {
+		tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), "roo-dream-once-"))
+		const memDir = path.join(tmpBase, "memory")
+		await fs.mkdir(memDir, { recursive: true })
+		await seedSimilarPair(memDir)
+		const scanSpy = vi.spyOn(memoryScan, "scanAllMemoryFiles")
+		const loadSpy = vi.spyOn(dreamCandidates, "loadDreamNotes")
+		try {
+			await consolidateMemories(memDir, async () => "KEEP", new AbortController().signal, { cwd: tmpBase })
+			expect(scanSpy).toHaveBeenCalledTimes(1)
+			expect(loadSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			scanSpy.mockRestore()
+			loadSpy.mockRestore()
+		}
 	})
 })

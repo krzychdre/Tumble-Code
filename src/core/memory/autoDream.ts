@@ -306,7 +306,7 @@ async function decidePair(
 	query: SideQuery,
 	signal: AbortSignal,
 	today: string,
-): Promise<{ outcome: PairOutcome; changed: string[] }> {
+): Promise<{ outcome: PairOutcome; changed: string[]; archived: string[] }> {
 	const [a, b] = pair.map((n) => n.header)
 	const [bodyA, bodyB] = pair.map((n) => stripFrontmatter(n.content))
 	const show = (n: number, note: DreamNote, body: string) =>
@@ -317,10 +317,10 @@ async function decidePair(
 		].join("\n")
 	const answer = await query(DREAM_SYSTEM_PROMPT, `${show(1, pair[0], bodyA)}\n\n${show(2, pair[1], bodyB)}`, signal)
 	const verdict = parseDreamVerdict(answer)
-	const unanswered = { outcome: "unanswered" as const, changed: [] }
+	const unanswered = { outcome: "unanswered" as const, changed: [], archived: [] }
 	const refuse = (reason: string) => {
 		logger.info(`[memory] autoDream refused an answer about ${a.filename} and ${b.filename}: ${reason}`)
-		return { outcome: "refused" as const, changed: [] }
+		return { outcome: "refused" as const, changed: [], archived: [] }
 	}
 	if (verdict.kind === "refused") return refuse(verdict.reason)
 	if (verdict.kind === "drop") {
@@ -329,13 +329,17 @@ async function decidePair(
 		if (lost) return refuse(lost)
 		if (await changedMeanwhile(pair)) return unanswered
 		await archiveMemory(memoryDir, dropped.header)
-		return { outcome: "drop", changed: [dropped.header.filePath] }
+		return { outcome: "drop", changed: [dropped.header.filePath], archived: [dropped.header.filePath] }
 	}
 	if (verdict.kind === "merge") {
 		const lost = checkMerge(pair, verdict)
 		if (lost) return refuse(lost)
 		if (await changedMeanwhile(pair)) return unanswered
-		return { outcome: "merge", changed: await writeMerge(memoryDir, pair, verdict, today) }
+		return {
+			outcome: "merge",
+			changed: await writeMerge(memoryDir, pair, verdict, today),
+			archived: [pair[1].header.filePath],
+		}
 	}
 	if (verdict.kind === "conflict") {
 		const checked = checkConflict(pair, verdict)
@@ -349,13 +353,17 @@ async function decidePair(
 		if (!/^\W*YES\b/i.test(answerText(confirm))) return refuse("the newer sentence does not replace the older one")
 		if (await changedMeanwhile(pair)) return unanswered
 		const changed = await writeConflict(memoryDir, pair, verdict, checked.boundary)
-		return { outcome: verdict.scope === "whole" ? "outdated" : "conflict", changed }
+		return {
+			outcome: verdict.scope === "whole" ? "outdated" : "conflict",
+			changed,
+			archived: verdict.scope === "whole" ? [pair[0].header.filePath] : [],
+		}
 	}
 	if (verdict.kind === "unanswered") {
 		logger.info(`[memory] autoDream got no usable answer about ${a.filename} and ${b.filename}`)
 		return unanswered
 	}
-	return { outcome: "keep", changed: [] }
+	return { outcome: "keep", changed: [], archived: [] }
 }
 
 /**
@@ -371,12 +379,11 @@ export async function consolidateMemories(
 	options: { evidence?: ClaimEvidenceLookup; cwd?: string } = {},
 ): Promise<string[]> {
 	const { evidence, cwd } = options
-	const drift = cwd
-		? await checkSnapshotDrift({ memoryDir, memories: await scanAllMemoryFiles(memoryDir, signal), cwd, signal })
-		: []
+	const memories = await scanAllMemoryFiles(memoryDir, signal)
+	const drift = cwd ? await checkSnapshotDrift({ memoryDir, memories, cwd, signal }) : []
 	const claims = await verifyTimeBoundClaims({
 		memoryDir,
-		memories: await scanAllMemoryFiles(memoryDir, signal),
+		memories,
 		query,
 		evidence,
 		signal,
@@ -385,7 +392,7 @@ export async function consolidateMemories(
 	const today = new Date().toISOString().slice(0, 10)
 	const answers = await readPairState(memoryDir)
 	const answersRead = JSON.stringify(answers)
-	const notes = await loadDreamNotes(await scanAllMemoryFiles(memoryDir, signal))
+	const notes = await loadDreamNotes(memories)
 	const pairs = findDreamCandidates(
 		notes,
 		(older, newer) => isAnswered(answers, older, newer, today) || isSettledConflict(older, newer),
@@ -400,16 +407,22 @@ export async function consolidateMemories(
 		refused: 0,
 		unanswered: 0,
 	}
+	const mutatedAfterLoad = new Set<string>()
+	const archived = new Set<string>()
 	for (const pair of asked) {
 		if (signal.aborted) throw new Error("aborted")
-		const { outcome, changed: edited } = await decidePair(memoryDir, pair, query, signal, today)
+		const { outcome, changed: edited, archived: removed } = await decidePair(memoryDir, pair, query, signal, today)
 		outcomes[outcome]++
 		changed.push(...edited)
+		for (const p of edited) mutatedAfterLoad.add(p)
+		for (const p of removed) archived.add(p)
 		if (outcome === "keep" || outcome === "refused") rememberPair(answers, ...pair, outcome, today)
 	}
-	const memories = await scanAllMemoryFiles(memoryDir, signal)
-	await writePairState(memoryDir, answers, await loadDreamNotes(memories), answersRead)
-	await syncMemoryIndex(memoryDir, memories)
+	const remainingMemories = archived.size > 0 ? memories.filter((m) => !archived.has(m.filePath)) : memories
+	const remainingNotes =
+		mutatedAfterLoad.size > 0 ? notes.filter((n) => !mutatedAfterLoad.has(n.header.filePath)) : notes
+	await writePairState(memoryDir, answers, remainingNotes, answersRead)
+	await syncMemoryIndex(memoryDir, remainingMemories)
 	logger.info(
 		`[memory] autoDream ${memoryDir}: drift ${drift.length}, claims ${claims.length}, ` +
 			`pairs found ${pairs.length}, asked ${asked.length}, keep ${outcomes.keep}, drop ${outcomes.drop}, ` +

@@ -46,6 +46,16 @@ describe("memoryPrompt", () => {
 			expect(t.content.length).toBeLessThanOrEqual(MAX_ENTRYPOINT_BYTES + 200) // + warning suffix
 			expect(t.content).toContain("WARNING: MEMORY.md is")
 		})
+
+		it("truncates multi-byte UTF-8 content by byte length rather than UTF-16 length", () => {
+			// 10,000 × 3-byte chars = 30,000 UTF-8 bytes (> 25,000), while .length is 10,000 (< 25,000).
+			const big = "漢".repeat(10_000)
+			const t = truncateEntrypointContent(big)
+			expect(t.wasByteTruncated).toBe(true)
+			expect(t.byteCount).toBe(30_000)
+			const [kept] = t.content.split("\n\n> WARNING:")
+			expect(Buffer.byteLength(kept, "utf8")).toBeLessThanOrEqual(MAX_ENTRYPOINT_BYTES)
+		})
 	})
 
 	describe("buildMemoryLines", () => {

@@ -51,13 +51,23 @@ export function makeSideQuery(handler: ApiHandler, taskId?: string): SideQuery |
 		// derived handler doesn't affect what `Promise.race` sees.
 		completion.catch(() => {})
 		if (signal.aborted) throw new Error("aborted")
-		const result = await Promise.race([
-			completion,
-			new Promise<never>((_, reject) => {
-				if (signal.aborted) reject(new Error("aborted"))
-				else signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true })
-			}),
-		])
+		let onAbort: (() => void) | undefined
+		let result: Awaited<typeof completion>
+		try {
+			result = await Promise.race([
+				completion,
+				new Promise<never>((_, reject) => {
+					if (signal.aborted) {
+						reject(new Error("aborted"))
+					} else {
+						onAbort = () => reject(new Error("aborted"))
+						signal.addEventListener("abort", onAbort, { once: true })
+					}
+				}),
+			])
+		} finally {
+			if (onAbort) signal.removeEventListener("abort", onAbort)
+		}
 		// Ranking and writing memories are LLM calls like any other (ranking runs
 		// on every user turn). Reported so their cost is visible instead of
 		// only showing up on the inference server's own counters.

@@ -46,6 +46,40 @@ describe("makeSideQuery", () => {
 		await expect(sideQuery("sys", "usr", new AbortController().signal)).rejects.toThrow("network error")
 	})
 
+	it("removes the abort listener when completion settles before abort", async () => {
+		const handler = {
+			completePrompt: vi.fn(async () => "ok"),
+		} as unknown as ApiHandler & SingleCompletionHandler
+		const sideQuery = makeSideQuery(handler)!
+		const controller = new AbortController()
+		const addSpy = vi.spyOn(controller.signal, "addEventListener")
+		const removeSpy = vi.spyOn(controller.signal, "removeEventListener")
+
+		await expect(sideQuery("sys", "usr", controller.signal)).resolves.toBe("ok")
+
+		const abortAdd = addSpy.mock.calls.find(([type]) => type === "abort")
+		expect(abortAdd).toBeDefined()
+		expect(removeSpy).toHaveBeenCalledWith("abort", abortAdd![1])
+	})
+
+	it("removes the abort listener when completion rejects before abort", async () => {
+		const handler = {
+			completePrompt: vi.fn(async () => {
+				throw new Error("boom")
+			}),
+		} as unknown as ApiHandler & SingleCompletionHandler
+		const sideQuery = makeSideQuery(handler)!
+		const controller = new AbortController()
+		const addSpy = vi.spyOn(controller.signal, "addEventListener")
+		const removeSpy = vi.spyOn(controller.signal, "removeEventListener")
+
+		await expect(sideQuery("sys", "usr", controller.signal)).rejects.toThrow("boom")
+
+		const abortAdd = addSpy.mock.calls.find(([type]) => type === "abort")
+		expect(abortAdd).toBeDefined()
+		expect(removeSpy).toHaveBeenCalledWith("abort", abortAdd![1])
+	})
+
 	it("does NOT emit unhandledRejection when abort wins and completion later rejects", async () => {
 		// completePrompt resolves/rejects 100ms after being called.
 		const handler = {

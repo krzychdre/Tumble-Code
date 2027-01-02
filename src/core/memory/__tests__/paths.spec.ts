@@ -129,6 +129,7 @@ describe("memory paths", () => {
 			expect(path.basename(projectDir(underscored))).toMatch(new RegExp(`^${sanitizeCwd(dotted)}-[0-9a-f]{8}$`))
 			expect(fs.existsSync(getAutoMemPath(underscored))).toBe(true)
 			expect(fs.readFileSync(path.join(projectDir(dotted), ".workspace"), "utf-8")).toBe(dotted)
+			expect(fs.readFileSync(path.join(projectDir(underscored), ".workspace"), "utf-8")).toBe(underscored)
 		})
 
 		it("treats an unreadable owner record as no record instead of failing", () => {
@@ -210,6 +211,12 @@ describe("memory paths", () => {
 
 		it("rejects a path that resolves to the home directory", () => {
 			expect(() => validateMemoryPath("~")).toThrow(/home directory/)
+			expect(() => validateMemoryPath("~/")).toThrow(/home directory/)
+		})
+
+		it("rejects non-self tilde prefixes", () => {
+			expect(() => validateMemoryPath("~otheruser")).toThrow(/other users/)
+			expect(() => validateMemoryPath("~otheruser/mem")).toThrow(/other users/)
 		})
 
 		it("accepts a normal absolute path, returning it with one trailing sep", () => {
