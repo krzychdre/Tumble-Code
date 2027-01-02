@@ -176,21 +176,6 @@ _NOT_NAMES = _GENERIC_USERS | {
 # every BEGIN line without an END, which made many such lines quadratic.
 _PRIVATE_KEY_BEGIN_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 _PRIVATE_KEY_END_RE = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY-----")
-_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
-_BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}")
-_KEY_SHAPES = [
-    re.compile(r"\bsk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{16,}"),
-    re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"),
-    re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),
-    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}"),
-    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"),
-    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    re.compile(r"\bhf_[A-Za-z0-9]{30,}"),
-    re.compile(r"\bnpm_[A-Za-z0-9]{20,}"),
-    re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}"),
-    re.compile(r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"),
-]
 _MAX_JSON_ESCAPE_DEPTH = 8
 _MAX_ESCAPE_BS = (1 << _MAX_JSON_ESCAPE_DEPTH) - 1
 _OPT_CLOSE_Q = rf"""(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?"""
@@ -199,6 +184,25 @@ _OPT_VAL_OPEN_Q = (
     rf"""(?:(?P<val_bs>\\{{0,{_MAX_ESCAPE_BS}}}+)(?P<val_q>["'])[^\S\r\n]*)?"""
 )
 _HDR_BOUNDARY = r"(?:(?<!\w)|(?<=\\[rn]))"
+_JWT_RE = re.compile(
+    rf"{_HDR_BOUNDARY}eyJ[A-Za-z0-9_-]{{8,}}\.eyJ[A-Za-z0-9_-]{{8,}}\.[A-Za-z0-9_-]{{8,}}"
+)
+_BEARER_RE = re.compile(rf"{_HDR_BOUNDARY}Bearer\s+[A-Za-z0-9._~+/=-]{{8,}}")
+_KEY_SHAPES = [
+    re.compile(rf"{_HDR_BOUNDARY}sk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{{16,}}"),
+    re.compile(rf"{_HDR_BOUNDARY}(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{{16,}}"),
+    re.compile(rf"{_HDR_BOUNDARY}AIza[0-9A-Za-z_-]{{30,}}"),
+    re.compile(
+        rf"{_HDR_BOUNDARY}(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{{20,}}"
+    ),
+    re.compile(rf"{_HDR_BOUNDARY}glpat-[A-Za-z0-9_-]{{20,}}"),
+    re.compile(rf"{_HDR_BOUNDARY}xox[abposr]-[A-Za-z0-9-]{{10,}}"),
+    re.compile(rf"{_HDR_BOUNDARY}(?:AKIA|ASIA)[0-9A-Z]{{16}}\b"),
+    re.compile(rf"{_HDR_BOUNDARY}hf_[A-Za-z0-9]{{30,}}"),
+    re.compile(rf"{_HDR_BOUNDARY}npm_[A-Za-z0-9]{{20,}}"),
+    re.compile(rf"{_HDR_BOUNDARY}pypi-[A-Za-z0-9_-]{{20,}}"),
+    re.compile(rf"{_HDR_BOUNDARY}SG\.[A-Za-z0-9_-]{{16,}}\.[A-Za-z0-9_-]{{16,}}"),
+]
 _BASIC_AUTH_RE = re.compile(
     rf"{_HDR_BOUNDARY}(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_OPEN_Q}Basic[^\S\r\n]+)[A-Za-z0-9+/=]{{8,}}",
     re.I,
@@ -213,11 +217,12 @@ _DIGEST_AUTH_PREFIX_RE = re.compile(
 )
 _DIGEST_PARAM_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
 _COOKIE_HEADER_PREFIX_RE = re.compile(
-    rf"(?i){_HDR_BOUNDARY}((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)"
+    rf"""(?i){_HDR_BOUNDARY}((?:Set-)?Cookie(?P<close_q>\\{{0,{_MAX_ESCAPE_BS}}}+["'])?[^\S\r\n]*:[^\S\r\n]*{_OPT_VAL_OPEN_Q})"""
 )
 _SECRET_KEY_NAME = (
     r"(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|"
-    r"secret[-_]?key|client[-_]?secret|secret|password|passwd|pwd|token|private[-_]?key|access[-_]?key)"
+    r"secret[-_]?key|client[-_]?secret|secret|password|passwd|pwd|token|private[-_]?key|access[-_]?key|"
+    r"set-cookie|cookie|credentials?)"
 )
 _SECRET_FIELD_RE = re.compile(rf"^{_SECRET_KEY_NAME}$", re.IGNORECASE)
 _SCHEMA_TYPE_WORDS = frozenset(
@@ -240,7 +245,8 @@ _QUOTED_PAIR_PREFIX_RE = re.compile(
 )
 # key: value / key=value without quotes: only a value that looks like a secret.
 _BARE_PAIR_RE = re.compile(
-    rf"""(\b{_SECRET_KEY_NAME}\s*[:=]\s*)([A-Za-z0-9_\-+/=.~]{{8,}})""", re.IGNORECASE
+    rf"""({_HDR_BOUNDARY}{_SECRET_KEY_NAME}\s*[:=]\s*)([A-Za-z0-9_\-+/=.~]{{8,}})""",
+    re.IGNORECASE,
 )
 # .env and shell lines: FOO_TOKEN=..., export DB_PASSWORD="..."
 # Upper-case names only (the .env convention), and a literal value: an
@@ -263,7 +269,7 @@ _URL_CREDENTIALS_RE = re.compile(
     re.IGNORECASE,
 )
 _URL_KEY_PARAM_RE = re.compile(
-    r"([?&](?:key|api[-_]?key|token|access_token|auth|sig|signature|password)=)[^&\s\"'#]+",
+    r"([?&](?:key|api[-_]?key|token|access_token|auth|sig|signature|password|passwd)=)[^&\s\"'#]+",
     re.IGNORECASE,
 )
 _PLACEHOLDER_RE = re.compile(
@@ -527,13 +533,14 @@ class Anonymizer:
             text,
             lambda key: (self._count("private_key", key, PRIVATE_KEY), PRIVATE_KEY)[1],
         )
-        text = _JWT_RE.sub(counted("secret", SECRET), text)
-        text = _BEARER_RE.sub(
+        text = _replace_with_boundary(text, _JWT_RE, counted("secret", SECRET))
+        text = _replace_with_boundary(
+            text,
+            _BEARER_RE,
             lambda m: (
                 self._count("secret", m.group(0), f"Bearer {SECRET}"),
                 f"Bearer {SECRET}",
             )[1],
-            text,
         )
         text = _replace_basic_auth(
             text,
@@ -564,7 +571,7 @@ class Anonymizer:
             )[1],
         )
         for pattern in _KEY_SHAPES:
-            text = pattern.sub(counted("secret", SECRET), text)
+            text = _replace_with_boundary(text, pattern, counted("secret", SECRET))
 
         def env_line(m: re.Match) -> str:
             prefix, val = m.group(1), m.group(3)
@@ -618,7 +625,7 @@ class Anonymizer:
 
         text = _ENV_LINE_RE.sub(env_line, text)
         text = _replace_quoted_pairs(text, quoted)
-        text = _BARE_PAIR_RE.sub(bare, text)
+        text = _replace_with_boundary(text, _BARE_PAIR_RE, bare)
         text = _URL_CREDENTIALS_RE.sub(url_credentials, text)
         text = _URL_KEY_PARAM_RE.sub(url_param, text)
         return text
@@ -915,12 +922,18 @@ def _count_backslashes_before(text: str, index: int) -> int:
     return count
 
 
-def _is_json_like_opener(text: str, before_pos: int) -> bool:
+def _is_json_like_opener(
+    text: str, before_pos: int, parent_json_like: bool = False
+) -> bool:
     """True when the quote opening at ``before_pos`` looks like a JSON string value."""
     pos = before_pos - 1
     while pos >= 0 and text[pos] in (" ", "\t"):
         pos -= 1
-    return pos >= 0 and text[pos] in (":", ",", "[", "{", "=")
+    if pos < 0:
+        return True
+    if text[pos] in (":", ",", "[", "{", "="):
+        return True
+    return parent_json_like and text[pos] == '"'
 
 
 class _QuoteTracker:
@@ -947,7 +960,7 @@ class _QuoteTracker:
                 bs += 1
             elif ch == '"':
                 if stack:
-                    top_d, _ = stack[-1]
+                    top_d, top_json_like = stack[-1]
                     mod, rem = _close_params(top_d)
                     if bs % mod == rem:
                         stack.pop()
@@ -955,7 +968,10 @@ class _QuoteTracker:
                         in_mod, in_rem = _close_params(top_d + 1)
                         if bs % in_mod == in_rem:
                             stack.append(
-                                (top_d + 1, _is_json_like_opener(text, i - bs))
+                                (
+                                    top_d + 1,
+                                    _is_json_like_opener(text, i - bs, top_json_like),
+                                )
                             )
                 else:
                     stack.append(
@@ -1178,6 +1194,34 @@ def _header_value_context(
     return tracker.context_at(match.start())
 
 
+def _replace_with_boundary(
+    text: str,
+    pattern: re.Pattern,
+    replace: Callable[[re.Match], str],
+) -> str:
+    """Apply ``pattern`` only where ``_is_header_boundary`` holds at match start."""
+    out: list[str] = []
+    emit_pos = 0
+    search_pos = 0
+    tracker: Optional[_QuoteTracker] = None
+    while (match := pattern.search(text, search_pos)) is not None:
+        if tracker is None:
+            tracker = _QuoteTracker(text)
+        _, outer_depth = tracker.context_at(match.start())
+        if not _is_header_boundary(text, match.start(), outer_depth):
+            search_pos = match.end()
+            tracker.advance_to(search_pos)
+            continue
+        out.append(text[emit_pos : match.start()])
+        out.append(replace(match))
+        emit_pos = search_pos = match.end()
+        tracker.advance_to(search_pos)
+    if not out:
+        return text
+    out.append(text[emit_pos:])
+    return "".join(out)
+
+
 def _replace_basic_auth(text: str, replace: Callable[[str, str], str]) -> str:
     out: list[str] = []
     emit_pos = 0
@@ -1257,30 +1301,78 @@ def _replace_quoted_pairs(
     n = len(text)
     tracker = _QuoteTracker(text)
     while (match := _QUOTED_PAIR_PREFIX_RE.search(text, search_pos)) is not None:
-        _, outer_depth = tracker.context_at(match.start("key"))
+        outer_quote, outer_depth = tracker.context_at(match.start("key"))
         if not _is_header_boundary(text, match.start("key"), outer_depth):
             search_pos = match.end()
             tracker.advance_to(search_pos)
             continue
         prefix, open_q = match.group("prefix"), match.group("open_q")
+        quote_char = open_q[-1]
+        val_depth = _trailing_ones(len(open_q) - 1) if quote_char == '"' else 0
+        alt_quote = "'" if quote_char == '"' else '"'
         start = match.end()
         i = start
+        bs = 0
         has_sep = False
-        while i < n and text[i] not in ('"', "'", "\\", " ", "\t", "\r", "\n"):
-            if text[i] in (":", "="):
-                has_sep = True
-            i += 1
-        val = text[start:i]
-        if len(val) >= 6 and text.startswith(open_q, i):
-            replacement = replace(prefix, open_q, val, open_q)
-            if replacement is not None:
-                end = i + len(open_q)
-                out.append(text[emit_pos : match.start()])
-                out.append(replacement)
-                emit_pos = search_pos = end
-                tracker.skip_to(search_pos)
+        saw_alt_quote = False
+        val_end = -1
+        close_end = -1
+        hit_outer_close = False
+        while i < n:
+            ch = text[i]
+            if ch in ("\r", "\n"):
+                break
+            if ch == "\\":
+                bs += 1
+                i += 1
                 continue
-        search_pos = max(match.end(), i) if not has_sep else match.end()
+            if ch in (":", "="):
+                has_sep = True
+            if ch == alt_quote:
+                saw_alt_quote = True
+            if quote_char == '"' and ch == '"':
+                is_close, backup = _is_outer_close(ch, bs, '"', val_depth)
+                if is_close:
+                    val_end = i - backup
+                    close_end = i + 1
+                    break
+                if outer_quote == '"' and outer_depth < val_depth:
+                    is_outer, _ = _is_outer_close(ch, bs, outer_quote, outer_depth)
+                    if is_outer:
+                        hit_outer_close = True
+                        break
+            elif quote_char == "'":
+                if outer_quote == '"' and ch == '"':
+                    is_outer, _ = _is_outer_close(ch, bs, outer_quote, outer_depth)
+                    if is_outer:
+                        hit_outer_close = True
+                        break
+                if ch == "'" and _is_inner_quote_delimiter(
+                    bs, quote_char, outer_quote, outer_depth
+                ):
+                    val_end = i
+                    close_end = i + 1
+                    break
+            bs = 0
+            i += 1
+        if close_end != -1:
+            val = text[start:val_end]
+            close_q = text[val_end:close_end]
+            if len(val) >= 6:
+                replacement = replace(prefix, open_q, val, close_q)
+                if replacement is not None:
+                    out.append(text[emit_pos : match.start()])
+                    out.append(replacement)
+                    emit_pos = search_pos = close_end
+                    tracker.skip_to(search_pos)
+                    continue
+            search_pos = close_end if not has_sep else match.end()
+        elif hit_outer_close:
+            search_pos = match.end() if has_sep else i
+        elif i >= n and not saw_alt_quote:
+            search_pos = n
+        else:
+            search_pos = i if not has_sep else match.end()
         tracker.advance_to(search_pos)
     if not out:
         return text
@@ -1327,6 +1419,21 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
             search_pos = match.end()
             tracker.advance_to(search_pos)
             continue
+        val_q = match.group("val_q")
+        if val_q is not None:
+            val_bs_len = len(match.group("val_bs") or "")
+            if match.group("close_q") is None:
+                is_outer, _ = _is_outer_close(
+                    val_q, val_bs_len, outer_quote, outer_depth
+                )
+                if is_outer:
+                    # Empty header inside a quoted string, e.g. {"a": "Cookie: "}.
+                    search_pos = match.start("val_q") - val_bs_len
+                    tracker.advance_to(search_pos)
+                    continue
+            tracker.advance_to(match.end())
+            outer_quote = val_q
+            outer_depth = _trailing_ones(val_bs_len) if val_q == '"' else 0
         i = match.end()
         bs = 0
         while i < n:
