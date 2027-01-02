@@ -1,4 +1,3 @@
-import type { ToolName } from "@tumble-code/types"
 import { TelemetryEventName } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
@@ -8,6 +7,7 @@ import type { ToolUse } from "../../../shared/tools"
 
 import type { Task } from "../../task/Task"
 import { formatResponse } from "../../prompts/responses"
+import { isValidToolName } from "../../tools/validateToolUse"
 import { sanitizeToolUseId } from "../../../utils/tool-id"
 import { tryAutoMaterializeDirectCall } from "../../task/deferred-tools-resolver"
 import { logger } from "../../../utils/logging"
@@ -95,7 +95,9 @@ export function answerDeferredDirectCall(task: Task, block: ToolUse, toolCallId:
 export async function rejectUnknownTool(task: Task, block: ToolUse, toolCallId: string): Promise<void> {
 	const errorMessage = `Unknown tool "${block.name}". This tool does not exist. Please use one of the available tools.`
 	task.consecutiveMistakeCount++
-	task.recordToolError(block.name as ToolName, errorMessage)
+	if (isValidToolName(String(block.name))) {
+		task.recordToolError(block.name, errorMessage)
+	}
 	await task.askSay.say("error", t("tools:unknownToolError", { toolName: block.name }))
 	// Push tool_result directly WITHOUT setting didAlreadyUseTool
 	// This prevents the stream from being interrupted with "Response interrupted by tool use result"

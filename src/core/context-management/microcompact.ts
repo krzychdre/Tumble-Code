@@ -200,6 +200,8 @@ export interface MicrocompactOptions extends Omit<MicrocompactSelectionOptions, 
 	criticalToolUseIds?: ReadonlySet<string>
 	/** Ids cleared on a previous request; see `MicrocompactSelectionOptions.alreadyCleared`. */
 	alreadyClearedToolUseIds?: ReadonlySet<string>
+	/** Precomputed `getEffectiveApiHistory(messages)` to avoid redundant scans. */
+	effectiveMessages?: ApiMessage[]
 }
 
 export interface MicrocompactResult {
@@ -419,7 +421,7 @@ export function microcompactToolResults(messages: ApiMessage[], options: Microco
 	// Only consider the effective (non-condensed, non-truncated) history. Hidden
 	// messages are filtered out before the API anyway, so clearing them is moot,
 	// and selecting "recent" within them would be wrong.
-	const effective = getEffectiveApiHistory(messages)
+	const effective = options.effectiveMessages ?? getEffectiveApiHistory(messages)
 
 	// Map tool_use_id -> tool name from assistant tool_use blocks so we can tell
 	// which results came from compactable (bulky, re-derivable) tools.

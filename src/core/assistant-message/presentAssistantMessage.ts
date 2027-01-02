@@ -157,10 +157,10 @@ export async function presentAssistantMessage(task: Task) {
 		if (!task.abort) {
 			throw error
 		}
-		task.presentAssistantMessageLocked = false
 		logger.debug(`[Task#presentAssistantMessage] task ${task.taskId}.${task.instanceId} aborted mid-block`)
 		return
 	} finally {
+		task.presentAssistantMessageLocked = false
 		finishToolCallProbe(task, probe)
 	}
 
@@ -170,10 +170,8 @@ export async function presentAssistantMessage(task: Task) {
 	// breaking without presenting any UI. For example the write_to_file tool
 	// was breaking when relpath was undefined, and for invalid relpath it never
 	// presented UI.
-	// This needs to be placed here, if not then calling
-	// presentAssistantMessage(task) below would fail (sometimes) since it's
-	// locked.
-	task.presentAssistantMessageLocked = false
+	// The lock is released in the `finally` block above so non-abort throws
+	// cannot leave the task permanently deadlocked.
 
 	// NOTE: When tool is rejected, iterator stream is interrupted and it waits
 	// for `userMessageContentReady` to be true. Future calls to present will
@@ -240,6 +238,11 @@ async function presentMcpToolUse(task: Task, mcpBlock: McpToolUse): Promise<void
 				is_error: true,
 			})
 		}
+		return
+	}
+
+	// Do not execute or report MCP tools while arguments are still streaming.
+	if (mcpBlock.partial) {
 		return
 	}
 

@@ -176,6 +176,8 @@ export interface ReasoningTrimSelectionOptions {
 	 * ignored). Always taken again, so the trimmed prefix only grows and the cache keeps hitting.
 	 */
 	alreadyTrimmed?: ReadonlySet<string>
+	/** Precomputed `getEffectiveApiHistory(messages)` to avoid redundant scans. */
+	effectiveMessages?: ApiMessage[]
 }
 
 export interface ReasoningTrimSelection {
@@ -199,7 +201,8 @@ export function selectReasoningTrims(
 	options: ReasoningTrimSelectionOptions = {},
 ): ReasoningTrimSelection {
 	const targetChars = options.targetChars ?? Number.POSITIVE_INFINITY
-	const assistants = getEffectiveApiHistory(messages).filter((message) => message.role === "assistant")
+	const effective = options.effectiveMessages ?? getEffectiveApiHistory(messages)
+	const assistants = effective.filter((message) => message.role === "assistant")
 	const older = assistants.slice(0, Math.max(0, assistants.length - REASONING_TRIM_KEEP_RECENT))
 
 	const candidates: { key: string; reclaim: number }[] = []

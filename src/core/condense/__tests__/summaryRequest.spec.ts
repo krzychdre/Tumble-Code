@@ -181,12 +181,25 @@ describe("the summary request", () => {
 		})
 	})
 
-	it("counts the tool schemas it carries", async () => {
+	it("excludes stripped metadata.tools JSON from fixedText", async () => {
 		const { texts } = await condense([task(), ...toolTurn({ a: output("a", 2_000) })], {
 			toolDescription: output("schema", 2_000),
 		})
 
-		expect(resultFor(texts, "a")!.startsWith(SHORTENED_RESULT_NOTICE)).toBe(true)
+		expect(resultFor(texts, "a")!.startsWith(SHORTENED_RESULT_NOTICE)).toBe(false)
+	})
+
+	it("falls back to dropping oldest non-summary messages and truncating text blocks when still over budget", async () => {
+		const messages: ApiMessage[] = [
+			{ role: "user", content: output("old-text", 2_500), ts: ++ts },
+			{ role: "assistant", content: output("mid-text", 2_500), ts: ++ts },
+			{ role: "user", content: "recent turn", ts: ++ts },
+		]
+
+		const { texts, tokens } = await condense(messages)
+		expect(tokens).toBeLessThanOrEqual(ALLOWED_TOKENS)
+		// The final condense instruction message is always preserved.
+		expect(texts[texts.length - 1]).toContain("Your task is to create a detailed summary")
 	})
 
 	it.each([

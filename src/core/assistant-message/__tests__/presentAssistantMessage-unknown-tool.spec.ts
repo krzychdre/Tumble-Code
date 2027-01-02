@@ -56,11 +56,8 @@ describe("presentAssistantMessage - Unknown Tool Handling", () => {
 		// Verify consecutiveMistakeCount was incremented
 		expect(mockTask.consecutiveMistakeCount).toBe(1)
 
-		// Verify recordToolError was called
-		expect(mockTask.recordToolError).toHaveBeenCalledWith(
-			"nonexistent_tool",
-			expect.stringContaining("Unknown tool"),
-		)
+		// recordToolError is guarded by isValidToolName so unknown tool names are not recorded.
+		expect(mockTask.recordToolError).not.toHaveBeenCalled()
 
 		// Verify error message was shown to user (uses i18n key)
 		expect(mockTask.askSay.say).toHaveBeenCalledWith("error", "unknownToolError")

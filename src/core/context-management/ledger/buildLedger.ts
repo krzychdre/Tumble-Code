@@ -60,6 +60,8 @@ export const MAX_LEDGER_OPEN_ERRORS = 10
 export interface BuildLedgerOptions {
 	/** Current todo list — the authoritative record of the plan. */
 	todos?: readonly TodoItem[]
+	/** Precomputed `getEffectiveApiHistory(messages)` to avoid redundant scans. */
+	effectiveMessages?: ApiMessage[]
 }
 
 interface ToolResultRecord {
@@ -123,8 +125,8 @@ function firstUserText(messages: ApiMessage[]): { text: string; messageIndex: nu
 function extractGoalText(raw: string): string {
 	const withoutEnvironment = raw.split("<environment_details>")[0] ?? raw
 	const withoutReminders = withoutEnvironment.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
-	const tagged = /<(?:task|user_message)>([\s\S]*?)<\/(?:task|user_message)>/.exec(withoutReminders)
-	return (tagged?.[1] ?? withoutReminders).trim()
+	const tagged = /<(task|user_message)>([\s\S]*?)<\/\1>/.exec(withoutReminders)
+	return (tagged?.[2] ?? withoutReminders).trim()
 }
 
 /**
@@ -135,7 +137,7 @@ function extractGoalText(raw: string): string {
  * should memoise on the message array reference.
  */
 export function buildContextLedger(messages: ApiMessage[], options: BuildLedgerOptions = {}): ContextLedger {
-	const effective = getEffectiveApiHistory(messages)
+	const effective = options.effectiveMessages ?? getEffectiveApiHistory(messages)
 
 	// tool_use_id -> (name, input), so results can be attributed to a tool and a subject.
 	const toolUseById = new Map<string, { name: string; input: unknown }>()

@@ -40,16 +40,32 @@ export function getMessagesSinceLastSummary(messages: ApiMessage[]): ApiMessage[
 	return messages.slice(lastSummaryIndex)
 }
 
+/** Collects `truncationId`s of active sliding-window truncation markers present in `messages`. */
+function collectTruncationMarkerIds(messages: ApiMessage[]): Set<string> {
+	const markerIds = new Set<string>()
+	for (const msg of messages) {
+		if (msg.isTruncationMarker && msg.truncationId) {
+			markerIds.add(msg.truncationId)
+		}
+	}
+	return markerIds
+}
+
 /**
- * True iff every `tool_result` block in `messages[boundary..]` has its matching
- * `tool_use` (same id) also within `messages[boundary..]`. Used to choose a
+ * True iff every visible `tool_result` block in `messages[boundary..]` has its matching
+ * visible `tool_use` (same id) also within `messages[boundary..]`. Used to choose a
  * keep-boundary that does not split a tool pair (an orphaned tool_result in the
  * kept tail would be stripped by `getEffectiveApiHistory`).
  */
 export function toolPairsSatisfiedFrom(messages: ApiMessage[], boundary: number): boolean {
+	const markerIds = collectTruncationMarkerIds(messages)
+	const isHidden = (msg: ApiMessage) => Boolean(msg.truncationParent && markerIds.has(msg.truncationParent))
 	const toolUseIds = new Set<string>()
 	for (let i = boundary; i < messages.length; i++) {
 		const msg = messages[i]
+		if (isHidden(msg)) {
+			continue
+		}
 		if (msg.role === "assistant" && Array.isArray(msg.content)) {
 			for (const block of msg.content) {
 				if (block.type === "tool_use") {
@@ -60,6 +76,9 @@ export function toolPairsSatisfiedFrom(messages: ApiMessage[], boundary: number)
 	}
 	for (let i = boundary; i < messages.length; i++) {
 		const msg = messages[i]
+		if (isHidden(msg)) {
+			continue
+		}
 		if (msg.role === "user" && Array.isArray(msg.content)) {
 			for (const block of msg.content) {
 				if (
@@ -101,10 +120,14 @@ export function computeCondenseKeepBoundary(
 	messages: ApiMessage[],
 	keepRecent: number = CONDENSE_KEEP_RECENT_MESSAGES,
 ): number {
+	const markerIds = collectTruncationMarkerIds(messages)
+	const isHidden = (msg: ApiMessage) => Boolean(msg.truncationParent && markerIds.has(msg.truncationParent))
+
 	const sinceLast = getMessagesSinceLastSummary(messages)
+	const visibleSinceLastCount = sinceLast.reduce((count, msg) => count + (isHidden(msg) ? 0 : 1), 0)
 
 	// Gate: too small to benefit → no tail.
-	if (keepRecent <= 0 || sinceLast.length < keepRecent + CONDENSE_MIN_SUMMARIZED_MESSAGES) {
+	if (keepRecent <= 0 || visibleSinceLastCount < keepRecent + CONDENSE_MIN_SUMMARIZED_MESSAGES) {
 		return messages.length
 	}
 
@@ -113,10 +136,33 @@ export function computeCondenseKeepBoundary(
 	const sinceLastStart = messages.length - sinceLast.length
 	const floor = sinceLast.length > 0 && sinceLast[0].isSummary ? sinceLastStart + 1 : sinceLastStart
 
-	const initialBoundary = messages.length - keepRecent
+	// Count only non-hidden (non-truncated) messages when locating the raw tail start
+	// and the bounded backward snap limit.
+	let initialBoundary = messages.length
+	let visibleCount = 0
+	for (let i = messages.length - 1; i >= floor; i--) {
+		initialBoundary = i
+		if (!isHidden(messages[i])) {
+			visibleCount++
+			if (visibleCount >= keepRecent) {
+				break
+			}
+		}
+	}
 
-	// Pull backward to avoid splitting a tool pair, bounded so it can't run away.
-	const minBoundary = Math.max(floor, messages.length - keepRecent * 2)
+	let minBoundary = messages.length
+	let maxVisibleCount = 0
+	for (let i = messages.length - 1; i >= floor; i--) {
+		minBoundary = i
+		if (!isHidden(messages[i])) {
+			maxVisibleCount++
+			if (maxVisibleCount >= keepRecent * 2) {
+				break
+			}
+		}
+	}
+	minBoundary = Math.max(floor, minBoundary)
+
 	let boundary = initialBoundary
 	while (boundary > minBoundary && !toolPairsSatisfiedFrom(messages, boundary)) {
 		boundary--
@@ -152,67 +198,63 @@ export function computeCondenseKeepBoundary(
  * @param messages - The full API conversation history including tagged messages
  * @returns The filtered history that should be sent to the API
  */
-export function getEffectiveApiHistory(messages: ApiMessage[]): ApiMessage[] {
-	// Find the most recent summary message
-	const lastSummary = findLast(messages, (msg) => msg.isSummary === true)
-
-	if (lastSummary) {
-		// Fresh start model: return only messages from the summary onwards
-		const summaryIndex = messages.indexOf(lastSummary)
-		let messagesFromSummary = messages.slice(summaryIndex)
-
-		// Collect all tool_use IDs from assistant messages in the result
-		// This is needed to filter out orphan tool_result blocks that reference
-		// tool_use IDs from messages that were condensed away
-		const toolUseIds = new Set<string>()
-		for (const msg of messagesFromSummary) {
-			if (msg.role === "assistant" && Array.isArray(msg.content)) {
-				for (const block of msg.content) {
-					if (block.type === "tool_use" && (block as Anthropic.Messages.ToolUseBlockParam).id) {
-						toolUseIds.add((block as Anthropic.Messages.ToolUseBlockParam).id)
-					}
+/**
+ * Drops `tool_result` blocks whose matching `tool_use` is not present in `messages`.
+ * Removes a user message completely when all of its content blocks were orphaned `tool_result`s.
+ */
+function filterOrphanToolResults(messages: ApiMessage[]): ApiMessage[] {
+	const toolUseIds = new Set<string>()
+	for (const msg of messages) {
+		if (msg.role === "assistant" && Array.isArray(msg.content)) {
+			for (const block of msg.content) {
+				if (block.type === "tool_use" && (block as Anthropic.Messages.ToolUseBlockParam).id) {
+					toolUseIds.add((block as Anthropic.Messages.ToolUseBlockParam).id)
 				}
 			}
 		}
+	}
 
-		// Filter out orphan tool_result blocks from user messages
-		messagesFromSummary = messagesFromSummary
-			.map((msg) => {
-				if (msg.role === "user" && Array.isArray(msg.content)) {
-					const filteredContent = msg.content.filter((block) => {
-						if (block.type === "tool_result") {
-							return toolUseIds.has((block as Anthropic.Messages.ToolResultBlockParam).tool_use_id)
-						}
-						return true
-					})
-					// If all content was filtered out, mark for removal
-					if (filteredContent.length === 0) {
-						return null
+	return messages
+		.map((msg) => {
+			if (msg.role === "user" && Array.isArray(msg.content)) {
+				const filteredContent = msg.content.filter((block) => {
+					if (block.type === "tool_result") {
+						return toolUseIds.has((block as Anthropic.Messages.ToolResultBlockParam).tool_use_id)
 					}
-					// If some content was filtered, return updated message
-					if (filteredContent.length !== msg.content.length) {
-						return { ...msg, content: filteredContent }
-					}
+					return true
+				})
+				if (filteredContent.length === 0) {
+					return null
 				}
-				return msg
-			})
-			.filter((msg): msg is ApiMessage => msg !== null)
+				if (filteredContent.length !== msg.content.length) {
+					return { ...msg, content: filteredContent }
+				}
+			}
+			return msg
+		})
+		.filter((msg): msg is ApiMessage => msg !== null)
+}
 
-		return withoutTruncated(messagesFromSummary)
+export function getEffectiveApiHistory(messages: ApiMessage[]): ApiMessage[] {
+	// Drop truncated messages FIRST so hidden tool_use blocks cannot shield orphan
+	// tool_results, and hidden summaries cannot anchor the slice.
+	const visible = withoutTruncated(messages)
+	const lastSummary = findLast(visible, (msg) => msg.isSummary === true)
+
+	if (lastSummary) {
+		// Fresh start model: return only messages from the summary onwards
+		const summaryIndex = visible.indexOf(lastSummary)
+		return filterOrphanToolResults(visible.slice(summaryIndex))
 	}
 
 	// No summary: condenseParent tags are orphans of a summary deleted by a rewind, so those messages are active again.
-	return withoutTruncated(messages)
+	// Still filter orphan tool_results left behind when truncation hid their matching tool_use.
+	return filterOrphanToolResults(visible)
 }
 
 /** Drops the messages whose sliding-window truncation marker is still in `messages`. */
 export function withoutTruncated(messages: ApiMessage[]): ApiMessage[] {
-	const markerIds = new Set<string>()
-	for (const msg of messages) {
-		if (msg.isTruncationMarker && msg.truncationId) {
-			markerIds.add(msg.truncationId)
-		}
-	}
+	const markerIds = collectTruncationMarkerIds(messages)
 	return messages.filter((msg) => !(msg.truncationParent && markerIds.has(msg.truncationParent)))
 }
 

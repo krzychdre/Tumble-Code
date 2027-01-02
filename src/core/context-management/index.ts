@@ -68,6 +68,41 @@ export type TruncationResult = {
  * @param {string} taskId - The task ID for the conversation, used for telemetry
  * @returns {TruncationResult} Object containing the tagged messages, truncation ID, and count of messages removed.
  */
+/**
+ * Returns true when hiding `visibleIndices[1..removeCount]` would orphan a `tool_result`
+ * in the kept visible suffix whose matching `tool_use` is inside the truncated range.
+ */
+function wouldSplitToolPair(messages: ApiMessage[], visibleIndices: number[], removeCount: number): boolean {
+	const truncatedToolUseIds = new Set<string>()
+	for (let i = 1; i <= removeCount; i++) {
+		const msg = messages[visibleIndices[i]]
+		if (msg?.role === "assistant" && Array.isArray(msg.content)) {
+			for (const block of msg.content) {
+				if (block.type === "tool_use" && (block as Anthropic.Messages.ToolUseBlockParam).id) {
+					truncatedToolUseIds.add((block as Anthropic.Messages.ToolUseBlockParam).id)
+				}
+			}
+		}
+	}
+	if (truncatedToolUseIds.size === 0) {
+		return false
+	}
+	for (let i = removeCount + 1; i < visibleIndices.length; i++) {
+		const msg = messages[visibleIndices[i]]
+		if (msg?.role === "user" && Array.isArray(msg.content)) {
+			for (const block of msg.content) {
+				if (
+					block.type === "tool_result" &&
+					truncatedToolUseIds.has((block as Anthropic.Messages.ToolResultBlockParam).tool_use_id)
+				) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 export function truncateConversation(messages: ApiMessage[], fracToRemove: number, taskId: string): TruncationResult {
 	TelemetryService.instance.capture(TelemetryEventName.SLIDING_WINDOW_TRUNCATION, { taskId })
 
@@ -85,10 +120,30 @@ export function truncateConversation(messages: ApiMessage[], fracToRemove: numbe
 	// Calculate how many visible messages to truncate (excluding first visible message)
 	const visibleCount = visibleIndices.length
 	const rawMessagesToRemove = Math.floor((visibleCount - 1) * fracToRemove)
-	const messagesToRemove = rawMessagesToRemove - (rawMessagesToRemove % 2)
+	const initialMessagesToRemove = rawMessagesToRemove - (rawMessagesToRemove % 2)
 
-	if (messagesToRemove <= 0) {
+	if (initialMessagesToRemove <= 0) {
 		// Nothing to truncate
+		return {
+			messages,
+			truncationId,
+			messagesRemoved: 0,
+		}
+	}
+
+	// Snap the cut boundary so we never split an assistant(tool_use) / user(tool_result) pair.
+	// Prefer pulling backward (keeping more context); if that reaches 0, push forward.
+	let messagesToRemove = initialMessagesToRemove
+	while (messagesToRemove > 0 && wouldSplitToolPair(messages, visibleIndices, messagesToRemove)) {
+		messagesToRemove--
+	}
+	if (messagesToRemove === 0) {
+		messagesToRemove = initialMessagesToRemove + 1
+		while (messagesToRemove < visibleCount && wouldSplitToolPair(messages, visibleIndices, messagesToRemove)) {
+			messagesToRemove++
+		}
+	}
+	if (messagesToRemove <= 0 || messagesToRemove >= visibleCount) {
 		return {
 			messages,
 			truncationId,
@@ -107,15 +162,21 @@ export function truncateConversation(messages: ApiMessage[], fracToRemove: numbe
 		return msg
 	})
 
-	// Find the actual boundary - the index right after the last truncated message
-	const lastTruncatedVisibleIndex = visibleIndices[messagesToRemove] // Last visible message being truncated
 	// If all visible messages except the first are truncated, insert marker at the end
 	const firstKeptVisibleIndex = visibleIndices[messagesToRemove + 1] ?? taggedMessages.length
+	const prevVisibleMsg = messages[visibleIndices[0]]
+	const nextVisibleMsg = firstKeptVisibleIndex < messages.length ? messages[firstKeptVisibleIndex] : undefined
+
+	// Avoid producing consecutive user messages when inserting the marker:
+	// when the preceding kept message is a user message (the standard case), or the
+	// next visible message is a user message, emit the marker as an assistant message.
+	const markerRole: ApiMessage["role"] =
+		prevVisibleMsg?.role === "user" || nextVisibleMsg?.role === "user" ? "assistant" : "user"
 
 	// Insert truncation marker at the actual boundary (between last truncated and first kept)
 	const firstKeptTs = messages[firstKeptVisibleIndex]?.ts ?? Date.now()
 	const truncationMarker: ApiMessage = {
-		role: "user",
+		role: markerRole,
 		content: `[Sliding window truncation: ${messagesToRemove} messages hidden to reduce context]`,
 		ts: firstKeptTs - 1,
 		isTruncationMarker: true,
@@ -280,6 +341,14 @@ export async function manageContext({
 	let error: string | undefined
 	let errorDetails: string | undefined
 	let cost = 0
+	if (messages.length === 0) {
+		return {
+			messages,
+			summary: "",
+			cost,
+			prevContextTokens: 0,
+		}
+	}
 	// Estimate tokens for the last message (which is always a user message),
 	// unless the caller already counted them with the same handler.
 	const lastMessage = messages[messages.length - 1]
@@ -311,7 +380,8 @@ export async function manageContext({
 	// protection list, condense reads it as a critical-fact checklist. One linear pass over the
 	// history, no model call — so it cannot fail or hallucinate on a weak local model.
 	let ledgerMemo: ContextLedger | undefined
-	const getLedger = () => (ledgerMemo ??= buildContextLedger(messages))
+	const getLedger = (effectiveMessages?: ApiMessage[]) =>
+		(ledgerMemo ??= buildContextLedger(messages, { effectiveMessages }))
 
 	let microcompactFields: Awaited<ReturnType<typeof runMicrocompactStage>>["microcompactFields"]
 	let microcompactClearedIds: string[] = []
