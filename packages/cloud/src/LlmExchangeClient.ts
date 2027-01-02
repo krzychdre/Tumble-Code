@@ -409,6 +409,8 @@ export class LlmExchangeClient {
 						const afterAnswer = this.syncSessionEpoch()
 						if (afterAnswer?.identityKey === initialIdentity && afterAnswer.epoch === initialEpoch) {
 							this.applyRedactedHashUpdates(rehashed.hashUpdates)
+						} else {
+							return false
 						}
 					}
 					return accepted

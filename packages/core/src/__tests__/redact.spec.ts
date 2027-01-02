@@ -637,6 +637,115 @@ describe("redactSecrets patterns", () => {
 		expect(redactSecrets("api_key:<foo api_key=real123456789", [])).toBe("api_key:[redacted] api_key=[redacted]")
 		expect(redactSecrets("api_key:<foo>,api_key=real123456789", [])).toBe("api_key:<foo>,api_key=[redacted]")
 	})
+
+	it("handles unkeyed Cookie value quotes, single-quoted dicts inside JSON, quoted Digest newlines, Bearer across LF, and literal leading quotes (R7 review)", () => {
+		// 1. Unkeyed Cookie with unclosed/escaped value quotes must not swallow sibling JSON keys.
+		const cookieUnclosed1 = redactSecrets('{"a": "Cookie: \\"", "b": "Cookie: sid=abc123"}', [])
+		expect(cookieUnclosed1).toBe('{"a": "Cookie: [redacted]", "b": "Cookie: [redacted]"}')
+		expect(JSON.parse(cookieUnclosed1)).toEqual({ a: "Cookie: [redacted]", b: "Cookie: [redacted]" })
+
+		const cookieUnclosed2 = redactSecrets('{"a": "Cookie: \'", "b": "Cookie: sid=abc123"}', [])
+		expect(cookieUnclosed2).toBe('{"a": "Cookie: [redacted]", "b": "Cookie: [redacted]"}')
+		expect(JSON.parse(cookieUnclosed2)).toEqual({ a: "Cookie: [redacted]", b: "Cookie: [redacted]" })
+
+		const cookieUnclosed3 = redactSecrets('{"msg": "Cookie: \\"foo", "ok": 1}', [])
+		expect(cookieUnclosed3).toBe('{"msg": "Cookie: [redacted]", "ok": 1}')
+		expect(JSON.parse(cookieUnclosed3)).toEqual({ msg: "Cookie: [redacted]", ok: 1 })
+
+		// 2. Single-quoted dicts inside JSON strings must use enclosing JSON depth for escaped \r/\n.
+		const singleQuotedCases: Array<[Record<string, unknown>, Record<string, unknown>, string, number]> = [
+			[
+				{ msg: "{'Cookie': 'sid=secret123\nHost: example.com', 'ok': 1}" },
+				{ msg: "{'Cookie': '[redacted]\nHost: example.com', 'ok': 1}" },
+				"secret123",
+				2,
+			],
+			[
+				{ msg: "{'Authorization': 'Token abc123456\nHost: example.com', 'ok': 1}" },
+				{ msg: "{'Authorization': 'Token [redacted]\nHost: example.com', 'ok': 1}" },
+				"abc123456",
+				2,
+			],
+			[
+				{ msg: "{'api_key': 'secret123456\nHost: example.com', 'ok': 1}" },
+				{ msg: "{'api_key': '[redacted]\nHost: example.com', 'ok': 1}" },
+				"secret123456",
+				2,
+			],
+		]
+		for (const [raw, exp, secret, maxDepth] of singleQuotedCases) {
+			for (let depth = 0; depth <= maxDepth; depth++) {
+				let input = JSON.stringify(raw)
+				let expected = JSON.stringify(exp)
+				for (let d = 0; d < depth; d++) {
+					input = JSON.stringify(input)
+					expected = JSON.stringify(expected)
+				}
+				const out = redactSecrets(input, [])
+				expect(out).toBe(expected)
+				expect(out).not.toContain(secret)
+				let parsed: unknown = out
+				for (let d = 0; d <= depth; d++) {
+					parsed = JSON.parse(parsed as string)
+				}
+				expect(parsed).toEqual(exp)
+			}
+		}
+
+		// 3. replaceWithBoundary must advanceTo (not skipTo) across literal \r/\n inside Bearer/Basic.
+		expect(redactSecrets('"\\"Bearer\neyJhbGciOiJIUzI1NiJ9 \nBearer eyJhbGciOiJIUzI1NiJ9', [])).toBe(
+			'"\\"Bearer [redacted] \nBearer [redacted]',
+		)
+		expect(redactSecrets('"\\"Bearer\neyJhbGciOiJIUzI1NiJ9 \\nBearer eyJhbGciOiJIUzI1NiJ9', [])).toBe(
+			'"\\"Bearer [redacted] \\nBearer [redacted]',
+		)
+		expect(redactSecrets('"\\"Bearer\neyJhbGciOiJIUzI1NiJ9 \\\\nBearer eyJhbGciOiJIUzI1NiJ9', [])).toBe(
+			'"\\"Bearer [redacted] \\\\nBearer eyJhbGciOiJIUzI1NiJ9',
+		)
+
+		// 4. scanQuotedDigestValue must terminate at JSON-escaped \r/\n.
+		for (let depth = 0; depth <= 2; depth++) {
+			let input = JSON.stringify({
+				h: 'Authorization: Digest username="alice\r\nHost: example.com',
+				ok: 1,
+			})
+			let expected = JSON.stringify({
+				h: "Authorization: Digest [redacted]\r\nHost: example.com",
+				ok: 1,
+			})
+			for (let d = 0; d < depth; d++) {
+				input = JSON.stringify(input)
+				expected = JSON.stringify(expected)
+			}
+			const out = redactSecrets(input, [])
+			expect(out).toBe(expected)
+			expect(out).not.toContain("alice")
+			let parsed: unknown = out
+			for (let d = 0; d <= depth; d++) {
+				parsed = JSON.parse(parsed as string)
+			}
+			expect(parsed).toEqual({
+				h: "Authorization: Digest [redacted]\r\nHost: example.com",
+				ok: 1,
+			})
+		}
+
+		// 5. Single-encoded JSON strings starting with a literal `"` must still redact after \n.
+		const topLiteralQuote = JSON.stringify('"foo\nAuthorization: Token mysecret123456"')
+		expect(redactSecrets(topLiteralQuote, [])).toBe(JSON.stringify('"foo\nAuthorization: Token [redacted]"'))
+		const objLiteralQuote = JSON.stringify({ msg: '"foo\nAuthorization: Token mysecret123456"' })
+		expect(redactSecrets(objLiteralQuote, [])).toBe(
+			JSON.stringify({ msg: '"foo\nAuthorization: Token [redacted]"' }),
+		)
+		const objUnclosedLiteralQuote = JSON.stringify({ msg: '"foo\nAuthorization: Token mysecret123456' })
+		expect(redactSecrets(objUnclosedLiteralQuote, [])).toBe(
+			JSON.stringify({ msg: '"foo\nAuthorization: Token [redacted]' }),
+		)
+		// Literal backslash + n in JSON without leading quote remains unredacted.
+		expect(redactSecrets(JSON.stringify({ msg: "foo\\nAuthorization: Token mysecret123456" }), [])).toBe(
+			JSON.stringify({ msg: "foo\\nAuthorization: Token mysecret123456" }),
+		)
+	})
 })
 
 describe("redactSecrets structure, base64 skip, copy-on-write, and cycles", () => {

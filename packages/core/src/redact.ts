@@ -112,10 +112,29 @@ function isEscapedNewline(ch: string, bs: number, outerDepth: number): [boolean,
 }
 
 /**
- * True when `index` starts a header/key boundary: start-of-string, non-word
- * character, or immediately after a JSON-escaped `\r` / `\n` at `outerDepth`.
+ * Return `[isNewline, backupBs]` for JSON-escaped `\r` / `\n` across `[minDepth..maxDepth]`.
+ * Only widens beyond a single depth when the enclosing quote frame is an ambiguous `"` after `"`.
  */
-function hasPrefixBoundary(text: string, index: number, outerDepth = 0): boolean {
+function isEscapedNewlineInRange(ch: string, bs: number, minDepth: number, maxDepth: number): [boolean, number] {
+	if ((ch !== "r" && ch !== "n") || bs <= 0) {
+		return [false, 0]
+	}
+	const lo = Math.max(0, minDepth)
+	const hi = Math.max(0, maxDepth)
+	for (let d = hi; d >= lo; d--) {
+		const [isNl, backup] = isEscapedNewline(ch, bs, d)
+		if (isNl) {
+			return [true, backup]
+		}
+	}
+	return [false, 0]
+}
+
+/**
+ * True when `index` starts a header/key boundary: start-of-string, non-word
+ * character, or immediately after a JSON-escaped `\r` / `\n` at `[minDepth..outerDepth]`.
+ */
+function hasPrefixBoundary(text: string, index: number, outerDepth = 0, minDepth = outerDepth): boolean {
 	if (index <= 0) {
 		return true
 	}
@@ -125,7 +144,7 @@ function hasPrefixBoundary(text: string, index: number, outerDepth = 0): boolean
 	}
 	if (prev === 110 || prev === 114) {
 		const bs = countBackslashesBefore(text, index - 1)
-		return isEscapedNewline(text[index - 1]!, bs, outerDepth)[0]
+		return isEscapedNewlineInRange(text[index - 1]!, bs, minDepth, outerDepth)[0]
 	}
 	return false
 }
@@ -230,23 +249,33 @@ function countBackslashesBefore(text: string, index: number): number {
 	return count
 }
 
-function isJsonLikeOpener(text: string, beforePos: number, parentIsJsonLike = false): boolean {
+function isJsonLikeOpener(
+	text: string,
+	beforePos: number,
+	parentIsJsonLike = false,
+): [isJsonLike: boolean, isAmbiguous: boolean] {
 	let pos = beforePos - 1
 	while (pos >= 0 && (text[pos] === " " || text[pos] === "\t")) {
 		pos--
 	}
 	if (pos < 0) {
-		return true
+		return [true, false]
 	}
 	const ch = text[pos]
-	return ch === ":" || ch === "," || ch === "[" || ch === "{" || ch === "=" || (parentIsJsonLike && ch === '"')
+	if (ch === ":" || ch === "," || ch === "[" || ch === "{" || ch === "=") {
+		return [true, false]
+	}
+	if (parentIsJsonLike && ch === '"') {
+		return [true, true]
+	}
+	return [false, false]
 }
 
 /** Monotonic O(n) tracker of enclosing `"` JSON-string nesting depth. */
 class QuoteTracker {
 	private pos = 0
 	private bs = 0
-	private readonly stack: Array<[depth: number, isJsonLike: boolean]> = []
+	private readonly stack: Array<[depth: number, isJsonLike: boolean, isAmbiguous: boolean]> = []
 
 	constructor(private readonly text: string) {}
 
@@ -271,11 +300,17 @@ class QuoteTracker {
 					} else if (topD + 1 < MAX_JSON_ESCAPE_DEPTH) {
 						const [inMod, inRem] = closeParams(topD + 1)
 						if (bs % inMod === inRem) {
-							stack.push([topD + 1, isJsonLikeOpener(text, i - bs, stack[stack.length - 1]![1])])
+							const [isJsonLike, isAmbiguous] = isJsonLikeOpener(
+								text,
+								i - bs,
+								stack[stack.length - 1]![1],
+							)
+							stack.push([topD + 1, isJsonLike, isAmbiguous])
 						}
 					}
 				} else {
-					stack.push([trailingOnes(bs), isJsonLikeOpener(text, i - bs, false)])
+					const [isJsonLike, isAmbiguous] = isJsonLikeOpener(text, i - bs, false)
+					stack.push([trailingOnes(bs), isJsonLike, isAmbiguous])
 				}
 				bs = 0
 			} else {
@@ -293,19 +328,41 @@ class QuoteTracker {
 		this.bs = 0
 	}
 
-	/** Return `[outerQuoteChar, outerDepth]` for a header starting at `start`. */
-	contextAt(start: number): [OuterQuote, number] {
+	private currentMinDepth(): number {
+		let k = this.stack.length - 1
+		let minD = this.stack[k]![0]
+		while (k > 0 && this.stack[k]![2] && this.stack[k - 1]![1]) {
+			k--
+			minD = this.stack[k]![0]
+		}
+		return minD
+	}
+
+	/** Return `[minDepth, maxDepth]` of the enclosing JSON `"` stack at the current cursor. */
+	jsonDepthRange(): [minDepth: number, maxDepth: number] {
+		if (this.stack.length > 0 && this.stack[this.stack.length - 1]![1]) {
+			return [this.currentMinDepth(), this.stack[this.stack.length - 1]![0]]
+		}
+		return [-1, -1]
+	}
+
+	/** Return `[outerQuoteChar, outerDepth, minDepth]` for a header starting at `start`. */
+	contextAt(start: number): [OuterQuote, number, number] {
 		this.advanceTo(start)
 		if (start > 0 && this.text[start - 1] === "'") {
-			return ["'", trailingOnes(countBackslashesBefore(this.text, start - 1))]
+			const d = trailingOnes(countBackslashesBefore(this.text, start - 1))
+			return ["'", d, d]
 		}
 		if (start > 0 && this.text[start - 1] === '"') {
-			return ['"', trailingOnes(countBackslashesBefore(this.text, start - 1))]
+			const d = trailingOnes(countBackslashesBefore(this.text, start - 1))
+			const minD =
+				this.stack.length > 0 && this.stack[this.stack.length - 1]![1] ? Math.min(d, this.currentMinDepth()) : d
+			return ['"', d, minD]
 		}
 		if (this.stack.length > 0 && this.stack[this.stack.length - 1]![1]) {
-			return ['"', this.stack[this.stack.length - 1]![0]]
+			return ['"', this.stack[this.stack.length - 1]![0], this.currentMinDepth()]
 		}
-		return [null, -1]
+		return [null, -1, -1]
 	}
 }
 
@@ -316,6 +373,26 @@ function isOuterClose(ch: string, bs: number, outerQuote: OuterQuote, outerDepth
 	const [mod, rem] = closeParams(outerDepth)
 	if (bs % mod === rem) {
 		return [true, rem]
+	}
+	return [false, 0]
+}
+
+function isOuterCloseInRange(
+	ch: string,
+	bs: number,
+	outerQuote: OuterQuote,
+	minDepth: number,
+	maxDepth: number,
+): [boolean, number] {
+	if (outerQuote === null || ch !== outerQuote) {
+		return [false, 0]
+	}
+	const lo = minDepth >= 0 ? minDepth : maxDepth
+	for (let d = maxDepth; d >= lo; d--) {
+		const [isClose, backup] = isOuterClose(ch, bs, outerQuote, d)
+		if (isClose) {
+			return [true, backup]
+		}
 	}
 	return [false, 0]
 }
@@ -334,6 +411,7 @@ function isInnerQuoteDelimiter(bs: number, quoteChar: '"' | "'", outerQuote: Out
 interface ParsedQuote {
 	quoteChar: '"' | "'"
 	bs: number
+	start: number
 	end: number
 }
 
@@ -344,9 +422,26 @@ function parseOptionalQuote(text: string, pos: number): ParsedQuote | undefined 
 	}
 	const ch = text[pos + bs]
 	if (ch === '"' || ch === "'") {
-		return { quoteChar: ch, bs, end: pos + bs + 1 }
+		return { quoteChar: ch, bs, start: pos, end: pos + bs + 1 }
 	}
 	return undefined
+}
+
+function newlineEscapeRange(
+	jsonMinDepth: number,
+	jsonMaxDepth: number,
+	valQuote?: ParsedQuote,
+): [minDepth: number, maxDepth: number] {
+	if (!valQuote) {
+		return [jsonMinDepth, jsonMaxDepth]
+	}
+	const valDepth = trailingOnes(valQuote.bs)
+	if (valQuote.quoteChar === "'" && jsonMaxDepth >= 0) {
+		return [jsonMinDepth, jsonMaxDepth]
+	}
+	const maxDepth = jsonMaxDepth >= 0 ? Math.max(jsonMaxDepth, valDepth) : valDepth
+	const minDepth = jsonMaxDepth >= 0 ? Math.min(jsonMinDepth, valDepth) : valDepth
+	return [minDepth, maxDepth]
 }
 
 interface ParsedKeyValueHeader {
@@ -385,6 +480,8 @@ function scanQuotedDigestValue(
 	quoteChar: '"' | "'",
 	outerQuote: OuterQuote,
 	outerDepth: number,
+	nlMinDepth = outerDepth,
+	nlMaxDepth = outerDepth,
 ): number {
 	const n = text.length
 	let i = start
@@ -398,6 +495,10 @@ function scanQuotedDigestValue(
 			bs++
 			i++
 			continue
+		}
+		const [isNl, nlBackup] = isEscapedNewlineInRange(ch, bs, nlMinDepth, nlMaxDepth)
+		if (isNl) {
+			return i - nlBackup
 		}
 		if (ch === quoteChar || (outerQuote !== null && ch === outerQuote)) {
 			const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
@@ -414,7 +515,15 @@ function scanQuotedDigestValue(
 	return n
 }
 
-function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote, outerDepth: number): number {
+function scanDigestParamsEnd(
+	text: string,
+	start: number,
+	outerQuote: OuterQuote,
+	outerDepth: number,
+	nlMinDepth = outerDepth,
+	nlMaxDepth = outerDepth,
+	closeMinDepth = outerDepth,
+): number {
 	const n = text.length
 	let i = start
 	let parsedAny = false
@@ -426,7 +535,7 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 			break
 		}
 		if (outerQuote !== null && text[i] === outerQuote) {
-			const [isClose, backup] = isOuterClose(text[i]!, 0, outerQuote, outerDepth)
+			const [isClose, backup] = isOuterCloseInRange(text[i]!, 0, outerQuote, closeMinDepth, outerDepth)
 			if (isClose) {
 				i -= backup
 				break
@@ -444,13 +553,19 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 						continue
 					}
 					if (outerQuote !== null && text[i] === outerQuote) {
-						const [isClose, backup] = isOuterClose(text[i]!, bs, outerQuote, outerDepth)
+						const [isClose, backup] = isOuterCloseInRange(
+							text[i]!,
+							bs,
+							outerQuote,
+							closeMinDepth,
+							outerDepth,
+						)
 						if (isClose) {
 							i -= backup
 							break
 						}
 					}
-					const [isNl, nlBackup] = isEscapedNewline(text[i]!, bs, outerDepth)
+					const [isNl, nlBackup] = isEscapedNewlineInRange(text[i]!, bs, nlMinDepth, nlMaxDepth)
 					if (isNl) {
 						i -= nlBackup
 						break
@@ -479,12 +594,12 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 				}
 				if (i < n && (text[i] === '"' || text[i] === "'")) {
 					const q = text[i] as '"' | "'"
-					const [isClose, backup] = isOuterClose(q, i - bsStart, outerQuote, outerDepth)
+					const [isClose, backup] = isOuterCloseInRange(q, i - bsStart, outerQuote, closeMinDepth, outerDepth)
 					if (isClose) {
 						i -= backup
 						break
 					}
-					i = scanQuotedDigestValue(text, i + 1, q, outerQuote, outerDepth)
+					i = scanQuotedDigestValue(text, i + 1, q, outerQuote, outerDepth, nlMinDepth, nlMaxDepth)
 				} else {
 					i = bsStart
 					let bs = 0
@@ -503,13 +618,19 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 							continue
 						}
 						if (outerQuote !== null && text[i] === outerQuote) {
-							const [isClose, backup] = isOuterClose(text[i]!, bs, outerQuote, outerDepth)
+							const [isClose, backup] = isOuterCloseInRange(
+								text[i]!,
+								bs,
+								outerQuote,
+								closeMinDepth,
+								outerDepth,
+							)
 							if (isClose) {
 								i -= backup
 								break
 							}
 						}
-						const [isNl, nlBackup] = isEscapedNewline(text[i]!, bs, outerDepth)
+						const [isNl, nlBackup] = isEscapedNewlineInRange(text[i]!, bs, nlMinDepth, nlMaxDepth)
 						if (isNl) {
 							i -= nlBackup
 							break
@@ -540,10 +661,11 @@ function replaceDigestAuth(text: string): string {
 	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
-		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
-		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
+		const [ctxQuote, ctxDepth, ctxMinDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth, ctxMinDepth)) {
 			continue
 		}
+		const [jsonMinDepth, jsonMaxDepth] = tracker.jsonDepthRange()
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
 		if (!header) {
 			continue
@@ -556,15 +678,27 @@ function replaceDigestAuth(text: string): string {
 		const paramsStart = schemeMatch.index + schemeMatch[0].length
 		let outerQuote: OuterQuote
 		let outerDepth: number
+		let closeMinDepth: number
 		if (header.valQuote) {
 			outerQuote = header.valQuote.quoteChar
 			outerDepth = trailingOnes(header.valQuote.bs)
+			closeMinDepth = outerDepth
 			tracker.advanceTo(paramsStart)
 		} else {
 			outerQuote = ctxQuote
 			outerDepth = ctxDepth
+			closeMinDepth = ctxMinDepth
 		}
-		const end = scanDigestParamsEnd(text, paramsStart, outerQuote, outerDepth)
+		const [nlMinDepth, nlMaxDepth] = newlineEscapeRange(jsonMinDepth, jsonMaxDepth, header.valQuote)
+		const end = scanDigestParamsEnd(
+			text,
+			paramsStart,
+			outerQuote,
+			outerDepth,
+			nlMinDepth,
+			nlMaxDepth,
+			closeMinDepth,
+		)
 		if (end <= paramsStart) {
 			DIGEST_AUTH_PREFIX_RE.lastIndex = paramsStart
 			tracker.skipTo(paramsStart)
@@ -590,10 +724,11 @@ function replaceAuthSchemeHeaders(text: string): string {
 	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
-		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
-		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
+		const [ctxQuote, ctxDepth, ctxMinDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth, ctxMinDepth)) {
 			continue
 		}
+		const [jsonMinDepth, jsonMaxDepth] = tracker.jsonDepthRange()
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
 		if (!header) {
 			continue
@@ -606,14 +741,18 @@ function replaceAuthSchemeHeaders(text: string): string {
 		const tokStart = schemeMatch.index + schemeMatch[0].length
 		let outerQuote: OuterQuote
 		let outerDepth: number
+		let closeMinDepth: number
 		if (header.valQuote) {
 			outerQuote = header.valQuote.quoteChar
 			outerDepth = trailingOnes(header.valQuote.bs)
+			closeMinDepth = outerDepth
 			tracker.advanceTo(tokStart)
 		} else {
 			outerQuote = ctxQuote
 			outerDepth = ctxDepth
+			closeMinDepth = ctxMinDepth
 		}
+		const [nlMinDepth, nlMaxDepth] = newlineEscapeRange(jsonMinDepth, jsonMaxDepth, header.valQuote)
 		let i = tokStart
 		let bs = 0
 		while (i < n) {
@@ -626,13 +765,13 @@ function replaceAuthSchemeHeaders(text: string): string {
 				i++
 				continue
 			}
-			const [isNl, nlBackup] = isEscapedNewline(ch, bs, outerDepth)
+			const [isNl, nlBackup] = isEscapedNewlineInRange(ch, bs, nlMinDepth, nlMaxDepth)
 			if (isNl) {
 				i -= nlBackup
 				break
 			}
 			if (outerQuote !== null && ch === outerQuote) {
-				const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+				const [isClose, backup] = isOuterCloseInRange(ch, bs, outerQuote, closeMinDepth, outerDepth)
 				if (isClose) {
 					i -= backup
 					break
@@ -678,32 +817,37 @@ function replaceCookieHeaders(text: string): string {
 	COOKIE_HEADER_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = COOKIE_HEADER_PREFIX_RE.exec(text)) !== null) {
-		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
-		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
+		const [ctxQuote, ctxDepth, ctxMinDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth, ctxMinDepth)) {
 			continue
 		}
+		const [jsonMinDepth, jsonMaxDepth] = tracker.jsonDepthRange()
 		const header = parseKeyValueHeader(text, match.index + match[0].length, false)
 		if (!header) {
 			continue
 		}
-		const isClosingOuterQuote =
-			header.valQuote !== undefined &&
-			!header.keyQuote &&
-			ctxQuote !== null &&
-			isOuterClose(header.valQuote.quoteChar, header.valQuote.bs, ctxQuote, ctxDepth)[0]
-		if (isClosingOuterQuote) {
-			continue
-		}
-		const valStart = header.valStart
+		// Only adopt header.valQuote as the enclosing delimiter for keyed forms (`"Cookie": "..."`,
+		// `'Cookie': '...'`). Unkeyed forms (`Cookie: \"...`) keep the outer quote context so an
+		// unclosed/escaped value quote cannot swallow sibling JSON keys.
+		const adoptValQuote = header.keyQuote !== undefined && header.valQuote !== undefined
+		const valStart = adoptValQuote ? header.valStart : header.valQuote ? header.valQuote.start : header.valStart
 		let outerQuote: OuterQuote
 		let outerDepth: number
-		if (header.valQuote) {
-			outerQuote = header.valQuote.quoteChar
-			outerDepth = trailingOnes(header.valQuote.bs)
+		let closeMinDepth: number
+		let nlMinDepth: number
+		let nlMaxDepth: number
+		if (adoptValQuote) {
+			outerQuote = header.valQuote!.quoteChar
+			outerDepth = trailingOnes(header.valQuote!.bs)
+			closeMinDepth = outerDepth
+			;[nlMinDepth, nlMaxDepth] = newlineEscapeRange(jsonMinDepth, jsonMaxDepth, header.valQuote)
 			tracker.advanceTo(valStart)
 		} else {
 			outerQuote = ctxQuote
 			outerDepth = ctxDepth
+			closeMinDepth = ctxMinDepth
+			nlMinDepth = jsonMinDepth
+			nlMaxDepth = jsonMaxDepth
 		}
 		let i = valStart
 		let bs = 0
@@ -717,13 +861,13 @@ function replaceCookieHeaders(text: string): string {
 				i++
 				continue
 			}
-			const [isNl, nlBackup] = isEscapedNewline(ch, bs, outerDepth)
+			const [isNl, nlBackup] = isEscapedNewlineInRange(ch, bs, nlMinDepth, nlMaxDepth)
 			if (isNl) {
 				i -= nlBackup
 				break
 			}
 			if (outerQuote !== null && ch === outerQuote) {
-				const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+				const [isClose, backup] = isOuterCloseInRange(ch, bs, outerQuote, closeMinDepth, outerDepth)
 				if (isClose) {
 					i -= backup
 					break
@@ -757,10 +901,11 @@ function replaceSecretPairs(text: string): string {
 	SECRET_PAIR_KEY_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = SECRET_PAIR_KEY_RE.exec(text)) !== null) {
-		const [ctxQuote, ctxDepth] = tracker.contextAt(match.index)
-		if (!hasPrefixBoundary(text, match.index, ctxDepth)) {
+		const [ctxQuote, ctxDepth, ctxMinDepth] = tracker.contextAt(match.index)
+		if (!hasPrefixBoundary(text, match.index, ctxDepth, ctxMinDepth)) {
 			continue
 		}
+		const [jsonMinDepth, jsonMaxDepth] = tracker.jsonDepthRange()
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
 		if (!header) {
 			continue
@@ -769,7 +914,7 @@ function replaceSecretPairs(text: string): string {
 			header.valQuote !== undefined &&
 			!header.keyQuote &&
 			ctxQuote !== null &&
-			isOuterClose(header.valQuote.quoteChar, header.valQuote.bs, ctxQuote, ctxDepth)[0]
+			isOuterCloseInRange(header.valQuote.quoteChar, header.valQuote.bs, ctxQuote, ctxMinDepth, ctxDepth)[0]
 		if (isClosingOuterQuote) {
 			continue
 		}
@@ -787,6 +932,7 @@ function replaceSecretPairs(text: string): string {
 				continue
 			}
 		}
+		const [nlMinDepth, nlMaxDepth] = newlineEscapeRange(jsonMinDepth, jsonMaxDepth, header.valQuote)
 		let valEnd = valStart
 		if (header.valQuote) {
 			const quoteChar = header.valQuote.quoteChar
@@ -803,6 +949,11 @@ function replaceSecretPairs(text: string): string {
 					bs++
 					i++
 					continue
+				}
+				const [isNl, nlBackup] = isEscapedNewlineInRange(ch, bs, nlMinDepth, nlMaxDepth)
+				if (isNl) {
+					i -= nlBackup
+					break
 				}
 				if (ch === quoteChar) {
 					const [isClose, backup] = isOuterClose(ch, bs, quoteChar, depth)
@@ -830,13 +981,13 @@ function replaceSecretPairs(text: string): string {
 					i++
 					continue
 				}
-				const [isNl, nlBackup] = isEscapedNewline(ch, bs, outerDepth)
+				const [isNl, nlBackup] = isEscapedNewlineInRange(ch, bs, nlMinDepth, nlMaxDepth)
 				if (isNl) {
 					i -= nlBackup
 					break
 				}
 				if (outerQuote !== null && ch === outerQuote) {
-					const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+					const [isClose, backup] = isOuterCloseInRange(ch, bs, outerQuote, ctxMinDepth, outerDepth)
 					if (isClose) {
 						i -= backup
 						break
@@ -898,11 +1049,12 @@ function replaceWithBoundary(text: string, pattern: RegExp, replacement: string)
 	let emitPos = 0
 	const tracker = new QuoteTracker(text)
 	do {
-		const [, ctxDepth] = tracker.contextAt(match.index)
-		if (hasPrefixBoundary(text, match.index, ctxDepth)) {
+		const [, ctxDepth, ctxMinDepth] = tracker.contextAt(match.index)
+		if (hasPrefixBoundary(text, match.index, ctxDepth, ctxMinDepth)) {
 			out.push(text.slice(emitPos, match.index), replacement)
 			emitPos = match.index + match[0].length
-			tracker.skipTo(emitPos)
+			// Use advanceTo (not skipTo): Bearer\s+ / Basic\s+ can span literal \r/\n, which must reset the stack.
+			tracker.advanceTo(emitPos)
 		}
 		match = pattern.exec(text)
 	} while (match !== null)

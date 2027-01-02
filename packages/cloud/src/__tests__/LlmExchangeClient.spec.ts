@@ -653,7 +653,7 @@ describe("LlmExchangeClient", () => {
 			currentUser = { id: "user-a", organizationId: "org-1" }
 			currentToken = "token-a-2"
 			jsonDefResolve({ success: true, stored: true, recording: true })
-			expect(await upload).toBe(true)
+			expect(await upload).toBe(false)
 
 			// Stale upload must NOT have committed the redacted hash mapping for user-a/org-1.
 			mockFetch.mockResolvedValueOnce(ok())
