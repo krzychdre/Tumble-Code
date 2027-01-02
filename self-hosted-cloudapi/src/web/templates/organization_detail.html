@@ -8,7 +8,14 @@
     {"href": "/app/settings", "label": "Settings"},
     {"href": "/app/organizations", "label": "Organizations"},
   ], organization.name) }}
-  <h1 class="page-title">{{ organization.name }}</h1>
+  <div class="detail-title-row">
+    <h1 class="page-title">{{ organization.name }}</h1>
+    {% if is_admin %}
+    <div class="detail-title-actions">
+      <a class="btn ghost small" href="/app/organizations/{{ organization.id }}/settings">Organization settings</a>
+    </div>
+    {% endif %}
+  </div>
 </div>
 
 <p class="settings-lead">

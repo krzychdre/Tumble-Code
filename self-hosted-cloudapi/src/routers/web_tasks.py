@@ -14,7 +14,9 @@ from starlette.datastructures import QueryParams
 from config.settings import settings
 from src.auth.web_session import cookie_should_be_secure
 from src.middleware.rate_limit import not_rate_limited
+from src.models.organization import Organization
 from src.models.task import Task, TaskShare
+from src.models.user import User
 from src.realtime.hub import registry
 from src.routers.web_page import (
     WebPage,
@@ -29,7 +31,11 @@ from src.services.problems.base import chunks
 from src.services.recall_cards import rebuild_card
 from src.services.share_policy import sharing_policy
 from src.services.share_service import delete_tasks, share_task, unshare_task
-from src.services.task_access import share_expired, task_owner
+from src.services.task_access import (
+    share_expired,
+    task_view_access,
+    task_view_access_by_id,
+)
 from src.services.task_summary import derive_title
 from src.services.task_tree import ancestors, descendant_ids, subtree_size, subtrees
 from src.utils.json_script import json_for_script
@@ -44,7 +50,12 @@ from src.web.presenters.task_detail import (
 )
 from src.web.presenters.live_tasks import attention_items, live_states
 from src.web.presenters.new_session import startable_projects
-from src.web.presenters.task_list import ListView, list_page
+from src.web.presenters.task_list import (
+    ListView,
+    author_label,
+    list_page,
+    team_list_page,
+)
 from src.web.presenters.task_rows import _workspace_label
 
 logger = logging.getLogger(__name__)
@@ -122,36 +133,66 @@ async def task_list(
     )
     view = ListView.parse(**{name: source.get(name) for name in _VIEW_FIELDS})
     user_id = web["user"]["user_id"]
-    snapshots = registry.live_tasks(user_id)
     session_error = _SESSION_ERROR_CODES.get(
         request.query_params.get("session_error", "")
     )
-    response = render_page(
-        request,
-        web,
-        "tasks_list_phone.html" if is_phone(request) else "tasks_list.html",
-        "tasks",
-        view=view,
-        query=view.q,
-        scope=view.scope,
-        session_error=session_error,
-        # What the empty state tells the reader to point the extension at.
-        api_url=settings.api_base_url,
-        attention=await attention_items(web["db"], user_id, snapshots),
-        startable=await startable_projects(web["db"], user_id),
-        live_config_json=json_for_script({"bridgePath": settings.bridge_path})
-        if settings.bridge_enabled
-        else None,
-        **await list_page(
-            web["db"],
-            view,
-            user_id,
-            web["user"]["email"],
-            web["zone"],
-            page,
-            live_states(snapshots),
-        ),
-    )
+    if view.scope == "team":
+        team_ctx = await team_list_page(web["db"], view, user_id, web["zone"], page)
+        if team_ctx is None:
+            return not_found_page(
+                request,
+                web["user"],
+                heading="Organization not found",
+                hint="It does not exist, or you are not one of its members.",
+                back_href="/app?scope=team",
+                back_label="Back to team sessions",
+            )
+        response = render_page(
+            request,
+            web,
+            "tasks_list_phone.html" if is_phone(request) else "tasks_list.html",
+            "tasks",
+            view=view,
+            query=view.q,
+            scope=view.scope,
+            session_error=session_error,
+            api_url=settings.api_base_url,
+            attention=[],
+            startable=[],
+            live_config_json=None,
+            **team_ctx,
+        )
+    else:
+        snapshots = registry.live_tasks(user_id)
+        response = render_page(
+            request,
+            web,
+            "tasks_list_phone.html" if is_phone(request) else "tasks_list.html",
+            "tasks",
+            view=view,
+            query=view.q,
+            scope=view.scope,
+            session_error=session_error,
+            # What the empty state tells the reader to point the extension at.
+            api_url=settings.api_base_url,
+            attention=await attention_items(web["db"], user_id, snapshots),
+            startable=await startable_projects(web["db"], user_id),
+            live_config_json=json_for_script({"bridgePath": settings.bridge_path})
+            if settings.bridge_enabled
+            else None,
+            team_mode=False,
+            org_options=[],
+            has_orgs=False,
+            **await list_page(
+                web["db"],
+                view,
+                user_id,
+                web["user"]["email"],
+                web["zone"],
+                page,
+                live_states(snapshots),
+            ),
+        )
     if explicit:
         response.set_cookie(
             key=VIEW_COOKIE,
@@ -190,13 +231,78 @@ async def task_detail(
     request: Request,
     web: WebPage = Depends(require_web_page),
 ):
-    """Read-only conversation view for a task the user owns."""
+    """Conversation view for a task the user owns, or read-only/list-only team
+    view permitted by centralized ``services/task_access.py`` policy."""
     user = web["user"]
     db = web["db"]
     result = await db.execute(select(Task).where(Task.id == task_id))
     task = result.scalar_one_or_none()
-    if task is None or task.user_id != user["user_id"]:
+    access = await task_view_access(db, task, user["user_id"])
+    if not access.allowed or task is None:
         return not_found_page(request, web["user"])
+
+    if not access.is_owner:
+        author = await db.get(User, task.user_id)
+        org = (
+            await db.get(Organization, task.organization_id)
+            if task.organization_id
+            else None
+        )
+        team_back_href = (
+            f"/app?scope=team&org={task.organization_id}"
+            if task.organization_id
+            else "/app?scope=team"
+        )
+        spend = _spend_summary(task, {})
+        if access.is_list_only:
+            # Strict list-only: NO messages, NO prompt_excerpt, NO images, NO controls.
+            return render_page(
+                request,
+                web,
+                "task_team_detail.html",
+                "",
+                task=task,
+                title=task.title or "Untitled task",
+                list_only=True,
+                org_name=org.name if org else "",
+                author_label=author_label(author, user["user_id"]),
+                workspace=None,
+                client_label=CLIENT_LABELS.get(task.client_kind),
+                models=[],
+                spend_table=spend,
+                quality=_quality_panel(task),
+                live=False,
+                can_delete=False,
+                read_measure=True,
+                back_href=team_back_href,
+                back_label="Team sessions",
+            )
+        messages = await _load_task_messages(db, task_id)
+        model_ctx = await _model_context(db, task_id, task.user_id, messages)
+        await db.commit()
+        return render_page(
+            request,
+            web,
+            "task_team_detail.html",
+            "",
+            task=task,
+            title=task.title or derive_title(messages),
+            list_only=False,
+            org_name=org.name if org else "",
+            author_label=author_label(author, user["user_id"]),
+            workspace=task.workspace_path,
+            client_label=CLIENT_LABELS.get(task.client_kind),
+            spend_table=spend,
+            quality=_quality_panel(task),
+            messages_json=await conversation_json(messages),
+            **model_ctx,
+            live=False,
+            can_delete=False,
+            read_measure=True,
+            back_href=team_back_href,
+            back_label="Team sessions",
+            image_base=f"/app/tasks/{task_id}/images",
+        )
 
     messages = await _load_task_messages(db, task_id)
     # The owner view is live: it can drive the task through the socket.io bridge
@@ -341,13 +447,15 @@ async def task_image(
     path: str = Query(...),
     web: WebPage = Depends(require_web_page),
 ):
-    """An image a message of the user's task points to (uploaded by the client).
+    """An image a message of the task points to (uploaded by the client).
 
-    The task page's rule: the owner only; anything else is the same bare 404
-    as an image that was never uploaded.
+    Enforces ``services/task_access.py``: only the owner or a team member with
+    full read access (``READ``/``OWNER``) may fetch images. ``LIST_ONLY`` and
+    unauthorized callers receive the same bare 404 as a missing image.
     """
     db = web["db"]
-    if await task_owner(db, task_id) != web["user"]["user_id"]:
+    access = await task_view_access_by_id(db, task_id, web["user"]["user_id"])
+    if not access.can_read_body:
         return image_response(None)
     return await serve_task_image(
         db,
@@ -509,6 +617,7 @@ async def bulk_delete_tasks(
 
 _VIEW_FIELDS = (
     "scope",
+    "org",
     "group",
     "only",
     "q",

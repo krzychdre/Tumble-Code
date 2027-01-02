@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Admin access required · Tumble Code{% endblock %}
+{% block content %}
+<div class="empty">
+  <h1 class="page-title">Organization admin access required</h1>
+  <p class="empty-hint">Only admins of <strong>{{ org_name }}</strong> can view or change its settings.</p>
+  <p class="empty-hint"><a href="/app/organizations/{{ org_id }}">Back to {{ org_name }}</a></p>
+</div>
+{% endblock %}
