@@ -171,7 +171,6 @@ async def recorded_tasks(
                 LlmExchange.task_id,
                 func.max(LlmExchange.occurred_at),
                 func.count(),
-                func.max(LlmExchange.model_id),
             )
             .where(*scope)
             .group_by(LlmExchange.task_id)
@@ -181,14 +180,33 @@ async def recorded_tasks(
         )
     ).all()
     ids = [row[0] for row in rows]
-    titles = dict(
-        (
+    latest_models: dict[str, Optional[str]] = {}
+    if ids:
+        model_rows = (
             await db.execute(
-                select(Task.id, Task.title).where(
-                    Task.id.in_(ids), Task.user_id == user_id
+                select(LlmExchange.task_id, LlmExchange.model_id)
+                .where(*scope, LlmExchange.task_id.in_(ids))
+                .order_by(
+                    LlmExchange.occurred_at.desc(),
+                    LlmExchange.sequence.desc(),
                 )
             )
         ).all()
+        for tid, mid in model_rows:
+            if tid not in latest_models:
+                latest_models[tid] = mid
+    titles = (
+        dict(
+            (
+                await db.execute(
+                    select(Task.id, Task.title).where(
+                        Task.id.in_(ids), Task.user_id == user_id
+                    )
+                )
+            ).all()
+        )
+        if ids
+        else {}
     )
     return {
         "rows": [
@@ -196,10 +214,10 @@ async def recorded_tasks(
                 "task_id": task_id,
                 "last": last,
                 "exchanges": count,
-                "model": model,
+                "model": latest_models.get(task_id),
                 "title": titles.get(task_id),
             }
-            for task_id, last, count, model in rows
+            for task_id, last, count in rows
         ],
         "total": total,
         **pager,

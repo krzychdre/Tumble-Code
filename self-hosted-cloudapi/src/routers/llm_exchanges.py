@@ -35,6 +35,7 @@ from src.services.exchange_ingest import (
     recording_enabled,
     without_lone_surrogates,
 )
+from src.services.user_service import effective_org_id
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -144,11 +145,10 @@ async def record_llm_exchange_endpoint(
     # incomplete by the reconstruction, and the extension is asked to send a
     # full snapshot next.
     resnapshot = bool(exchange.base_id) and not await base_exists(
-        db, user_id, exchange.base_id
+        db, user_id, exchange.base_id, task_id=exchange.task_id
     )
-    stored = await record_exchange(
-        db, user_id, current_user.get("org_id"), {}, exchange, prepared=prepared
-    )
+    org_id = await effective_org_id(db, user_id, current_user.get("org_id"))
+    stored = await record_exchange(db, user_id, org_id, {}, exchange, prepared=prepared)
     answer = {"success": True, "stored": stored, "recording": True}
     if resnapshot:
         answer["resnapshot"] = True

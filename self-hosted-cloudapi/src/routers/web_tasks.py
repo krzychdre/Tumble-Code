@@ -23,14 +23,13 @@ from src.routers.web_page import (
     require_web_page,
     is_phone,
 )
-from src.routers.task_images import TS_MAX, TS_MIN, image_response
+from src.routers.task_images import TS_MAX, TS_MIN, image_response, serve_task_image
 from src.services.client_kind import CLIENT_LABELS
 from src.services.problems.base import chunks
 from src.services.recall_cards import rebuild_card
 from src.services.share_policy import sharing_policy
 from src.services.share_service import delete_tasks, share_task, unshare_task
 from src.services.task_access import share_expired, task_owner
-from src.services.task_images import load_task_image
 from src.services.task_summary import derive_title
 from src.services.task_tree import ancestors, descendant_ids, subtree_size, subtrees
 from src.utils.json_script import json_for_script
@@ -220,6 +219,9 @@ async def task_detail(
             "tokensOut": rest.tokens_out,
             "cost": rest.cost,
         }
+    model_ctx = await _model_context(db, task_id, task.user_id, messages)
+    # Release the read-only DB transaction before worker-thread JSON serialization.
+    await db.commit()
     return render_page(
         request,
         web,
@@ -240,7 +242,7 @@ async def task_detail(
         workspace_label=_workspace_label(task.workspace_path),
         client_label=CLIENT_LABELS.get(task.client_kind),
         messages_json=await conversation_json(messages),
-        **await _model_context(db, task_id, task.user_id, messages),
+        **model_ctx,
         share_url=None,
         # The owner's view of the task's link: what it is, until when, and
         # the button that revokes it.
@@ -334,6 +336,7 @@ def _owner_share(share: TaskShare | None) -> dict | None:
 @not_rate_limited
 async def task_image(
     task_id: str,
+    request: Request,
     ts: int = Query(..., ge=TS_MIN, le=TS_MAX),
     path: str = Query(...),
     web: WebPage = Depends(require_web_page),
@@ -346,7 +349,13 @@ async def task_image(
     db = web["db"]
     if await task_owner(db, task_id) != web["user"]["user_id"]:
         return image_response(None)
-    return image_response(await load_task_image(db, task_id, ts, path))
+    return await serve_task_image(
+        db,
+        task_id,
+        ts,
+        path,
+        if_none_match=request.headers.get("if-none-match"),
+    )
 
 
 @router.post("/app/tasks/{task_id}/delete")

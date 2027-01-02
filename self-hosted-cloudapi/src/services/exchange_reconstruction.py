@@ -255,6 +255,9 @@ def _time_key(row: LlmExchange):
     return (row.occurred_at, row.sequence, row.created_at)
 
 
+MAX_CHAIN_DEPTH = 512
+
+
 def reconstruct(
     rows: Iterable[LlmExchange], blobs: dict[str, str], verify_wire: bool = False
 ) -> list[Exchange]:
@@ -265,12 +268,18 @@ def reconstruct(
     for row in ordered:
         # Walk back to a full snapshot (or a missing base), then forward.
         chain = [row]
+        chain_ids = {row.id}
         cursor = row
-        while cursor.base_id and cursor.base_id not in done:
+        while (
+            cursor.base_id
+            and cursor.base_id not in done
+            and len(chain) < MAX_CHAIN_DEPTH
+        ):
             parent = by_id.get(cursor.base_id)
-            if parent is None or parent in chain:
+            if parent is None or parent.id in chain_ids:
                 break
             chain.append(parent)
+            chain_ids.add(parent.id)
             cursor = parent
         for link in reversed(chain):
             if link.id in done:

@@ -33,16 +33,20 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import delete, func, literal, select
+from sqlalchemy import delete, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.error_report import ErrorReport
 from src.models.event import TelemetryEvent
+from src.models.llm_exchange import LlmBlob, LlmExchange
 from src.models.retention import RetentionPolicy
 from src.models.task import Task, TaskImage, TaskMessage, TaskShare
 from src.services.problems.base import chunks
 from src.services.share_service import delete_tasks
 from src.services.telemetry_vocab import EMBEDDING_EVENT, LLM_COMPLETION_EVENT
+
+# Maximum rows deleted per batch statement during retention sweeps (PERF-C10).
+DELETE_BATCH_SIZE = 5000
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +71,8 @@ class RetentionPlan:
     # error-report part of it.
     event_count: int = 0
     report_count: int = 0
+    exchange_count: int = 0
+    blob_count: int = 0
     # Approximate bytes reclaimed: the stored JSON payloads, which are the bulk
     # of both tables. Index and row overhead are not included, so this reads as
     # a floor rather than a promise.
@@ -238,6 +244,39 @@ async def plan_sweep(
                     )
                     or 0
                 )
+            # Task-linked error reports, LLM exchanges, and blobs go with the
+            # task in delete_tasks(); count them so the preview matches reality.
+            r_count, r_bytes = (
+                await db.execute(
+                    _count_and_size(
+                        ErrorReport.id, ErrorReport.payload, measure_size
+                    ).where(
+                        ErrorReport.task_id.in_(chunk), ErrorReport.user_id == user_id
+                    )
+                )
+            ).one()
+            plan.report_count += r_count
+            plan.event_bytes += r_bytes
+            e_count, e_bytes = (
+                await db.execute(
+                    _count_and_size(
+                        LlmExchange.id, LlmExchange.payload, measure_size
+                    ).where(
+                        LlmExchange.task_id.in_(chunk), LlmExchange.user_id == user_id
+                    )
+                )
+            ).one()
+            plan.exchange_count += e_count
+            plan.message_bytes += e_bytes
+            b_count, b_bytes = (
+                await db.execute(
+                    _count_and_size(
+                        LlmBlob.sha256, LlmBlob.content, measure_size
+                    ).where(LlmBlob.task_id.in_(chunk), LlmBlob.user_id == user_id)
+                )
+            ).one()
+            plan.blob_count += b_count
+            plan.message_bytes += b_bytes
 
     event_cutoff = age_cutoff(now, policy.telemetry_max_age_days)
     if policy.purge_telemetry and event_cutoff is not None:
@@ -289,6 +328,35 @@ def _telemetry_filters(user_id: str, cutoff: datetime):
     )
 
 
+async def _delete_in_batches(
+    db: AsyncSession, model, pk_cols: tuple, filters: tuple
+) -> None:
+    """Delete rows matching ``filters`` in chunks of ``DELETE_BATCH_SIZE``."""
+    while True:
+        if len(pk_cols) == 1:
+            ids = list(
+                (
+                    await db.scalars(
+                        select(pk_cols[0]).where(*filters).limit(DELETE_BATCH_SIZE)
+                    )
+                ).all()
+            )
+            if not ids:
+                return
+            await db.execute(delete(model).where(pk_cols[0].in_(ids)))
+        else:
+            rows = (
+                await db.execute(
+                    select(*pk_cols).where(*filters).limit(DELETE_BATCH_SIZE)
+                )
+            ).all()
+            if not rows:
+                return
+            await db.execute(delete(model).where(tuple_(*pk_cols).in_(rows)))
+        if len(ids if len(pk_cols) == 1 else rows) < DELETE_BATCH_SIZE:
+            return
+
+
 async def apply_sweep(
     db: AsyncSession,
     user_id: str,
@@ -310,11 +378,17 @@ async def apply_sweep(
 
     event_cutoff = age_cutoff(now, policy.telemetry_max_age_days)
     if plan.event_count and policy.purge_telemetry and event_cutoff is not None:
-        await db.execute(
-            delete(TelemetryEvent).where(*_telemetry_filters(user_id, event_cutoff))
+        await _delete_in_batches(
+            db,
+            TelemetryEvent,
+            (TelemetryEvent.id,),
+            _telemetry_filters(user_id, event_cutoff),
         )
-        await db.execute(
-            delete(ErrorReport).where(*_report_filters(user_id, event_cutoff))
+        await _delete_in_batches(
+            db,
+            ErrorReport,
+            (ErrorReport.user_id, ErrorReport.id),
+            _report_filters(user_id, event_cutoff),
         )
 
     policy.last_run_at = now
@@ -336,30 +410,23 @@ async def apply_sweep(
 async def sweep_all_enabled(db: AsyncSession, now: Optional[datetime] = None) -> int:
     """Run the sweep for every user who has switched retention on.
 
-    Returns the number of policies processed. Each user runs inside a
-    SAVEPOINT (``begin_nested``) rather than the bare loop transaction, for
-    two reasons:
-
-    - On PostgreSQL an error poisons the whole transaction, and the caller
-      commits once per cycle — without savepoints, one failing user would
-      make the sweep silently do nothing for everyone.
-    - A user that fails *mid-delete* must not leak its half-finished work
-      into that commit either; rolling back to the savepoint drops all of
-      it, so a failed user keeps exactly what it started with.
-
-    A savepoint over a commit-per-user: one fsync per cycle instead of one
-    per user, and the whole cycle still lands as a single commit, which is
-    the natural unit for a scheduled sweep — retention rounds must not
-    partially persist just because the process died at an unlucky moment.
+    Returns the number of policies processed. Each user commits independently
+    and rolls back on failure so one failing user never poisons or blocks the
+    others, and long sweeps do not hold a single huge transaction open across
+    all accounts.
     """
     result = await db.execute(
-        select(RetentionPolicy).where(RetentionPolicy.enabled == True)  # noqa: E712
+        select(RetentionPolicy.user_id).where(RetentionPolicy.enabled == True)  # noqa: E712
     )
-    policies = list(result.scalars().all())
-    for policy in policies:
+    user_ids = list(result.scalars().all())
+    for user_id in user_ids:
         try:
-            async with db.begin_nested():
-                await apply_sweep(db, policy.user_id, policy, now=now)
+            policy = await db.get(RetentionPolicy, user_id)
+            if policy is None:
+                continue
+            await apply_sweep(db, user_id, policy, now=now)
+            await db.commit()
         except Exception:  # one user's failure must not abort the rest
-            logger.exception("[retention] sweep failed for %s", policy.user_id)
-    return len(policies)
+            await db.rollback()
+            logger.exception("[retention] sweep failed for %s", user_id)
+    return len(user_ids)

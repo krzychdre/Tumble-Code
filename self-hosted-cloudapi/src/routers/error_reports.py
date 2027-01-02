@@ -6,6 +6,7 @@ schemas/error_report.py for the contract and services/error_report_service.py
 for how a report is stored.
 """
 
+import anyio
 from fastapi import APIRouter, Depends, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
@@ -14,10 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.settings import settings
 from src.database import get_db
 from src.dependencies import get_current_user
-from src.routers.events import capped_request
+from src.routers.events import LARGE_EVENT_JSON_BYTES, capped_request
 from src.schemas.error_report import ErrorReportRequest
 from src.services.error_report_service import record_error_report
-from src.services.user_service import is_member_of
+from src.services.user_service import effective_org_id
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -48,15 +49,18 @@ async def record_error_report_endpoint(
 
     body = await capped_request(request, MAX_REPORT_BYTES).body()
     try:
-        report = ErrorReportRequest.model_validate_json(body)
+        if len(body) > LARGE_EVENT_JSON_BYTES:
+            report = await anyio.to_thread.run_sync(
+                ErrorReportRequest.model_validate_json, body
+            )
+        else:
+            report = ErrorReportRequest.model_validate_json(body)
     except ValidationError as exc:
         raise RequestValidationError(
             exc.errors(include_url=False, include_context=False)
         )
 
     user_id = current_user["user_id"]
-    org_id = current_user.get("org_id")
-    if org_id is not None and not await is_member_of(db, user_id, org_id):
-        org_id = None
+    org_id = await effective_org_id(db, user_id, current_user.get("org_id"))
     await record_error_report(db, user_id, org_id, report)
     return {"success": True}

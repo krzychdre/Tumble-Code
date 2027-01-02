@@ -282,6 +282,8 @@
 				base + "?ts=" + encodeURIComponent(String(ts)) + "&path=" + encodeURIComponent(path),
 			)
 			img.setAttribute("data-local-path", path)
+			img.setAttribute("loading", "lazy")
+			img.setAttribute("decoding", "async")
 			img.classList.add("local-img")
 			changed = true
 		})

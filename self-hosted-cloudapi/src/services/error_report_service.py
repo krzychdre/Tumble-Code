@@ -14,11 +14,12 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import anyio
-from sqlalchemy import select
+from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import dialect_insert
 from src.models.error_report import ErrorReport
+from src.models.user import User
 from src.schemas.error_report import ErrorReportRequest
 from src.services.client_kind import client_kind_from
 from src.services.problem_catalogue import problem_signature
@@ -79,20 +80,45 @@ async def record_error_report(
     # The signature runs regular expressions over client text: off the loop.
     values = await anyio.to_thread.run_sync(report_row, user_id, org_id, report)
     upsert_insert = dialect_insert(db)
+    inserted = False
     if upsert_insert is None:
         # No portable ON CONFLICT: look first, then insert.
         exists = await db.scalar(
-            select(ErrorReport.id).where(ErrorReport.id == report.id)
+            select(ErrorReport.id).where(
+                ErrorReport.user_id == user_id, ErrorReport.id == report.id
+            )
         )
         if exists is not None:
             return False
         db.add(ErrorReport(**values))
         await db.flush()
-        return True
-
-    result = await db.execute(
-        upsert_insert(ErrorReport)
-        .values(**values)
-        .on_conflict_do_nothing(index_elements=["id"])
-    )
-    return result.rowcount == 1
+        inserted = True
+    else:
+        result = await db.execute(
+            upsert_insert(ErrorReport)
+            .values(**values)
+            .on_conflict_do_nothing(index_elements=["user_id", "id"])
+        )
+        inserted = result.rowcount == 1
+    if inserted:
+        # Durable per-user cutoff so retention purges never shift diagnostics
+        # legacy sources forward (SEC-8).
+        created_at = values["created_at"]
+        await db.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(
+                first_error_report_at=case(
+                    (
+                        User.first_error_report_at.is_(None),
+                        created_at,
+                    ),
+                    (
+                        created_at < User.first_error_report_at,
+                        created_at,
+                    ),
+                    else_=User.first_error_report_at,
+                )
+            )
+        )
+    return inserted

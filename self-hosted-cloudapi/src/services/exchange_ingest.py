@@ -33,7 +33,7 @@ from src.services.exchange_quality import (
     static_issues,
 )
 from src.services.projects import bind_recorded_folder
-from src.services.user_service import is_member_of
+from src.services.user_service import effective_org_id
 
 COLUMN_MAX = 200
 
@@ -52,29 +52,53 @@ _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
 def without_lone_surrogates(value: Any) -> Any:
-    """``value`` with every lone UTF-16 surrogate replaced by U+FFFD.
+    """``value`` with every lone UTF-16 surrogate replaced by U+FFFD (iterative).
 
     JavaScript can cut a string between the two halves of an emoji, and
     JSON.stringify then writes the half as ``\\ud83d``; Python reads it into a
     string that cannot be encoded as UTF-8 (nor stored in Postgres). Node
     hashes such a string with the half as U+FFFD, so the same replacement keeps
-    the blob hashes matching. (A wire body holding one no longer verifies byte
-    for byte: the extension hashed the escape, not the character.)
+    the blob hashes matching.
     """
+
+    def _clean_str(s: str) -> str:
+        return _LONE_SURROGATE.sub("\ufffd", s) if _LONE_SURROGATE.search(s) else s
+
     if isinstance(value, str):
-        return (
-            _LONE_SURROGATE.sub("\ufffd", value)
-            if _LONE_SURROGATE.search(value)
-            else value
-        )
-    if isinstance(value, list):
-        return [without_lone_surrogates(item) for item in value]
-    if isinstance(value, dict):
-        return {
-            without_lone_surrogates(k): without_lone_surrogates(v)
-            for k, v in value.items()
-        }
-    return value
+        return _clean_str(value)
+    if not isinstance(value, (list, dict)):
+        return value
+
+    # Iterative post-order traversal to avoid RecursionError on deeply nested payloads.
+    root_holder: list[Any] = [None]
+
+    def _assign(target: Any, key: Any, val: Any) -> None:
+        if target is root_holder:
+            root_holder[0] = val
+        elif isinstance(target, list):
+            target[key] = val
+        else:
+            target[key] = val
+
+    stack: list[tuple[Any, Any, Any]] = [(value, root_holder, 0)]
+    while stack:
+        node, parent, key = stack.pop()
+        if isinstance(node, str):
+            _assign(parent, key, _clean_str(node))
+        elif isinstance(node, list):
+            new_list: list[Any] = [None] * len(node)
+            _assign(parent, key, new_list)
+            for idx in range(len(node) - 1, -1, -1):
+                stack.append((node[idx], new_list, idx))
+        elif isinstance(node, dict):
+            new_dict: dict[Any, Any] = {}
+            _assign(parent, key, new_dict)
+            for k, v in reversed(list(node.items())):
+                ck = _clean_str(k) if isinstance(k, str) else k
+                stack.append((v, new_dict, ck))
+        else:
+            _assign(parent, key, node)
+    return root_holder[0]
 
 
 def sha256_hex(text: str) -> str:
@@ -291,25 +315,18 @@ async def record_exchange(
     """Store one validated exchange (``raw`` is the parsed body). True when this call inserted it."""
     if prepared is None:
         prepared = await anyio.to_thread.run_sync(prepare_exchange, raw)
-    if org_id is not None and not await is_member_of(db, user_id, org_id):
-        org_id = None
+    # Check duplicate BEFORE inserting blobs so retries/duplicates leave no orphan blobs.
+    exists = await db.scalar(
+        select(LlmExchange.id).where(
+            LlmExchange.user_id == user_id, LlmExchange.id == exchange.id
+        )
+    )
+    if exists is not None:
+        return False
+    org_id = await effective_org_id(db, user_id, org_id)
     texts = prepared.texts
     task_id = exchange.task_id[:COLUMN_MAX]
     now = datetime.now(timezone.utc)
-    for sha, text in texts.items():
-        await _insert_ignoring_duplicates(
-            db,
-            LlmBlob,
-            {
-                "user_id": user_id,
-                "task_id": task_id,
-                "sha256": sha,
-                "content": text,
-                "created_at": now,
-            },
-            ["user_id", "task_id", "sha256"],
-        )
-
     tools_text = await _tools_text_of(db, user_id, task_id, prepared.tools_sha, texts)
     issues = await anyio.to_thread.run_sync(
         _parse_tools_and_static_issues,
@@ -346,10 +363,27 @@ async def record_exchange(
         "issues": issues,
         "payload": prepared.payload_json,
     }
-    inserted = await _insert_ignoring_duplicates(db, LlmExchange, values, ["id"])
+    inserted = await _insert_ignoring_duplicates(
+        db, LlmExchange, values, ["user_id", "id"]
+    )
+    if not inserted:
+        return False
+    for sha, text in texts.items():
+        await _insert_ignoring_duplicates(
+            db,
+            LlmBlob,
+            {
+                "user_id": user_id,
+                "task_id": task_id,
+                "sha256": sha,
+                "content": text,
+                "created_at": now,
+            },
+            ["user_id", "task_id", "sha256"],
+        )
     # A delta's folder was bound with its chain's snapshot (a lost base makes
     # the extension send a snapshot next).
-    if inserted and values["workspace_path"] and exchange.base_id is None:
+    if values["workspace_path"] and exchange.base_id is None:
         await bind_recorded_folder(
             db,
             user_id,
@@ -358,16 +392,17 @@ async def record_exchange(
             task_id,
             exchange.parent_task_id,
         )
-    return inserted
+    return True
 
 
-async def base_exists(db: AsyncSession, user_id: str, base_id: str) -> bool:
-    """Whether the exchange a delta builds on is stored for this user."""
-    found = await db.scalar(
-        select(LlmExchange.id).where(
-            LlmExchange.id == base_id, LlmExchange.user_id == user_id
-        )
-    )
+async def base_exists(
+    db: AsyncSession, user_id: str, base_id: str, task_id: Optional[str] = None
+) -> bool:
+    """Whether the exchange a delta builds on is stored for this user and task."""
+    filters = [LlmExchange.id == base_id, LlmExchange.user_id == user_id]
+    if task_id is not None:
+        filters.append(LlmExchange.task_id == task_id[:COLUMN_MAX])
+    found = await db.scalar(select(LlmExchange.id).where(*filters))
     return found is not None
 
 
@@ -380,7 +415,7 @@ async def record_outcome(
             LlmExchange.id == outcome.exchange_id, LlmExchange.user_id == user_id
         )
     )
-    if row is None:
+    if row is None or row.task_id != outcome.task_id[:COLUMN_MAX]:
         return False
     results = [
         r.model_dump(by_alias=True, exclude_none=True) for r in outcome.tool_results
@@ -404,11 +439,17 @@ async def record_outcome(
         "outcome": outcome_json,
         "issues": issues,
     }
-    if outcome.usage is not None and outcome.usage.output_tokens:
-        values["input_tokens"] = int(outcome.usage.input_tokens or 0)
-        values["output_tokens"] = int(outcome.usage.output_tokens or 0)
+    if outcome.usage is not None:
+        if outcome.usage.input_tokens is not None and (
+            outcome.usage.input_tokens > 0 or not row.input_tokens
+        ):
+            values["input_tokens"] = int(outcome.usage.input_tokens)
+        if outcome.usage.output_tokens is not None and outcome.usage.output_tokens > 0:
+            values["output_tokens"] = int(outcome.usage.output_tokens)
     await db.execute(
-        update(LlmExchange).where(LlmExchange.id == row.id).values(**values)
+        update(LlmExchange)
+        .where(LlmExchange.user_id == user_id, LlmExchange.id == row.id)
+        .values(**values)
     )
     return True
 

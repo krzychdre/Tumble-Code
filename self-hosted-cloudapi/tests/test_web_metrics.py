@@ -173,9 +173,9 @@ async def test_metrics_page_renders_dimensions(client, db_session, session_facto
     assert "$0.1234" in body
     # The charts are drawn by the server when there is data.
     assert 'class="chart-svg' in body
-    # app.js refreshes this region in place and keeps the table's and the
-    # series' state by these ids, so they must be inside it.
-    region = body.split('<div id="metrics-live" data-refresh="30">')[1]
+    # Historical periods (period=all) do not auto-refresh every 30s.
+    assert '<div id="metrics-live">' in body
+    region = body.split('<div id="metrics-live">')[1]
     for kept in ('id="daily-table"', 'id="toggle-tokens"', 'id="toggle-cost"'):
         assert kept in region
 

@@ -404,7 +404,8 @@ async def refresh_task_summary(
     await refresh_run_totals(db, [task_id])
 
     # Which model answered is the one thing the messages cannot say, so it is
-    # rolled up from the task's completion telemetry instead. Done here as well
-    # as at ingest because the two arrive in either order — a task is often
-    # shared long after the events that describe it landed.
-    await refresh_task_models(db, task_id)
+    # rolled up from the task's completion telemetry instead. Only run when
+    # models is still NULL; once set, note_completion_model keeps it fresh.
+    current_models = await db.scalar(select(Task.models).where(Task.id == task_id))
+    if current_models is None:
+        await refresh_task_models(db, task_id)

@@ -736,6 +736,7 @@ def test_usage_rollup_holds_the_stored_events_as_ingest_sums_them(migrate_env):
             "event_type": kind,
             "quarter": quarter,
             "names_key": rollup_key(TelemetryEvent(**dict(zip(columns, keys)))),
+            "organization_id": None,
             **dict(zip(columns, keys)),
             "input_tokens": tokens_in,
             "output_tokens": tokens_out,

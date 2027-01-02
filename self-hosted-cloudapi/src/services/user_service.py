@@ -38,6 +38,15 @@ async def is_member_of(db: AsyncSession, user_id: str, org_id: str) -> bool:
     return result.scalar_one_or_none() is not None
 
 
+async def effective_org_id(
+    db: AsyncSession, user_id: str, claimed_org_id: Optional[str]
+) -> Optional[str]:
+    """Return ``claimed_org_id`` only while ``user_id`` is still a member of it."""
+    if not claimed_org_id:
+        return None
+    return claimed_org_id if await is_member_of(db, user_id, claimed_org_id) else None
+
+
 async def get_or_create_org_settings(
     db: AsyncSession, org_id: str
 ) -> OrganizationSettings:

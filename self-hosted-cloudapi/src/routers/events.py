@@ -26,6 +26,7 @@ from src.services.telemetry_service import (
     record_event,
     backfill_messages,
 )
+from src.services.user_service import effective_org_id
 from src.realtime.hub import registry
 from src.routers.upload_gate import upload_slot
 from config.settings import settings
@@ -145,16 +146,24 @@ async def record_event_endpoint(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Body is not valid JSON"
         )
     try:
-        body = TelemetryEventRequest.model_validate(data)
+        if len(raw) > LARGE_EVENT_JSON_BYTES:
+            body = await anyio.to_thread.run_sync(
+                TelemetryEventRequest.model_validate, data
+            )
+        else:
+            body = TelemetryEventRequest.model_validate(data)
     except ValidationError as exc:
         raise RequestValidationError(
             exc.errors(include_url=False, include_context=False)
         )
 
+    org_id = await effective_org_id(
+        db, current_user["user_id"], current_user.get("org_id")
+    )
     await record_event(
         db=db,
         user_id=current_user["user_id"],
-        org_id=current_user.get("org_id"),
+        org_id=org_id,
         event_type=body.type,
         properties=body.properties or {},
         client_event_id=body.client_event_id,
@@ -223,12 +232,13 @@ async def backfill_events_endpoint(
     if not workspace_path:
         workspace_path = (registry.instance(user_id) or {}).get("workspacePath")
 
+    org_id = await effective_org_id(db, user_id, current_user.get("org_id"))
     try:
         await backfill_messages(
             db=db,
             task_id=task_id,
             user_id=user_id,
-            organization_id=current_user["org_id"],
+            organization_id=org_id,
             messages=messages,
             workspace_path=workspace_path,
             client_kind=client_kind,

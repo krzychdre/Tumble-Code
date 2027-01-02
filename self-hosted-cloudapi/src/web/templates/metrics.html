@@ -9,7 +9,7 @@
 <div class="metrics-head">
   <div class="metrics-title-row">
     <h1 class="page-title">Usage metrics</h1>
-    <span class="live-refresh-badge" title="Updates automatically every 30 seconds"><span class="bridge-dot is-online" aria-hidden="true"></span>Live · 30s</span>
+    {% if view.period in ("today", "7d") %}<span class="live-refresh-badge" title="Updates automatically every 30 seconds"><span class="bridge-dot is-online" aria-hidden="true"></span>Live · 30s</span>{% endif %}
   </div>
   <div class="metrics-controls">
   {% if spaces|length > 1 %}
@@ -52,7 +52,7 @@
 {# Everything below the controls: app.js fetches the page again every
    data-refresh seconds and replaces this region, so the figures follow new
    usage without a reload. #}
-<div id="metrics-live" data-refresh="30">
+<div id="metrics-live"{% if view.period in ("today", "7d") %} data-refresh="30"{% endif %}>
 {% if view.only %}
 <ul class="filter-chips" aria-label="Active filters">
   <li><a class="filter-chip" href="{{ view.url(only='') }}" aria-label="Show every {{ view.grouping.label|lower }}">{{ view.grouping.label }}: <b>{{ only_label }}</b> <span class="filter-chip-x" aria-hidden="true">✕</span></a></li>
@@ -216,7 +216,7 @@
       {% endfor %}
       <line class="chart-axis" x1="0" y1="{{ c.height }}" x2="{{ c.width }}" y2="{{ c.height }}" vector-effect="non-scaling-stroke"></line>
       {% for s in c.slots %}
-      <g class="chart-mark" data-chart-info="{{ s.title }}" data-slot-x="{{ s.slot_x }}" data-slot-w="{{ c.slot }}"><title>{{ s.title }}</title><rect class="chart-hit" x="{{ s.slot_x }}" y="0" width="{{ c.slot }}" height="{{ c.height }}"></rect><path class="chart-dot chart-dot-tokens series-tokens" d="M{{ s.tokens[0] }},{{ s.tokens[1] }}h0" vector-effect="non-scaling-stroke"></path><path class="chart-dot chart-dot-cost series-cost" d="M{{ s.cost[0] }},{{ s.cost[1] }}h0" vector-effect="non-scaling-stroke"></path></g>
+      <g class="chart-mark" data-chart-info="{{ s.title }}" data-slot-x="{{ s.slot_x }}" data-slot-w="{{ c.slot }}"><title>{{ s.title }}</title><rect class="chart-hit" x="{{ s.slot_x }}" y="0" width="{{ c.slot }}" height="{{ c.height }}"></rect>{% if not c.dense %}<path class="chart-dot chart-dot-tokens series-tokens" d="M{{ s.tokens[0] }},{{ s.tokens[1] }}h0" vector-effect="non-scaling-stroke"></path><path class="chart-dot chart-dot-cost series-cost" d="M{{ s.cost[0] }},{{ s.cost[1] }}h0" vector-effect="non-scaling-stroke"></path>{% endif %}</g>
       {% endfor %}
       <line class="chart-crosshair" x1="0" y1="0" x2="0" y2="{{ c.height }}" vector-effect="non-scaling-stroke" hidden></line>
     </svg>

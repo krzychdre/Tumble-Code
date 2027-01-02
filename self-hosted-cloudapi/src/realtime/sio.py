@@ -26,7 +26,6 @@ from typing import NamedTuple, Optional
 
 import socketio
 from limits import RateLimitItemPerMinute
-from limits.storage import MemoryStorage
 from limits.strategies import MovingWindowRateLimiter
 from sqlalchemy import select
 
@@ -35,6 +34,7 @@ from src.auth.network_access import client_allowed, scope_client
 from src.auth.origins import is_trusted_origin
 from src.auth.web_session import COOKIE_NAME, live_session, resolve_web_user
 from src.database import async_session_factory
+from src.middleware.rate_limit import BoundedMemoryStorage
 from src.models.task import Task
 from src.routers.task_images import TS_MAX, TS_MIN
 from src.services.client_kind import CLIENT_VSCODE
@@ -42,6 +42,7 @@ from src.services.projects import project_id_for_folder, resolve_project
 from src.services.task_access import task_owner
 from src.services.task_tree import TASK_ID_MAX
 from src.services.telemetry_service import message_ts, upsert_task_message
+from src.services.user_service import effective_org_id
 from src.realtime.hub import registry
 from src.realtime.partial_buffer import PartialMessageBuffer
 from src.web.presenters.task_detail import _load_task_messages
@@ -115,7 +116,7 @@ class BridgeBusy(Exception):
 # database sessions; this bounds one account's commands, all its tabs together.
 USER_COMMANDS_PER_MINUTE = 60
 _command_rate = RateLimitItemPerMinute(USER_COMMANDS_PER_MINUTE)
-_command_limiter = MovingWindowRateLimiter(MemoryStorage())
+_command_limiter = MovingWindowRateLimiter(BoundedMemoryStorage())
 
 
 @asynccontextmanager
@@ -249,6 +250,13 @@ async def connect(sid, environ, auth):
             logger.info("[bridge] extension handshake rejected: invalid token")
             return False
         user_id, org_id = identity
+        if org_id is not None:
+            try:
+                async with _user_session(user_id) as db:
+                    org_id = await effective_org_id(db, user_id, org_id)
+            except BridgeBusy:
+                logger.warning("[bridge] extension handshake busy checking org claim")
+                return False
         registry.attach(sid, "extension", user_id, org_id)
         return True
 
@@ -331,10 +339,11 @@ async def _bind_folder(meta, instance: dict) -> None:
     (services/projects), so the tasks it streams get their project."""
     try:
         async with _user_session(meta["user_id"]) as db:
+            org_id = await effective_org_id(db, meta["user_id"], meta["org_id"])
             await resolve_project(
                 db,
                 meta["user_id"],
-                meta["org_id"],
+                org_id,
                 instance["workspacePath"],
                 instance.get("repositoryUrl") or "",
             )

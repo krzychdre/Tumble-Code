@@ -255,7 +255,7 @@ async def test_revoked_org_membership_not_stamped_on_event_exchange_or_report(
         await s.commit()
 
     async with session_factory() as s:
-        ex = await s.get(LlmExchange, "ex-rev-1")
+        ex = await s.get(LlmExchange, ("u-rev", "ex-rev-1"))
         assert ex.organization_id is None
 
     # Error report endpoint
@@ -269,7 +269,7 @@ async def test_revoked_org_membership_not_stamped_on_event_exchange_or_report(
     resp = client.post("/api/error-reports", json=report_payload)
     assert resp.status_code == 200
     async with session_factory() as s:
-        rep = await s.get(ErrorReport, "rep-rev-1")
+        rep = await s.get(ErrorReport, ("u-rev", "rep-rev-1"))
         assert rep.organization_id is None
 
 

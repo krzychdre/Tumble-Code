@@ -13,6 +13,7 @@ from sqlalchemy import (
     BigInteger,
     Index,
     LargeBinary,
+    false,
 )
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
@@ -179,6 +180,8 @@ class Task(Base, TimestampMixin):
         Index("ix_tasks_project_user", "project_id", "user_id"),
         # The list's model picker reads a user's labels from the index alone.
         Index("ix_tasks_user_models", "user_id", "models"),
+        Index("ix_tasks_user_workspace", "user_id", "workspace_path"),
+        Index("ix_tasks_user_project", "user_id", "project_id"),
     )
 
 
@@ -188,10 +191,11 @@ class TaskMessage(Base):
     __tablename__ = "task_messages"
 
     id = Column(String, primary_key=True, default=lambda: generate_id("msg_"))
-    task_id = Column(
-        String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     message_data = Column(Text, nullable=False)
+    # True while a live bridge message is still streaming (partial=True), so a
+    # late longer partial can never overwrite an already finalized row.
+    is_partial = Column(Boolean, nullable=False, default=False, server_default=false())
     # ClineMessage.ts of the stored message. Lets the live bridge upsert a
     # streaming message in place (created → partial updates → final) instead of
     # appending duplicate rows. Nullable for legacy/backfilled rows.
@@ -244,6 +248,22 @@ class TaskMessage(Base):
             "q_kind",
             postgresql_where=duration_ms > 0,
         ),
+        Index(
+            "ix_task_messages_task_q_kind_ts",
+            "task_id",
+            "q_kind",
+            "message_ts",
+            postgresql_where=q_kind.is_not(None),
+            sqlite_where=q_kind.is_not(None),
+        ),
+        Index(
+            "ix_task_messages_task_tool_path_ts",
+            "task_id",
+            "tool_path",
+            "message_ts",
+            postgresql_where=tool_path.is_not(None),
+            sqlite_where=tool_path.is_not(None),
+        ),
     )
 
     task = relationship("Task", back_populates="messages")
@@ -255,9 +275,7 @@ class TaskShare(Base):
     __tablename__ = "task_shares"
 
     id = Column(String, primary_key=True, default=lambda: generate_id("sh_"))
-    task_id = Column(
-        String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     visibility = Column(String, default="organization")
     # The link's secret (/shared/{share_token}), new on every share, so a
     # revoked link stays dead after a re-share.

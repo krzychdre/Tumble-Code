@@ -227,7 +227,6 @@ async def dataset_audit(
     user_id = web["user"]["user_id"]
     options = ExportOptions.from_query(request.query_params)
     options.zone = web["zone"]
-    options.anonymize = True
     anonymizer = await build_anonymizer(db, user_id)
     since = period_start(options.period, zone=options.zone)
     samples = 0
@@ -336,11 +335,13 @@ async def dataset_task_report(
             back_href="/app/dataset/tasks",
             back_label="Back to the recorded tasks",
         )
-    lines = await anyio.to_thread.run_sync(
-        lambda: "".join(_report_line(e) + "\n" for e in exchanges)
-    )
+
+    async def _stream_report():
+        for exchange in exchanges:
+            yield await anyio.to_thread.run_sync(_report_line, exchange) + "\n"
+
     return StreamingResponse(
-        iter([lines]),
+        _stream_report(),
         media_type="application/x-ndjson; charset=utf-8",
         headers={
             "Content-Disposition": attachment(f"tumble-exchanges-{task_id[:40]}.jsonl")

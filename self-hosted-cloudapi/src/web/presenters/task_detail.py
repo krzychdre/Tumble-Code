@@ -237,4 +237,6 @@ async def _load_task_messages(
         query = query.where(TaskMessage.message_ts >= since)
     result = await db.execute(query)
     payloads = [payload for (payload,) in result.all()]
+    # Release the read-only DB transaction before worker-thread JSON parsing.
+    await db.commit()
     return await anyio.to_thread.run_sync(_parse_messages, payloads)

@@ -382,6 +382,7 @@ async def fallback_model_for_task(
             ErrorReport.model_id != "",
         )
         .order_by(ErrorReport.occurred_at.desc(), ErrorReport.created_at.desc())
+        .limit(10)
     )
     for raw_model in err_rows.scalars():
         model = clean_name(raw_model)
@@ -396,6 +397,7 @@ async def fallback_model_for_task(
             TelemetryEvent.event_type == TASK_CREATED_EVENT,
         )
         .order_by(TelemetryEvent.created_at.desc())
+        .limit(10)
     )
     for model_col, properties in created_rows.all():
         model = clean_name(model_col)

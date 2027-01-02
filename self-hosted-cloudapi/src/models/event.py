@@ -42,6 +42,13 @@ class TelemetryEvent(Base):
             "client_event_id",
             unique=True,
         ),
+        Index(
+            "ix_telemetry_events_task_user_type_created",
+            "task_id",
+            "user_id",
+            "event_type",
+            "created_at",
+        ),
     )
 
     id = Column(String, primary_key=True, default=lambda: generate_id("evt_"))
@@ -134,6 +141,17 @@ class UsageRollup(Base):
     names_key = Column(String(64), primary_key=True)
     # Not a foreign key, like telemetry_events.task_id.
     task_id = Column(String, nullable=True)
+    # Snapshotted at ingest so org metrics survive task deletion/retention sweeps.
+    organization_id = Column(
+        String,
+        ForeignKey(
+            "organizations.id",
+            ondelete="SET NULL",
+            name="fk_usage_rollup_organization_id",
+        ),
+        nullable=True,
+        index=True,
+    )
     client_kind = Column(String, nullable=False)
     model_id = Column(String, nullable=True)
     provider = Column(String, nullable=True)

@@ -118,6 +118,8 @@ async def search(
     limit: int,
     exclude_task_id: str | None,
 ) -> SearchResult:
+    if not query or not query.strip():
+        raise BadQuery()
     expression = tsquery(query)
     if not expression:
         raise BadQuery()
@@ -164,7 +166,7 @@ async def search(
             await db.execute(statement_timeout(STATEMENT_TIMEOUT_MS))
             rows = (await db.execute(statement)).all()
     except DBAPIError as error:
-        if "statement timeout" not in str(error.orig):
+        if not _is_statement_timeout(error):
             raise
         await _log(db, user_id, project, "search", query, 0, started)
         return SearchResult([], too_broad=True)
@@ -339,13 +341,22 @@ def iso(ts_ms: int) -> str:
     )
 
 
+def _is_statement_timeout(error: DBAPIError) -> bool:
+    orig = error.orig
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        return sqlstate == "57014"
+    return "statement timeout" in str(orig)
+
+
 async def _log(db, user_id, project, kind, query, hits, started) -> None:
+    safe_query = redact_secrets(query) if query is not None else None
     db.add(
         RecallLog(
             user_id=user_id,
             project_id=project.id,
             kind=kind,
-            query=query,
+            query=safe_query,
             hits=hits,
             took_ms=int((time.monotonic() - started) * 1000),
             created_at=datetime.now(timezone.utc),
