@@ -121,12 +121,16 @@ export function runRipgrep({
 		const finish = (exitCode: number | null) => {
 			if (settled) return
 			if (!stopReason) {
-				pending += stdoutDecoder.end()
+				if (!droppingOversizedLine) {
+					pending += stdoutDecoder.end()
+					if (pending) {
+						addLine(pending)
+					}
+				} else {
+					stdoutDecoder.end()
+				}
 				if (stderr.length < MAX_STDERR_LENGTH) {
 					stderr = (stderr + stderrDecoder.end()).slice(0, MAX_STDERR_LENGTH)
-				}
-				if (pending) {
-					addLine(pending)
 				}
 			}
 			pending = ""

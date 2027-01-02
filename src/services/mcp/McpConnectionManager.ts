@@ -682,6 +682,9 @@ export class McpConnectionManager {
 	}
 
 	private scheduleWatcherRestart(key: string, name: string, source: McpConfigSource, changedPath: string): void {
+		if (this.disposed) {
+			return
+		}
 		const existingTimer = this.fileWatcherTimers.get(key)
 		if (existingTimer) {
 			clearTimeout(existingTimer)

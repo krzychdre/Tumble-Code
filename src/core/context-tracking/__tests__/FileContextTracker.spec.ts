@@ -26,6 +26,9 @@ vi.mock("../../../utils/storage", () => ({
 }))
 
 vi.mock("vscode", () => ({
+	Uri: {
+		file: vi.fn((fsPath: string) => ({ fsPath, toString: () => `file://${fsPath}` })),
+	},
 	workspace: {
 		workspaceFolders: [{ uri: { fsPath: "/workspace" } }],
 		createFileSystemWatcher: vi.fn(),
@@ -117,6 +120,78 @@ describe("FileContextTracker", () => {
 		// Initial disk read happened once (served from memory afterward).
 		expect(fs.readFile).not.toHaveBeenCalled()
 		expect(fileExistsAtPath).toHaveBeenCalledTimes(1)
+	})
+
+	it("preserves read eligibility in getFilesReadByRoo after edits while excluding roo_edited-only files", async () => {
+		await tracker.trackFileContext("src/read-then-roo.ts", "read_tool")
+		await tracker.trackFileContext("src/read-then-roo.ts", "roo_edited")
+
+		await tracker.trackFileContext("src/read-then-user.ts", "file_mentioned")
+		await tracker.trackFileContext("src/read-then-user.ts", "user_edited")
+
+		await tracker.trackFileContext("src/only-edited.ts", "roo_edited")
+
+		const readFiles = await tracker.getFilesReadByRoo()
+		expect(readFiles).toContain("src/read-then-roo.ts")
+		expect(readFiles).toContain("src/read-then-user.ts")
+		expect(readFiles).not.toContain("src/only-edited.ts")
+	})
+
+	it("matches absolute paths inside cwd via the workspace watcher and falls back to per-file watchers outside cwd", async () => {
+		await tracker.trackFileContext("/workspace/src/abs.ts", "read_tool")
+		expect(vscode.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(1)
+
+		changeHandler?.({ fsPath: "/workspace/src/abs.ts" } as vscode.Uri)
+		expect(tracker.hasRecentlyModifiedFile("/workspace/src/abs.ts")).toBe(true)
+
+		let externalChange: ((uri: vscode.Uri) => void) | undefined
+		const externalDisposable = { dispose: vi.fn() }
+		const externalWatcher = {
+			onDidChange: vi.fn((cb: (uri: vscode.Uri) => void) => {
+				externalChange = cb
+				return externalDisposable
+			}),
+			dispose: vi.fn(),
+		}
+		vi.mocked(vscode.workspace.createFileSystemWatcher).mockReturnValueOnce(
+			externalWatcher as unknown as vscode.FileSystemWatcher,
+		)
+
+		await tracker.trackFileContext("/other/repo/ext.ts", "read_tool")
+		expect(vscode.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(2)
+		expect(vscode.workspace.createFileSystemWatcher).toHaveBeenLastCalledWith({
+			base: "/other/repo",
+			pattern: "ext.ts",
+		})
+
+		externalChange?.({ fsPath: "/other/repo/ext.ts" } as vscode.Uri)
+		expect(tracker.hasRecentlyModifiedFile("/other/repo/ext.ts")).toBe(true)
+
+		tracker.dispose()
+		expect(externalDisposable.dispose).toHaveBeenCalledTimes(1)
+		expect(externalWatcher.dispose).toHaveBeenCalledTimes(1)
+	})
+
+	it("clears metadataLoadPromise after a transient load rejection", async () => {
+		const storage = await import("../../../utils/storage")
+		vi.mocked(storage.getTaskDirectoryPath)
+			.mockRejectedValueOnce(new Error("transient fs error"))
+			.mockResolvedValueOnce("/storage/tasks/task-1")
+
+		await expect(tracker.getTaskMetadata("task-1")).rejects.toThrow("transient fs error")
+		await expect(tracker.getTaskMetadata("task-1")).resolves.toEqual({ files_in_context: [] })
+	})
+
+	it("does not schedule timers or create watchers after dispose", async () => {
+		tracker.dispose()
+		vi.mocked(safeWriteJson).mockClear()
+		vi.mocked(vscode.workspace.createFileSystemWatcher).mockClear()
+
+		await tracker.trackFileContext("src/after-dispose.ts", "read_tool")
+		await vi.advanceTimersByTimeAsync(2000)
+
+		expect(safeWriteJson).not.toHaveBeenCalled()
+		expect(vscode.workspace.createFileSystemWatcher).not.toHaveBeenCalled()
 	})
 
 	it("debounces safeWriteJson calls, serializes writes, and flushes on dispose", async () => {

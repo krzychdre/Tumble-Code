@@ -169,4 +169,28 @@ describe("getNewDiagnostics", () => {
 		expect(getNewDiagnostics([[a1, [oldDiag]]], [[a2, [sameDiag]]])).toEqual([])
 		expect(getNewDiagnostics([[a1, [oldDiag]]], [[a2, [sameDiag, newCodeDiag]]])).toEqual([[a2, [newCodeDiag]]])
 	})
+
+	it("detects changes in tags, relatedInformation, and numeric vs string codes", () => {
+		const a = uri("a.ts")
+		const base = { ...diag(0, "msg", Error, "ts"), code: 123 } as unknown as vscode.Diagnostic
+		const stringCode = { ...diag(0, "msg", Error, "ts"), code: "123" } as unknown as vscode.Diagnostic
+		const withTag = { ...base, tags: [1] } as unknown as vscode.Diagnostic
+		const withRelated = {
+			...base,
+			relatedInformation: [
+				{
+					location: {
+						uri: uri("b.ts"),
+						range: { start: { line: 2, character: 1 }, end: { line: 2, character: 4 } },
+					},
+					message: "declared here",
+				},
+			],
+		} as unknown as vscode.Diagnostic
+
+		expect(getNewDiagnostics([[a, [base]]], [[a, [stringCode]]])).toEqual([[a, [stringCode]]])
+		expect(getNewDiagnostics([[a, [base]]], [[a, [withTag]]])).toEqual([[a, [withTag]]])
+		expect(getNewDiagnostics([[a, [base]]], [[a, [withRelated]]])).toEqual([[a, [withRelated]]])
+		expect(getNewDiagnostics([[a, [withRelated]]], [[a, [withRelated]]])).toEqual([])
+	})
 })

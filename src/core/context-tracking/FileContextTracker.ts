@@ -32,6 +32,7 @@ export class FileContextTracker {
 	private watcherCwd?: string
 	private watcherDisposables: vscode.Disposable[] = []
 	private trackedPaths = new Map<string, string>()
+	private externalWatchers = new Map<string, { watcher: vscode.FileSystemWatcher; disposable: vscode.Disposable }>()
 	private recentlyModifiedFiles = new Set<string>()
 	private recentlyEditedByRoo = new Set<string>()
 	private checkpointPossibleFiles = new Set<string>()
@@ -42,6 +43,7 @@ export class FileContextTracker {
 	private writeChain: Promise<void> = Promise.resolve()
 	private saveDebounceTimer?: NodeJS.Timeout
 	private dirty = false
+	private disposed = false
 	private static readonly SAVE_DEBOUNCE_MS = 750
 
 	constructor(provider: ClineProvider, taskId: string) {
@@ -49,8 +51,15 @@ export class FileContextTracker {
 		this.taskId = taskId
 	}
 
-	private normalizeTrackedPath(filePath: string): string {
-		return path.posix.normalize(filePath.replace(/\\/g, "/"))
+	private normalizeRelativePath(cwd: string, filePath: string): { key: string; isOutsideCwd: boolean } {
+		const resolved = path.resolve(cwd, filePath)
+		const rel = path.relative(cwd, resolved)
+		const isOutsideCwd = rel.startsWith("..") || path.isAbsolute(rel)
+		const normalized = path.posix.normalize((isOutsideCwd ? resolved : rel).replace(/\\/g, "/"))
+		return {
+			key: process.platform === "win32" ? normalized.toLowerCase() : normalized,
+			isOutsideCwd,
+		}
 	}
 
 	// Gets the current working directory or returns undefined if it cannot be determined
@@ -69,36 +78,71 @@ export class FileContextTracker {
 		this.watcherDisposables = []
 		this.watcher = undefined
 		this.watcherCwd = undefined
+		for (const { disposable, watcher } of this.externalWatchers.values()) {
+			disposable.dispose()
+			watcher.dispose()
+		}
+		this.externalWatchers.clear()
 	}
 
-	// Registers `filePath` with the single workspace-scoped file watcher.
+	private handleFileChanged(trackedPath: string): void {
+		if (this.recentlyEditedByRoo.has(trackedPath)) {
+			this.recentlyEditedByRoo.delete(trackedPath) // This was an edit by Roo, no need to inform Roo
+		} else {
+			this.recentlyModifiedFiles.add(trackedPath) // This was a user edit, we will inform Roo
+			void this.trackFileContext(trackedPath, "user_edited") // Update the task metadata with file tracking
+		}
+	}
+
+	// Registers `filePath` with the single workspace-scoped file watcher,
+	// falling back to a per-file watcher for paths outside `cwd`.
 	async setupFileWatcher(filePath: string) {
+		if (this.disposed) {
+			return
+		}
 		const cwd = this.getCwd()
 		if (!cwd) {
 			return
 		}
 
-		this.trackedPaths.set(this.normalizeTrackedPath(filePath), filePath)
+		const { key, isOutsideCwd } = this.normalizeRelativePath(cwd, filePath)
+
+		if (isOutsideCwd) {
+			if (this.externalWatchers.has(key)) {
+				return
+			}
+			const fileUri = vscode.Uri.file(path.resolve(cwd, filePath))
+			const watcher = vscode.workspace.createFileSystemWatcher(
+				new vscode.RelativePattern(path.dirname(fileUri.fsPath), path.basename(fileUri.fsPath)),
+			)
+			const disposable = watcher.onDidChange(() => {
+				this.handleFileChanged(filePath)
+			})
+			this.externalWatchers.set(key, { watcher, disposable })
+			return
+		}
+
+		this.trackedPaths.set(key, filePath)
 
 		if (this.watcher && this.watcherCwd === cwd) {
 			return
 		}
 
-		this.disposeWatcher()
+		for (const disposable of this.watcherDisposables) {
+			disposable.dispose()
+		}
+		this.watcherDisposables = []
+		this.watcher = undefined
+		this.watcherCwd = undefined
 
 		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(cwd, "**/*"))
 		const changeDisposable = watcher.onDidChange((uri) => {
-			const relPath = path.relative(cwd, uri.fsPath)
-			const trackedPath = this.trackedPaths.get(this.normalizeTrackedPath(relPath))
+			const { key: changedKey } = this.normalizeRelativePath(cwd, uri.fsPath)
+			const trackedPath = this.trackedPaths.get(changedKey)
 			if (!trackedPath) {
 				return
 			}
-			if (this.recentlyEditedByRoo.has(trackedPath)) {
-				this.recentlyEditedByRoo.delete(trackedPath) // This was an edit by Roo, no need to inform Roo
-			} else {
-				this.recentlyModifiedFiles.add(trackedPath) // This was a user edit, we will inform Roo
-				void this.trackFileContext(trackedPath, "user_edited") // Update the task metadata with file tracking
-			}
+			this.handleFileChanged(trackedPath)
 		})
 
 		this.watcher = watcher
@@ -167,13 +211,16 @@ export class FileContextTracker {
 			return load()
 		}
 
-		this.metadataLoadPromise = load().then((loaded) => {
-			if (!this.metadataCache) {
-				this.metadataCache = loaded
-			}
-			this.metadataLoadPromise = undefined
-			return this.metadataCache
-		})
+		this.metadataLoadPromise = load()
+			.then((loaded) => {
+				if (!this.metadataCache) {
+					this.metadataCache = loaded
+				}
+				return this.metadataCache
+			})
+			.finally(() => {
+				this.metadataLoadPromise = undefined
+			})
 		return this.metadataLoadPromise
 	}
 
@@ -200,6 +247,9 @@ export class FileContextTracker {
 	}
 
 	private scheduleMetadataSave(): void {
+		if (this.disposed) {
+			return
+		}
 		if (this.saveDebounceTimer) {
 			clearTimeout(this.saveDebounceTimer)
 		}
@@ -228,6 +278,9 @@ export class FileContextTracker {
 	async saveTaskMetadata(taskId: string, metadata: TaskMetadata) {
 		if (taskId === this.taskId) {
 			this.metadataCache = metadata
+			if (this.disposed) {
+				return
+			}
 			this.dirty = true
 			this.scheduleMetadataSave()
 			return
@@ -245,10 +298,14 @@ export class FileContextTracker {
 			let latestRooRead: number | null = null
 			let latestRooEdit: number | null = null
 			let latestUserEdit: number | null = null
+			let priorReadSource: "read_tool" | "file_mentioned" | undefined
 			const remaining: FileMetadataEntry[] = []
 
 			for (const entry of metadata.files_in_context) {
 				if (entry.path === filePath) {
+					if (entry.record_source === "read_tool" || entry.record_source === "file_mentioned") {
+						priorReadSource = entry.record_source
+					}
 					if (
 						entry.roo_read_date != null &&
 						(latestRooRead === null || entry.roo_read_date > latestRooRead)
@@ -272,10 +329,15 @@ export class FileContextTracker {
 				}
 			}
 
+			// Preserve read_tool/file_mentioned record_source across subsequent edits
+			// so getFilesReadByRoo() keeps returning files Roo actually read.
+			const effectiveSource: RecordSource =
+				(source === "user_edited" || source === "roo_edited") && priorReadSource ? priorReadSource : source
+
 			const updatedEntry: FileMetadataEntry = {
 				path: filePath,
 				record_state: "active",
-				record_source: source,
+				record_source: effectiveSource,
 				roo_read_date: latestRooRead,
 				roo_edit_date: latestRooEdit,
 				user_edit_date: latestUserEdit,
@@ -401,6 +463,7 @@ export class FileContextTracker {
 
 	// Disposes the workspace watcher and flushes any pending debounced metadata write.
 	dispose(): void {
+		this.disposed = true
 		void this.flushPendingSave()
 		this.disposeWatcher()
 		this.trackedPaths.clear()

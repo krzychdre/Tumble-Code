@@ -190,4 +190,16 @@ describe("runRipgrep", () => {
 		expect(result.lines[0].length).toBe(256 * 1024)
 		expect(result.lines[1]).toBe("next-line")
 	})
+
+	it("does not emit a trailing replacement-char line on EOF mid-oversized-line", async () => {
+		const hugePrefix = Buffer.alloc(300 * 1024, 0x61) // 'a'
+		// Trailing incomplete multi-byte UTF-8 lead byte (first byte of 2-byte 'ż': 0xc5 0xbc)
+		const incompleteUtf8Tail = Buffer.from([0xc5])
+		mockSpawn.mockReturnValue(fakeRg({ stdout: [hugePrefix, incompleteUtf8Tail] as any }) as any)
+
+		const result = await runRipgrep({ rgPath: RG, args: [] })
+
+		expect(result.lines).toHaveLength(1)
+		expect(result.lines[0].length).toBe(256 * 1024)
+	})
 })

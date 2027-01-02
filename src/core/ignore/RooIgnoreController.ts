@@ -361,10 +361,10 @@ function expandGlob(pattern: string, base: string): GlobExpandResult {
 			}
 			for (const entry of entriesOf(path.resolve(base, match))) {
 				if ((allowHidden || !entry.name.startsWith(".")) && matcher(entry.name)) {
-					nextMatches.push(path.join(match, entry.name))
-					if (nextMatches.length > GLOB_EXPAND_MATCH_LIMIT) {
+					if (nextMatches.length >= GLOB_EXPAND_MATCH_LIMIT) {
 						return { matches: nextMatches, truncated: true }
 					}
+					nextMatches.push(path.join(match, entry.name))
 				}
 			}
 		}

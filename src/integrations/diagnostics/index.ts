@@ -1,17 +1,34 @@
 import * as vscode from "vscode"
 import * as path from "path"
 
+function rangeKey(range: vscode.Range | undefined): string {
+	const start = range?.start
+	const end = range?.end
+	return `${start?.line ?? ""}:${start?.character ?? ""}-${end?.line ?? ""}:${end?.character ?? ""}`
+}
+
 function diagnosticKey(diag: vscode.Diagnostic): string {
-	const start = diag.range?.start
-	const end = diag.range?.end
-	const range = `${start?.line ?? ""}:${start?.character ?? ""}-${end?.line ?? ""}:${end?.character ?? ""}`
 	const code =
-		diag.code === undefined || diag.code === null
-			? ""
+		diag.code == null
+			? null
 			: typeof diag.code === "object"
-				? `${diag.code.value}\0${diag.code.target?.toString() ?? ""}`
-				: String(diag.code)
-	return JSON.stringify([diag.severity, range, diag.source ?? "", code, diag.message])
+				? [diag.code.value, diag.code.target?.toString() ?? ""]
+				: diag.code
+	const related =
+		diag.relatedInformation?.map((info) => [
+			info.location?.uri?.toString() ?? "",
+			rangeKey(info.location?.range),
+			info.message,
+		]) ?? null
+	return JSON.stringify([
+		diag.severity,
+		rangeKey(diag.range),
+		diag.source ?? "",
+		code,
+		diag.message,
+		diag.tags ?? null,
+		related,
+	])
 }
 
 export function getNewDiagnostics(
