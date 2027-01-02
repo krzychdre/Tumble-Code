@@ -138,7 +138,9 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			promptCacheKey: metadata?.taskId,
 		}
 
-		const timeoutController = createRequestAbortController(metadata?.signal)
+		const { controller: timeoutController, cleanup: cleanupTimeoutAbort } = createRequestAbortController(
+			metadata?.signal,
+		)
 		let timedOut = false
 		const timer = setTimeout(() => {
 			timedOut = true
@@ -155,6 +157,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 				fetchOptions: { signal: timeoutController.signal },
 			})
 		} catch (error) {
+			cleanupTimeoutAbort()
 			const effectiveError = timedOut
 				? Object.assign(new Error(`Mistral request timed out after ${this.timeoutMs}ms`), {
 						name: "TimeoutError",
@@ -231,6 +234,8 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model, "createMessage")
 			TelemetryService.instance.captureException(apiError)
 			throw handleProviderError(error, this.providerName)
+		} finally {
+			cleanupTimeoutAbort()
 		}
 
 		if (lastUsage) {
@@ -307,15 +312,37 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const settings = this.requestSettings()
 		const { model } = settings
+		let timedOut = false
+		let timer: ReturnType<typeof setTimeout> | undefined
+		let cleanupTimeoutAbort: (() => void) | undefined
 
 		try {
-			const response = await this.client.chat.complete({
+			const request = {
 				...settings,
-				messages: [{ role: "user", content: prompt }],
-			})
+				messages: [{ role: "user" as const, content: prompt }],
+			}
+			let response
+			if (options?.signal) {
+				const handle = createRequestAbortController(options.signal)
+				cleanupTimeoutAbort = handle.cleanup
+				timer = setTimeout(() => {
+					timedOut = true
+					handle.controller.abort(
+						new DOMException(`Mistral request timed out after ${this.timeoutMs}ms`, "TimeoutError"),
+					)
+				}, this.timeoutMs)
+				response = await this.client.chat.complete(request, {
+					fetchOptions: { signal: handle.controller.signal },
+				})
+			} else {
+				response = await this.client.chat.complete(request)
+			}
 
 			// SDK 2.x types the choice's message as optional.
 			const content = response.choices?.[0]?.message?.content
@@ -332,10 +359,20 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 
 			return { text: content || "", usage }
 		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error)
+			const effectiveError = timedOut
+				? Object.assign(new Error(`Mistral request timed out after ${this.timeoutMs}ms`), {
+						name: "TimeoutError",
+					})
+				: error
+			const errorMessage = effectiveError instanceof Error ? effectiveError.message : String(effectiveError)
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model, "completePrompt")
 			TelemetryService.instance.captureException(apiError)
-			throw handleProviderError(error, this.providerName)
+			throw handleProviderError(effectiveError, this.providerName)
+		} finally {
+			if (timer !== undefined) {
+				clearTimeout(timer)
+			}
+			cleanupTimeoutAbort?.()
 		}
 	}
 }

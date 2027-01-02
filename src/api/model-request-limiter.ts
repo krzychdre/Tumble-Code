@@ -132,19 +132,25 @@ export function limitModelRequests(
 		}
 	}
 
-	const withSlot =
-		<A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
-		async (...args: A): Promise<R> => {
-			const release = await acquire()
+	if (handler.completePromptWithUsage) {
+		const completePromptWithUsage = handler.completePromptWithUsage.bind(handler)
+		handler.completePromptWithUsage = async (prompt, options) => {
+			const release = await acquire(options?.signal)
 			try {
-				return await call(...args)
+				return await completePromptWithUsage(prompt, options)
 			} finally {
 				release()
 			}
 		}
-	if (handler.completePromptWithUsage) {
-		handler.completePromptWithUsage = withSlot(handler.completePromptWithUsage.bind(handler))
 	} else if (handler.completePrompt) {
-		handler.completePrompt = withSlot(handler.completePrompt.bind(handler))
+		const completePrompt = handler.completePrompt.bind(handler)
+		handler.completePrompt = async (prompt) => {
+			const release = await acquire()
+			try {
+				return await completePrompt(prompt)
+			} finally {
+				release()
+			}
+		}
 	}
 }

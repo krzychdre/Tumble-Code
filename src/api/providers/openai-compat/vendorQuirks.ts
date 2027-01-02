@@ -3,6 +3,8 @@ import type OpenAI from "openai"
 import { type ModelInfo, findZaiModelInId, zaiModelAlwaysReasons } from "@tumble-code/types"
 import { type ApiHandlerOptions, shouldUseReasoningEffort } from "@tumble-code/core/browser"
 
+import { markUserMessagesForCaching, withEphemeralCache } from "../../transform/caching/anthropic"
+
 /**
  * Custom interface for GLM params to support thinking mode.
  * GLM models (GLM-4.5, GLM-4.6, GLM-4.7, GLM-5) from z.ai support a thinking
@@ -83,34 +85,9 @@ export function applyGLMThinkingParams(
 export function addAnthropicCacheControl(messages: OpenAI.Chat.ChatCompletionMessageParam[]): void {
 	for (const msg of messages) {
 		if (msg.role === "system" && typeof msg.content === "string") {
-			msg.content = [
-				{
-					type: "text",
-					text: msg.content,
-					// @ts-expect-error-next-line
-					cache_control: { type: "ephemeral" },
-				},
-			]
+			msg.content = [withEphemeralCache({ type: "text" as const, text: msg.content })]
 		}
 	}
 
-	const lastTwoUserMessages = messages.filter((msg) => msg.role === "user").slice(-2)
-
-	lastTwoUserMessages.forEach((msg) => {
-		if (typeof msg.content === "string") {
-			msg.content = [{ type: "text", text: msg.content }]
-		}
-
-		if (Array.isArray(msg.content)) {
-			let lastTextPart = msg.content.filter((part) => part.type === "text").pop()
-
-			if (!lastTextPart) {
-				lastTextPart = { type: "text", text: "..." }
-				msg.content.push(lastTextPart)
-			}
-
-			// @ts-expect-error-next-line
-			lastTextPart["cache_control"] = { type: "ephemeral" }
-		}
-	})
+	markUserMessagesForCaching(messages)
 }

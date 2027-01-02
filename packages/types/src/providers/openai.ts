@@ -521,6 +521,8 @@ export const openAiNativeModels = {
 	"gpt-5.5-pro": {
 		maxTokens: 128_000,
 		contextWindow: 1_050_000,
+		includedTools: ["apply_patch"],
+		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: false,
 		supportsReasoningEffort: ["medium", "high", "xhigh"],
@@ -563,6 +565,8 @@ export const openAiNativeModels = {
 	"gpt-5.2-pro": {
 		maxTokens: 128_000,
 		contextWindow: 400_000,
+		includedTools: ["apply_patch"],
+		excludedTools: ["apply_diff", "write_to_file"],
 		supportsImages: true,
 		supportsPromptCache: false,
 		supportsReasoningEffort: ["medium", "high", "xhigh"],

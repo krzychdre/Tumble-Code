@@ -481,4 +481,29 @@ describe("OpenAiCodexHandler on ChatGPT plan usage", () => {
 
 		await expect(run()).rejects.toMatchObject({ status: 403, message: '403 {"detail":"region not permitted"}' })
 	})
+
+	it("clears previous turn response metadata when the next turn fails before streaming", async () => {
+		const handler = new OpenAiCodexHandler({ apiModelId: "gpt-5.6-sol" })
+		fetchMock.mockResolvedValueOnce(
+			sse([
+				{
+					type: "response.completed",
+					response: {
+						id: "resp_turn1",
+						output: [{ type: "reasoning", id: "rs_1", encrypted_content: "enc_1" }],
+					},
+				},
+			]),
+		)
+		for await (const _chunk of handler.createMessage("sys", [{ role: "user", content: "hi" }])) {
+			// drain turn 1
+		}
+		expect(handler.getResponseId()).toBe("resp_turn1")
+		expect(handler.getEncryptedContent()).toEqual({ encrypted_content: "enc_1", id: "rs_1" })
+
+		vitest.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValueOnce(undefined as any)
+		await expect(handler.createMessage("sys", [{ role: "user", content: "hi" }]).next()).rejects.toThrow()
+		expect(handler.getResponseId()).toBeUndefined()
+		expect(handler.getEncryptedContent()).toBeUndefined()
+	})
 })

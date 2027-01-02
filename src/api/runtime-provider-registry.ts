@@ -37,6 +37,7 @@ import {
 import { NativeOllamaHandler, resolveOllamaModel } from "./providers/native-ollama"
 import { resolveAnthropicModel } from "./providers/anthropic"
 import { resolveAnthropicVertexModel } from "./providers/anthropic-vertex"
+import { resolveDeepSeekModel } from "./providers/deepseek"
 import { resolveGeminiModel } from "./providers/gemini"
 import { resolveLmStudioModel } from "./providers/lm-studio"
 import { resolveOpenAiModel } from "./providers/openai"
@@ -103,7 +104,7 @@ const defineRuntimeProvider = (
 
 /** A provider whose model is a plain entry of its static model list. */
 const resolveListedModel =
-	(id: "deepseek" | "mistral" | "moonshot" | "minimax" | "openai-codex" | "openai-native" | "qwen-code" | "xai") =>
+	(id: "mistral" | "moonshot" | "minimax" | "openai-codex" | "openai-native" | "qwen-code" | "xai") =>
 	(options: ApiHandlerOptions): ResolvedModel => {
 		const { id: modelId, info } = resolveCatalogModel(options.apiModelId, providerModelDefinitions[id])
 
@@ -143,7 +144,7 @@ export const runtimeProviderRegistry = {
 	}),
 	deepseek: defineRuntimeProvider("deepseek", {
 		factory: (options) => new DeepSeekHandler(options),
-		resolveModel: resolveListedModel("deepseek"),
+		resolveModel: resolveDeepSeekModel,
 	}),
 	ollama: defineRuntimeProvider("ollama", {
 		factory: (options) => new NativeOllamaHandler(options),
@@ -155,10 +156,13 @@ export const runtimeProviderRegistry = {
 		resolveModel: resolveLmStudioModel,
 		// We need to force model loading in order to read its context size.
 		preloadModel: async (options) => {
-			if (!hasLoadedFullDetails(options.lmStudioModelId!)) {
+			if (!options.lmStudioModelId) {
+				return
+			}
+			if (!hasLoadedFullDetails(options.lmStudioModelId)) {
 				await forceFullModelDetailsLoad(
 					options.lmStudioBaseUrl ?? "http://localhost:1234",
-					options.lmStudioModelId!,
+					options.lmStudioModelId,
 				)
 			}
 		},

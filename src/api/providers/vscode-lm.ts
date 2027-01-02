@@ -575,8 +575,17 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const cancellation = new vscode.CancellationTokenSource()
+		const taskSignal = options?.signal
+		const cancelOnTaskAbort = () => cancellation.cancel()
+		taskSignal?.addEventListener("abort", cancelOnTaskAbort, { once: true })
+		if (taskSignal?.aborted) {
+			cancellation.cancel()
+		}
 		try {
 			const client = await this.getClient()
 			const response = await client.sendRequest(
@@ -601,6 +610,7 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 		} catch (error) {
 			throw handleProviderError(error, "VSCode LM")
 		} finally {
+			taskSignal?.removeEventListener("abort", cancelOnTaskAbort)
 			cancellation.dispose()
 		}
 	}
@@ -629,6 +639,7 @@ export function resolveVsCodeLmModel(options: ApiHandlerOptions): { id: string; 
 		id: fallbackId,
 		info: {
 			...openAiModelInfoSaneDefaults,
+			supportsImages: false,
 			description: `VSCode Language Model (Fallback): ${fallbackId}`,
 		},
 	}

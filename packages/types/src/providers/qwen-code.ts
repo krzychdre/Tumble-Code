@@ -126,6 +126,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 65_536,
 		supportsImages: true,
+		preserveReasoning: true,
 		supportsReasoningEffort: ["disable", "low", "high", "max"],
 		reasoningEffort: "high",
 		description: "DeepSeek V4.1 Flash, image input",
@@ -148,6 +149,7 @@ export const qwenCodeModels = {
 		...millionContext,
 		maxTokens: 65_536,
 		supportsImages: false,
+		preserveReasoning: true,
 		supportsReasoningEffort: ["disable", "high", "max"],
 		reasoningEffort: "high",
 		description: "DeepSeek V4 Pro",
@@ -174,6 +176,7 @@ export const qwenCodeModels = {
 		maxTokens: 131_072,
 		contextWindow: 1_048_576,
 		supportsImages: true,
+		preserveReasoning: true,
 		supportsReasoningEffort: ["low", "high", "max"],
 		reasoningEffort: "max",
 		description: "GLM-5.4, always thinks, image input",
@@ -181,6 +184,7 @@ export const qwenCodeModels = {
 	// Always thinks: enable_thinking false fails the request.
 	"glm-5.3": {
 		...glmInfo,
+		preserveReasoning: true,
 		supportsReasoningEffort: ["low", "high", "max"],
 		reasoningEffort: "max",
 		description: "GLM-5.3, always thinks",
@@ -205,6 +209,7 @@ export const qwenCodeModels = {
 	},
 	"kimi-k2.7-code": {
 		...kimiInfo,
+		preserveReasoning: true,
 		description: `Kimi K2.7 Code, always thinks, image input. ${TEAM_ONLY}`,
 	},
 	"kimi-k2.6": {
@@ -222,6 +227,7 @@ export const qwenCodeModels = {
 		maxTokens: 32_768,
 		contextWindow: 196_608,
 		supportsImages: false,
+		preserveReasoning: true,
 		description: `MiniMax M2.5, always thinks. ${TEAM_ONLY}`,
 	},
 } as const satisfies Record<QwenCodeModelId, ModelInfo>

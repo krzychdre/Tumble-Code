@@ -40,7 +40,7 @@ const LM_STUDIO_ERROR_HINT =
 export class LmStudioHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
 	private client: OpenAI | null = null
-	private abortController?: AbortController
+	private readonly activeControllers = new Set<AbortController>()
 	private readonly providerName = "LM Studio"
 	// Per-block counts of the last request's prompt, so the next request only
 	// tokenizes the blocks it adds. Lives and dies with this handler.
@@ -73,9 +73,10 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 	}
 
 	cancelRequest(destroyClient: boolean = false): void {
-		if (this.abortController) {
-			this.abortController.abort()
-			this.abortController = undefined
+		const controllers = [...this.activeControllers]
+		this.activeControllers.clear()
+		for (const controller of controllers) {
+			controller.abort()
 		}
 
 		if (destroyClient && this.client) {
@@ -139,14 +140,16 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 				params.draft_model = this.options.lmStudioDraftModelId
 			}
 
-			this.abortController = createRequestAbortController(metadata?.signal)
+			const { controller, cleanup } = createRequestAbortController(metadata?.signal)
+			this.activeControllers.add(controller)
 			let results
 			try {
 				results = await this.getClient().chat.completions.create(params, {
-					signal: this.abortController.signal,
+					signal: controller.signal,
 				})
 			} catch (error) {
-				this.abortController = undefined
+				this.activeControllers.delete(controller)
+				cleanup()
 				throw error
 			}
 
@@ -220,7 +223,8 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 					} as const
 				}
 			} finally {
-				this.abortController = undefined
+				this.activeControllers.delete(controller)
+				cleanup()
 			}
 		} catch (error) {
 			throw handleProviderError(error, this.providerName, {
@@ -246,7 +250,10 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		try {
 			// Create params object with optional draft model
 			const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & { draft_model?: string } = {
@@ -261,14 +268,16 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 				params.draft_model = this.options.lmStudioDraftModelId
 			}
 
-			this.abortController = new AbortController()
+			const { controller, cleanup } = createRequestAbortController(options?.signal)
+			this.activeControllers.add(controller)
 			let response
 			try {
 				response = await this.getClient().chat.completions.create(params, {
-					signal: this.abortController.signal,
+					signal: controller.signal,
 				})
 			} finally {
-				this.abortController = undefined
+				this.activeControllers.delete(controller)
+				cleanup()
 			}
 			return {
 				text: response.choices?.[0]?.message?.content || "",

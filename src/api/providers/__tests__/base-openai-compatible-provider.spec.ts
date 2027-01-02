@@ -134,13 +134,24 @@ describe("streamed request", () => {
 	it("aborts the request with the task's signal and gives every request its own signal", async () => {
 		const task = new AbortController()
 		const handler = new TestProvider()
-		const first = await streamParamsOf(handler, { taskId: "t", signal: task.signal })
-		const second = await streamParamsOf(handler)
-		expect(first.requestOptions.signal).not.toBe(second.requestOptions.signal)
+		const firstStream = handler.createMessage("System", [], { taskId: "t", signal: task.signal })
+		const secondStream = handler.createMessage("System", [])
+		const firstIterator = firstStream[Symbol.asyncIterator]()
+		const secondIterator = secondStream[Symbol.asyncIterator]()
+		await firstIterator.next()
+		await secondIterator.next()
 
+		const firstSignal = mocks.create.mock.calls.at(-2)![1].signal as AbortSignal
+		const secondSignal = mocks.create.mock.calls.at(-1)![1].signal as AbortSignal
+		expect(firstSignal).not.toBe(secondSignal)
+
+		// While both requests are active, aborting the first task signal aborts only the first request.
 		task.abort()
-		expect(first.requestOptions.signal.aborted).toBe(true)
-		expect(second.requestOptions.signal.aborted).toBe(false)
+		expect(firstSignal.aborted).toBe(true)
+		expect(secondSignal.aborted).toBe(false)
+
+		await firstIterator.return?.(undefined)
+		await secondIterator.return?.(undefined)
 	})
 
 	it("reports a rejected request as a provider error with its root cause and status", async () => {

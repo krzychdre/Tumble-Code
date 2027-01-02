@@ -15,6 +15,7 @@ import { getModelMaxOutputTokens, shouldUseReasoningEffort, type ApiHandlerOptio
 import { getErrorCode, getOllamaModelInfo, getOllamaModels, normalizeOllamaBaseUrl } from "./fetchers/ollama"
 import { getModelsFromCache } from "./fetchers/modelCache"
 import { handleProviderError } from "./utils/error-handler"
+import { createRequestAbortController } from "./utils/request-abort"
 import { getApiErrorStatus } from "../apiErrors"
 import { TagMatcher } from "../../utils/tag-matcher"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
@@ -630,8 +631,11 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const controller = new AbortController()
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
+		const { controller, cleanup } = createRequestAbortController(options?.signal)
 		this.oneShotControllers.add(controller)
 		try {
 			const client = this.ensureClient()
@@ -657,6 +661,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			throw handleProviderError(error, "Ollama")
 		} finally {
 			this.oneShotControllers.delete(controller)
+			cleanup()
 		}
 	}
 }

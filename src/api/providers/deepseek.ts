@@ -2,6 +2,7 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 
 import {
+	type ModelInfo,
 	type ReasoningEffortExtended,
 	deepSeekDefaultModelId,
 	deepSeekModelAliases,
@@ -12,15 +13,15 @@ import {
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
-import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { convertToR1Format } from "../transform/r1-format"
 
-import { OpenAiHandler } from "./openai"
-import type { ApiHandlerCreateMessageMetadata } from "../index"
+import type { CompletionResult } from "../index"
+import { BaseOpenAiCompatibleProvider } from "./base-openai-compatible-provider"
+import { getModelsFromCache } from "./fetchers/modelCache"
+import { openAiCompletionUsage } from "./utils/completion-usage"
 
-// Custom interface for DeepSeek params to support thinking mode
-type DeepSeekChatCompletionParams = Omit<OpenAI.Chat.ChatCompletionCreateParamsStreaming, "reasoning_effort"> & {
+type DeepSeekThinkingParams = {
 	thinking?: { type: "enabled" | "disabled" }
 	reasoning_effort?: ReasoningEffortExtended
 }
@@ -48,32 +49,36 @@ const isDeepSeekThinkingEnabled = (modelId: string, options: ApiHandlerOptions) 
 	return modelId === "deepseek-reasoner" || supportsDeepSeekThinkingToggle(modelId)
 }
 
-export class DeepSeekHandler extends OpenAiHandler {
+/** The `{ id, info }` that `DeepSeekHandler.getModel()` reports, reading the warm model cache when present. */
+export function resolveDeepSeekModel(options: ApiHandlerOptions): { id: string; info: ModelInfo } {
+	const cachedModels = getModelsFromCache("deepseek")
+	const { id, info } = resolveCatalogModel(options.apiModelId, {
+		...providerModelDefinitions.deepseek,
+		models: cachedModels
+			? { ...providerModelDefinitions.deepseek.models, ...cachedModels }
+			: providerModelDefinitions.deepseek.models,
+	})
+	return { id, info }
+}
+
+export class DeepSeekHandler extends BaseOpenAiCompatibleProvider<string> {
+	// DeepSeek sends reasoning in reasoning_content, not inline <think> tags.
+	protected override readonly parseThinkTags = false
+
 	constructor(options: ApiHandlerOptions) {
 		super({
 			...options,
-			openAiApiKey: options.deepSeekApiKey || "not-provided",
-			openAiModelId: options.apiModelId || deepSeekDefaultModelId,
-			openAiBaseUrl: options.deepSeekBaseUrl || "https://api.deepseek.com",
-			openAiStreamingEnabled: true,
+			providerName: "DeepSeek",
+			baseURL: options.deepSeekBaseUrl || "https://api.deepseek.com",
+			apiKey: options.deepSeekApiKey || "not-provided",
+			defaultProviderModelId: deepSeekDefaultModelId,
+			providerModels: providerModelDefinitions.deepseek.models as Record<string, ModelInfo>,
+			defaultTemperature: DEEP_SEEK_DEFAULT_TEMPERATURE,
 		})
 	}
 
-	/**
-	 * DeepSeek documents the output limit as `max_tokens` (it has no `max_completion_tokens`).
-	 * The value is getModelParams' 20% cap of the context, not the 384K the model allows,
-	 * unless the user set modelMaxTokens.
-	 */
-	protected override addMaxTokensIfNeeded(
-		requestOptions:
-			| OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming
-			| OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
-	): void {
-		requestOptions.max_tokens = this.options.modelMaxTokens || this.getModel().maxTokens
-	}
-
 	override getModel() {
-		const { id, info } = resolveCatalogModel(this.options.apiModelId, providerModelDefinitions.deepseek)
+		const { id, info } = resolveDeepSeekModel(this.options)
 		const params = getModelParams({
 			format: "openai",
 			modelId: id,
@@ -84,8 +89,39 @@ export class DeepSeekHandler extends OpenAiHandler {
 		return { id, info, ...params }
 	}
 
+	// Convert messages to R1 format (merges consecutive same-role messages).
+	// This is required for DeepSeek which does not support successive messages with the same role.
+	// For thinking models, enable mergeToolResultText to preserve reasoning_content
+	// during tool call sequences. Without this, environment_details text after tool_results would
+	// create user messages that cause DeepSeek to drop all previous reasoning_content.
+	// See: https://api-docs.deepseek.com/guides/thinking_mode
+	protected override convertMessages(
+		systemPrompt: string,
+		messages: Anthropic.Messages.MessageParam[],
+	): OpenAI.Chat.ChatCompletionMessageParam[] {
+		const { id: modelId } = this.getModel()
+		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
+		return convertToR1Format([{ role: "user", content: systemPrompt }, ...messages], {
+			mergeToolResultText: isThinkingModel,
+		})
+	}
+
+	/**
+	 * DeepSeek documents the output limit as `max_tokens` (it has no `max_completion_tokens`).
+	 * The value is getModelParams' 20% cap of the context, not the 384K the model allows,
+	 * unless the user set modelMaxTokens.
+	 */
+	protected override getSamplingParams() {
+		const { id: modelId, maxTokens, temperature } = this.getModel()
+		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
+		return {
+			max_tokens: this.options.modelMaxTokens || maxTokens,
+			...(!isThinkingModel && { temperature: temperature ?? DEEP_SEEK_DEFAULT_TEMPERATURE }),
+		}
+	}
+
 	/** `thinking` and DeepSeek's `reasoning_effort` scale, for both request paths. */
-	private thinkingParams(): Pick<DeepSeekChatCompletionParams, "thinking" | "reasoning_effort"> {
+	protected override getExtraStreamParams(): DeepSeekThinkingParams {
 		const { id: modelId, reasoningEffort } = this.getModel()
 		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
 		const thinking = supportsDeepSeekThinkingToggle(modelId)
@@ -98,51 +134,24 @@ export class DeepSeekHandler extends OpenAiHandler {
 		return { ...(thinking && { thinking }), ...(effort && { reasoning_effort: effort }) }
 	}
 
-	protected override addOneShotReasoning(
-		requestOptions: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
-	): void {
-		Object.assign(requestOptions, this.thinkingParams())
-	}
-
-	override async *createMessage(
-		systemPrompt: string,
-		messages: Anthropic.Messages.MessageParam[],
-		metadata?: ApiHandlerCreateMessageMetadata,
-	): ApiStream {
-		const { id: modelId, info: modelInfo, temperature } = this.getModel()
-		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
-
-		// Convert messages to R1 format (merges consecutive same-role messages)
-		// This is required for DeepSeek which does not support successive messages with the same role
-		// For thinking models, enable mergeToolResultText to preserve reasoning_content
-		// during tool call sequences. Without this, environment_details text after tool_results would
-		// create user messages that cause DeepSeek to drop all previous reasoning_content.
-		// See: https://api-docs.deepseek.com/guides/thinking_mode
-		const convertedMessages = convertToR1Format([{ role: "user", content: systemPrompt }, ...messages], {
-			mergeToolResultText: isThinkingModel,
-		})
-
-		const requestOptions: DeepSeekChatCompletionParams = {
-			model: modelId,
-			...(!isThinkingModel && { temperature: temperature ?? DEEP_SEEK_DEFAULT_TEMPERATURE }),
-			messages: convertedMessages,
-			stream: true as const,
-			stream_options: { include_usage: true },
-			...this.thinkingParams(),
-			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
-			tool_choice: metadata?.tool_choice,
-			parallel_tool_calls: metadata?.parallelToolCalls ?? true,
+	/** Matches pre-refactor OpenAiHandler behavior: DeepSeek one-shot completions always send `max_tokens`. */
+	override async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
+		const { id, maxTokens } = this.getModel()
+		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+			model: id,
+			messages: [{ role: "user", content: prompt }],
+			max_tokens: this.options.modelMaxTokens || maxTokens,
+			...this.getExtraStreamParams(),
 		}
 
-		const params = requestOptions as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming
-		this.addMaxTokensIfNeeded(params)
+		const response = await this.sendCompletion(params, options?.signal)
 
-		const stream = await this.openChatStream(params, metadata?.signal, "DeepSeek")
-
-		// DeepSeek sends its thinking in reasoning_content, before the answer
-		// text, and may finish with "stop" or "tool_calls" (AP-6).
-		yield* this.streamUntilDone(stream, {
-			mapUsage: (usage) => this.processUsageMetrics(usage, modelInfo),
-		})
+		return {
+			text: response.choices?.[0]?.message.content || "",
+			usage: openAiCompletionUsage(response.usage),
+		}
 	}
 }

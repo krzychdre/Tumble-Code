@@ -4,7 +4,7 @@ import { TelemetryService } from "@tumble-code/telemetry"
 import type { ApiStream, ApiStreamUsageChunk } from "../../transform/stream"
 import { handleProviderError } from "../utils/error-handler"
 import { isSdkUnusableError } from "../utils/responses-sse-fallback"
-import { createRequestAbortController } from "../utils/request-abort"
+import { createRequestAbortController, type RequestAbortHandle } from "../utils/request-abort"
 import { getApiRequestTimeout } from "../utils/timeout-config"
 import { wireCaptureFetch } from "../utils/wire-capture"
 
@@ -70,10 +70,48 @@ export interface ResponsesApiStreamParams {
 	info: ModelInfo
 	/** The task's signal for this request (metadata.signal); Stop aborts it. */
 	signal?: AbortSignal
+	/** Per-call state created by {@link ResponsesApiCore.createState}. When omitted, a fresh state is used. */
+	state?: ResponsesApiStreamState
 	/** Starts the request through the openai SDK. */
 	openSdkStream(body: unknown, signal: AbortSignal): Promise<unknown>
 	/** The same request for a plain fetch, used only when the SDK cannot be used at all. */
 	fallbackRequest(): Promise<ResponsesApiFallbackRequest>
+}
+
+/**
+ * Mutable per-stream state kept out of `ResponsesApiCore` so overlapping requests
+ * (foreground + background/one-shot) never clobber each other.
+ */
+export interface ResponsesApiStreamState {
+	lastServiceTier: ServiceTier | undefined
+	lastResponseOutput: any[] | undefined
+	lastResponseId: string | undefined
+	openToolCalls: Map<string | number, { callId: string; itemId?: string; name?: string; index: number }>
+	nextToolCallIndex: number
+	pendingToolCallId: string | undefined
+	pendingToolCallName: string | undefined
+	sawTextOutput: boolean
+	sawTextDelta: boolean
+	sawRefusal: boolean
+	streamedToolCallIds: Set<string>
+	sawSdkEventInResponse: boolean
+}
+
+function createStreamState(): ResponsesApiStreamState {
+	return {
+		lastServiceTier: undefined,
+		lastResponseOutput: undefined,
+		lastResponseId: undefined,
+		openToolCalls: new Map(),
+		nextToolCallIndex: 0,
+		pendingToolCallId: undefined,
+		pendingToolCallName: undefined,
+		sawTextOutput: false,
+		sawTextDelta: false,
+		sawRefusal: false,
+		streamedToolCallIds: new Set(),
+		sawSdkEventInResponse: false,
+	}
 }
 
 /**
@@ -166,66 +204,49 @@ export const REFUSAL_TEXT_PREFIX = "[Refusal] "
  * the request body settings and the price of the tokens (OpenAI Native's service tiers).
  */
 export class ResponsesApiCore {
-	private lastServiceTier: ServiceTier | undefined
-	// Complete output array of the last response (includes reasoning items with encrypted_content).
-	private lastResponseOutput: any[] | undefined
-	private lastResponseId: string | undefined
-	/**
-	 * Track open parallel tool calls keyed by item.id, output_index, and call_id so
-	 * interleaved argument deltas never collide on index 0.
-	 */
-	private openToolCalls = new Map<
-		string | number,
-		{ callId: string; itemId?: string; name?: string; index: number }
-	>()
-	private nextToolCallIndex = 0
-	private pendingToolCallId: string | undefined
-	private pendingToolCallName: string | undefined
-	// This response already emitted text: a done event must not repeat it.
-	private sawTextOutput = false
-	// Text arrived through delta events: content_part events are then fallback-only.
-	private sawTextDelta = false
-	// A refusal delta already emitted REFUSAL_TEXT_PREFIX for this refusal.
-	private sawRefusal = false
-	// Tool call ids and item ids streamed as partials: a done event must not emit them again.
-	private streamedToolCallIds = new Set<string>()
-	/**
-	 * The SDK stream produced an event. From then on the service has accepted the request
-	 * and its output is with the caller, so neither the SSE fallback nor a retry may send it
-	 * again: that would append a second generation to the first.
-	 */
-	private sawSdkEventInResponse = false
-	private abortController: AbortController | undefined
+	private state: ResponsesApiStreamState = createStreamState()
+	private lastCompletedResponseOutput: any[] | undefined
+	private lastCompletedResponseId: string | undefined
+	private readonly activeControllers = new Set<AbortController>()
+	private readonly controllerCleanups = new WeakMap<AbortController, () => void>()
 
 	constructor(private readonly options: ResponsesApiCoreOptions) {}
 
+	/** Creates an isolated state object for one request. */
+	createState(): ResponsesApiStreamState {
+		return createStreamState()
+	}
+
+	/** Clears published response metadata at the start of a foreground turn without resetting active stream state. */
+	clearResponseMetadata(): void {
+		this.lastCompletedResponseOutput = undefined
+		this.lastCompletedResponseId = undefined
+	}
+
+	/** Publishes the completed response metadata from a foreground request. */
+	recordResponseMetadata(state: ResponsesApiStreamState): void {
+		this.lastCompletedResponseOutput = state.lastResponseOutput
+		this.lastCompletedResponseId = state.lastResponseId
+	}
+
 	/** Forgets the previous response. Call once per message, before the first attempt. */
 	startResponse(): void {
-		this.lastServiceTier = undefined
-		this.lastResponseOutput = undefined
-		this.lastResponseId = undefined
-		this.openToolCalls.clear()
-		this.nextToolCallIndex = 0
-		this.pendingToolCallId = undefined
-		this.pendingToolCallName = undefined
-		this.sawTextOutput = false
-		this.sawTextDelta = false
-		this.sawRefusal = false
-		this.sawSdkEventInResponse = false
-		this.streamedToolCallIds.clear()
+		this.state = createStreamState()
+		this.lastCompletedResponseOutput = undefined
+		this.lastCompletedResponseId = undefined
 	}
 
 	get sawSdkEvent(): boolean {
-		return this.sawSdkEventInResponse
+		return this.state.sawSdkEventInResponse
 	}
 
 	getResponseId(): string | undefined {
-		return this.lastResponseId
+		return this.lastCompletedResponseId ?? this.state.lastResponseId
 	}
 
 	/** The output items of the last response as its final event carried them (none before that event). */
 	getResponseOutput(): any[] {
-		return this.lastResponseOutput ?? []
+		return this.lastCompletedResponseOutput ?? this.state.lastResponseOutput ?? []
 	}
 
 	/**
@@ -233,11 +254,10 @@ export class ResponsesApiCore {
 	 * minimal data needed to continue the conversation statelessly.
 	 */
 	getEncryptedContent(): { encrypted_content: string; id?: string } | undefined {
-		if (!this.lastResponseOutput) return undefined
+		const output = this.lastCompletedResponseOutput ?? this.state.lastResponseOutput
+		if (!output) return undefined
 
-		const reasoningItem = this.lastResponseOutput.find(
-			(item) => item.type === "reasoning" && item.encrypted_content,
-		)
+		const reasoningItem = output.find((item) => item.type === "reasoning" && item.encrypted_content)
 		if (!reasoningItem?.encrypted_content) return undefined
 
 		return {
@@ -252,28 +272,45 @@ export class ResponsesApiCore {
 	 * of the same handler registers its own controller.
 	 */
 	openRequest(taskSignal?: AbortSignal): AbortController {
-		const controller = createRequestAbortController(taskSignal)
-		this.abortController = controller
+		const { controller, cleanup } = createRequestAbortController(taskSignal)
+		this.activeControllers.add(controller)
+		this.controllerCleanups.set(controller, cleanup)
 		return controller
 	}
 
-	/** Forgets the abort controller: the given one only if it is still current, or any. */
-	closeRequest(controller?: AbortController): void {
-		if (!controller || this.abortController === controller) {
-			this.abortController = undefined
+	/** Releases the abort controller and its task-signal listener. */
+	closeRequest(controller?: AbortController | RequestAbortHandle): void {
+		const target = controller && "controller" in controller ? controller.controller : controller
+		if (target) {
+			this.activeControllers.delete(target)
+			this.controllerCleanups.get(target)?.()
+			this.controllerCleanups.delete(target)
+			return
 		}
+		for (const active of this.activeControllers) {
+			this.controllerCleanups.get(active)?.()
+			this.controllerCleanups.delete(active)
+		}
+		this.activeControllers.clear()
 	}
 
-	/** Cancels the request in flight (the Stop button). */
+	/** Cancels all requests in flight (the Stop button). */
 	cancel(): void {
-		if (this.abortController) {
-			this.abortController.abort()
-			this.abortController = undefined
+		const controllers = [...this.activeControllers]
+		this.activeControllers.clear()
+		for (const controller of controllers) {
+			controller.abort()
+			this.controllerCleanups.get(controller)?.()
+			this.controllerCleanups.delete(controller)
 		}
 	}
 
 	/** Reads a Responses API usage block (Chat Completions and Anthropic names accepted). */
-	normalizeUsage(usage: any, info: ModelInfo): ApiStreamUsageChunk | undefined {
+	normalizeUsage(
+		usage: any,
+		info: ModelInfo,
+		state: ResponsesApiStreamState = this.state,
+	): ApiStreamUsageChunk | undefined {
 		if (!usage) return undefined
 
 		const inputDetails = usage.input_tokens_details ?? usage.prompt_tokens_details
@@ -304,7 +341,7 @@ export class ResponsesApiCore {
 		const totalCost = this.options.totalCost(
 			{ inputTokens: totalInputTokens, outputTokens: totalOutputTokens, cacheWriteTokens, cacheReadTokens },
 			info,
-			this.lastServiceTier,
+			state.lastServiceTier,
 		)
 
 		const reasoningTokens =
@@ -332,6 +369,7 @@ export class ResponsesApiCore {
 	 */
 	async *streamRequest(params: ResponsesApiStreamParams): ApiStream {
 		const abortController = this.openRequest(params.signal)
+		const state = params.state ?? createStreamState()
 
 		try {
 			try {
@@ -353,12 +391,12 @@ export class ResponsesApiCore {
 
 					// Set before the event is processed: a throw from processing must not
 					// replay the request either.
-					this.sawSdkEventInResponse = true
+					state.sawSdkEventInResponse = true
 
-					yield* this.processEvent(event, params.info)
+					yield* this.processEvent(event, params.info, state)
 				}
 			} catch (sdkErr) {
-				if (abortController.signal.aborted || this.sawSdkEventInResponse || !isSdkUnusableError(sdkErr)) {
+				if (abortController.signal.aborted || state.sawSdkEventInResponse || !isSdkUnusableError(sdkErr)) {
 					throw sdkErr
 				}
 				yield* this.fetchSse(
@@ -366,6 +404,7 @@ export class ResponsesApiCore {
 					params.modelId,
 					params.info,
 					abortController.signal,
+					state,
 				)
 			}
 		} finally {
@@ -379,11 +418,12 @@ export class ResponsesApiCore {
 		modelId: string,
 		info: ModelInfo,
 		signal: AbortSignal,
+		state: ResponsesApiStreamState,
 	): ApiStream {
 		const { texts, providerName } = this.options
 
 		const timeoutMs = getApiRequestTimeout()
-		const fetchController = createRequestAbortController(signal)
+		const { controller: fetchController, cleanup: cleanupFetchAbort } = createRequestAbortController(signal)
 		let timedOut = false
 		const timer = setTimeout(() => {
 			timedOut = true
@@ -436,7 +476,7 @@ export class ResponsesApiCore {
 				throw new Error(texts.noResponseBody)
 			}
 
-			yield* this.readSse(response.body, modelId, info, signal)
+			yield* this.readSse(response.body, modelId, info, signal, state)
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			TelemetryService.instance.captureException(
@@ -452,6 +492,8 @@ export class ResponsesApiCore {
 				messageTransformer: (msg) =>
 					error instanceof Error ? texts.connectionFailed(msg) : texts.unexpectedConnectionError,
 			})
+		} finally {
+			cleanupFetchAbort()
 		}
 	}
 
@@ -461,6 +503,7 @@ export class ResponsesApiCore {
 		modelId: string,
 		info: ModelInfo,
 		signal: AbortSignal,
+		state: ResponsesApiStreamState,
 	): ApiStream {
 		const { texts, providerName } = this.options
 		const reader = body.getReader()
@@ -494,13 +537,13 @@ export class ResponsesApiCore {
 							// Not JSON: skipped.
 							continue
 						}
-						yield* this.processSseEvent(parsed, info)
+						yield* this.processSseEvent(parsed, info, state)
 					} else if (line.trim() && !line.startsWith(":")) {
 						// A bare JSON line: take its text from the usual places.
 						try {
 							const parsed = JSON.parse(line)
 							if (parsed.content || parsed.text || parsed.message) {
-								this.sawTextOutput = true
+								state.sawTextOutput = true
 								yield { type: "text", text: parsed.content || parsed.text || parsed.message }
 							}
 						} catch {
@@ -525,13 +568,13 @@ export class ResponsesApiCore {
 	}
 
 	/** One event of the SSE fallback. */
-	private async *processSseEvent(parsed: any, info: ModelInfo): ApiStream {
+	private async *processSseEvent(parsed: any, info: ModelInfo, state: ResponsesApiStreamState): ApiStream {
 		const { texts } = this.options
 
-		this.captureResponse(parsed)
+		this.captureResponse(parsed, state)
 
 		if (parsed?.type && PROCESSED_EVENT_TYPES.has(parsed.type)) {
-			yield* this.processEvent(parsed, info)
+			yield* this.processEvent(parsed, info, state)
 			return
 		}
 
@@ -541,7 +584,7 @@ export class ResponsesApiCore {
 				if (outputItem.type === "text" && outputItem.content) {
 					for (const content of outputItem.content) {
 						if (content.type === "text" && content.text) {
-							this.sawTextOutput = true
+							state.sawTextOutput = true
 							yield { type: "text", text: content.text }
 						}
 					}
@@ -555,7 +598,7 @@ export class ResponsesApiCore {
 				}
 			}
 			if (parsed.response.usage) {
-				const usageData = this.normalizeUsage(parsed.response.usage, info)
+				const usageData = this.normalizeUsage(parsed.response.usage, info, state)
 				if (usageData) {
 					yield usageData
 				}
@@ -565,7 +608,7 @@ export class ResponsesApiCore {
 
 		if (parsed.type === "response.audio_transcript.delta") {
 			if (parsed.delta) {
-				this.sawTextOutput = true
+				state.sawTextOutput = true
 				yield { type: "text", text: parsed.delta }
 			}
 			return
@@ -584,13 +627,13 @@ export class ResponsesApiCore {
 
 		// Fallbacks for older formats or unexpected events.
 		if (parsed.choices?.[0]?.delta?.content) {
-			this.sawTextOutput = true
+			state.sawTextOutput = true
 			yield { type: "text", text: parsed.choices[0].delta.content }
 		} else if (parsed.item && typeof parsed.item.text === "string" && parsed.item.text.length > 0) {
-			this.sawTextOutput = true
+			state.sawTextOutput = true
 			yield { type: "text", text: parsed.item.text }
 		} else if (parsed.usage) {
-			const usageData = this.normalizeUsage(parsed.usage, info)
+			const usageData = this.normalizeUsage(parsed.usage, info, state)
 			if (usageData) {
 				yield usageData
 			}
@@ -598,17 +641,17 @@ export class ResponsesApiCore {
 	}
 
 	/** Keeps the service tier, output items and id a response event carries. */
-	private captureResponse(event: any): void {
+	private captureResponse(event: any, state: ResponsesApiStreamState): void {
 		if (event?.response?.service_tier) {
 			// OpenAI may report the Fast tier as "fast"; the model tables name it "priority".
 			const tier = event.response.service_tier
-			this.lastServiceTier = (tier === "fast" ? "priority" : tier) as ServiceTier
+			state.lastServiceTier = (tier === "fast" ? "priority" : tier) as ServiceTier
 		}
 		if (event?.response?.output && Array.isArray(event.response.output)) {
-			this.lastResponseOutput = event.response.output
+			state.lastResponseOutput = event.response.output
 		}
 		if (event?.response?.id) {
-			this.lastResponseId = event.response.id as string
+			state.lastResponseId = event.response.id as string
 		}
 	}
 
@@ -617,8 +660,8 @@ export class ResponsesApiCore {
 	 * as content parts, as output items or only in the final response; each later form is
 	 * used only when no earlier one produced text, so nothing is shown twice.
 	 */
-	async *processEvent(event: any, info: ModelInfo): ApiStream {
-		this.captureResponse(event)
+	async *processEvent(event: any, info: ModelInfo, state: ResponsesApiStreamState = this.state): ApiStream {
+		this.captureResponse(event, state)
 
 		// The error code stays on the thrown error for the handler (ChatGPT plan usage codes).
 		if (event?.type === "response.failed") {
@@ -630,8 +673,8 @@ export class ResponsesApiCore {
 
 		if (event?.type === "response.text.delta" || event?.type === "response.output_text.delta") {
 			if (event?.delta) {
-				this.sawTextDelta = true
-				this.sawTextOutput = true
+				state.sawTextDelta = true
+				state.sawTextOutput = true
 				yield { type: "text", text: event.delta }
 			}
 			return
@@ -647,8 +690,8 @@ export class ResponsesApiCore {
 						: typeof event?.delta === "string"
 							? event.delta
 							: undefined
-			if (!this.sawTextOutput && doneText) {
-				this.sawTextOutput = true
+			if (!state.sawTextOutput && doneText) {
+				state.sawTextOutput = true
 				yield { type: "text", text: doneText }
 			}
 			return
@@ -658,13 +701,13 @@ export class ResponsesApiCore {
 		if (event?.type === "response.content_part.added" || event?.type === "response.content_part.done") {
 			const part = event?.part
 			if (
-				!this.sawTextDelta &&
+				!state.sawTextDelta &&
 				(part?.type === "text" || part?.type === "output_text") &&
 				(typeof part?.text === "string" || typeof part?.text?.value === "string")
 			) {
 				const partText = typeof part.text === "string" ? part.text : part.text.value
 				if (partText) {
-					this.sawTextOutput = true
+					state.sawTextOutput = true
 					yield { type: "text", text: partText }
 				}
 			}
@@ -684,15 +727,15 @@ export class ResponsesApiCore {
 		}
 
 		if (event?.type === "response.refusal.done") {
-			this.sawRefusal = false
+			state.sawRefusal = false
 			return
 		}
 
 		if (event?.type === "response.refusal.delta") {
 			if (event?.delta) {
-				this.sawTextOutput = true
-				const prefix = this.sawRefusal ? "" : REFUSAL_TEXT_PREFIX
-				this.sawRefusal = true
+				state.sawTextOutput = true
+				const prefix = state.sawRefusal ? "" : REFUSAL_TEXT_PREFIX
+				state.sawRefusal = true
 				yield { type: "text", text: `${prefix}${event.delta}` }
 			}
 			return
@@ -705,25 +748,25 @@ export class ResponsesApiCore {
 			const explicitCallId = event.call_id || event.tool_call_id
 			const lookupId = explicitCallId || event.id
 			const tracked =
-				(typeof event.item_id === "string" ? this.openToolCalls.get(event.item_id) : undefined) ??
-				(typeof event.output_index === "number" ? this.openToolCalls.get(event.output_index) : undefined) ??
-				(typeof lookupId === "string" ? this.openToolCalls.get(lookupId) : undefined)
+				(typeof event.item_id === "string" ? state.openToolCalls.get(event.item_id) : undefined) ??
+				(typeof event.output_index === "number" ? state.openToolCalls.get(event.output_index) : undefined) ??
+				(typeof lookupId === "string" ? state.openToolCalls.get(lookupId) : undefined)
 			// Prefer tracked.callId over event.id so a delta sending id: "fc_..." alongside
 			// item_id does not swap in an item ID for the tool call_id.
-			const callId = explicitCallId || tracked?.callId || event.id || this.pendingToolCallId
-			const name = event.name || event.function_name || tracked?.name || this.pendingToolCallName
+			const callId = explicitCallId || tracked?.callId || event.id || state.pendingToolCallId
+			const name = event.name || event.function_name || tracked?.name || state.pendingToolCallName
 			const index =
 				event.index ?? tracked?.index ?? (typeof event.output_index === "number" ? event.output_index : 0)
 			const args = event.delta || event.arguments
 
 			// NativeToolCallParser needs a name to start a call: no incomplete partials.
 			if (typeof callId === "string" && callId.length > 0 && typeof name === "string" && name.length > 0) {
-				this.streamedToolCallIds.add(callId)
+				state.streamedToolCallIds.add(callId)
 				if (tracked?.itemId) {
-					this.streamedToolCallIds.add(tracked.itemId)
+					state.streamedToolCallIds.add(tracked.itemId)
 				}
 				if (typeof event.item_id === "string" && event.item_id.length > 0) {
-					this.streamedToolCallIds.add(event.item_id)
+					state.streamedToolCallIds.add(event.item_id)
 				}
 				yield {
 					type: "tool_call_partial",
@@ -755,34 +798,34 @@ export class ResponsesApiCore {
 					const name = item.name || item.function?.name || item.function_name
 					if (typeof callId === "string" && callId.length > 0) {
 						const existing =
-							(itemId ? this.openToolCalls.get(itemId) : undefined) ??
-							(outputIndex !== undefined ? this.openToolCalls.get(outputIndex) : undefined) ??
-							this.openToolCalls.get(callId)
+							(itemId ? state.openToolCalls.get(itemId) : undefined) ??
+							(outputIndex !== undefined ? state.openToolCalls.get(outputIndex) : undefined) ??
+							state.openToolCalls.get(callId)
 						const entry = existing ?? {
 							callId,
 							itemId,
 							name: typeof name === "string" ? name : undefined,
-							index: outputIndex ?? this.nextToolCallIndex++,
+							index: outputIndex ?? state.nextToolCallIndex++,
 						}
 						if (typeof name === "string" && name.length > 0) {
 							entry.name = name
 						}
 						if (itemId) {
 							entry.itemId = itemId
-							this.openToolCalls.set(itemId, entry)
+							state.openToolCalls.set(itemId, entry)
 						}
 						if (outputIndex !== undefined) {
-							this.openToolCalls.set(outputIndex, entry)
+							state.openToolCalls.set(outputIndex, entry)
 						}
-						this.openToolCalls.set(callId, entry)
-						this.pendingToolCallId = entry.callId
-						this.pendingToolCallName = entry.name
+						state.openToolCalls.set(callId, entry)
+						state.pendingToolCallId = entry.callId
+						state.pendingToolCallName = entry.name
 					}
 				}
 
 				if (event.type === "response.output_item.added") {
 					if ((item.type === "text" || item.type === "output_text") && item.text) {
-						this.sawTextOutput = true
+						state.sawTextOutput = true
 						yield { type: "text", text: item.text }
 					} else if (item.type === "reasoning" && item.text) {
 						yield { type: "reasoning", text: item.text }
@@ -790,7 +833,7 @@ export class ResponsesApiCore {
 						for (const content of item.content) {
 							// Some implementations send 'text', others 'output_text'.
 							if ((content?.type === "text" || content?.type === "output_text") && content?.text) {
-								this.sawTextOutput = true
+								state.sawTextOutput = true
 								yield { type: "text", text: content.text }
 							}
 						}
@@ -809,7 +852,8 @@ export class ResponsesApiCore {
 					// For models that send a function call only complete, in output_item.done.
 					// A call already streamed as partials is not emitted again (it would run twice).
 					const alreadyStreamed =
-						this.streamedToolCallIds.has(callId) || (itemId ? this.streamedToolCallIds.has(itemId) : false)
+						state.streamedToolCallIds.has(callId) ||
+						(itemId ? state.streamedToolCallIds.has(itemId) : false)
 					const name = item.name || item.function?.name || item.function_name
 					if (
 						typeof callId === "string" &&
@@ -818,21 +862,21 @@ export class ResponsesApiCore {
 						name.length > 0 &&
 						!alreadyStreamed
 					) {
-						this.streamedToolCallIds.add(callId)
+						state.streamedToolCallIds.add(callId)
 						if (itemId) {
-							this.streamedToolCallIds.add(itemId)
+							state.streamedToolCallIds.add(itemId)
 						}
 						yield { type: "tool_call", id: callId, name, arguments: args }
 					}
-				} else if (!this.sawTextOutput) {
+				} else if (!state.sawTextOutput) {
 					// Some models send the assistant text only in the done event.
 					if ((item.type === "text" || item.type === "output_text") && item.text) {
-						this.sawTextOutput = true
+						state.sawTextOutput = true
 						yield { type: "text", text: item.text }
 					} else if (item.type === "message" && Array.isArray(item.content)) {
 						for (const content of item.content) {
 							if ((content?.type === "text" || content?.type === "output_text") && content?.text) {
-								this.sawTextOutput = true
+								state.sawTextOutput = true
 								yield { type: "text", text: content.text }
 							}
 						}
@@ -848,10 +892,10 @@ export class ResponsesApiCore {
 			event?.type === "response.incomplete"
 		) {
 			// Some variants send the assistant text only in the final payload.
-			if (!this.sawTextOutput && Array.isArray(event?.response?.output)) {
+			if (!state.sawTextOutput && Array.isArray(event?.response?.output)) {
 				for (const outputItem of event.response.output) {
 					if ((outputItem?.type === "text" || outputItem?.type === "output_text") && outputItem?.text) {
-						this.sawTextOutput = true
+						state.sawTextOutput = true
 						yield { type: "text", text: outputItem.text }
 						continue
 					}
@@ -859,7 +903,7 @@ export class ResponsesApiCore {
 					if (outputItem?.type === "message" && Array.isArray(outputItem.content)) {
 						for (const content of outputItem.content) {
 							if ((content?.type === "text" || content?.type === "output_text") && content?.text) {
-								this.sawTextOutput = true
+								state.sawTextOutput = true
 								yield { type: "text", text: content.text }
 							}
 						}
@@ -890,12 +934,12 @@ export class ResponsesApiCore {
 					return type === "function_call" || type === "tool_call"
 				}
 				const hasToolCall =
-					this.streamedToolCallIds.size > 0 ||
+					state.streamedToolCallIds.size > 0 ||
 					(Array.isArray(event?.response?.output) && event.response.output.some(isToolCallItem))
 				yield { type: "finish_reason", finishReason: hasToolCall ? "tool_calls" : "stop" }
 			}
 
-			const usageData = this.normalizeUsage(event?.response?.usage || event?.usage || undefined, info)
+			const usageData = this.normalizeUsage(event?.response?.usage || event?.usage || undefined, info, state)
 			if (usageData) {
 				yield usageData
 			}
@@ -904,14 +948,14 @@ export class ResponsesApiCore {
 
 		// Fallbacks for older formats or unexpected objects.
 		if (event?.choices?.[0]?.delta?.content) {
-			this.sawTextDelta = true
-			this.sawTextOutput = true
+			state.sawTextDelta = true
+			state.sawTextOutput = true
 			yield { type: "text", text: event.choices[0].delta.content }
 			return
 		}
 
 		if (event?.usage) {
-			const usageData = this.normalizeUsage(event.usage, info)
+			const usageData = this.normalizeUsage(event.usage, info, state)
 			if (usageData) {
 				yield usageData
 			}

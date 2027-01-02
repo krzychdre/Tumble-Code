@@ -1,5 +1,3 @@
-import OpenAI from "openai"
-
 import {
 	type ModelInfo,
 	type ReasoningEffortExtended,
@@ -10,9 +8,7 @@ import {
 
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
-import type { CompletionResult } from "../index"
 import { BaseOpenAiCompatibleProvider } from "./base-openai-compatible-provider"
-import { openAiCompletionUsage } from "./utils/completion-usage"
 
 /** DashScope's thinking fields; not OpenAI's (its reasoning_effort has no "xhigh" or "max"). */
 type ThinkingParams = { enable_thinking?: boolean; reasoning_effort?: ReasoningEffortExtended }
@@ -62,20 +58,5 @@ export class QwenCodeHandler extends BaseOpenAiCompatibleProvider<string> {
 
 	protected override getExtraStreamParams(): ThinkingParams {
 		return this.thinkingParams()
-	}
-
-	override async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & ThinkingParams = {
-			model: this.getModel().id,
-			messages: [{ role: "user", content: prompt }],
-			...this.thinkingParams(),
-		}
-
-		const response = await this.sendCompletion(params)
-
-		return {
-			text: response.choices?.[0]?.message.content || "",
-			usage: openAiCompletionUsage(response.usage),
-		}
 	}
 }
