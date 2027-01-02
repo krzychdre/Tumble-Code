@@ -99,10 +99,13 @@ describe("wave 1.5 assistant-message regressions", () => {
 
 		parser.processRawChunk({ index: 0, id: "call_1", arguments: chunk })
 		parser.processRawChunk({ index: 0, arguments: chunk })
+		// A small chunk after overflow must not be spliced onto the truncated buffer.
+		parser.processRawChunk({ index: 0, arguments: "tail" })
 		const events = parser.processRawChunk({ index: 0, name: "read_file" })
 
 		const deltas = events.filter((e) => e.type === "tool_call_delta")
 		expect(deltas).toHaveLength(1)
-		expect(warnSpy).toHaveBeenCalled()
+		expect(deltas[0].delta).toBe(chunk)
+		expect(warnSpy).toHaveBeenCalledTimes(1)
 	})
 })

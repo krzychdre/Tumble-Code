@@ -255,7 +255,10 @@ export class NativeToolCallParser {
 					id: tracked.id,
 					delta: args,
 				})
-			} else if (tracked.deltaBufferLength + args.length <= MAX_BUFFERED_DELTA_CHARS) {
+			} else if (
+				!tracked.deltaBufferOverflowed &&
+				tracked.deltaBufferLength + args.length <= MAX_BUFFERED_DELTA_CHARS
+			) {
 				tracked.deltaBuffer.push(args)
 				tracked.deltaBufferLength += args.length
 			} else if (!tracked.deltaBufferOverflowed) {

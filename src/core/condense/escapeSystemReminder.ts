@@ -4,5 +4,5 @@
  * `<system-reminder>...</system-reminder>` envelope, preventing prompt-injection breakout.
  */
 export function escapeSystemReminderTags(text: string): string {
-	return text.replace(/<(\/?\s*system-reminder\b[^>]*)>/gi, "&lt;$1&gt;")
+	return text.replace(/<(\s*\/?\s*system-reminder\b[^>]*)>/gi, "&lt;$1&gt;")
 }

@@ -324,6 +324,22 @@ generic rule
 				},
 			)
 
+			it.skipIf(onWindows)("blocks symlinks inside global ~/.roo/rules/ pointing outside ~/.roo", async () => {
+				const outsideDir = path.join(root, "outside-global")
+				await fs.mkdir(outsideDir, { recursive: true })
+				const secretPath = path.join(outsideDir, "id_rsa")
+				await fs.writeFile(secretPath, "GLOBAL_SECRET_KEY")
+
+				const globalRulesDir = path.join(dirs.home, ".roo", "rules")
+				await fs.mkdir(globalRulesDir, { recursive: true })
+				await fs.symlink(secretPath, path.join(globalRulesDir, "escape.md"))
+				await write(".roo/rules/safe.md", "global safe rule", dirs.home)
+
+				const rules = await loadRuleFiles(cwd)
+				expect(rules).toContain("global safe rule")
+				expect(rules).not.toContain("GLOBAL_SECRET_KEY")
+			})
+
 			it("caps oversized single rule files and total rule bytes", async () => {
 				// 150 KiB single file exceeds 128 KiB per-file cap
 				await write(".roo/rules/huge.md", "A".repeat(150 * 1024))

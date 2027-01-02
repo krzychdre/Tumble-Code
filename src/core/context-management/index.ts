@@ -164,14 +164,23 @@ export function truncateConversation(messages: ApiMessage[], fracToRemove: numbe
 
 	// If all visible messages except the first are truncated, insert marker at the end
 	const firstKeptVisibleIndex = visibleIndices[messagesToRemove + 1] ?? taggedMessages.length
-	const prevVisibleMsg = messages[visibleIndices[0]]
 	const nextVisibleMsg = firstKeptVisibleIndex < messages.length ? messages[firstKeptVisibleIndex] : undefined
+	// Find the immediately preceding non-hidden message (including an active truncation marker)
+	// so repeated truncations stay role-consistent.
+	let prevVisibleMsg: ApiMessage | undefined = messages[visibleIndices[0]]
+	for (let i = firstKeptVisibleIndex - 1; i >= 0; i--) {
+		const candidate = taggedMessages[i]
+		if (!candidate.truncationParent) {
+			prevVisibleMsg = candidate
+			break
+		}
+	}
 
-	// Avoid producing consecutive user messages when inserting the marker:
-	// when the preceding kept message is a user message (the standard case), or the
-	// next visible message is a user message, emit the marker as an assistant message.
+	// Preserve alternation: only emit an assistant marker when prev is user and next is either
+	// user or absent (end of history). When prev is user and next is assistant (the default
+	// even-removal case), keep role "user" so assistant turns are not placed back-to-back.
 	const markerRole: ApiMessage["role"] =
-		prevVisibleMsg?.role === "user" || nextVisibleMsg?.role === "user" ? "assistant" : "user"
+		prevVisibleMsg?.role === "user" && (nextVisibleMsg?.role === "user" || !nextVisibleMsg) ? "assistant" : "user"
 
 	// Insert truncation marker at the actual boundary (between last truncated and first kept)
 	const firstKeptTs = messages[firstKeptVisibleIndex]?.ts ?? Date.now()

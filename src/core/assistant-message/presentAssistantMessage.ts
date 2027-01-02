@@ -254,31 +254,29 @@ async function presentMcpToolUse(task: Task, mcpBlock: McpToolUse): Promise<void
 		toolName: "use_mcp_tool",
 	})
 
-	if (!mcpBlock.partial) {
-		task.recordToolUsage("use_mcp_tool") // Record as use_mcp_tool for analytics
-		TelemetryService.instance.capture(TelemetryEventName.TOOL_USED, {
-			taskId: task.taskId,
-			tool: "use_mcp_tool",
-		})
+	task.recordToolUsage("use_mcp_tool") // Record as use_mcp_tool for analytics
+	TelemetryService.instance.capture(TelemetryEventName.TOOL_USED, {
+		taskId: task.taskId,
+		tool: "use_mcp_tool",
+	})
 
-		// Prepare the tool-result spill policy before the tool runs: MCP
-		// servers are a classic source of multi-hundred-KB payloads.
-		// Only on the final block, so streaming stays allocation-free.
-		await prepareToolResultSpill(task)
+	// Prepare the tool-result spill policy before the tool runs: MCP
+	// servers are a classic source of multi-hundred-KB payloads.
+	// Only on the final block, so streaming stays allocation-free.
+	await prepareToolResultSpill(task)
 
-		// Auto-materialize: if the model called a deferred MCP tool directly
-		// (without using `tools_load` first), promote it to the active set so
-		// the next turn carries the full schema. The live MCP execution below
-		// works regardless. See ai_plans/archive/undated/deferred-tool-loading.md §8.3.
-		tryAutoMaterializeDirectCall({
-			task,
-			blockName: mcpBlock.name,
-			nativeArgs: mcpBlock.arguments,
-		})
+	// Auto-materialize: if the model called a deferred MCP tool directly
+	// (without using `tools_load` first), promote it to the active set so
+	// the next turn carries the full schema. The live MCP execution below
+	// works regardless. See ai_plans/archive/undated/deferred-tool-loading.md §8.3.
+	tryAutoMaterializeDirectCall({
+		task,
+		blockName: mcpBlock.name,
+		nativeArgs: mcpBlock.arguments,
+	})
 
-		if (await stopRepeatedToolCall(task, mcpBlock, pushToolResult)) {
-			return
-		}
+	if (await stopRepeatedToolCall(task, mcpBlock, pushToolResult)) {
+		return
 	}
 
 	// Resolve sanitized server name back to original server name
