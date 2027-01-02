@@ -1,6 +1,7 @@
 import * as fs from "fs/promises"
 import * as os from "os"
 import * as path from "path"
+import { Readable } from "stream"
 import axios from "axios"
 import JSZip from "jszip"
 
@@ -270,6 +271,33 @@ describe("installSkillsFromSource & runtime variable expansion", () => {
 		}
 	})
 
+	it("copies shared sibling assets when repoRoot is accessed via a symlink", async () => {
+		const realRepoRoot = path.join(root, "real-symlink-repo")
+		const linkedRepoRoot = path.join(root, "linked-symlink-repo")
+		await writeFile(
+			path.join(realRepoRoot, "skills/main/SKILL.md"),
+			`---\nname: main\ndescription: Uses sibling\n---\n\nSee ../helper/ref.md\n`,
+		)
+		await writeFile(path.join(realRepoRoot, "skills/helper/ref.md"), "sibling ref content")
+		await fs.symlink(realRepoRoot, linkedRepoRoot)
+
+		const result = await installSkillsFromSource(
+			{
+				repoUrl: linkedRepoRoot,
+				skillPaths: ["skills/main"],
+				target: "project",
+				workspacePath: workspace,
+			},
+			{ allowLocal: true },
+		)
+
+		expect(result.failed).toEqual([])
+		const installedDir = path.join(workspace, ".roo", "skills", "main")
+		expect(await fs.readFile(path.join(installedDir, "_plugin/siblings/helper/ref.md"), "utf-8")).toBe(
+			"sibling ref content",
+		)
+	})
+
 	it("copies skill, shared ${CLAUDE_PLUGIN_ROOT} and sibling assets, and writes sidecar without altering SKILL.md", async () => {
 		const repoRoot = path.join(root, "plugin-repo")
 		await writeFile(path.join(repoRoot, "plugins/100x/.claude-plugin/plugin.json"), "{}")
@@ -381,6 +409,62 @@ describe("downloadGithubArchiveToTemp", () => {
 
 		await expect(downloadGithubArchiveToTemp("owner", "repo", "main")).rejects.toThrow(/extracted size/)
 	})
+
+	it("rejects archives exceeding the maximum extracted byte size even with forged uncompressedSize: 0", async () => {
+		const chunkSize = 1024 * 1024
+		const totalChunks = Math.ceil(MAX_EXTRACTED_BYTES / chunkSize) + 20
+		let emitted = 0
+
+		const fakeZip = {
+			files: {
+				"repo-main/bomb.bin": {
+					name: "repo-main/bomb.bin",
+					dir: false,
+					_data: { uncompressedSize: 0 },
+					nodeStream: () =>
+						new Readable({
+							read() {
+								if (emitted >= totalChunks) {
+									this.push(null)
+									return
+								}
+								emitted++
+								this.push(Buffer.alloc(chunkSize))
+							},
+						}),
+					async: async () => {
+						throw new Error("Should stream via nodeStream, not buffer in memory")
+					},
+				},
+			},
+		}
+		vi.spyOn(JSZip, "loadAsync").mockResolvedValueOnce(fakeZip as any)
+		mockedAxios.get.mockResolvedValueOnce({ data: Buffer.from("fake-zip") })
+
+		await expect(downloadGithubArchiveToTemp("owner", "repo", "main")).rejects.toThrow(/extracted size/)
+		// Stream must have aborted once cumulative bytes crossed MAX_EXTRACTED_BYTES (allowing 1 buffered read-ahead chunk).
+		expect(emitted).toBeLessThanOrEqual(Math.floor(MAX_EXTRACTED_BYTES / chunkSize) + 2)
+		expect(emitted).toBeLessThan(totalChunks)
+	})
+
+	it.each(["/etc/passwd", "repo-main/bad\0name.txt", "repo-main/../../evil.txt"])(
+		"rejects unsafe archive entry path: %s",
+		async (unsafeName) => {
+			const fakeZip = {
+				files: {
+					[unsafeName]: {
+						name: unsafeName,
+						dir: false,
+						async: async () => Buffer.from("pwned"),
+					},
+				},
+			}
+			vi.spyOn(JSZip, "loadAsync").mockResolvedValueOnce(fakeZip as any)
+			mockedAxios.get.mockResolvedValueOnce({ data: Buffer.from("fake-zip") })
+
+			await expect(downloadGithubArchiveToTemp("owner", "repo", "main")).rejects.toThrow(/Unsafe archive entry/)
+		},
+	)
 
 	it("rejects zip-slip entries in malicious archives", async () => {
 		const fakeZip = {

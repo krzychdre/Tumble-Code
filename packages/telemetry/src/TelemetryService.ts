@@ -101,7 +101,16 @@ export class TelemetryService {
 			return
 		}
 
-		await Promise.all(this.clients.map((client) => client.shutdown()))
+		const results = await Promise.allSettled(
+			this.clients.map(async (client) => {
+				await client.shutdown()
+			}),
+		)
+		for (const result of results) {
+			if (result.status === "rejected") {
+				console.error("[TelemetryService] Client shutdown failed:", result.reason)
+			}
+		}
 	}
 
 	private static _instance: TelemetryService | null = null

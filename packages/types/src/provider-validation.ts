@@ -168,13 +168,27 @@ const OFFICIAL_REGIONAL_BASE_URLS: Partial<Record<ProviderName, readonly string[
 	"qwen-code": [QWEN_CODE_INTERNATIONAL_BASE_URL, QWEN_CODE_CHINA_BASE_URL],
 }
 
-const BASE_URL_ALWAYS_ALLOWED_FOR_ENV_KEY = new Set<ProviderName>(["litellm", "ollama"])
+const LOOPBACK_BASE_URL_PROVIDERS = new Set<ProviderName>(["litellm", "ollama"])
+
+function isLoopbackUrl(raw: string): boolean {
+	try {
+		const parsed = new URL(raw)
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return false
+		}
+		const host = parsed.hostname.toLowerCase()
+		return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1"
+	} catch {
+		return false
+	}
+}
 
 /**
  * The environment variable `settings` may take its API key from: none when
- * the profile names its own custom server override, which the variable's key
- * was not issued for. Official regional endpoints and required base-URL
- * providers (`litellm`, `ollama`) still resolve their environment variable.
+ * the profile names its own custom remote server override, which the
+ * variable's key was not issued for. Official regional endpoints
+ * (`moonshot`, `minimax`, `qwen-code`) and loopback URLs for `litellm`/`ollama`
+ * still resolve their environment variable.
  */
 export function apiKeyEnvVarFor(settings: ProviderSettings): string | undefined {
 	const provider = settings.apiProvider as ProviderName | undefined
@@ -185,14 +199,15 @@ export function apiKeyEnvVarFor(settings: ProviderSettings): string | undefined 
 	if (!envVar) {
 		return undefined
 	}
-	if (BASE_URL_ALWAYS_ALLOWED_FOR_ENV_KEY.has(provider)) {
-		return envVar
-	}
 	const baseUrlField = providerBaseUrlFields[provider]
 	const baseUrl = baseUrlField ? settings[baseUrlField] : undefined
 	if (typeof baseUrl === "string" && baseUrl.trim().length > 0) {
+		const trimmed = baseUrl.trim()
+		if (LOOPBACK_BASE_URL_PROVIDERS.has(provider)) {
+			return isLoopbackUrl(trimmed) ? envVar : undefined
+		}
 		const officialUrls = OFFICIAL_REGIONAL_BASE_URLS[provider]
-		const normalized = baseUrl.trim().replace(/\/+$/, "")
+		const normalized = trimmed.replace(/\/+$/, "")
 		if (!officialUrls?.includes(normalized)) {
 			return undefined
 		}

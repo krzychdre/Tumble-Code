@@ -1,6 +1,9 @@
+import { createWriteStream } from "fs"
 import * as fs from "fs/promises"
 import * as os from "os"
 import * as path from "path"
+import { Transform } from "stream"
+import { pipeline } from "stream/promises"
 import axios from "axios"
 import grayMatter from "gray-matter"
 import JSZip from "jszip"
@@ -561,10 +564,10 @@ export async function downloadGithubArchiveToTemp(
 
 		for (const entry of entries) {
 			const entryName = toPosix(entry.name)
-			if (!entryName || entryName.startsWith("/") || entryName.includes("\0")) {
+			if (!entryName) {
 				continue
 			}
-			if (entryName.split("/").includes("..")) {
+			if (entryName.startsWith("/") || entryName.includes("\0") || entryName.split("/").includes("..")) {
 				throw new Error(`Unsafe archive entry path rejected: ${entry.name}`)
 			}
 
@@ -585,13 +588,12 @@ export async function downloadGithubArchiveToTemp(
 				if (typeof declaredSize === "number" && totalExtractedBytes + declaredSize > MAX_EXTRACTED_BYTES) {
 					throw new Error(`Archive extracted size exceeds maximum allowed (${MAX_EXTRACTED_BYTES} bytes)`)
 				}
-				await fs.mkdir(path.dirname(targetPath), { recursive: true })
-				const content = await entry.async("nodebuffer")
-				totalExtractedBytes += content.byteLength
-				if (totalExtractedBytes > MAX_EXTRACTED_BYTES) {
-					throw new Error(`Archive extracted size exceeds maximum allowed (${MAX_EXTRACTED_BYTES} bytes)`)
-				}
-				await fs.writeFile(targetPath, content)
+				totalExtractedBytes = await writeZipEntryWithLimit(
+					entry,
+					targetPath,
+					totalExtractedBytes,
+					MAX_EXTRACTED_BYTES,
+				)
 			}
 		}
 
@@ -601,6 +603,48 @@ export async function downloadGithubArchiveToTemp(
 		await cleanup()
 		throw error
 	}
+}
+
+async function writeZipEntryWithLimit(
+	entry: JSZip.JSZipObject,
+	targetPath: string,
+	bytesSoFar: number,
+	maxBytes: number,
+): Promise<number> {
+	await fs.mkdir(path.dirname(targetPath), { recursive: true })
+	let totalBytes = bytesSoFar
+
+	if (typeof entry.nodeStream === "function") {
+		const source = entry.nodeStream("nodebuffer") as NodeJS.ReadableStream & { destroy?: () => void }
+		const sink = createWriteStream(targetPath)
+		const limiter = new Transform({
+			transform(chunk: Buffer, _encoding, callback) {
+				totalBytes += chunk.byteLength
+				if (totalBytes > maxBytes) {
+					callback(new Error(`Archive extracted size exceeds maximum allowed (${maxBytes} bytes)`))
+					return
+				}
+				callback(null, chunk)
+			},
+		})
+		try {
+			await pipeline(source, limiter, sink)
+		} catch (error) {
+			source.destroy?.()
+			sink.destroy()
+			await fs.rm(targetPath, { force: true }).catch(() => {})
+			throw error
+		}
+		return totalBytes
+	}
+
+	const content = await entry.async("nodebuffer")
+	totalBytes += content.byteLength
+	if (totalBytes > maxBytes) {
+		throw new Error(`Archive extracted size exceeds maximum allowed (${maxBytes} bytes)`)
+	}
+	await fs.writeFile(targetPath, content)
+	return totalBytes
 }
 
 /**
@@ -727,13 +771,13 @@ async function copySharedPluginAssetsIfNeeded(
 			? repoRoot
 			: path.join(repoRoot, pluginRootRel)
 		: undefined
+	const realPluginRoot = pluginRootAbs ? await fs.realpath(pluginRootAbs).catch(() => null) : null
 
 	let copiedAny = false
 	const pluginDest = path.join(destSkillDir, "_plugin")
 
 	// 1. Copy paths explicitly referenced via ${CLAUDE_PLUGIN_ROOT}/<relPath>
 	if (pluginRootAbs) {
-		const realPluginRoot = await fs.realpath(pluginRootAbs).catch(() => null)
 		const pluginRefs = new Set<string>()
 		for (const match of rawSkillMd.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+)/g)) {
 			const refPath = match[1].replace(/\/+$/, "")
@@ -780,13 +824,13 @@ async function copySharedPluginAssetsIfNeeded(
 		if (!realRepoRoot) break
 		const siblingAbs = path.resolve(parentDir, siblingName)
 		if (siblingAbs === path.resolve(skill.skillDir)) continue
-		if (!isInsideRoot(siblingAbs, path.resolve(repoRoot))) continue
+		if (!isInsideRoot(siblingAbs, realRepoRoot)) continue
 		const realSibling = await fs.realpath(siblingAbs).catch(() => null)
 		if (!realSibling || !isInsideRoot(realSibling, realRepoRoot)) continue
 		if (!(await directoryExists(realSibling))) continue
 
-		const relFromPluginRoot = pluginRootAbs
-			? toPosix(path.relative(pluginRootAbs, siblingAbs))
+		const relFromPluginRoot = realPluginRoot
+			? toPosix(path.relative(realPluginRoot, realSibling))
 			: path.join("..", siblingName)
 		if (relFromPluginRoot.startsWith("..")) {
 			// Place under _plugin/siblings/<name> if outside pluginRoot
@@ -866,7 +910,7 @@ export async function installSkillsFromSource(
 			}
 
 			const destDir = path.join(skillsDir, skill.id)
-			const stageDir = await fs.mkdtemp(path.join(skillsDir, `.${skill.id}.staging-`))
+			let stageDir: string | undefined
 			const backupDir = path.join(
 				skillsDir,
 				`.${skill.id}.backup-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -874,6 +918,7 @@ export async function installSkillsFromSource(
 			let movedOldToBackup = false
 
 			try {
+				stageDir = await fs.mkdtemp(path.join(skillsDir, `.${skill.id}.staging-`))
 				await copyDirectory(skill.skillDir, stageDir, rootDir)
 
 				const hasSharedPluginAssets = await copySharedPluginAssetsIfNeeded(skill, rootDir, stageDir)
@@ -916,7 +961,9 @@ export async function installSkillsFromSource(
 				if (movedOldToBackup && !(await directoryExists(destDir))) {
 					await fs.rename(backupDir, destDir).catch(() => {})
 				}
-				await fs.rm(stageDir, { recursive: true, force: true }).catch(() => {})
+				if (stageDir) {
+					await fs.rm(stageDir, { recursive: true, force: true }).catch(() => {})
+				}
 				failed.push({
 					name: skill.id,
 					error: error instanceof Error ? error.message : String(error),

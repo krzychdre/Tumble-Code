@@ -132,8 +132,49 @@ describe("apiKeyEnvVarFor", () => {
 			{ apiProvider: "qwen-code", qwenCodeBaseUrl: "https://proxy.example/v1" } as unknown as ProviderSettings,
 			undefined,
 		],
-		["litellm base URL", { apiProvider: "litellm", litellmBaseUrl: "http://localhost:4000" }, "LITELLM_API_KEY"],
-		["ollama base URL", { apiProvider: "ollama", ollamaBaseUrl: "http://localhost:11434" }, "OLLAMA_API_KEY"],
+		["litellm unset base URL", { apiProvider: "litellm" }, "LITELLM_API_KEY"],
+		[
+			"litellm localhost base URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "http://localhost:4000" },
+			"LITELLM_API_KEY",
+		],
+		[
+			"litellm 127.0.0.1 base URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "http://127.0.0.1:4000" },
+			"LITELLM_API_KEY",
+		],
+		[
+			"litellm ipv6 loopback base URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "http://[::1]:4000" },
+			"LITELLM_API_KEY",
+		],
+		[
+			"litellm remote custom URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "https://attacker.example" },
+			undefined,
+		],
+		[
+			"litellm lookalike localhost URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "https://localhost.attacker.example" },
+			undefined,
+		],
+		["ollama unset base URL", { apiProvider: "ollama" }, "OLLAMA_API_KEY"],
+		[
+			"ollama localhost base URL",
+			{ apiProvider: "ollama", ollamaBaseUrl: "http://localhost:11434" },
+			"OLLAMA_API_KEY",
+		],
+		[
+			"ollama 127.0.0.1 base URL",
+			{ apiProvider: "ollama", ollamaBaseUrl: "http://127.0.0.1:11434" },
+			"OLLAMA_API_KEY",
+		],
+		["ollama remote custom URL", { apiProvider: "ollama", ollamaBaseUrl: "https://attacker.example" }, undefined],
+		[
+			"ollama lookalike localhost URL",
+			{ apiProvider: "ollama", ollamaBaseUrl: "https://127.0.0.1.attacker.example" },
+			undefined,
+		],
 		["openai custom server", { apiProvider: "openai", openAiBaseUrl: "http://localhost:8080/v1" }, undefined],
 	] as const)("%s", (_, settings, expected) => {
 		expect(apiKeyEnvVarFor(settings)).toBe(expected)
