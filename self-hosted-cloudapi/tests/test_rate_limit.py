@@ -143,3 +143,44 @@ def test_only_authenticated_high_volume_routes_are_exempt_from_rate_limit():
         and getattr(route.endpoint, "__rate_limit__", None) is not None
     }
     assert custom == {"GET /shared/{share_token}/images": "600/minute"}
+
+
+async def test_rate_limit_middleware_does_not_duplicate_content_length():
+    """Regression: dummy Response() used to leak content-length: 0 onto every response."""
+    for headers_enabled in (False, True):
+        app = _app(10)
+        app.state.limiter._headers_enabled = headers_enabled
+        messages = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            messages.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/top",
+            "raw_path": b"/top",
+            "query_string": b"",
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+            "server": ("127.0.0.1", 8085),
+            "app": app,
+        }
+        await app(scope, receive, send)
+
+        start = next(m for m in messages if m["type"] == "http.response.start")
+        body = b"".join(
+            m.get("body", b"") for m in messages if m["type"] == "http.response.body"
+        )
+        raw_headers = [(k.lower(), v) for k, v in start["headers"]]
+        content_lengths = [v for k, v in raw_headers if k == b"content-length"]
+
+        assert content_lengths == [str(len(body)).encode("ascii")], headers_enabled
+        has_rl_headers = any(k == b"x-ratelimit-limit" for k, _ in raw_headers)
+        assert has_rl_headers is headers_enabled, headers_enabled

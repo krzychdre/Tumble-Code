@@ -318,18 +318,16 @@ class RateLimitMiddleware:
             await error_response(scope, receive, send)
             return
 
-        if not inject_headers:
+        if not inject_headers or not getattr(active, "_headers_enabled", False):
             await self.app(scope, receive, send)
             return
 
         async def send_with_headers(message: Any) -> None:
             if message["type"] == "http.response.start":
-                headers = list(message.get("headers") or [])
                 dummy = Response()
+                dummy.raw_headers = list(message.get("headers") or [])
                 active._inject_headers(dummy, request.state.view_rate_limit)
-                for k, v in dummy.raw_headers:
-                    headers.append((k, v))
-                message = {**message, "headers": headers}
+                message = {**message, "headers": dummy.raw_headers}
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
