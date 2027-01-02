@@ -25,6 +25,7 @@ from src.services.recall_search import (
     read,
     search,
 )
+from src.services.user_service import effective_org_id
 
 router = APIRouter(prefix="/api/recall", tags=["recall"])
 
@@ -50,10 +51,17 @@ class Folder:
 
 
 async def _project(db: AsyncSession, current_user: dict, folder: Folder) -> Project:
+    claimed_org = current_user.get("org_id")
+    org_id = await effective_org_id(db, current_user["user_id"], claimed_org)
+    if claimed_org and org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Organization membership is no longer active.",
+        )
     return await resolve_project(
         db,
         current_user["user_id"],
-        current_user["org_id"],
+        org_id,
         folder.workspace_path,
         folder.repository_url,
     )

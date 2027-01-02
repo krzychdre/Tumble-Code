@@ -36,6 +36,7 @@ from src.auth.authentik import fetch_groups
 from src.models.organization import Membership, Organization
 from src.models.user import User
 from src.services.periodic import run_periodic
+from src.services.problems.base import chunks
 from src.utils.pagination import paginate
 
 logger = logging.getLogger(__name__)
@@ -139,23 +140,39 @@ async def member_page(
     return list(result.all()), pager
 
 
-async def sync_organizations(db: AsyncSession) -> None:
-    """Fetch Authentik's groups and reconcile, committing ``db``.
-
-    When Authentik cannot be read, the memberships stay as they are.
-    """
+async def fetch_organization_groups() -> list[dict[str, Any]] | None:
+    """Fetch Authentik groups without holding a database transaction."""
     try:
-        groups = await fetch_groups()
+        return await fetch_groups()
     except (httpx.HTTPError, ValueError) as error:
         logger.warning(
             "[organizations] could not read Authentik's groups, memberships unchanged "
             "(check AUTHENTIK_API_TOKEN): %r",
             error,
         )
-        return
+        return None
+
+
+async def sync_organizations_from_groups(
+    db: AsyncSession, groups: list[dict[str, Any]]
+) -> None:
+    """Reconcile organizations and memberships from already-fetched groups."""
     async with _sync_lock:
         await reconcile_organizations(db, groups)
         await db.commit()
+
+
+async def sync_organizations(db: AsyncSession) -> None:
+    """Fetch Authentik's groups and reconcile, committing ``db``.
+
+    Commits/releases any open read transaction before the HTTP call so no DB
+    connection is held while waiting on Authentik.
+    """
+    await db.rollback()
+    groups = await fetch_organization_groups()
+    if groups is None:
+        return
+    await sync_organizations_from_groups(db, groups)
 
 
 async def reconcile_organizations(
@@ -177,10 +194,22 @@ async def reconcile_organizations(
         if admin_slug:
             admins[admin_slug] |= active
 
-    rows = await db.execute(
-        select(User.authentik_id, User.id).where(User.authentik_id.in_(uids))
-    )
-    user_ids = dict(rows.all())
+    user_ids: dict[str, str] = {}
+    if uids:
+        for batch in chunks(sorted(uids)):
+            rows = await db.execute(
+                select(User.authentik_id, User.id).where(User.authentik_id.in_(batch))
+            )
+            user_ids.update(rows.all())
+
+    unmatched_admin_slugs = sorted(slug for slug in admins if slug not in names)
+    for slug in unmatched_admin_slugs:
+        logger.warning(
+            "[organizations] %s=%r matches no %s group; ignoring admin group",
+            ADMINS_ATTRIBUTE,
+            slug,
+            ORGANIZATION_ATTRIBUTE,
+        )
 
     organizations = list((await db.scalars(select(Organization))).all())
     by_slug = {o.slug: o for o in organizations if o.slug}

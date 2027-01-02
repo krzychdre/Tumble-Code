@@ -142,14 +142,23 @@ async def resolve_web_user(
     if not session_id:
         return None
 
-    session = await live_session(db, session_id)
-    if session is None:
+    row = (
+        await db.execute(
+            select(Session, User)
+            .join(User, User.id == Session.user_id)
+            .where(Session.id == session_id, Session.is_active == True)  # noqa: E712
+        )
+    ).one_or_none()
+    if row is None:
         return None
 
-    result = await db.execute(select(User).where(User.id == session.user_id))
-    user = result.scalar_one_or_none()
-    if user is None:
-        return None
+    session, user = row
+    if session.expires_at is not None:
+        expires_at = session.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= datetime.now(timezone.utc):
+            return None
 
     name = (f"{user.first_name or ''} {user.last_name or ''}").strip() or user.email
     return WebUser(

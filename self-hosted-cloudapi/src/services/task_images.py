@@ -83,6 +83,21 @@ async def store_task_image(
     await db.flush()
 
 
+async def load_task_image_meta(
+    db: AsyncSession, task_id: str, message_ts: int, path: str
+) -> Optional[tuple[str, str]]:
+    """Return ``(sha256, mime)`` without reading the binary image blob."""
+    result = await db.execute(
+        select(TaskImage.sha256, TaskImage.mime).where(
+            TaskImage.task_id == task_id,
+            TaskImage.message_ts == message_ts,
+            TaskImage.path == path,
+        )
+    )
+    row = result.one_or_none()
+    return (row[0], row[1]) if row is not None else None
+
+
 async def load_task_image(
     db: AsyncSession, task_id: str, message_ts: int, path: str
 ) -> Optional[TaskImage]:

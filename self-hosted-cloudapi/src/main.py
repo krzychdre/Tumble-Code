@@ -101,9 +101,11 @@ async def lifespan(app: FastAPI):
     tables failed on tables that already existed.
     """
     # Imported here so tests can point src.database.engine elsewhere.
+    from src.auth.authentik import close_http_client, init_http_client
     from src.database import engine
     from src.realtime.sio import flush_pending_messages, sio
 
+    init_http_client()
     _log_banner()
 
     sweeper = None
@@ -140,6 +142,7 @@ async def lifespan(app: FastAPI):
     # above wrote their sockets' rows already): write them before the engine
     # goes away. Nothing is held when the bridge is off.
     await flush_pending_messages()
+    await close_http_client()
     await engine.dispose()
     logger.info("Tumble Cloud API stopped")
 

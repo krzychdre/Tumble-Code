@@ -91,6 +91,64 @@ _COMMON_WORDS = {
     "client",
     "backend",
     "frontend",
+    "core",
+    "utils",
+    "config",
+    "common",
+    "shared",
+    "types",
+    "store",
+    "hooks",
+    "views",
+    "pages",
+    "index",
+    "base",
+    "auth",
+    "models",
+    "services",
+    "service",
+    "router",
+    "routers",
+    "scripts",
+    "assets",
+    "static",
+    "public",
+    "private",
+    "packages",
+    "modules",
+    "plugins",
+    "workers",
+    "agents",
+    "skills",
+    "prompts",
+    "memory",
+    "search",
+    "cloud",
+    "desktop",
+    "mobile",
+    "portal",
+    "admin",
+    "panel",
+    "studio",
+    "cli",
+    "sdk",
+    "bot",
+    "job",
+    "jobs",
+    "worker",
+    "cache",
+    "queue",
+    "events",
+    "metrics",
+    "logs",
+    "audit",
+    "report",
+    "reports",
+    "export",
+    "import",
+    "sync",
+    "proxy",
+    "gateway",
 }
 
 # Account names that are placeholders, not a person (a "Test User" account).
@@ -122,16 +180,35 @@ _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_
 _BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}")
 _KEY_SHAPES = [
     re.compile(r"\bsk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),
     re.compile(r"\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{20,}"),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     re.compile(r"\bhf_[A-Za-z0-9]{30,}"),
+    re.compile(r"\bnpm_[A-Za-z0-9]{20,}"),
+    re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"),
 ]
+_BASIC_AUTH_RE = re.compile(r"\b(Authorization\s*:\s*Basic\s+)[A-Za-z0-9+/=]{8,}", re.I)
 _SECRET_KEY_NAME = (
     r"(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|auth[-_]?token|"
     r"secret[-_]?key|client[-_]?secret|secret|password|passwd|pwd|token|private[-_]?key|access[-_]?key)"
+)
+_SECRET_FIELD_RE = re.compile(rf"^{_SECRET_KEY_NAME}$", re.IGNORECASE)
+_SCHEMA_TYPE_WORDS = frozenset(
+    {
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "object",
+        "array",
+        "null",
+        "any",
+        "undefined",
+    }
 )
 # key: "value" / key = 'value' / "key": "value"
 _QUOTED_PAIR_RE = re.compile(
@@ -151,18 +228,22 @@ _BARE_PAIR_RE = re.compile(
 # around the keyword backtracked quadratically over a long name).
 _ENV_LINE_RE = re.compile(
     r"""(?m)^([^\S\n]*(?:export\s+)?"""
-    r"""(?=[A-Z0-9_]*?(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?))"""
+    r"""(?=[A-Z0-9_]*?(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|_KEY\b|CREDENTIALS?))"""
     r"""[A-Z0-9_]++\s*=\s*)(["']?)([^\s"'#()\[\]{}$]+)(\2)(?=\s|$)"""
 )
 _URL_CREDENTIALS_RE = re.compile(
-    r"\b([a-z][a-z0-9+.-]*://)([^/\s:@\"']+):([^/\s@\"']+)@", re.IGNORECASE
+    r"(?<![a-zA-Z0-9+.-])([a-z][a-z0-9+.-]{0,31}://)([^/\s:@\"']+):([^/\s@\"']+)@",
+    re.IGNORECASE,
 )
 _URL_KEY_PARAM_RE = re.compile(
     r"([?&](?:key|api[-_]?key|token|access_token|auth|sig|signature|password)=)[^&\s\"'#]+",
     re.IGNORECASE,
 )
 _PLACEHOLDER_RE = re.compile(
-    r"^(?:<.*>|\$\{.*\}|\{\{.*\}\}|x+|\*+|your[-_].*|changeme|example.*|test.*|\[.*\])$",
+    r"^(?:<.*>|\$\{.*\}|\{\{.*\}\}|x+|\*+|your[-_].*|changeme|"
+    r"example(?:[-_](?:key|token|secret|pass(?:word)?|value))?|"
+    r"test(?:[-_](?:key|token|secret|pass(?:word)?|value|cred(?:ential)?s?))?|"
+    r"\[.*\])$",
     re.I,
 )
 
@@ -182,7 +263,7 @@ _CARD_RE = re.compile(
     r"(?<![\d-])((?:4\d{3}|5[1-5]\d{2}|2[2-7]\d{2}|6011|65\d{2}|3[47]\d{2})(?:[ -]?\d{2,4}){3,4})(?![\d-])"
 )
 _PHONE_RE = re.compile(
-    r"(?<![\w+])\+\d{1,3}[ -]?\(?\d{1,4}\)?(?:[ -]?\d{2,4}){2,4}(?!\d)"
+    r"(?<![\w+])\+\d{1,3}(?:[ -]\(?\d{1,4}\)?|\(\d{1,4}\))(?:[ -]?\d{2,4}){2,4}(?!\d)"
 )
 
 
@@ -427,6 +508,13 @@ class Anonymizer:
             )[1],
             text,
         )
+        text = _BASIC_AUTH_RE.sub(
+            lambda m: (
+                self._count("secret", m.group(0), f"{m.group(1)}{SECRET}"),
+                f"{m.group(1)}{SECRET}",
+            )[1],
+            text,
+        )
         for pattern in _KEY_SHAPES:
             text = pattern.sub(counted("secret", SECRET), text)
 
@@ -437,11 +525,7 @@ class Anonymizer:
             return f"{m.group(1)}{m.group(2)}{SECRET}{m.group(4)}"
 
         def quoted(m: re.Match) -> str:
-            if (
-                _PLACEHOLDER_RE.match(m.group(3))
-                or not _looks_secret(m.group(3))
-                and len(m.group(3)) < 16
-            ):
+            if _PLACEHOLDER_RE.match(m.group(3)) or not _looks_secret(m.group(3)):
                 return m.group(0)
             self._count("secret", m.group(3), SECRET)
             return f"{m.group(1)}{m.group(2)}{SECRET}{m.group(4)}"
@@ -476,8 +560,17 @@ class Anonymizer:
                     if "\\\\" in spelling
                     else (alias.replace("/", "\\") if "\\" in spelling else alias)
                 )
-                self._count("workspace", spelling, replacement)
-                text = text.replace(spelling, replacement)
+                pattern = re.compile(
+                    rf"{re.escape(spelling)}(?=$|[\\/:\s\"',);\]}}?#])"
+                )
+
+                def _replace_ws(
+                    m: re.Match, spelling=spelling, replacement=replacement
+                ) -> str:
+                    self._count("workspace", spelling, replacement)
+                    return replacement
+
+                text = pattern.sub(_replace_ws, text)
 
         def home(m: re.Match) -> str:
             name = m.group(2)
@@ -491,7 +584,7 @@ class Anonymizer:
 
     def _learn_user_late(self, name: str) -> None:
         # A home path met in the text (not in the system prompt): learn the name
-        # without dropping the cache mid-string.
+        # and drop cached texts so subsequent occurrences are anonymized too.
         if (
             len(name) >= 3
             and name.lower() not in _GENERIC_USERS
@@ -503,6 +596,7 @@ class Anonymizer:
                     (_bounded(name, word=True), "username", "user")
                 )
                 self._remember("username", name.lower(), "user")
+            self.forget_texts()
 
     def _tokens(self, text: str) -> str:
         # E-mail addresses first, so an identity token inside one is not split.
@@ -620,19 +714,30 @@ class Anonymizer:
         self._cache.clear()
         self._cache_chars = 0
 
-    def value(self, value: Any) -> Any:
+    def value(self, value: Any, key: Optional[str] = None) -> Any:
         """Every string value in a JSON-like value anonymized; a new value.
 
         Keys are structure (schema property names, argument names), not
         content, and stay as they are: a tool's parameter and the argument a
-        call passes for it must keep matching.
+        call passes for it must keep matching. When a string value sits under a
+        secret-named key (e.g. ``{"password": "..."}``), it is redacted.
         """
         if isinstance(value, str):
+            if (
+                key is not None
+                and _SECRET_FIELD_RE.match(key)
+                and value
+                and value.lower() not in _SCHEMA_TYPE_WORDS
+                and not _PLACEHOLDER_RE.match(value)
+                and value != SECRET
+            ):
+                self._count("secret", value, SECRET)
+                return SECRET
             return self.text(value)
         if isinstance(value, list):
             return [self.value(item) for item in value]
         if isinstance(value, dict):
-            return {k: self.value(v) for k, v in value.items()}
+            return {k: self.value(v, key=k) for k, v in value.items()}
         return value
 
     def tools(self, tools: Any) -> Any:

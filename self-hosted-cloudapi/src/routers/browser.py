@@ -364,7 +364,8 @@ async def auth_callback(
             status_code=400,
         )
 
-    # Retrieve stored state
+    # Retrieve and consume stored state, then commit before outbound Authentik
+    # HTTP calls so no database transaction/connection is held across the network.
     state_store = await get_oauth_state(db, state)
     if state_store is None:
         logger.warning(
@@ -378,12 +379,15 @@ async def auth_callback(
             ),
             status_code=400,
         )
+    auth_redirect = state_store.auth_redirect
+    code_verifier = state_store.code_verifier
+    await db.commit()
 
     # A web sign-in ends in a panel session cookie, so it is refused to a client
     # the panel itself would refuse, before the code is spent. The extension's
     # flow is not the panel and is not gated.
     client = request.client.host if request.client else None
-    if state_store.auth_redirect == WEB_AUTH_REDIRECT and not client_allowed(client):
+    if auth_redirect == WEB_AUTH_REDIRECT and not client_allowed(client):
         logger.warning("[web-access] refused a web sign-in callback from %s", client)
         return HTMLResponse(
             content=_auth_error_html(
@@ -396,8 +400,8 @@ async def auth_callback(
     # A state row whose redirect is neither the web marker nor an editor or
     # loopback callback (stored before DEF-S3 was fixed, say) never gets a
     # ticket.
-    if state_store.auth_redirect != WEB_AUTH_REDIRECT and not is_allowed_auth_redirect(
-        state_store.auth_redirect
+    if auth_redirect != WEB_AUTH_REDIRECT and not is_allowed_auth_redirect(
+        auth_redirect
     ):
         logger.warning(
             "Auth callback refused: the stored auth_redirect is not an editor callback URI"
@@ -410,7 +414,7 @@ async def auth_callback(
     redirect_uri = front_channel(request.headers.get("host")).redirect_uri
     try:
         tokens = await exchange_code_for_tokens(
-            code, state_store.code_verifier, redirect_uri=redirect_uri
+            code, code_verifier, redirect_uri=redirect_uri
         )
     except Exception as e:
         logger.error("Token exchange failed (redirect_uri %s): %s", redirect_uri, e)
@@ -448,7 +452,8 @@ async def auth_callback(
             ),
             status_code=502,
         )
-    # Commits the user, so a first sign-in gets its memberships right away.
+    # Commits the user before sync_organizations fetches Authentik groups outside the TX.
+    await db.commit()
     await sync_organizations(db)
 
     # Create only the session here. The client token is minted later, at
@@ -459,7 +464,7 @@ async def auth_callback(
 
     # Browser (web viewer) login: set a signed session cookie and redirect to
     # the task list instead of bouncing back to VS Code.
-    if state_store.auth_redirect == WEB_AUTH_REDIRECT:
+    if auth_redirect == WEB_AUTH_REDIRECT:
         # The internal user id, never the e-mail address: logs are read and
         # kept by more people and for longer than the users table.
         logger.info("Web auth callback successful for user %s", user.id)
@@ -475,7 +480,7 @@ async def auth_callback(
         return response
 
     ticket_code = await create_ticket(db, session.id)
-    redirect_url = state_store.auth_redirect
+    redirect_url = auth_redirect
     vscode_uri = client_callback_url(redirect_url, ticket_code, state)
 
     # A CLI's loopback redirect is plain http, which a browser follows from a

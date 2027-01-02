@@ -103,9 +103,10 @@ def convert_message(
             if isinstance(thought, str) and thought:
                 thoughts.append(text(thought))
         elif kind == "tool_use":
-            raw = json.dumps(
-                block.get("input") or {}, ensure_ascii=False, separators=(",", ":")
-            )
+            inp = block.get("input")
+            if inp is None:
+                inp = {}
+            raw = json.dumps(inp, ensure_ascii=False, separators=(",", ":"))
             calls.append(
                 {
                     "id": str(block.get("id") or ""),
@@ -116,11 +117,11 @@ def convert_message(
                     },
                 }
             )
-    return [
-        assistant_message(
-            "\n".join(texts), "\n".join(thoughts) if reasoning else None, calls
-        )
-    ]
+    body_text = "\n".join(texts)
+    thought_text = "\n".join(thoughts) if reasoning else None
+    if not body_text and not calls and not thought_text:
+        return []
+    return [assistant_message(body_text, thought_text, calls)]
 
 
 def assistant_message(
@@ -132,6 +133,20 @@ def assistant_message(
     if calls:
         message["tool_calls"] = calls
     return message
+
+
+def _reasoning_from_details(details: Any) -> Optional[str]:
+    if not isinstance(details, list):
+        return None
+    parts: list[str] = []
+    for item in details:
+        if not isinstance(item, dict):
+            continue
+        if isinstance(item.get("text"), str) and item["text"]:
+            parts.append(item["text"])
+        elif isinstance(item.get("summary"), str) and item["summary"]:
+            parts.append(item["summary"])
+    return "\n".join(parts) if parts else None
 
 
 def response_message(
@@ -150,7 +165,11 @@ def response_message(
         for call in response.get("toolCalls") or []
         if isinstance(call, dict)
     ]
-    thought = response.get("reasoning") if reasoning else None
+    thought = None
+    if reasoning:
+        thought = response.get("reasoning")
+        if not (isinstance(thought, str) and thought):
+            thought = _reasoning_from_details(response.get("reasoning_details"))
     return assistant_message(
         text(response.get("text") or ""),
         text(thought) if isinstance(thought, str) and thought else None,

@@ -141,9 +141,55 @@ def missing_parameters(schema: dict, args: dict) -> list[str]:
         if not isinstance(name, str):
             continue
         prop = properties.get(name) if isinstance(properties, dict) else None
-        if args.get(name) is None and not _allows_null(prop):
+        val = args.get(name)
+        if val is None and not _allows_null(prop):
             missing.append(name)
+        elif (
+            isinstance(prop, dict)
+            and prop.get("type") == "string"
+            and isinstance(val, str)
+            and val == ""
+        ):
+            missing.append(name)
+    if isinstance(properties, dict):
+        for name, prop in properties.items():
+            if name not in args or args[name] is None or not isinstance(prop, dict):
+                continue
+            val = args[name]
+            expected_type = prop.get("type")
+            if expected_type and not _matches_json_type(val, expected_type):
+                missing.append(name)
+            elif (
+                "enum" in prop
+                and isinstance(prop["enum"], list)
+                and val not in prop["enum"]
+            ):
+                missing.append(name)
     return missing
+
+
+def _matches_json_type(val: Any, expected: Any) -> bool:
+    types = expected if isinstance(expected, list) else [expected]
+    for kind in types:
+        if kind == "string" and isinstance(val, str):
+            return True
+        if kind == "boolean" and isinstance(val, bool):
+            return True
+        if kind == "integer" and isinstance(val, int) and not isinstance(val, bool):
+            return True
+        if (
+            kind == "number"
+            and isinstance(val, (int, float))
+            and not isinstance(val, bool)
+        ):
+            return True
+        if kind == "object" and isinstance(val, dict):
+            return True
+        if kind == "array" and isinstance(val, list):
+            return True
+        if kind == "null" and val is None:
+            return True
+    return False
 
 
 def parse_arguments(raw: Any) -> Optional[dict]:
@@ -168,6 +214,9 @@ def static_issues(status: str, response: dict, tools: Any) -> list[str]:
         issues.add(UNKNOWN_STATUS)
 
     text = response.get("text") if isinstance(response.get("text"), str) else ""
+    reasoning_text = (
+        response.get("reasoning") if isinstance(response.get("reasoning"), str) else ""
+    )
     calls = [c for c in (response.get("toolCalls") or []) if isinstance(c, dict)]
     if status == "completed" and not text.strip() and not calls:
         issues.add(EMPTY_RESPONSE)
@@ -177,7 +226,13 @@ def static_issues(status: str, response: dict, tools: Any) -> list[str]:
         issues.add(INTERRUPTED)
 
     offered = offered_tools(tools)
+    seen_call_ids: set[str] = set()
     for call in calls:
+        call_id = call.get("id")
+        if isinstance(call_id, str) and call_id:
+            if call_id in seen_call_ids:
+                issues.add(INVALID_TOOL_CALL)
+            seen_call_ids.add(call_id)
         args = parse_arguments(call.get("arguments"))
         if args is None:
             issues.add(MALFORMED_ARGUMENTS)
@@ -191,9 +246,36 @@ def static_issues(status: str, response: dict, tools: Any) -> list[str]:
         ):
             issues.add(MISSING_PARAMETER)
 
-    if text and (_MARKUP.search(text) or any(f"<{name}>" in text for name in offered)):
+    if _has_tool_call_markup(text, offered) or _has_tool_call_markup(
+        reasoning_text, offered
+    ):
         issues.add(TOOL_CALL_IN_TEXT)
     return sorted(issues)
+
+
+_PROSE_LIKE_TOOLS = frozenset({"search", "edit", "read", "write", "run", "code"})
+
+
+def _has_tool_call_markup(text: str, offered: dict[str, dict]) -> bool:
+    if not text:
+        return False
+    if _MARKUP.search(text):
+        return True
+    for name in offered:
+        tag = f"<{name}>"
+        if tag not in text:
+            continue
+        if name in _PROSE_LIKE_TOOLS:
+            # Only flag short prose-like tool names when paired with a closer
+            # and nested markup (XML tool call shape), not plain "<search>".
+            if (
+                re.search(rf"<{re.escape(name)}>\s*<[a-zA-Z_][\w-]*>", text)
+                and f"</{name}>" in text
+            ):
+                return True
+        else:
+            return True
+    return False
 
 
 _OUTCOME_ISSUES = {

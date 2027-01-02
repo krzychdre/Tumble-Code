@@ -28,6 +28,7 @@ from sqlalchemy import (
     literal,
     literal_column,
     select,
+    update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +49,7 @@ CARD_KINDS = (KIND_COMPLETION, KIND_COMPLETION_REPLY)
 IDLE = timedelta(minutes=10)
 BATCH = 100
 LOOP_SECONDS = 60
+MAX_ATTEMPTS = 5
 
 BODY_MAX = 6000
 LAST_RESULT_MAX = 3000
@@ -97,7 +99,10 @@ async def rebuild_due(db: AsyncSession) -> int:
         (
             await db.execute(
                 select(RecallDirty.task_id)
-                .where(RecallDirty.dirty_at <= cutoff)
+                .where(
+                    RecallDirty.dirty_at <= cutoff,
+                    RecallDirty.attempts < MAX_ATTEMPTS,
+                )
                 .order_by(RecallDirty.dirty_at)
                 .limit(BATCH)
             )
@@ -107,18 +112,29 @@ async def rebuild_due(db: AsyncSession) -> int:
     )
     if not task_ids:
         return 0
+    succeeded: list[str] = []
+    failed: list[str] = []
     for task_id in task_ids:
         try:
             async with db.begin_nested():
                 await rebuild_card(db, task_id)
+            succeeded.append(task_id)
         except Exception:  # one task's card must not stop every other's
+            failed.append(task_id)
             logger.exception("[recall] card of task %s failed", task_id)
-    await db.execute(
-        delete(RecallDirty).where(
-            RecallDirty.task_id.in_(task_ids), RecallDirty.dirty_at <= cutoff
+    if succeeded:
+        await db.execute(
+            delete(RecallDirty).where(
+                RecallDirty.task_id.in_(succeeded), RecallDirty.dirty_at <= cutoff
+            )
         )
-    )
-    return len(task_ids)
+    if failed:
+        await db.execute(
+            update(RecallDirty)
+            .where(RecallDirty.task_id.in_(failed))
+            .values(attempts=RecallDirty.attempts + 1)
+        )
+    return len(succeeded)
 
 
 async def rebuild_card(db: AsyncSession, task_id: str) -> None:
@@ -226,7 +242,7 @@ def card_sections(
     asked_text = redact_secrets(
         "\n\n".join([prompt, *(r[:REPLY_MAX] for r in replies)]).strip()
     )
-    paths_text = "\n".join(paths)
+    paths_text = redact_secrets("\n".join(paths))
     parts = [title]
     if asked_text:
         parts.append(f"Asked:\n{asked_text}")

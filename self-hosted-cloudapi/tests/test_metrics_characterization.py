@@ -389,8 +389,9 @@ async def test_quality_overview_reads_only_the_columns_it_uses(seeded, captured_
     await _quality_overview(seeded, USER, "all")
 
     reads = [s for s in captured_sql if "FROM tasks" in s]
-    assert len(reads) == 1, reads
-    assert _selected_columns(reads[0], "tasks") == {
+    # Query 1 aggregates grades/totals in SQL; query 2 fetches top-8 roughest rows.
+    assert len(reads) == 2, reads
+    assert _selected_columns(reads[1], "tasks") == {
         "id",
         "title",
         "q_requests",

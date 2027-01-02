@@ -19,10 +19,13 @@ from src.middleware.rate_limit import not_rate_limited
 from src.dependencies import get_current_user
 from src.models.task import TaskImage
 from src.routers.events import capped_request
+from src.routers.upload_gate import upload_slot
 from src.services.task_access import task_owner
 from src.services.task_images import (
     MAX_IMAGE_BYTES,
     MAX_PATH_BYTES,
+    load_task_image,
+    load_task_image_meta,
     sniff_image_mime,
     store_task_image,
 )
@@ -84,40 +87,78 @@ async def upload_task_image_endpoint(
     # Release the read-only transaction before reading the multipart upload.
     await db.rollback()
 
-    form = await capped_request(request, MAX_IMAGE_BYTES + _ENVELOPE_BYTES).form()
-    try:
-        message_ts = parse_message_ts(form.get("messageTs"))
-        if message_ts is None:
-            raise _bad_request("messageTs must be an integer")
+    async with upload_slot(current_user["user_id"]):
+        form = await capped_request(request, MAX_IMAGE_BYTES + _ENVELOPE_BYTES).form()
+        try:
+            message_ts = parse_message_ts(form.get("messageTs"))
+            if message_ts is None:
+                raise _bad_request("messageTs must be an integer")
 
-        path = form.get("path")
-        if not isinstance(path, str) or not path:
-            raise _bad_request("path is required")
-        if len(path.encode("utf-8")) > MAX_PATH_BYTES:
-            raise _bad_request(f"path longer than {MAX_PATH_BYTES} bytes")
+            path = form.get("path")
+            if not isinstance(path, str) or not path:
+                raise _bad_request("path is required")
+            if len(path.encode("utf-8")) > MAX_PATH_BYTES:
+                raise _bad_request(f"path longer than {MAX_PATH_BYTES} bytes")
 
-        upload = form.get("file")
-        if upload is None or isinstance(upload, str):
-            raise _bad_request("file is required")
-        # One byte past the cap is enough to know it is too large.
-        data = await upload.read(MAX_IMAGE_BYTES + 1)
-        if len(data) > MAX_IMAGE_BYTES:
+            upload = form.get("file")
+            if upload is None or isinstance(upload, str):
+                raise _bad_request("file is required")
+            # One byte past the cap is enough to know it is too large.
+            data = await upload.read(MAX_IMAGE_BYTES + 1)
+            if len(data) > MAX_IMAGE_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Image larger than {MAX_IMAGE_BYTES} bytes",
+                )
+        finally:
+            await form.close()
+
+        mime = sniff_image_mime(data[:16])
+        if mime is None:
             raise HTTPException(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"Image larger than {MAX_IMAGE_BYTES} bytes",
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Only PNG, JPEG, GIF and WebP images are accepted",
             )
-    finally:
-        await form.close()
 
-    mime = sniff_image_mime(data[:16])
-    if mime is None:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Only PNG, JPEG, GIF and WebP images are accepted",
-        )
-
-    await store_task_image(db, task_id, message_ts, path, mime, data)
+        await store_task_image(db, task_id, message_ts, path, mime, data)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _etag_matches(if_none_match: Optional[str], etag: str) -> bool:
+    if not if_none_match:
+        return False
+    for part in if_none_match.split(","):
+        token = part.strip()
+        if token == "*" or token == etag or token == f"W/{etag}":
+            return True
+    return False
+
+
+async def serve_task_image(
+    db: AsyncSession,
+    task_id: str,
+    message_ts: int,
+    path: str,
+    *,
+    if_none_match: Optional[str] = None,
+) -> Response:
+    """Serve an image with ``ETag`` and ``304 Not Modified`` before reading the blob."""
+    meta = await load_task_image_meta(db, task_id, message_ts, path)
+    if meta is None:
+        return image_response(None)
+    sha256, mime = meta
+    etag = f'"{sha256}"'
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": IMAGE_CACHE_CONTROL,
+        "ETag": etag,
+    }
+    if _etag_matches(if_none_match, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    image = await load_task_image(db, task_id, message_ts, path)
+    if image is None:
+        return image_response(None)
+    return Response(content=image.data, media_type=mime, headers=headers)
 
 
 def image_response(image: Optional[TaskImage]) -> Response:
@@ -128,11 +169,11 @@ def image_response(image: Optional[TaskImage]) -> Response:
     """
     if image is None:
         return Response(status_code=status.HTTP_404_NOT_FOUND)
-    return Response(
-        content=image.data,
-        media_type=image.mime,
-        headers={
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": IMAGE_CACHE_CONTROL,
-        },
-    )
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": IMAGE_CACHE_CONTROL,
+    }
+    sha256 = getattr(image, "sha256", None)
+    if sha256:
+        headers["ETag"] = f'"{sha256}"'
+    return Response(content=image.data, media_type=image.mime, headers=headers)

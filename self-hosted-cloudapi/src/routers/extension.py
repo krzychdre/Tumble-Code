@@ -14,6 +14,7 @@ from src.dependencies import get_current_user
 from src.schemas.share import ShareTaskRequest, ShareResponse
 from src.services.share_service import share_task, unshare_task
 from src.services.bridge_service import get_bridge_config
+from src.services.user_service import effective_org_id
 from config.settings import settings
 
 router = APIRouter(prefix="/api/extension", tags=["extension"])
@@ -91,8 +92,20 @@ async def bridge_config_endpoint(
             detail="Bridge is not enabled",
         )
 
+    claimed_org = current_user.get("org_id")
+    org_id = None
+    if claimed_org:
+        # Open a DB session lazily so personal-space requests (no org claim)
+        # do not touch the database at all.
+        db_dep = request.app.dependency_overrides.get(get_db, get_db)
+        agen = db_dep()
+        try:
+            db = await agen.__anext__()
+            org_id = await effective_org_id(db, current_user["user_id"], claimed_org)
+        finally:
+            await agen.aclose()
     return await get_bridge_config(
         user_id=current_user["user_id"],
-        org_id=current_user.get("org_id"),
+        org_id=org_id,
         request_host=request.headers.get("host"),
     )

@@ -93,6 +93,7 @@ class RecallDirty(Base):
 
     task_id = Column(String, primary_key=True)
     dirty_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class RecallLog(Base):

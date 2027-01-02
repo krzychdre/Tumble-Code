@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.error_report import ErrorReport
 from src.models.event import TelemetryEvent, UsageRollup, quarter_of
 from src.models.task import Task, TaskMessage
+from src.models.user import User
 from src.services.client_kind import CLIENT_VSCODE
 from src.services.model_attribution import (
     Completion,
@@ -134,6 +135,10 @@ def _ts_to_datetime(ts: Optional[int], fallback: Optional[datetime]) -> datetime
     return utc(fallback) if fallback else datetime.now(timezone.utc)
 
 
+# Bound legacy source scans so a huge un-purged history cannot exhaust RAM (PERF-C14).
+LEGACY_SCAN_LIMIT = 10_000
+
+
 async def _conversation_rows(db, user_id, start_ms, cutoff_ms) -> list[tuple]:
     """``(task_id, message_ts, message_data, created_at)`` of the period's errors."""
     stmt = (
@@ -152,7 +157,13 @@ async def _conversation_rows(db, user_id, start_ms, cutoff_ms) -> list[tuple]:
         stmt = stmt.where(TaskMessage.message_ts >= start_ms)
     if cutoff_ms is not None:
         stmt = stmt.where(TaskMessage.message_ts < cutoff_ms)
-    return (await db.execute(stmt.order_by(TaskMessage.message_ts))).all()
+    rows = (
+        await db.execute(
+            stmt.order_by(TaskMessage.message_ts.desc()).limit(LEGACY_SCAN_LIMIT)
+        )
+    ).all()
+    rows.reverse()
+    return rows
 
 
 async def _requests_by_task(
@@ -375,9 +386,12 @@ async def _telemetry_occurrences(db, user_id, start, cutoff) -> list[Occurrence]
     if cutoff is not None:
         stmt = stmt.where(TelemetryEvent.created_at < cutoff)
     out = []
-    for event_type, payload, created_at, task_id, client in (
-        await db.execute(stmt)
-    ).all():
+    rows = (
+        await db.execute(
+            stmt.order_by(TelemetryEvent.created_at.desc()).limit(LEGACY_SCAN_LIMIT)
+        )
+    ).all()
+    for event_type, payload, created_at, task_id, client in reversed(rows):
         occurrence = telemetry_occurrence(
             event_type, payload, created_at, task_id, client
         )
@@ -417,11 +431,20 @@ async def _request_counts(
 
 
 async def first_report_at(db: AsyncSession, user_id: str) -> Optional[datetime]:
-    """When the user's first error report arrived; legacy sources stop there."""
-    stamp = await db.scalar(
+    """When the user's first error report arrived; legacy sources stop there.
+
+    Reads the durable ``users.first_error_report_at`` column (which survives
+    retention purges) and falls back to ``MIN(error_reports.created_at)`` so
+    rows inserted directly also count.
+    """
+    durable = await db.scalar(
+        select(User.first_error_report_at).where(User.id == user_id)
+    )
+    live = await db.scalar(
         select(func.min(ErrorReport.created_at)).where(ErrorReport.user_id == user_id)
     )
-    return utc(stamp) if stamp else None
+    stamps = [utc(s) for s in (durable, live) if s is not None]
+    return min(stamps) if stamps else None
 
 
 async def collect_occurrences(

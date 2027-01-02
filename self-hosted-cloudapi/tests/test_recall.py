@@ -181,9 +181,10 @@ async def test_one_card_failing_leaves_the_other_cards_built(
 
         monkeypatch.setattr(recall_cards, "rebuild_card", failing)
 
-        assert await rebuild_due(s) == 3
+        assert await rebuild_due(s) == 2
         assert sorted(await _cards(s)) == ["t-odd", "t1"]
-        assert (await s.execute(select(RecallDirty))).first() is None
+        dirty = (await s.execute(select(RecallDirty))).scalars().all()
+        assert [(d.task_id, d.attempts) for d in dirty] == [("t-broken", 1)]
 
 
 async def test_only_the_writes_that_change_a_card_queue_it(org, session_factory):

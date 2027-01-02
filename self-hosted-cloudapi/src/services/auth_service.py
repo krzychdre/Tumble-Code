@@ -177,35 +177,27 @@ async def validate_client_token(
 ) -> Optional[Session]:
     """Validate a client token and return the associated session.
 
-    Client tokens expire after ``client_token_idle_days`` without use (DEF-S11).
-    Each use moves the expiry forward. A token issued before expiry existed
-    (``expires_at`` NULL) is still accepted and gets its first expiry here, so
-    nobody is signed out by the upgrade.
+    Single JOIN query across ``client_tokens`` and ``sessions``.
     """
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
-
-    result = await db.execute(
-        select(ClientToken).where(ClientToken.token_hash == token_hash)
-    )
-    client_token = result.scalar_one_or_none()
-
-    if client_token is None:
-        return None
-
     now = datetime.now(timezone.utc)
-    if client_token.expires_at is not None and _as_utc(client_token.expires_at) <= now:
-        return None
 
-    session = await db.scalar(
-        select(Session).where(
-            Session.id == client_token.session_id,
-            Session.is_active.is_(True),
-            or_(Session.expires_at.is_(None), Session.expires_at > now),
+    row = (
+        await db.execute(
+            select(ClientToken, Session)
+            .join(Session, Session.id == ClientToken.session_id)
+            .where(
+                ClientToken.token_hash == token_hash,
+                or_(ClientToken.expires_at.is_(None), ClientToken.expires_at > now),
+                Session.is_active.is_(True),
+                or_(Session.expires_at.is_(None), Session.expires_at > now),
+            )
         )
-    )
-    if session is None:
+    ).one_or_none()
+    if row is None:
         return None
 
+    client_token, session = row
     new_expiry = _client_token_expiry(now)
     if new_expiry is not None and (
         client_token.expires_at is None

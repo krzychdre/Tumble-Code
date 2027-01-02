@@ -19,6 +19,9 @@ class User(Base, TimestampMixin):
     last_name = Column(String, default="")
     image_url = Column(String, nullable=True)
     public_metadata = Column(Text, default="{}")
+    # Earliest error report ever received for this user; survives retention
+    # purges so legacy diagnostics cutoffs never shift forward.
+    first_error_report_at = Column(DateTime(timezone=True), nullable=True)
 
     sessions = relationship(
         "Session", back_populates="user", cascade="all, delete-orphan"
@@ -71,7 +74,7 @@ class ClientToken(Base):
     created_at = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
-    expires_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
 
     session = relationship("Session", back_populates="client_tokens")
 
@@ -91,7 +94,7 @@ class Ticket(Base):
     created_at = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
-    expires_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     used = Column(Boolean, default=False)
 
     session = relationship("Session")
