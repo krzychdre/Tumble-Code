@@ -180,9 +180,11 @@ export class BridgeOrchestrator {
 			auth: async (cb: (data: Record<string, unknown>) => void) => {
 				try {
 					const fresh = await this.options.getBridgeConfig()
-					if (this.started && this.socket === socket) {
-						this.userId = fresh.userId
+					if (!this.started || this.socket !== socket) {
+						cb({})
+						return
 					}
+					this.userId = fresh.userId
 					cb({ token: fresh.token })
 				} catch (error) {
 					this.log(

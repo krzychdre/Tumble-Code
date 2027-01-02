@@ -199,6 +199,7 @@ describe("RetryQueue", () => {
 		it.each([
 			["legacy array", [stored("old", "https://api.example.com/old", 1)]],
 			["unowned object", { requests: [stored("old", "https://api.example.com/old", 1)] }],
+			["empty-string userId object", { userId: "", requests: [stored("old", "https://api.example.com/old", 1)] }],
 		])("clears a persisted %s queue when a user signs in", async (_label, initial) => {
 			storage = createStorage(initial)
 
@@ -206,6 +207,15 @@ describe("RetryQueue", () => {
 			expect(queue.clearIfUserChanged("user-b")).toBe(true)
 			expect(queue.getStats().totalQueued).toBe(0)
 			expect(storage.data.get(STORAGE_KEY)).toEqual({ userId: "user-b", requests: [] })
+		})
+
+		it("clears a legacy unowned persisted queue even when userId is undefined", async () => {
+			storage = createStorage([stored("old", "https://api.example.com/old", 1)])
+
+			const queue = makeQueue()
+			expect(queue.clearIfUserChanged(undefined)).toBe(true)
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
 		})
 	})
 
@@ -431,6 +441,20 @@ describe("RetryQueue", () => {
 			await queue.retryAll()
 			expect(queue.getStats().totalQueued).toBe(0)
 			expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
+		})
+
+		it("treats whitespace-only Retry-After as absent and uses default backoff", async () => {
+			vi.setSystemTime(new Date("2026-10-25T00:00:00Z"))
+			const queue = makeQueue({ retryDelay: 5_000, retryDelayMaxMs: 60_000, random: () => 0.5 })
+			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+			fetchMock.mockResolvedValueOnce(response(429, "   "))
+
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+
+			// Should not be treated as 0ms: immediate retry must be paused.
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(1)
 		})
 
 		it("clamps Retry-After delay to [0, retryDelayMaxMs]", async () => {

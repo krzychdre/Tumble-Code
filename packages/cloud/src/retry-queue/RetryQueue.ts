@@ -103,7 +103,8 @@ export class RetryQueue {
 			}
 
 			if (typeof stored === "object" && Array.isArray(stored.requests)) {
-				const storedUserId = typeof stored.userId === "string" ? stored.userId : undefined
+				const storedUserId =
+					typeof stored.userId === "string" && stored.userId.length > 0 ? stored.userId : undefined
 				this.currentUserId = storedUserId
 				this.hasHadUser = Boolean(storedUserId)
 				// A queue written by an older version kept each request's
@@ -215,17 +216,18 @@ export class RetryQueue {
 					// Check if we got a 429 rate limiting response
 					if (response && response.status === 429) {
 						const retryAfter = response.headers.get("Retry-After")
+						const trimmedRetryAfter = retryAfter?.trim()
 						let delayMs: number
-						if (retryAfter) {
+						if (trimmedRetryAfter) {
 							// Parse Retry-After (could be seconds or a date).
 							// Number() only accepts fully-numeric values: parseInt would
 							// truncate an ISO-8601 date to its year (e.g. 2026).
-							const retryAfterSeconds = Number(retryAfter)
-							if (!isNaN(retryAfterSeconds)) {
+							const retryAfterSeconds = Number(trimmedRetryAfter)
+							if (Number.isFinite(retryAfterSeconds)) {
 								delayMs = retryAfterSeconds * 1000
 							} else {
 								// Try parsing as a date
-								const retryDate = new Date(retryAfter)
+								const retryDate = new Date(trimmedRetryAfter)
 								if (!isNaN(retryDate.getTime())) {
 									delayMs = retryDate.getTime() - Date.now()
 								} else {
@@ -422,16 +424,23 @@ export class RetryQueue {
 	 * Returns true if queue was cleared, false otherwise.
 	 */
 	public clearIfUserChanged(newUserId: string | undefined): boolean {
+		// Never retain legacy/unowned persisted requests across any auth transition,
+		// including resuming when the new user's ID is still undefined.
+		if (this.hasUnownedPersistedRequests) {
+			this.log(
+				`[RetryQueue] Clearing legacy unowned persisted queue on auth transition for ${newUserId ?? "unknown user"}`,
+			)
+			this.currentUserId = newUserId
+			if (newUserId !== undefined) {
+				this.hasHadUser = true
+			}
+			this.hasUnownedPersistedRequests = false
+			this.clear()
+			return true
+		}
+
 		// First time ever setting a user (initial login)
 		if (!this.hasHadUser && newUserId !== undefined) {
-			if (this.hasUnownedPersistedRequests) {
-				this.log(`[RetryQueue] Clearing legacy unowned persisted queue on sign-in for ${newUserId}`)
-				this.currentUserId = newUserId
-				this.hasHadUser = true
-				this.hasUnownedPersistedRequests = false
-				this.clear()
-				return true
-			}
 			this.currentUserId = newUserId
 			this.hasHadUser = true
 			if (this.queue.size > 0) {

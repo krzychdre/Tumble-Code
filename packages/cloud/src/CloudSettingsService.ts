@@ -57,6 +57,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	private settings: OrganizationSettings | undefined = undefined
 	private settingsOrganizationId: string | null = null
 	private userSettings: UserSettingsData | undefined = undefined
+	private fetchGeneration = 0
 	private timer: RefreshTimer
 	private authStateListener?: (data: { state: AuthState; previousState: AuthState }) => void
 	private log: (...args: unknown[]) => void
@@ -89,11 +90,14 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 		this.authStateListener = async (data: { state: AuthState; previousState: AuthState }) => {
 			try {
 				if (data.state === "active-session") {
+					this.fetchGeneration++
 					this.timer.start()
 				} else if (data.state === "logged-out") {
+					this.fetchGeneration++
 					this.timer.stop()
 					await this.removeSettings()
 				} else if (data.previousState === "active-session") {
+					this.fetchGeneration++
 					this.timer.stop()
 				}
 			} catch (error) {
@@ -114,8 +118,10 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 			return false
 		}
 
+		const generation = ++this.fetchGeneration
+		const currentOrgId = this.authService.getStoredOrganizationId() ?? null
+
 		try {
-			const currentOrgId = this.authService.getStoredOrganizationId() ?? null
 			const response = await fetch(`${getTumbleCodeApiUrl()}/api/extension-settings`, {
 				headers: {
 					Authorization: `Bearer ${token}`,
@@ -136,9 +142,14 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 				return false
 			}
 
-			// Ignore responses from an organization that is no longer active.
+			// Ignore stale responses invalidated by a newer fetch, auth transition,
+			// logout (including on a personal account), or org switch (including A -> B -> A).
 			const activeOrgId = this.authService.getStoredOrganizationId() ?? null
-			if (activeOrgId !== currentOrgId) {
+			if (
+				generation !== this.fetchGeneration ||
+				activeOrgId !== currentOrgId ||
+				this.authService.getState() === "logged-out"
+			) {
 				return false
 			}
 
@@ -188,14 +199,17 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	}
 
 	private loadCachedSettings(): void {
-		// Load settings from separate globalState values
+		// Load settings from separate globalState values.
+		// Require an explicit cached org-id (including `null` for personal accounts)
+		// so legacy cached org settings without an owner never leak into a personal
+		// account on upgrade.
 		const cachedOrg = this.context.globalState.get<OrganizationSettings>(ORGANIZATION_SETTINGS_CACHE_KEY)
-		const cachedOrgId = this.context.globalState.get<string | null>(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY) ?? null
+		const rawCachedOrgId = this.context.globalState.get<string | null>(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY)
 		const currentOrgId = this.authService.getStoredOrganizationId() ?? null
 
-		if (cachedOrg && cachedOrgId === currentOrgId) {
+		if (cachedOrg && rawCachedOrgId !== undefined && rawCachedOrgId === currentOrgId) {
 			this.settings = cachedOrg
-			this.settingsOrganizationId = cachedOrgId
+			this.settingsOrganizationId = rawCachedOrgId
 		} else {
 			this.settings = undefined
 			this.settingsOrganizationId = null
@@ -305,6 +319,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	}
 
 	private async removeSettings(): Promise<void> {
+		this.fetchGeneration++
 		this.settings = undefined
 		this.settingsOrganizationId = null
 		this.userSettings = undefined
@@ -316,6 +331,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	}
 
 	public dispose(): void {
+		this.fetchGeneration++
 		if (this.authStateListener) {
 			this.authService.off("auth-state-changed", this.authStateListener)
 			this.authStateListener = undefined

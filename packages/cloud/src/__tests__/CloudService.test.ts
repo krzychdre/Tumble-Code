@@ -171,9 +171,8 @@ describe("CloudService", () => {
 	})
 
 	describe("retry queue on logout", () => {
-		it("drops queued requests on logout even when the user info never arrived", async () => {
-			// A request persisted by an earlier session, read back through the
-			// workspace state the queue is built on.
+		it("drops legacy unowned queued requests on active-session even when user info is unavailable", async () => {
+			// A request persisted by an earlier session in the legacy unowned format.
 			vi.mocked(mockContext.workspaceState.get).mockImplementation((key: string) =>
 				key === "roo.retryQueue"
 					? [
@@ -195,8 +194,9 @@ describe("CloudService", () => {
 			// Signed in, but the user info (and so the queue's user id) never resolved.
 			mockAuthService.getUserInfo.mockReturnValue(undefined)
 			authStateListener({ state: "active-session", previousState: "attempting-session" })
-			expect(mockContext.workspaceState.update).not.toHaveBeenCalled()
+			expect(mockContext.workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", { requests: [] })
 
+			vi.mocked(mockContext.workspaceState.update).mockClear()
 			authStateListener({ state: "logged-out", previousState: "active-session" })
 
 			expect(mockContext.workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", { requests: [] })

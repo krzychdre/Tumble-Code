@@ -271,6 +271,44 @@ describe("BridgeOrchestrator reconnect re-arm (R11)", () => {
 		await authCb(cb2)
 		expect(cb2).toHaveBeenCalledWith({})
 	})
+
+	it("auth callback sends empty object when stopped while getBridgeConfig is in flight", async () => {
+		let resolveRefresh!: (cfg: typeof CONFIG) => void
+		const getBridgeConfig = vi
+			.fn()
+			.mockResolvedValueOnce(CONFIG)
+			.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						resolveRefresh = resolve
+					}),
+			)
+
+		const orch = new BridgeOrchestrator({
+			getBridgeConfig,
+			provider,
+			events: bus as unknown as any,
+			workspacePath: "/work",
+			clientKind: "vscode",
+			snapshot: vi.fn(async () => ({ mode: "code", isRunning: true })),
+			liveTasks: () => [],
+			secretValues: () => [],
+			ioFactory: ioFactory as any,
+			log: (...args: unknown[]) => logs.push(args.join(" ")),
+		})
+		await orch.start()
+
+		const authCb = ioFactory.mock.calls[0]![1].auth as (
+			cb: (data: Record<string, unknown>) => void,
+		) => Promise<void>
+		const cb = vi.fn()
+		const pending = authCb(cb)
+		await orch.stop()
+		resolveRefresh({ ...CONFIG, userId: "user-stale", token: "tok-stale" })
+		await pending
+
+		expect(cb).toHaveBeenCalledWith({})
+	})
 })
 
 describe("bridgeRetryDelayMs jitter (R11)", () => {

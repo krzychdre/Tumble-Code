@@ -231,6 +231,83 @@ describe("CloudSettingsService", () => {
 			expect(service.getSettings()).toBeUndefined()
 		})
 
+		it("ignores legacy cached organization settings without an org id entry on a personal account", async () => {
+			cache.set("organization-settings", ORG)
+			cache.set("user-settings", USER)
+			authService.getStoredOrganizationId.mockReturnValue(null)
+			service = new CloudSettingsService(context, authService as unknown as AuthService, log)
+			await service.initialize()
+
+			expect(service.getSettings()).toBeUndefined()
+		})
+
+		it("ignores stale mid-flight fetch across A -> B -> A org switches", async () => {
+			authService.getStoredOrganizationId.mockReturnValue("org-a")
+			await makeService()
+			const updated = vi.fn()
+			service.on("settings-updated", updated)
+
+			let resolveFetchA!: (value: unknown) => void
+			const orgAStale: OrganizationSettings = {
+				version: 1,
+				defaultSettings: {},
+				allowList: { allowAll: false, providers: { anthropic: { allowAll: true } } },
+			}
+			const orgBSettings: OrganizationSettings = {
+				version: 2,
+				defaultSettings: {},
+				allowList: { allowAll: false, providers: { openai: { allowAll: true } } },
+			}
+
+			fetchMock
+				.mockImplementationOnce(
+					() =>
+						new Promise((resolve) => {
+							resolveFetchA = resolve
+						}),
+				)
+				.mockResolvedValueOnce(ok({ organization: orgBSettings, user: USER }))
+
+			// Start fetch for Org A (gen 1)
+			const fetchA = refresh()
+			// Switch to Org B and complete fetch for Org B (gen 2)
+			authService.getStoredOrganizationId.mockReturnValue("org-b")
+			expect(await refresh()).toBe(true)
+			expect(service.getSettings()).toEqual(orgBSettings)
+
+			// Switch back to Org A before fetch A resolves — gen 1 must still be dropped
+			authService.getStoredOrganizationId.mockReturnValue("org-a")
+			resolveFetchA(ok({ organization: orgAStale, user: USER }))
+			expect(await fetchA).toBe(false)
+			expect(service.getSettings()).toEqual(orgBSettings)
+			expect(updated).toHaveBeenCalledTimes(1)
+		})
+
+		it("ignores stale mid-flight fetch after logout on a personal account", async () => {
+			authService.getStoredOrganizationId.mockReturnValue(null)
+			await makeService()
+			const updated = vi.fn()
+			service.on("settings-updated", updated)
+
+			let resolveFetch!: (value: unknown) => void
+			fetchMock.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						resolveFetch = resolve
+					}),
+			)
+
+			const pending = refresh()
+			authService.getState.mockReturnValue("logged-out")
+			await changeAuthState("logged-out", "active-session")
+
+			resolveFetch(ok({ organization: ORG, user: USER }))
+			expect(await pending).toBe(false)
+			expect(service.getSettings()).toBeUndefined()
+			expect(service.getUserSettings()).toBeUndefined()
+			expect(updated).not.toHaveBeenCalled()
+		})
+
 		it("does not fetch without a session token", async () => {
 			authService.getSessionToken.mockReturnValue(null)
 			await makeService()
