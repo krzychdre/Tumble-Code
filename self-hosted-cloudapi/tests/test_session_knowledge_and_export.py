@@ -14,7 +14,6 @@ from sqlalchemy import select
 
 from src.auth.web_session import get_web_user_optional
 from src.dependencies import get_current_user
-from src.main import app
 from src.models.project import SCOPE_MEMBERS, Project
 from src.models.recall import RecallDirty, SessionCard
 from src.models.task import Task, TaskMessage, TaskShare
@@ -175,7 +174,7 @@ def _as_web(user_id: str, email: str = "x@example.com", name: str = "User"):
 
 async def test_bearer_api_update_validation_and_exclude_none(client, db_session):
     await _seed_users_and_tasks(db_session)
-    app.dependency_overrides[get_current_user] = _as_bearer("u_alice")
+    client.app.dependency_overrides[get_current_user] = _as_bearer("u_alice")
 
     # Initial update: tags normalized lowercase + deduplicated, pinned set.
     resp = client.patch(
@@ -247,8 +246,10 @@ async def test_bearer_api_update_validation_and_exclude_none(client, db_session)
 
 async def test_cross_user_update_and_export_return_uniform_404(client, db_session):
     await _seed_users_and_tasks(db_session)
-    app.dependency_overrides[get_current_user] = _as_bearer("u_bob")
-    app.dependency_overrides[get_web_user_optional] = _as_web("u_bob", name="Bob")
+    client.app.dependency_overrides[get_current_user] = _as_bearer("u_bob")
+    client.app.dependency_overrides[get_web_user_optional] = _as_web(
+        "u_bob", name="Bob"
+    )
 
     for target_id in ("task_alice_1", "does_not_exist"):
         assert (
@@ -285,7 +286,9 @@ async def test_web_knowledge_csrf_and_xss_escaping_and_csp(client, db_session):
     t_alice.tags = json.dumps(["safe-tag", "<img src=x onerror=alert(1)>"])
     await db_session.commit()
 
-    app.dependency_overrides[get_web_user_optional] = _as_web("u_alice", name="Alice")
+    client.app.dependency_overrides[get_web_user_optional] = _as_web(
+        "u_alice", name="Alice"
+    )
 
     # Cross-origin cookie-authenticated POST is rejected by CsrfOriginMiddleware.
     csrf_resp = client.post(
@@ -332,7 +335,9 @@ async def test_web_knowledge_csrf_and_xss_escaping_and_csp(client, db_session):
         )
     )
     await db_session.commit()
-    app.dependency_overrides[get_web_user_optional] = _as_web("u_bob", name="Bob")
+    client.app.dependency_overrides[get_web_user_optional] = _as_web(
+        "u_bob", name="Bob"
+    )
     shared_page = client.get("/shared/tok_public_f4")
     assert shared_page.status_code == 200
     assert "knowledge-config" not in shared_page.text
@@ -343,7 +348,9 @@ async def test_web_knowledge_csrf_and_xss_escaping_and_csp(client, db_session):
 
 async def test_web_knowledge_form_and_json_roundtrip(client, db_session):
     await _seed_users_and_tasks(db_session)
-    app.dependency_overrides[get_web_user_optional] = _as_web("u_alice", name="Alice")
+    client.app.dependency_overrides[get_web_user_optional] = _as_web(
+        "u_alice", name="Alice"
+    )
 
     # Form toggle pin
     r1 = client.post(
@@ -379,7 +386,9 @@ async def test_web_knowledge_form_and_json_roundtrip(client, db_session):
 
 async def test_export_endpoints_headers_and_redaction(client, db_session):
     await _seed_users_and_tasks(db_session)
-    app.dependency_overrides[get_web_user_optional] = _as_web("u_alice", name="Alice")
+    client.app.dependency_overrides[get_web_user_optional] = _as_web(
+        "u_alice", name="Alice"
+    )
 
     r_handoff = client.get("/app/tasks/task_alice_1/export/handoff.md")
     assert r_handoff.status_code == 200
@@ -501,7 +510,9 @@ async def test_export_caps_messages_and_emits_truncation_notice(client, db_sessi
         ]
     )
     await db_session.commit()
-    app.dependency_overrides[get_web_user_optional] = _as_web("u_alice", name="Alice")
+    client.app.dependency_overrides[get_web_user_optional] = _as_web(
+        "u_alice", name="Alice"
+    )
 
     resp = client.get("/app/tasks/task_alice_1/export/handoff.md")
     assert resp.status_code == 200
@@ -542,7 +553,7 @@ async def test_recall_card_includes_tags_and_note_redacted(db_session):
 
 async def test_backfill_stores_sanitized_git_branch_and_commit(client, db_session):
     await _seed_users_and_tasks(db_session)
-    app.dependency_overrides[get_current_user] = _as_bearer("u_alice")
+    client.app.dependency_overrides[get_current_user] = _as_bearer("u_alice")
 
     resp = client.post(
         "/api/events/backfill",
