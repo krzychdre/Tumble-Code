@@ -75,6 +75,14 @@ class Task(Base, TimestampMixin):
     )
     # The author keeps the task out of recall: no session card is built.
     recall_excluded = Column(Boolean, nullable=False, default=False, server_default="0")
+    # --- session knowledge & git context (F4) ------------------------------
+    # Owner-only pin timestamp, normalized lowercase JSON tag list, free-form
+    # note (max 4,000 chars), and optional git branch/commit captured at sync.
+    pinned_at = Column(DateTime(timezone=True), nullable=True)
+    tags = Column(Text, nullable=False, default="[]", server_default="[]")
+    note = Column(Text, nullable=True)
+    git_branch = Column(String(255), nullable=True)
+    git_commit = Column(String(64), nullable=True)
     # --- denormalized display summary -------------------------------------
     # Maintained by services/task_summary.refresh_task_summary() on every write
     # so the task list renders from one indexed query instead of re-parsing the
@@ -182,6 +190,7 @@ class Task(Base, TimestampMixin):
         Index("ix_tasks_user_models", "user_id", "models"),
         Index("ix_tasks_user_workspace", "user_id", "workspace_path"),
         Index("ix_tasks_user_project", "user_id", "project_id"),
+        Index("ix_tasks_user_pinned", "user_id", "pinned_at"),
     )
 
 

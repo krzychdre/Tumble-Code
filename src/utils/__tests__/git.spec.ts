@@ -14,6 +14,7 @@ import {
 	getCommitInfo,
 	getWorkingState,
 	getGitRepositoryInfo,
+	getCurrentGitBranchAndCommit,
 	sanitizeGitUrl,
 	extractRepositoryName,
 	getWorkspaceGitInfo,
@@ -283,6 +284,125 @@ describe("getGitRepositoryInfo", () => {
 		expect(await getWorkspaceGitInfo()).toEqual({})
 		folders.mockReturnValue([{ uri: { fsPath: workspace } }] as any)
 		expect(await getWorkspaceGitInfo()).toEqual({ defaultBranch: "main" })
+	})
+})
+
+describe("getCurrentGitBranchAndCommit", () => {
+	let workspace: string
+	const SHA_A = "0123456789abcdef0123456789abcdef01234567"
+	const SHA_B = "fedcba9876543210fedcba9876543210fedcba98"
+
+	beforeEach(async () => {
+		workspace = await fs.mkdtemp(path.join(os.tmpdir(), "git-head-spec-"))
+	})
+
+	afterEach(async () => {
+		await fs.rm(workspace, { recursive: true, force: true })
+	})
+
+	it("returns empty object when .git is missing", async () => {
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+	})
+
+	it("reads branch and loose ref commit (including slashes in branch name)", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads", "feat"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "config"), '[branch "develop"]\n\tremote = origin\n')
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/feat/knowledge\n")
+		await fs.writeFile(path.join(workspace, ".git", "refs", "heads", "feat", "knowledge"), `${SHA_A}\n`)
+
+		// Must read HEAD strictly, NOT .git/config's [branch "develop"].
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({
+			gitBranch: "feat/knowledge",
+			gitCommit: SHA_A,
+		})
+	})
+
+	it("returns gitCommit only for detached HEAD", async () => {
+		await fs.mkdir(path.join(workspace, ".git"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${SHA_B.toUpperCase()}\n`)
+
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({
+			gitCommit: SHA_B,
+		})
+	})
+
+	it("resolves refs from packed-refs when loose ref is absent", async () => {
+		await fs.mkdir(path.join(workspace, ".git"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.writeFile(
+			path.join(workspace, ".git", "packed-refs"),
+			`# pack-refs with: peeled fully-peeled sorted\n${SHA_A} refs/heads/main\n^${SHA_B}\n`,
+		)
+
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({
+			gitBranch: "main",
+			gitCommit: SHA_A,
+		})
+	})
+
+	it("reads a linked worktree .git gitdir file and resolves packed-refs from commondir", async () => {
+		const mainGit = path.join(workspace, "main", ".git")
+		const wtGit = path.join(mainGit, "worktrees", "wt1")
+		const wtDir = path.join(workspace, "wt1")
+		await fs.mkdir(wtGit, { recursive: true })
+		await fs.mkdir(wtDir, { recursive: true })
+		await fs.writeFile(path.join(wtDir, ".git"), `gitdir: ${wtGit}\n`)
+		await fs.writeFile(path.join(wtGit, "commondir"), "../..\n")
+		await fs.writeFile(path.join(wtGit, "HEAD"), "ref: refs/heads/topic\n")
+		await fs.writeFile(path.join(mainGit, "packed-refs"), `${SHA_B} refs/heads/topic\n`)
+
+		expect(await getCurrentGitBranchAndCommit(wtDir)).toEqual({
+			gitBranch: "topic",
+			gitCommit: SHA_B,
+		})
+	})
+
+	it("rejects malformed HEAD and traversal refs safely", async () => {
+		await fs.mkdir(path.join(workspace, ".git"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/../../etc/passwd\n")
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "not-a-valid-head\n")
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		// Non-40/64 hex length rejected.
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${"a".repeat(42)}\n`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		// Control character in ref name rejected.
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/bad\x00branch\n")
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+	})
+
+	it("rejects symlinked HEAD and symlinked loose ref files", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads"), { recursive: true })
+		const outside = path.join(workspace, "secret-sha")
+		await fs.writeFile(outside, `${SHA_A}\n`)
+
+		await fs.symlink(outside, path.join(workspace, ".git", "HEAD"))
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.unlink(path.join(workspace, ".git", "HEAD"))
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.symlink(outside, path.join(workspace, ".git", "refs", "heads", "main"))
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
+	})
+
+	it("rejects oversized HEAD, loose ref, and packed-refs files", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${SHA_A}${" ".repeat(5000)}`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.writeFile(path.join(workspace, ".git", "refs", "heads", "main"), `${SHA_A}${" ".repeat(5000)}`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
+
+		await fs.unlink(path.join(workspace, ".git", "refs", "heads", "main"))
+		await fs.writeFile(
+			path.join(workspace, ".git", "packed-refs"),
+			`${SHA_B} refs/heads/main\n${"# comment\n".repeat(250_000)}`,
+		)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
 	})
 })
 

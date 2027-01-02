@@ -105,6 +105,12 @@ EXPECTED = {
         "upload_task_image_endpoint",
         "APIRoute",
     ),
+    (
+        "/api/tasks/{task_id}/knowledge",
+        ("PATCH",),
+        "update_task_knowledge_api",
+        "APIRoute",
+    ),
     # The web panel (routers/web.py before CAPI-M5).
     ("/", ("GET",), "root_redirect", "APIRoute"),
     ("/app", ("GET",), "task_list", "APIRoute"),
@@ -139,6 +145,24 @@ EXPECTED = {
     ("/app/tasks/{task_id}/recall", ("POST",), "toggle_task_recall", "APIRoute"),
     ("/app/tasks/{task_id}/share", ("POST",), "share_task_page", "APIRoute"),
     ("/app/tasks/{task_id}/unshare", ("POST",), "unshare_task_page", "APIRoute"),
+    (
+        "/app/tasks/{task_id}/knowledge",
+        ("POST",),
+        "update_task_knowledge_web",
+        "APIRoute",
+    ),
+    (
+        "/app/tasks/{task_id}/export/handoff.md",
+        ("GET",),
+        "export_handoff_markdown",
+        "APIRoute",
+    ),
+    (
+        "/app/tasks/{task_id}/export/skill-draft.md",
+        ("GET",),
+        "export_skill_draft_markdown",
+        "APIRoute",
+    ),
     ("/app/settings", ("GET",), "settings_page", "APIRoute"),
     ("/app/settings", ("POST",), "save_settings", "APIRoute"),
     ("/app/settings/run", ("POST",), "run_retention_now", "APIRoute"),
@@ -421,6 +445,24 @@ def test_web_routes_keep_their_openapi_operations():
         ),
         ("/app/tasks/{task_id}/share", "post"): (
             "share_task_page_app_tasks__task_id__share_post",
+            ("web",),
+            json_,
+            (("task_id", "path", True),),
+        ),
+        ("/app/tasks/{task_id}/knowledge", "post"): (
+            "update_task_knowledge_web_app_tasks__task_id__knowledge_post",
+            ("web",),
+            json_,
+            (("task_id", "path", True),),
+        ),
+        ("/app/tasks/{task_id}/export/handoff.md", "get"): (
+            "export_handoff_markdown_app_tasks__task_id__export_handoff_md_get",
+            ("web",),
+            json_,
+            (("task_id", "path", True),),
+        ),
+        ("/app/tasks/{task_id}/export/skill-draft.md", "get"): (
+            "export_skill_draft_markdown_app_tasks__task_id__export_skill_draft_md_get",
             ("web",),
             json_,
             (("task_id", "path", True),),

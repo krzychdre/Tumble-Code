@@ -1744,6 +1744,19 @@ export class ClineProvider
 	}
 
 	/**
+	 * Current git branch and commit SHA of the workspace, read directly from
+	 * `.git` without spawning git. Sent opportunistically on backfill uploads.
+	 */
+	public async getTelemetryGitContext(): Promise<{ gitBranch?: string; gitCommit?: string }> {
+		const root = this.cwd
+		if (!root) {
+			return {}
+		}
+		const { getCurrentGitBranchAndCommit } = await import("../../utils/git")
+		return getCurrentGitBranchAndCommit(root)
+	}
+
+	/**
 	 * Delegate the current (parent) task to a new child task and open the
 	 * child. See {@link DelegationService.delegate}.
 	 */

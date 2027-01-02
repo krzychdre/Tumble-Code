@@ -11,6 +11,7 @@ from typing import Optional
 from src.models.task import Task
 from src.services.client_kind import CLIENT_VSCODE
 from src.services.model_attribution import models_badge
+from src.services.session_knowledge import parse_tags
 from src.services.session_quality import quality_of
 from src.services.task_summary import DEFAULT_TITLE
 from src.services.task_tree import Spend, subtree_size, subtree_spend
@@ -137,6 +138,9 @@ def _list_row(
         # "vscode" or "cli"; the row shows a badge for the CLI only. A row
         # not yet flushed has no column default applied.
         "client": task.client_kind or CLIENT_VSCODE,
+        "pinned": task.pinned_at is not None,
+        "tags": parse_tags(task.tags),
+        "git_branch": task.git_branch,
         "child_count": len(kids),
         # What "include their subtasks" adds to a bulk delete: the whole
         # subtree, because that is what the delete removes, not only the

@@ -29,6 +29,7 @@ from src.routers.task_images import TS_MAX, TS_MIN, image_response, serve_task_i
 from src.services.client_kind import CLIENT_LABELS
 from src.services.problems.base import chunks
 from src.services.recall_cards import rebuild_card
+from src.services.session_knowledge import parse_tags
 from src.services.share_policy import sharing_policy
 from src.services.share_service import delete_tasks, share_task, unshare_task
 from src.services.task_access import (
@@ -317,6 +318,12 @@ async def task_detail(
     share = await db.scalar(select(TaskShare).where(TaskShare.task_id == task_id))
     policy = await sharing_policy(db, task)
     share_error = _SHARE_ERROR_MESSAGES.get(request.query_params.get("share_error", ""))
+    knowledge_error = (
+        "Could not save knowledge changes. Check tag format (max 20 tags, 40 chars each) and note length (max 4,000 chars)."
+        if request.query_params.get("knowledge_error") == "invalid"
+        else None
+    )
+    task_tags = parse_tags(task.tags)
     live_config = {"taskId": task_id, "bridgePath": settings.bridge_path}
     if spend["subtasks"]:
         rest = spend["subtasks"]
@@ -355,6 +362,21 @@ async def task_detail(
         owner_share=_owner_share(share),
         share_policy=policy,
         share_error=share_error,
+        knowledge_error=knowledge_error,
+        task_pinned=task.pinned_at is not None,
+        task_tags=task_tags,
+        task_note=task.note or "",
+        git_branch=task.git_branch,
+        git_commit=task.git_commit,
+        knowledge_json=json_for_script(
+            {
+                "taskId": task_id,
+                "pinned": task.pinned_at is not None,
+                "tags": task_tags,
+                "note": task.note or "",
+                "endpoint": f"/app/tasks/{task_id}/knowledge",
+            }
+        ),
         live=live,
         can_delete=True,
         delete_blocked=_delete_blocked(user["user_id"], task_id),
@@ -630,6 +652,8 @@ _VIEW_FIELDS = (
     "subtasks",
     "live",
     "shared",
+    "pinned",
+    "tag",
     "sort",
     "dir",
 )
