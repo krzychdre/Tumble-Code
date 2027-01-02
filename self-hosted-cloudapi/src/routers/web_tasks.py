@@ -72,6 +72,13 @@ _SHARE_ERROR_MESSAGES = {
 _SESSION_ERROR_CODES = {
     "no_project": "Choose a project before starting a session.",
     "no_prompt": "Write what the new session should do.",
+    "prompt_too_long": "The prompt is too long.",
+    "bad_mode": "Mode must be a lowercase slug (letters, digits, hyphens, underscores, max 64 chars).",
+    "bad_profile": "Profile name must be at most 128 characters with no control characters.",
+    "bad_target": "Choose a valid target client or window.",
+    "bad_image": "Attachments must be valid PNG, JPEG, WebP, or GIF images.",
+    "too_many_images": "Attach at most 4 images.",
+    "image_too_large": "Each image must be at most 2 MB base64 (6 MB total).",
     "no_window": "No VS Code window has that project open right now. Open one of its folders in VS Code and try again.",
     "not_started": "The VS Code window did not start the session in time. It may still start: refresh Tasks to check.",
 }

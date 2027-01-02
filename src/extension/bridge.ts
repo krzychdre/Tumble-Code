@@ -9,7 +9,13 @@ import {
 	type InstanceStatePayload,
 } from "@tumble-code/cloud"
 
-import { TaskStatus, clientKindOf, type RemoteControlStatus } from "@tumble-code/types"
+import {
+	TaskStatus,
+	bridgeStartTaskPayloadSchema,
+	clientKindOf,
+	type RemoteControlStatus,
+	type TumbleCodeSettings,
+} from "@tumble-code/types"
 
 import { ClineProvider } from "../core/webview/ClineProvider"
 import { panelRegistry } from "../core/webview/panelRegistry"
@@ -66,6 +72,8 @@ export function setupRemoteControlBridge(opts: {
 
 	const isAuthenticated = () => CloudService.hasInstance() && CloudService.instance.isAuthenticated()
 
+	const myClientKind = clientKindOf(process.env)
+
 	// Tasks run in parallel: in the sidebar, in editor tabs, detached off
 	// screen and as parallel subagents. A command names its task, so it is
 	// looked up in every panel instead of meaning the sidebar's current task.
@@ -76,9 +84,31 @@ export function setupRemoteControlBridge(opts: {
 		resumeTask: (id, message) => (panelRegistry.findTaskHost(id) ?? provider).resumeStoppedTask(id, message),
 		// In the panel the user was in last, as a prompt typed there; a task running
 		// there goes on off screen. A task stays in the panel it started in.
-		startTask: async (taskId, text) => {
+		startTask: async (taskId, text, options) => {
+			if (options?.targetClient && options.targetClient !== myClientKind) {
+				log(`[bridge] ignoring start_task ${taskId} targeted at ${options.targetClient}`)
+				return
+			}
+			const parsed = bridgeStartTaskPayloadSchema.safeParse({
+				text,
+				...(options?.mode !== undefined ? { mode: options.mode } : {}),
+				...(options?.profileName !== undefined ? { profileName: options.profileName } : {}),
+				...(options?.images !== undefined ? { images: options.images } : {}),
+				...(options?.targetClient !== undefined ? { targetClient: options.targetClient } : {}),
+			})
+			if (!parsed.success) {
+				log(`[bridge] rejected invalid start_task ${taskId}: ${parsed.error.message}`)
+				return
+			}
+			const configuration: TumbleCodeSettings = {}
+			if (parsed.data.mode !== undefined) {
+				configuration.mode = parsed.data.mode
+			}
+			if (parsed.data.profileName !== undefined) {
+				configuration.currentApiConfigName = parsed.data.profileName
+			}
 			const host = panelRegistry.getLastActiveInstance() ?? provider
-			await host.createTask(text, undefined, undefined, { taskId })
+			await host.createTask(parsed.data.text, parsed.data.images, undefined, { taskId }, configuration)
 		},
 		// Auto-approval is one setting for every panel.
 		postStateToWebview: () => panelRegistry.postStateToAllWebviewsWithoutClineMessages(),
@@ -156,7 +186,7 @@ export function setupRemoteControlBridge(opts: {
 			events: api as unknown as BridgeEventSource,
 			workspacePath,
 			repositoryUrl,
-			clientKind: clientKindOf(process.env),
+			clientKind: myClientKind,
 			snapshot,
 			liveTasks: () =>
 				panelRegistry.liveTasks().map((task) => ({ taskId: task.taskId, messages: task.clineMessages })),

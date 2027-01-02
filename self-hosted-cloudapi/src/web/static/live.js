@@ -58,6 +58,10 @@
 		headStop: document.getElementById("head-stop"),
 		del: document.getElementById("task-delete"),
 		sumMode: document.getElementById("sum-mode"),
+		sumSubtasks: document.getElementById("sum-subtasks"),
+		subtasksSection: document.getElementById("subtasks"),
+		subtaskCount: document.getElementById("subtask-count"),
+		subtaskList: document.getElementById("subtask-list"),
 	}
 	var composerPlaceholder = els.input ? els.input.placeholder : ""
 	var toggles = {}
@@ -373,8 +377,113 @@
 			// The state may name a held message (its ask): draw them first.
 			drawHeldMessages()
 			applyInstanceState(data)
+		} else if (data.type === "subtask_tree" && data.taskId === taskId) {
+			applySubtaskTree(data)
 		}
 	})
+
+	// --- live subtask tree (strictly DOM builders + textContent, no innerHTML) ---
+	function makeSpendCell(value, unit, title, rollup, extraClass) {
+		var cell = document.createElement("span")
+		cell.className = extraClass ? "cell-num " + extraClass : "cell-num"
+		if (title) cell.setAttribute("title", title)
+		if (rollup && value) {
+			var mark = document.createElement("span")
+			mark.className = "rollup-mark"
+			mark.textContent = "Σ"
+			cell.appendChild(mark)
+		}
+		if (value) cell.appendChild(document.createTextNode(String(value)))
+		if (value && unit) {
+			var u = document.createElement("span")
+			u.className = "unit"
+			u.textContent = unit
+			cell.appendChild(u)
+		}
+		return cell
+	}
+
+	function renderSubtaskItems(listEl, nodes, depth) {
+		while (listEl.firstChild) listEl.removeChild(listEl.firstChild)
+		if (!Array.isArray(nodes)) return
+		nodes.forEach(function (node) {
+			if (!node || typeof node !== "object" || typeof node.id !== "string" || !node.id) return
+			var li = document.createElement("li")
+			var link = document.createElement("a")
+			link.className = "subtask-link"
+			link.style.setProperty("--depth", String(depth))
+			link.setAttribute("href", "/app/tasks/" + encodeURIComponent(node.id))
+			if (node.hoverTitle) link.setAttribute("title", String(node.hoverTitle))
+
+			var titleSpan = document.createElement("span")
+			titleSpan.className = "cell-title"
+			if (node.liveLabel) {
+				var pill = document.createElement("span")
+				pill.className = "state-pill"
+				if (node.liveState) pill.setAttribute("data-state", String(node.liveState))
+				pill.textContent = String(node.liveLabel)
+				titleSpan.appendChild(pill)
+			}
+			titleSpan.appendChild(document.createTextNode(String(node.title || "Untitled task")))
+			link.appendChild(titleSpan)
+
+			var msgCell = document.createElement("span")
+			msgCell.className = "cell-num"
+			msgCell.appendChild(document.createTextNode(String(node.messageCount || 0)))
+			var msgUnit = document.createElement("span")
+			msgUnit.className = "unit"
+			msgUnit.textContent = "msg"
+			msgCell.appendChild(msgUnit)
+			link.appendChild(msgCell)
+
+			link.appendChild(makeSpendCell(node.duration, "", node.durationTitle, node.rollup, ""))
+			link.appendChild(makeSpendCell(node.tokens, "tok", node.tokensTitle, node.rollup, ""))
+			link.appendChild(makeSpendCell(node.cost, "", node.costTitle, node.rollup, "cell-cost"))
+
+			var gradeCell = document.createElement("span")
+			gradeCell.className = "cell-grade"
+			var gradeSpan = document.createElement("span")
+			var safeGrade = typeof node.grade === "string" && /^[a-z0-9_-]+$/i.test(node.grade) ? node.grade : "neutral"
+			gradeSpan.className = "grade grade-" + safeGrade
+			if (node.gradeTitle) gradeSpan.setAttribute("title", String(node.gradeTitle))
+			gradeSpan.textContent = String(node.gradeLabel || "")
+			gradeCell.appendChild(gradeSpan)
+			link.appendChild(gradeCell)
+
+			li.appendChild(link)
+
+			if (Array.isArray(node.children) && node.children.length > 0) {
+				var nested = document.createElement("ul")
+				nested.className = "subtask-list"
+				renderSubtaskItems(nested, node.children, depth + 1)
+				li.appendChild(nested)
+			}
+			listEl.appendChild(li)
+		})
+	}
+
+	function applySubtaskTree(data) {
+		var count = typeof data.subtaskCount === "number" ? data.subtaskCount : 0
+		if (els.subtaskCount) els.subtaskCount.textContent = String(count)
+		if (els.sumSubtasks) {
+			els.sumSubtasks.hidden = count <= 0
+			if (count > 0) {
+				els.sumSubtasks.textContent = " · " + count + (count === 1 ? " subtask" : " subtasks")
+			}
+		}
+		if (els.subtaskList) renderSubtaskItems(els.subtaskList, data.subtasks, 0)
+		if (els.subtasksSection) els.subtasksSection.hidden = count <= 0
+
+		if (data.totals && typeof data.totals === "object") {
+			subtasks = {
+				tokensIn: Number(data.totals.tokensIn) || 0,
+				tokensOut: Number(data.totals.tokensOut) || 0,
+				cost: Number(data.totals.cost) || 0,
+			}
+			topRow = "run"
+			showSpend()
+		}
+	}
 
 	// --- render instance state into the header + controls --------------------
 	function applyInstanceState(s) {

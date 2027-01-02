@@ -591,7 +591,125 @@ export enum TaskBridgeEventName {
 	TaskModeSwitched = TumbleCodeEventName.TaskModeSwitched,
 	TaskInteractive = TumbleCodeEventName.TaskInteractive,
 	InstanceState = "instanceState",
+	SubtaskTree = "subtask_tree",
 }
+
+/**
+ * Remote-control start_task validation limits (shared across web, bridge, and host).
+ */
+
+const BRIDGE_MODE_SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const BRIDGE_PROFILE_NAME_MAX_LENGTH = 128
+// eslint-disable-next-line no-control-regex
+const BRIDGE_CONTROL_CHARS_REGEX = /[\x00-\x1f\x7f]/
+const BRIDGE_START_IMAGES_MAX = 4
+const BRIDGE_START_IMAGE_MAX_BASE64_BYTES = 2 * 1024 * 1024
+const BRIDGE_START_IMAGES_TOTAL_MAX_BASE64_BYTES = 6 * 1024 * 1024
+const BRIDGE_IMAGE_DATA_URL_REGEX = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/
+
+const bridgeTargetClientSchema = z.enum(["vscode", "cli"])
+
+const bridgeStartImageSchema = z
+	.string()
+	.min(1)
+	.refine((value) => {
+		const match = BRIDGE_IMAGE_DATA_URL_REGEX.exec(value)
+		if (!match) return false
+		const b64 = match[2]
+		if (!b64) return false
+		return b64.length > 0 && b64.length % 4 === 0 && b64.length <= BRIDGE_START_IMAGE_MAX_BASE64_BYTES
+	}, "Invalid or oversized image attachment (allowed: png, jpeg, webp, gif; max 2 MB base64)")
+
+const bridgeStartImagesSchema = z
+	.array(bridgeStartImageSchema)
+	.max(BRIDGE_START_IMAGES_MAX)
+	.refine((images) => {
+		let total = 0
+		for (const img of images) {
+			const comma = img.indexOf(",")
+			if (comma === -1) return false
+			total += img.length - comma - 1
+			if (total > BRIDGE_START_IMAGES_TOTAL_MAX_BASE64_BYTES) return false
+		}
+		return true
+	}, "Total image attachments exceed 6 MB base64 limit")
+
+export const bridgeStartTaskPayloadSchema = z.object({
+	text: z.string(),
+	mode: z.string().regex(BRIDGE_MODE_SLUG_REGEX).optional(),
+	profileName: z
+		.string()
+		.min(1)
+		.max(BRIDGE_PROFILE_NAME_MAX_LENGTH)
+		.refine((v) => v.trim().length > 0 && !BRIDGE_CONTROL_CHARS_REGEX.test(v), {
+			message: "profileName must be non-blank and contain no control characters",
+		})
+		.optional(),
+	images: bridgeStartImagesSchema.optional(),
+	targetClient: bridgeTargetClientSchema.optional(),
+})
+
+interface TaskBridgeSubtaskNode {
+	id: string
+	title: string
+	hoverTitle?: string
+	messageCount: number
+	tokens?: string
+	tokensIn?: number
+	tokensOut?: number
+	cost?: string
+	costValue?: number
+	duration?: string
+	durationTitle?: string
+	tokensTitle?: string
+	costTitle?: string
+	rollup?: boolean
+	grade: string
+	gradeLabel: string
+	gradeTitle?: string
+	liveState?: string
+	liveLabel?: string
+	children: TaskBridgeSubtaskNode[]
+}
+
+const taskBridgeSubtaskNodeSchema: z.ZodType<TaskBridgeSubtaskNode> = z.lazy(() =>
+	z.object({
+		id: z.string(),
+		title: z.string(),
+		hoverTitle: z.string().optional(),
+		messageCount: z.number(),
+		tokens: z.string().optional(),
+		tokensIn: z.number().optional(),
+		tokensOut: z.number().optional(),
+		cost: z.string().optional(),
+		costValue: z.number().optional(),
+		duration: z.string().optional(),
+		durationTitle: z.string().optional(),
+		tokensTitle: z.string().optional(),
+		costTitle: z.string().optional(),
+		rollup: z.boolean().optional(),
+		grade: z.string(),
+		gradeLabel: z.string(),
+		gradeTitle: z.string().optional(),
+		liveState: z.string().optional(),
+		liveLabel: z.string().optional(),
+		children: z.array(taskBridgeSubtaskNodeSchema),
+	}),
+)
+
+export const taskBridgeSubtaskTreeEventSchema = z.object({
+	type: z.literal(TaskBridgeEventName.SubtaskTree),
+	taskId: z.string(),
+	subtaskCount: z.number().int().nonnegative(),
+	subtasks: z.array(taskBridgeSubtaskNodeSchema),
+	totals: z
+		.object({
+			tokensIn: z.number(),
+			tokensOut: z.number(),
+			cost: z.number(),
+		})
+		.optional(),
+})
 
 /**
  * TaskBridgeCommand
@@ -657,7 +775,7 @@ export const taskBridgeCommandSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal(TaskBridgeCommandName.StartTask),
 		taskId: z.string(),
-		payload: z.object({ text: z.string() }),
+		payload: bridgeStartTaskPayloadSchema,
 		timestamp: z.number(),
 	}),
 ])

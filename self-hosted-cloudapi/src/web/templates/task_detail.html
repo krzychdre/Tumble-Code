@@ -53,7 +53,7 @@
   {# Phone only: the summary of what folds away under it. live.js keeps the
      mode and the figures current. #}
   <button type="button" id="details-toggle" class="details-toggle" aria-expanded="false" aria-controls="detail-more">
-    Details<span class="details-sum"> · <span id="sum-mode">&#8212;</span>{% if spend_table %} · <span id="sum-tokens">{{ spend_table.rows[0].tokens }}</span> tok · <span id="sum-cost" class="details-cost">{{ spend_table.rows[0].cost }}</span>{% endif %}{% if subtask_count %} · {{ subtask_count }} subtask{{ '' if subtask_count == 1 else 's' }}{% endif %}</span>
+    Details<span class="details-sum"> · <span id="sum-mode">&#8212;</span>{% if spend_table %} · <span id="sum-tokens">{{ spend_table.rows[0].tokens }}</span> tok · <span id="sum-cost" class="details-cost">{{ spend_table.rows[0].cost }}</span>{% endif %}<span id="sum-subtasks"{% if not subtask_count %} hidden{% endif %}> · {{ subtask_count }} subtask{{ '' if subtask_count == 1 else 's' }}</span></span>
   </button>
   {% endif %}
 </div>
@@ -239,13 +239,13 @@
 {% endif %}
 </div>
 
-{% if subtasks %}
-<section class="subtasks panel" id="subtasks">
+{% if subtasks or live %}
+<section class="subtasks panel" id="subtasks"{% if not subtasks %} hidden{% endif %}>
   {# No total here: the rows add up to the "subtasks" line at the top. #}
-  <h2 class="chart-title">Subtasks <span class="count-pill">{{ subtask_count }}</span></h2>
+  <h2 class="chart-title">Subtasks <span class="count-pill" id="subtask-count">{{ subtask_count }}</span></h2>
   {# The whole tree, nested: a subtask that delegated further shows its own
      subtasks one level in, rather than being a dead end until opened. #}
-  <ul class="subtask-list">
+  <ul class="subtask-list" id="subtask-list">
     {% for s in subtasks recursive %}
     <li>
       <a class="subtask-link" style="--depth: {{ loop.depth0 }}" href="/app/tasks/{{ s.id }}"{% if s.hover_title %} title="{{ s.hover_title }}"{% endif %}>

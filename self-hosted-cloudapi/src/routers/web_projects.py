@@ -17,10 +17,30 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from sqlalchemy import select
 
+from starlette.datastructures import UploadFile
+
 from src.models.project import SCOPE_MEMBERS, SCOPE_NONE, SCOPE_ORGANIZATION, Project
 from src.models.task import Task
 from src.models.user import User
-from src.realtime.sio import START_TIMEOUT_S, project_windows, start_task
+from src.realtime.sio import (
+    START_TIMEOUT_S,
+    project_window_choices,
+    project_windows,
+    resolve_start_window,
+    start_task,
+)
+from src.realtime.validation import (
+    MAX_SESSION_PROMPT_CHARS,
+    START_IMAGES_MAX,
+    START_IMAGES_TOTAL_MAX_B64_BYTES,
+    START_IMAGE_MAX_RAW_BYTES,
+    encode_image_bytes,
+    validate_images,
+    validate_mode,
+    validate_profile_name,
+    validate_target_client,
+    validate_target_window,
+)
 from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
 from src.services.organizations import membership_of
 from src.services.projects import (
@@ -49,8 +69,6 @@ from src.web.presenters.task_rows import _list_row
 
 router = APIRouter(tags=["web"])
 
-MAX_SESSION_PROMPT_CHARS = 200_000
-
 ERROR_MESSAGES = {
     "bad_name": f"A project needs a name of at most {NAME_MAX} characters.",
     "bad_scope": "That recall choice is not available for this project.",
@@ -58,6 +76,12 @@ ERROR_MESSAGES = {
     "name_taken": "Another project of this space already has that name. Choose another one.",
     "no_prompt": "Write what the new session should do.",
     "prompt_too_long": f"Write a prompt of at most {MAX_SESSION_PROMPT_CHARS:,} characters.",
+    "bad_mode": "Mode must be a lowercase slug (letters, digits, hyphens, underscores, max 64 chars).",
+    "bad_profile": "Profile name must be at most 128 characters with no control characters.",
+    "bad_target": "Choose a valid target client or window.",
+    "bad_image": "Attachments must be valid PNG, JPEG, WebP, or GIF images.",
+    "too_many_images": f"Attach at most {START_IMAGES_MAX} images.",
+    "image_too_large": "Each image must be at most 2 MB base64 (6 MB total).",
     "no_window": "No VS Code window has this project open now. Open one of its folders in VS Code and try again.",
     "not_started": f"The VS Code window did not start the session within {START_TIMEOUT_S} seconds. It may still start: look for it in Tasks.",
 }
@@ -114,6 +138,9 @@ async def project_page(
         )
     task_count, folders = await project_facts(web["db"], access.project)
     windows = await project_windows(web["db"], web["user"]["user_id"])
+    window_choices = await project_window_choices(
+        web["db"], web["user"]["user_id"], access.project.id
+    )
     project_sessions, sessions_note = await _project_sessions(
         web["db"], access.project, web["user"]["user_id"]
     )
@@ -133,6 +160,7 @@ async def project_page(
         error=ERROR_MESSAGES.get(error),
         name_max=NAME_MAX,
         window=windows.get(access.project.id),
+        window_choices=window_choices,
         project_sessions=project_sessions,
         sessions_note=sessions_note,
     )
@@ -205,15 +233,92 @@ async def start_session_action(
         return _fail("no_prompt")
     if len(text) > MAX_SESSION_PROMPT_CHARS:
         return _fail("prompt_too_long")
-    window = (await project_windows(web["db"], user_id)).get(target_id)
+
+    mode, err = validate_mode(form.get("mode"))
+    if err:
+        return _fail(err)
+    raw_profile = form.get("profile_name")
+    if raw_profile is None:
+        raw_profile = form.get("profileName")
+    profile_name, err = validate_profile_name(raw_profile)
+    if err:
+        return _fail(err)
+    raw_client = form.get("target_client")
+    if raw_client is None:
+        raw_client = form.get("targetClient")
+    target_client, err = validate_target_client(raw_client)
+    if err:
+        return _fail(err)
+    raw_window = form.get("target_window")
+    if raw_window is None:
+        raw_window = form.get("targetWindow")
+    target_window, err = validate_target_window(raw_window)
+    if err:
+        return _fail(err)
+
+    images, err = await _read_session_images(form)
+    if err:
+        return _fail(err)
+
+    window = await resolve_start_window(
+        web["db"],
+        user_id,
+        target_id,
+        target_client=target_client,
+        target_window=target_window,
+    )
     if window is None:
         return _fail("no_window")
     # Release any open DB transaction before waiting on the extension bridge.
     await web["db"].rollback()
-    task_id = await start_task(window, text)
+    task_id = await start_task(
+        window,
+        text,
+        mode=mode,
+        profile_name=profile_name,
+        images=images,
+        target_client=target_client,
+    )
     if task_id is None:
         return _fail("not_started")
     return RedirectResponse(f"/app/tasks/{task_id}", status_code=303)
+
+
+async def _read_session_images(form) -> tuple[list[str] | None, str | None]:
+    """Read and validate attached images from form data URLs or file uploads."""
+    collected: list[str] = []
+    total_b64 = 0
+
+    for item in form.getlist("images"):
+        if isinstance(item, str) and item.strip():
+            collected.append(item.strip())
+
+    if collected:
+        validated, err = validate_images(collected)
+        if err:
+            return None, err
+        collected = list(validated or [])
+        total_b64 = sum(len(url.split(",", 1)[1]) for url in collected)
+
+    for item in form.getlist("image_files"):
+        if not isinstance(item, UploadFile):
+            continue
+        if not item.filename and not item.size:
+            continue
+        if len(collected) >= START_IMAGES_MAX:
+            return None, "too_many_images"
+        raw = await item.read(START_IMAGE_MAX_RAW_BYTES + 1)
+        if not raw:
+            continue
+        data_url, b64_len, err = encode_image_bytes(raw, item.content_type or "")
+        if err or data_url is None or b64_len is None:
+            return None, err or "bad_image"
+        total_b64 += b64_len
+        if total_b64 > START_IMAGES_TOTAL_MAX_B64_BYTES:
+            return None, "image_too_large"
+        collected.append(data_url)
+
+    return (collected or None), None
 
 
 async def _manageable(web: WebPage, project_id: str) -> Project:

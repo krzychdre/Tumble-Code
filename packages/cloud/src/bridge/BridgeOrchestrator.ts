@@ -8,6 +8,7 @@ import {
 	TaskBridgeCommandName,
 	HEARTBEAT_INTERVAL_MS,
 	taskBridgeCommandSchema,
+	taskBridgeSubtaskTreeEventSchema,
 	type TaskBridgeCommand,
 	type RemoteControlStatus,
 	type ClientKind,
@@ -396,12 +397,14 @@ export class BridgeOrchestrator {
 			this.onTaskMessage(payload.taskId, payload.action ?? "", payload.message)
 		}
 		const onState: BusListener = (...args) => void this.pushInstanceState(args[0] as string)
+		const onSubtaskTree: BusListener = (...args) => this.onSubtaskTreeEvent(args[0])
 
 		this.add(TumbleCodeEventName.Message, onMessage)
 		this.add(TumbleCodeEventName.TaskModeSwitched, onState)
 		this.add(TumbleCodeEventName.TaskTokenUsageUpdated, onState)
 		this.add(TumbleCodeEventName.TaskAskResponded, onState)
 		this.add(TumbleCodeEventName.TaskInteractive, onState)
+		this.add(TaskBridgeEventName.SubtaskTree, onSubtaskTree)
 		// Terminal/idle transitions flip isRunning false; without these the cockpit
 		// would keep showing Stop after a running task finishes.
 		this.add(TumbleCodeEventName.TaskIdle, onState)
@@ -478,6 +481,17 @@ export class BridgeOrchestrator {
 			// the user-keyed registry singleton (wrong with multiple windows).
 			workspacePath: this.options.workspacePath,
 		}
+	}
+
+	private onSubtaskTreeEvent(raw: unknown) {
+		if (!this.socket || !raw || typeof raw !== "object") return
+		const candidate = { ...(raw as Record<string, unknown>), type: TaskBridgeEventName.SubtaskTree }
+		const parsed = taskBridgeSubtaskTreeEventSchema.safeParse(candidate)
+		if (!parsed.success) {
+			this.log("dropped malformed subtask_tree event", parsed.error?.message)
+			return
+		}
+		this.emitTaskEvent(parsed.data as unknown as Record<string, unknown>)
 	}
 
 	private taskEvent(event: Record<string, unknown>) {

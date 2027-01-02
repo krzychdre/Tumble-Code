@@ -1,7 +1,7 @@
 {#- Starting a session from the web (POST /app/sessions): the prompt opens a new
-    task in a VS Code window that has the project's folder open. -#}
-{% macro form(choices=none, project_id=none, origin=none) %}
-<form method="post" action="/app/sessions" class="settings-form new-session-form">
+    task in a VS Code (or targeted CLI) window that has the project's folder open. -#}
+{% macro form(choices=none, project_id=none, origin=none, window_choices=none) %}
+<form method="post" action="/app/sessions" enctype="multipart/form-data" class="settings-form new-session-form">
   {% if origin %}<input type="hidden" name="from" value="{{ origin }}">{% endif %}
   {% if project_id %}<input type="hidden" name="project" value="{{ project_id }}">{% else %}
   <label class="field">
@@ -15,7 +15,40 @@
     <span class="field-label">Prompt</span>
     <span class="field-input"><textarea name="text" rows="4" required placeholder="What should Tumble Code do?"></textarea></span>
   </label>
-  <p class="field-hint">The session opens in the Tumble Code panel of that VS Code window and shows there as if typed in it.</p>
+  <div class="field-grid">
+    <label class="field">
+      <span class="field-label">Mode <span class="field-opt">(optional)</span></span>
+      <span class="field-input"><input type="text" name="mode" maxlength="64" pattern="[a-z0-9][a-z0-9_-]{0,63}" placeholder="code, architect, debug…"></span>
+    </label>
+    <label class="field">
+      <span class="field-label">Profile <span class="field-opt">(optional)</span></span>
+      <span class="field-input"><input type="text" name="profile_name" maxlength="128" placeholder="Default provider profile"></span>
+    </label>
+  </div>
+  <div class="field-grid">
+    <label class="field">
+      <span class="field-label">Target client</span>
+      <span class="field-input"><select name="target_client">
+        <option value="">VS Code (default)</option>
+        <option value="vscode">VS Code</option>
+        <option value="cli">CLI</option>
+      </select></span>
+    </label>
+    {% if window_choices %}
+    <label class="field">
+      <span class="field-label">Target window <span class="field-opt">(optional)</span></span>
+      <span class="field-input"><select name="target_window">
+        <option value="">Newest matching window</option>
+        {% for w in window_choices %}<option value="{{ w.window_id }}">{{ 'CLI' if w.client_kind == 'cli' else 'VS Code' }} · {{ w.folder }}</option>{% endfor %}
+      </select></span>
+    </label>
+    {% endif %}
+  </div>
+  <label class="field">
+    <span class="field-label">Images <span class="field-opt">(optional, PNG/JPEG/WebP/GIF, max 4)</span></span>
+    <span class="field-input"><input type="file" name="image_files" accept="image/png,image/jpeg,image/webp,image/gif" multiple></span>
+  </label>
+  <p class="field-hint">The session opens in the matching Tumble Code client window and shows there as if typed in it.</p>
   <div class="settings-actions"><button class="btn" type="submit">Start session</button></div>
 </form>
 {% endmacro %}
