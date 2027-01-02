@@ -228,6 +228,12 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	// Idempotent disposal guard: concurrent and repeated dispose() calls share one pass.
 	private disposePromise: Promise<void> | null = null
 
+	// Whether this host enabled file-based debug logging (restored on dispose).
+	private enabledDebugLog = false
+
+	// Serializes cliSessionStart / cliSwitchProfile calls so replies never cross.
+	private providerOpChain: Promise<void> = Promise.resolve()
+
 	// MCP server failures already printed (see takeNewMcpFailures).
 	private reportedMcpFailures = new Set<string>()
 
@@ -274,7 +280,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	constructor(options: ExtensionHostOptions) {
 		super()
 
-		this.options = options
+		this.options = { ...options }
 		// Mark this process as CLI runtime so extension code can apply
 		// CLI-specific behavior without affecting VS Code desktop usage.
 		this.setProcessEnv(CLI_RUNTIME_ENV.runtime, "1")
@@ -291,6 +297,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		// Enable file-based debug logging only when --debug is passed.
 		if (options.debug) {
 			setDebugLogEnabled(true)
+			this.enabledDebugLog = true
 		}
 
 		// Set up quiet mode early, before any extension code runs.
@@ -547,6 +554,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			// was only ever served from require.cache.
 			this.restoreModuleResolution = () => {
 				Module._resolveFilename = originalResolve
+				delete require.cache["vscode-mock"]
 			}
 
 			try {
@@ -657,25 +665,17 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	}
 
 	/** Sends `message` and waits until the extension has set the session's provider. Rejects with its error. */
-	private async sendAndAwaitProvider(message: WebviewMessage): Promise<void> {
-		let reply: { error: string | undefined } | undefined
-		const listener = (message: ExtensionMessage) => {
-			if (message.type === "cliSessionStarted") {
-				reply = { error: message.text }
-			}
-		}
+	private sendAndAwaitProvider(message: WebviewMessage): Promise<void> {
+		return this.runSerializedProviderOp(() => this.awaitProviderMessage(message))
+	}
 
-		this.on("extensionWebviewMessage", listener)
-		try {
-			this.sendToExtension(message)
-			await pWaitFor(() => reply !== undefined, { interval: 25, timeout: SESSION_START_TIMEOUT_MS })
-		} finally {
-			this.off("extensionWebviewMessage", listener)
-		}
-
-		if (reply!.error) {
-			throw new Error(reply!.error)
-		}
+	private runSerializedProviderOp<T>(operation: () => Promise<T>): Promise<T> {
+		const result = this.providerOpChain.then(operation, operation)
+		this.providerOpChain = result.then(
+			() => undefined,
+			() => undefined,
+		)
+		return result
 	}
 
 	/**
@@ -686,24 +686,68 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	 * the CLI cannot run is rejected before anything changes.
 	 */
 	public async switchProfile(mode: string, name: string): Promise<ProfileSwitch> {
-		const profile = readProfiles((await loadSettings()).profiles).list.find((entry) => entry.name === name)
-		if (!profile) {
-			throw new Error(`no profile named "${name}" in ${getSettingsPath()}`)
+		return this.runSerializedProviderOp(async () => {
+			const profile = readProfiles((await loadSettings()).profiles).list.find((entry) => entry.name === name)
+			if (!profile) {
+				throw new Error(`no profile named "${name}" in ${getSettingsPath()}`)
+			}
+
+			const problem = findProfileProblem(profile.settings, `Profile "${name}"`)
+			if (problem) {
+				throw new Error(problem.join(" "))
+			}
+
+			if (this.options.providerOverride) {
+				const previousOverride = this.options.providerOverride
+				this.options.providerOverride = profile.settings
+				try {
+					await this.awaitProviderMessage({
+						type: "cliSessionStart",
+						text: mode,
+						apiConfiguration: profile.settings,
+					})
+				} catch (error) {
+					this.options.providerOverride = previousOverride
+					throw error
+				}
+				return { profile, saved: false }
+			}
+
+			await this.awaitProviderMessage({ type: "cliSwitchProfile", text: name })
+			return { profile, saved: true }
+		})
+	}
+
+	private async awaitProviderMessage(message: WebviewMessage): Promise<void> {
+		let reply: { error: string | undefined } | undefined
+		let clientError: Error | undefined
+		const listener = (incoming: ExtensionMessage) => {
+			if (incoming.type === "cliSessionStarted") {
+				reply = { error: incoming.text }
+			}
+		}
+		const offError = this.client.on("error", (error) => {
+			clientError = error
+		})
+
+		this.on("extensionWebviewMessage", listener)
+		try {
+			this.sendToExtension(message)
+			await pWaitFor(() => reply !== undefined || clientError !== undefined, {
+				interval: 25,
+				timeout: SESSION_START_TIMEOUT_MS,
+			})
+		} finally {
+			this.off("extensionWebviewMessage", listener)
+			offError()
 		}
 
-		const problem = findProfileProblem(profile.settings, `Profile "${name}"`)
-		if (problem) {
-			throw new Error(problem.join(" "))
+		if (clientError) {
+			throw clientError
 		}
-
-		if (this.options.providerOverride) {
-			this.options.providerOverride = profile.settings
-			await this.sendSessionStart(mode, profile.settings)
-			return { profile, saved: false }
+		if (reply!.error) {
+			throw new Error(reply!.error)
 		}
-
-		await this.sendAndAwaitProvider({ type: "cliSwitchProfile", text: name })
-		return { profile, saved: true }
 	}
 
 	public isInInitialSetup(): boolean {
@@ -845,6 +889,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	}
 
 	private async performDispose(): Promise<void> {
+		this.isReady = false
+
 		// Clear managers.
 		this.askDispatcher.clear()
 
@@ -878,6 +924,12 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 
 		// Restore console.
 		this.restoreConsole()
+
+		// Restore debug logging flag if this host enabled it.
+		if (this.enabledDebugLog) {
+			setDebugLogEnabled(false)
+			this.enabledDebugLog = false
+		}
 
 		// Clean up ephemeral storage.
 		if (this.ephemeralStorageDir) {

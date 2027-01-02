@@ -61,8 +61,11 @@ export function consolidateCommands(messages: ClineMessage[]): ClineMessage[] {
 
 			if (responses.length > 0) {
 				// Parse the JSON from the message text
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				const jsonObj = safeJsonParse<any>(msg.text || "{}", {})
+				const parsed = safeJsonParse<unknown>(msg.text || "{}", {})
+				const jsonObj: Record<string, unknown> =
+					typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+						? (parsed as Record<string, unknown>)
+						: {}
 
 				// Add the response to the JSON object
 				jsonObj.response = responses.join("\n")
@@ -70,15 +73,17 @@ export function consolidateCommands(messages: ClineMessage[]): ClineMessage[] {
 				// Stringify the updated JSON object
 				const consolidatedText = JSON.stringify(jsonObj)
 
-				consolidatedMessages.set(msg.ts, { ...msg, text: consolidatedText })
+				consolidatedMessages.set(i, { ...msg, text: consolidatedText })
 			} else {
 				// If there's no response, just keep the original message
-				consolidatedMessages.set(msg.ts, { ...msg })
+				consolidatedMessages.set(i, { ...msg })
 			}
 		}
 		// Handle command sequences
 		else if (msg.type === "ask" && msg.ask === "command") {
+			const startIndex = i
 			let consolidatedText = msg.text || ""
+			let outputContentStart = -1
 			let j = i + 1
 			let previous: { type: "ask" | "say"; text: string } | undefined
 			let lastProcessedIndex = i
@@ -98,17 +103,14 @@ export function consolidateCommands(messages: ClineMessage[]): ClineMessage[] {
 				if (ask === "command_output" || say === "command_output") {
 					if (!previous) {
 						consolidatedText += `\n${COMMAND_OUTPUT_STRING}`
+						outputContentStart = consolidatedText.length
 					}
 
 					const isDuplicate = previous && previous.type !== type && previous.text === text
 
 					if (text.length > 0 && !isDuplicate) {
-						// Add a newline before adding the text if there's already content
-						if (
-							previous &&
-							consolidatedText.length >
-								consolidatedText.indexOf(COMMAND_OUTPUT_STRING) + COMMAND_OUTPUT_STRING.length
-						) {
+						// Add a newline before adding the text if there's already content after Output:
+						if (previous && consolidatedText.length > outputContentStart) {
 							consolidatedText += "\n"
 						}
 						consolidatedText += text
@@ -122,7 +124,7 @@ export function consolidateCommands(messages: ClineMessage[]): ClineMessage[] {
 				j++
 			}
 
-			consolidatedMessages.set(msg.ts, { ...msg, text: consolidatedText })
+			consolidatedMessages.set(startIndex, { ...msg, text: consolidatedText })
 
 			// Only skip ahead if we actually processed command outputs
 			if (lastProcessedIndex > i) {
@@ -148,7 +150,7 @@ export function consolidateCommands(messages: ClineMessage[]): ClineMessage[] {
 		}
 
 		// Use consolidated version if available
-		const consolidatedMsg = consolidatedMessages.get(msg.ts)
+		const consolidatedMsg = consolidatedMessages.get(i)
 		if (consolidatedMsg) {
 			result.push(consolidatedMsg)
 		} else {

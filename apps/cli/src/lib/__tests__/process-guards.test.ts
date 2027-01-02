@@ -144,12 +144,32 @@ describe("installProcessGuards", () => {
 	})
 
 	it("cleanup is idempotent when a guard fires twice and dispose follows", async () => {
-		const { target, onCleanup, dispose } = setup()
-		void dispose
+		let finishCleanup: (() => void) | undefined
+		let cleanupFinished = false
+		const onCleanup = vi.fn(async () => {
+			await new Promise<void>((resolve) => {
+				finishCleanup = () => {
+					cleanupFinished = true
+					resolve()
+				}
+			})
+		})
+		const { target, dispose } = setup({ onCleanup })
 
 		target.emit("uncaughtException", new Error("boom"))
-		await dispose()
+		let disposeResolved = false
+		const disposing = dispose().then(() => {
+			disposeResolved = true
+		})
 
+		await flush()
+		expect(disposeResolved).toBe(false)
+		expect(cleanupFinished).toBe(false)
+
+		finishCleanup!()
+		await disposing
+
+		expect(cleanupFinished).toBe(true)
 		expect(onCleanup).toHaveBeenCalledTimes(1)
 	})
 

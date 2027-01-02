@@ -75,34 +75,12 @@ interface PromptAndSession {
 async function readPromptAndSession(
 	promptArg: string | undefined,
 	flagOptions: FlagOptions,
+	isTuiEnabled: boolean,
 ): Promise<PromptAndSession> {
-	let prompt = promptArg
-
-	if (flagOptions.promptFile) {
-		if (!fs.existsSync(flagOptions.promptFile)) {
-			console.error(`[CLI] Error: Prompt file does not exist: ${flagOptions.promptFile}`)
-			process.exit(1)
-		}
-
-		prompt = fs.readFileSync(flagOptions.promptFile, "utf-8")
-	}
-
 	const requestedSessionId = flagOptions.sessionId?.trim()
 	const requestedCreateSessionId = flagOptions.createWithSessionId?.trim()
 	const shouldContinueSession = flagOptions.continue
 	const isResumeRequested = Boolean(requestedSessionId || shouldContinueSession)
-
-	if (flagOptions.print && !process.stdin.isTTY && !flagOptions.promptFile && !isResumeRequested) {
-		// Process runners (Vitest, CI, agent tools) can pass an fd 0 that never
-		// sends EOF: an idle socket, or a handle of another kind on Windows. A
-		// prompt argument is enough to start there, so bound the wait for first
-		// bytes then. A pipe or a redirection is excluded by isStdinPipeOrFile.
-		const stdinContent = await readPipedStdin(
-			process.stdin,
-			prompt !== undefined && !isStdinPipeOrFile() ? { idleTimeoutMs: 50 } : undefined,
-		)
-		prompt = combinePromptAndStdin(prompt, stdinContent)
-	}
 
 	if (flagOptions.createWithSessionId !== undefined && !requestedCreateSessionId) {
 		console.error("[CLI] Error: --create-with-session-id requires a non-empty session id")
@@ -134,7 +112,10 @@ async function readPromptAndSession(
 		process.exit(1)
 	}
 
-	if (flagOptions.resume && (flagOptions.print || isResumeRequested || requestedCreateSessionId || prompt)) {
+	if (
+		flagOptions.resume &&
+		(flagOptions.print || isResumeRequested || requestedCreateSessionId || promptArg || flagOptions.promptFile)
+	) {
 		console.error(
 			"[CLI] Error: --resume opens the interactive task picker; it cannot be combined with --print, a prompt, --session-id, --continue or --create-with-session-id",
 		)
@@ -146,10 +127,38 @@ async function readPromptAndSession(
 		process.exit(1)
 	}
 
-	if (isResumeRequested && prompt) {
+	if (isResumeRequested && (promptArg || flagOptions.promptFile)) {
 		console.error("[CLI] Error: cannot use prompt or --prompt-file with --session-id/--continue")
 		console.error("[CLI] Usage: tumble [--session-id <session-id> | --continue] [options]")
 		process.exit(1)
+	}
+
+	let prompt = promptArg
+
+	if (flagOptions.promptFile) {
+		if (!fs.existsSync(flagOptions.promptFile)) {
+			console.error(`[CLI] Error: Prompt file does not exist: ${flagOptions.promptFile}`)
+			process.exit(1)
+		}
+
+		if (!fs.statSync(flagOptions.promptFile).isFile()) {
+			console.error(`[CLI] Error: Prompt path is not a regular file: ${flagOptions.promptFile}`)
+			process.exit(1)
+		}
+
+		prompt = fs.readFileSync(flagOptions.promptFile, "utf-8")
+	}
+
+	if (!isTuiEnabled && !process.stdin.isTTY && !flagOptions.promptFile && !isResumeRequested) {
+		// Process runners (Vitest, CI, agent tools) can pass an fd 0 that never
+		// sends EOF: an idle socket, or a handle of another kind on Windows. A
+		// prompt argument is enough to start there, so bound the wait for first
+		// bytes then. A pipe or a redirection is excluded by isStdinPipeOrFile.
+		const stdinContent = await readPipedStdin(
+			process.stdin,
+			prompt !== undefined && !isStdinPipeOrFile() ? { idleTimeoutMs: 50 } : undefined,
+		)
+		prompt = combinePromptAndStdin(prompt, stdinContent)
 	}
 
 	return { prompt, requestedSessionId, requestedCreateSessionId, isResumeRequested }
@@ -318,6 +327,7 @@ async function resolveRunOptions(
 	const { prompt, requestedSessionId, requestedCreateSessionId, isResumeRequested } = await readPromptAndSession(
 		promptArg,
 		flagOptions,
+		isTuiEnabled,
 	)
 
 	// The interactive session starts on a clean screen. This runs before any
@@ -580,9 +590,20 @@ async function runPrint({
 	const emitRuntimeError = (error: Error, source?: string) => {
 		const errorMessage = source ? `${source}: ${error.message}` : error.message
 
-		if (useJsonOutput) {
+		if (outputFormat === "stream-json") {
 			const errorEvent = { type: "error", id: Date.now(), content: errorMessage }
 			process.stdout.write(JSON.stringify(errorEvent) + "\n")
+			return
+		}
+
+		if (outputFormat === "json") {
+			const errorDocument = {
+				type: "result",
+				success: false,
+				content: errorMessage,
+				events: [{ type: "error", id: Date.now(), content: errorMessage }],
+			}
+			process.stdout.write(JSON.stringify(errorDocument, null, 2) + "\n")
 			return
 		}
 

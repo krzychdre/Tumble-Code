@@ -287,10 +287,15 @@ export class AskDispatcher {
 		this.outputManager.output("\n[command request]")
 		this.outputManager.output(`  Command: ${text || "(no command specified)"}`)
 
-		// Auto-approved by extension settings in non-interactive mode
-		if (!this.nonInteractive) {
-			await this.askYesNo("Execute this command? (y/n): ")
+		if (this.nonInteractive) {
+			// An un-auto-approved ask reached the dispatcher (e.g. denied/uncertain);
+			// decline cleanly instead of hanging forever.
+			this.outputManager.output("[declined: manual approval required in non-interactive mode]")
+			this.sendApprovalResponse(false)
+			return
 		}
+
+		await this.askYesNo("Execute this command? (y/n): ")
 	}
 
 	/**
@@ -301,8 +306,11 @@ export class AskDispatcher {
 		let toolInfo: Record<string, unknown> = {}
 
 		try {
-			toolInfo = JSON.parse(text) as Record<string, unknown>
-			toolName = (toolInfo.tool as string) || "unknown"
+			const parsed: unknown = JSON.parse(text)
+			if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+				toolInfo = parsed as Record<string, unknown>
+				toolName = typeof toolInfo.tool === "string" && toolInfo.tool.length > 0 ? toolInfo.tool : "unknown"
+			}
 		} catch {
 			// Use raw text if not JSON
 		}
@@ -336,10 +344,15 @@ export class AskDispatcher {
 			this.outputManager.output(`  ${key}: ${displayValue}`)
 		}
 
-		// Auto-approved by extension settings in non-interactive mode (unless protected)
-		if (!this.nonInteractive) {
-			await this.askYesNo("Approve this action? (y/n): ")
+		if (this.nonInteractive) {
+			// Un-auto-approved tool asks (including plan review / switchMode gates
+			// in bypass mode) cannot wait for a human in print mode.
+			this.outputManager.output("[declined: manual approval required in non-interactive mode]")
+			this.sendApprovalResponse(false)
+			return
 		}
+
+		await this.askYesNo("Approve this action? (y/n): ")
 	}
 
 	/**
@@ -363,10 +376,14 @@ export class AskDispatcher {
 			}
 		}
 
-		// Auto-approved by extension settings in non-interactive mode
-		if (!this.nonInteractive) {
-			await this.askYesNo("Allow MCP access? (y/n): ")
+		if (this.nonInteractive) {
+			// Decline cleanly instead of leaving the task waiting forever.
+			this.outputManager.output("[declined: manual approval required in non-interactive mode]")
+			this.sendApprovalResponse(false)
+			return
 		}
+
+		await this.askYesNo("Allow MCP access? (y/n): ")
 	}
 
 	/**
@@ -467,8 +484,9 @@ export class AskDispatcher {
 	 * suggestion (a manual choice), anything else is sent as is.
 	 */
 	private sendTypedFollowupAnswer(input: string, suggestions: UsableSuggestion[]): void {
-		const num = parseInt(input, 10)
-		const selected = !isNaN(num) && num >= 1 && num <= suggestions.length ? suggestions[num - 1] : undefined
+		const num = /^\d+$/.test(input) ? Number.parseInt(input, 10) : Number.NaN
+		const selected =
+			Number.isInteger(num) && num >= 1 && num <= suggestions.length ? suggestions[num - 1] : undefined
 
 		if (selected) {
 			this.outputManager.output(`Selected: ${selected.answer}`)

@@ -161,4 +161,34 @@ describe("profiles section", () => {
 		expect(merged.secrets).toEqual({ "id-haiku": { apiKey: "sk-haiku" } })
 		expect(merged.skipped).toEqual(read.skipped)
 	})
+
+	it("does not collide with Object.prototype keys like toString, constructor, or __proto__", () => {
+		const list: Record<string, Record<string, unknown>> = Object.create(null)
+		list["toString"] = { apiProvider: "anthropic", id: "id-ts" }
+		list["constructor"] = { apiProvider: "anthropic", id: "id-ctor" }
+		list["__proto__"] = { apiProvider: "anthropic", id: "id-proto" }
+		const modes: Record<string, string> = Object.create(null)
+		modes["code"] = "toString"
+		modes["ask"] = "constructor"
+		modes["debug"] = "__proto__"
+
+		const read = readProfilesSection({ current: "toString", modes, list })
+		expect(read.problems).toEqual([])
+		expect(Object.hasOwn(read.data.apiConfigs, "toString")).toBe(true)
+		expect(Object.hasOwn(read.data.apiConfigs, "constructor")).toBe(true)
+		expect(Object.hasOwn(read.data.apiConfigs, "__proto__")).toBe(true)
+		expect(read.data.modeApiConfigs?.code).toBe("id-ts")
+		expect(read.data.modeApiConfigs?.ask).toBe("id-ctor")
+		expect(read.data.modeApiConfigs?.debug).toBe("id-proto")
+
+		// Unknown mode referencing "toString" must not find Object.prototype.toString.
+		const missingRead = readProfilesSection({ current: "a", modes: { code: "toString" }, list: {} })
+		expect(missingRead.problems).toEqual(['mode "code": no profile named "toString"'])
+		expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+
+		const written = writeProfilesSection(read.data, read.secrets, read.skipped)
+		expect(Object.hasOwn(written.list, "toString")).toBe(true)
+		expect(Object.hasOwn(written.list, "constructor")).toBe(true)
+		expect(Object.hasOwn(written.list, "__proto__")).toBe(true)
+	})
 })

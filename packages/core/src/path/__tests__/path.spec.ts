@@ -67,6 +67,12 @@ describe("arePathsEqual platform rules", () => {
 
 		expect(arePathsEqual("C:\\Users\\Test", "c:\\users\\test")).toBe(true)
 	})
+
+	it("preserves Windows drive roots and UNC share roots", () => {
+		expect(arePathsEqual("C:\\", "C:")).toBe(false)
+		expect(arePathsEqual("C:\\", "C:\\")).toBe(true)
+		expect(arePathsEqual("\\\\server\\share\\", "\\\\server\\share")).toBe(false)
+	})
 })
 
 // CLI-5: the CLI's former normalizePath stripped every trailing separator in

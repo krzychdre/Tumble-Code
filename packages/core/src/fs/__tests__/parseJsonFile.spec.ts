@@ -37,4 +37,11 @@ describe("parseJsonFile", () => {
 		expect(error).toBe(`Error: /x/settings.json is not valid JSON: ${where}`)
 		expect(error).not.toContain("sk-")
 	})
+
+	it("reports a clean syntax error instead of RangeError on deeply nested malformed JSON", () => {
+		const error = errorOf("[".repeat(2000) + "x")
+
+		expect(error).toContain("/x/settings.json is not valid JSON")
+		expect(error).not.toContain("RangeError")
+	})
 })

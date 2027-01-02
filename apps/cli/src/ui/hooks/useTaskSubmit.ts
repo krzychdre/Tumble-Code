@@ -422,6 +422,9 @@ export function useTaskSubmit({
 	/** Y and N on an approval. */
 	const answerApproval = useCallback(
 		(askResponse: "yesButtonClicked" | "noButtonClicked") => {
+			if (useCLIStore.getState().pendingAsk === null) {
+				return
+			}
 			sendToExtension({ type: "askResponse", askResponse })
 			setPendingAsk(null)
 			setLoading(true)

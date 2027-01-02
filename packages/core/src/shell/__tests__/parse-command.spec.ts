@@ -1,4 +1,4 @@
-import { parseCommand } from "../parse-command.js"
+import { analyzeCommand, parseCommand } from "../parse-command.js"
 
 const findUnterminatedQuote = (command: string) => parseCommand(command).parseError
 
@@ -526,6 +526,78 @@ describe("parseCommand", () => {
 			// recognized; without the fix every terminator line was unconditionally
 			// stripped of tabs, making <<- and << behave identically.
 			expect(findUnterminatedQuote("sh <<-EOF\n\techo hello\n\tEOF")).toBeNull()
+		})
+	})
+
+	describe("ANSI-C and locale quoting inside braced/arithmetic expansions (R4-C1)", () => {
+		it("extracts command substitution after escaped quote in $'...' inside ${...}", () => {
+			const input = "echo ${x:-$'\\''$(echo PWNED)\\'}"
+			const result = parseCommand(input)
+			expect(result.commands).toContain("echo PWNED")
+		})
+
+		it("handles $'...' inside $((...)) arithmetic expansion", () => {
+			const input = "echo $((1 + $'\\''$(echo PWNED)\\'))"
+			const result = parseCommand(input)
+			expect(result.commands).toContain("echo PWNED")
+			expect(result.uncertainty).not.toBeNull()
+		})
+
+		it.each([
+			[
+				"ANSI-C quote in $((...))",
+				"echo $((1 + $'$(echo EXEC_IN_ARITH_ANSIC >&2)'))",
+				"echo EXEC_IN_ARITH_ANSIC >&2",
+			],
+			[
+				'ANSI-C quote in "$((...))"',
+				"echo \"$((1 + $'$(echo EXEC_IN_ARITH_DQ_ARITH_ANSIC >&2)'))\"",
+				"echo EXEC_IN_ARITH_DQ_ARITH_ANSIC >&2",
+			],
+			["ANSI-C quote in ((...))", "(( 1 + $'$(echo EXEC_ARITH_CMD >&2)' ))", "echo EXEC_ARITH_CMD >&2"],
+			[
+				"single quote in $((...))",
+				"echo $((1 + '$(echo EXEC_IN_ARITH_PLAIN_SQ >&2)'))",
+				"echo EXEC_IN_ARITH_PLAIN_SQ >&2",
+			],
+		])("marks uncertainty and extracts substitution for %s", (_label, input, expectedInner) => {
+			const result = parseCommand(input)
+			expect(result.uncertainty).not.toBeNull()
+			expect(result.commands).toContain(expectedInner)
+		})
+
+		it('handles $"..." locale quoting inside ${...} and $((...))', () => {
+			expect(parseCommand('echo ${x:-$"$(id)"}').commands).toContain("id")
+			expect(parseCommand('echo $((1 + $"$(id)"))').commands).toContain("id")
+		})
+
+		it("handles many $var references without quadratic slicing", () => {
+			const input = "echo " + "$foo ".repeat(4000)
+			const start = Date.now()
+			const result = parseCommand(input)
+			expect(result.commands).toHaveLength(1)
+			expect(Date.now() - start).toBeLessThan(2000)
+		})
+	})
+
+	describe("dangerous leading env-var assignments (R4-C4)", () => {
+		it.each(["LD_PRELOAD", "LD_LIBRARY_PATH", "PATH", "BASH_ENV", "ENV", "NODE_OPTIONS", "PYTHONPATH"])(
+			"exposes %s assignment and marks command non-literal and uncertain",
+			(envVar) => {
+				const analysis = analyzeCommand(`${envVar}=/tmp/evil ls`)
+				expect(analysis.uncertainty).toContain(envVar)
+				expect(analysis.commands).toHaveLength(1)
+				expect(analysis.commands[0]?.commandIsLiteral).toBe(false)
+				expect(analysis.commands[0]?.assignments.map((w) => w.raw)).toEqual([`${envVar}=/tmp/evil`])
+				expect(analysis.commands[0]?.words.map((w) => w.raw)).toEqual(["ls"])
+			},
+		)
+
+		it("keeps ordinary env-var assignments literal and certain", () => {
+			const analysis = analyzeCommand("NODE_ENV=test npm test")
+			expect(analysis.uncertainty).toBeNull()
+			expect(analysis.commands[0]?.commandIsLiteral).toBe(true)
+			expect(analysis.commands[0]?.assignments.map((w) => w.raw)).toEqual(["NODE_ENV=test"])
 		})
 	})
 })

@@ -256,3 +256,75 @@ describe("AskDispatcher api_req_failed with --exit-on-error", () => {
 		exit.mockRestore()
 	})
 })
+
+describe("AskDispatcher non-interactive un-auto-approved asks (R4-C2)", () => {
+	it.each<[string, ClineMessage]>([
+		[
+			"reviewPlan tool ask",
+			{
+				ts: 10,
+				type: "ask",
+				ask: "tool",
+				text: JSON.stringify({ tool: "reviewPlan", path: "plan.md" }),
+				partial: false,
+			},
+		],
+		["command ask", { ts: 11, type: "ask", ask: "command", text: "rm -rf /tmp/x", partial: false }],
+		[
+			"mcp ask",
+			{
+				ts: 12,
+				type: "ask",
+				ask: "use_mcp_server",
+				text: JSON.stringify({ type: "use_mcp_tool", serverName: "s", toolName: "t" }),
+				partial: false,
+			},
+		],
+	])("declines %s cleanly instead of hanging", async (_label, message) => {
+		const sent: WebviewMessage[] = []
+		const dispatcher = new AskDispatcher({
+			outputManager: { output: () => {} } as unknown as OutputManager,
+			promptManager: { promptForYesNo: vi.fn() } as unknown as PromptManager,
+			sendMessage: (msg) => sent.push(msg),
+			nonInteractive: true,
+		})
+
+		await dispatcher.handleAsk(message)
+
+		expect(sent).toEqual([{ type: "askResponse", askResponse: "noButtonClicked" }])
+	})
+
+	it("handles non-object JSON in tool approval without throwing", async () => {
+		const sent: WebviewMessage[] = []
+		const dispatcher = new AskDispatcher({
+			outputManager: { output: () => {} } as unknown as OutputManager,
+			promptManager: { promptForYesNo: vi.fn() } as unknown as PromptManager,
+			sendMessage: (msg) => sent.push(msg),
+			nonInteractive: true,
+		})
+
+		await dispatcher.handleAsk({ ts: 13, type: "ask", ask: "tool", text: "null", partial: false })
+
+		expect(sent).toEqual([{ type: "askResponse", askResponse: "noButtonClicked" }])
+	})
+
+	it("does not treat '1. use X' as numeric suggestion selection", async () => {
+		const sent: WebviewMessage[] = []
+		const dispatcher = new AskDispatcher({
+			outputManager: { output: () => {} } as unknown as OutputManager,
+			promptManager: { promptForInput: async () => "1. use X" } as unknown as PromptManager,
+			sendMessage: (msg) => sent.push(msg),
+			nonInteractive: false,
+		})
+
+		await dispatcher.handleAsk({
+			ts: 14,
+			type: "ask",
+			ask: "followup",
+			text: JSON.stringify({ question: "Pick?", suggest: [{ answer: "Option A", mode: "code" }] }),
+			partial: false,
+		})
+
+		expect(sent).toEqual([{ type: "askResponse", askResponse: "messageResponse", text: "1. use X" }])
+	})
+})

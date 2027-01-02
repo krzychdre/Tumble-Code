@@ -230,10 +230,18 @@ async function withHostAndSignalHandlers<T>(
 	fn: (host: ExtensionHost) => Promise<T>,
 ): Promise<T> {
 	let host: ExtensionHost | undefined
+	let shuttingDown = false
 
 	const shutdown = async (exitCode: number) => {
-		await host?.dispose()
-		process.exit(exitCode)
+		if (shuttingDown) {
+			return
+		}
+		shuttingDown = true
+		try {
+			await host?.dispose()
+		} finally {
+			process.exit(exitCode)
+		}
 	}
 
 	const onSigint = () => void shutdown(130)

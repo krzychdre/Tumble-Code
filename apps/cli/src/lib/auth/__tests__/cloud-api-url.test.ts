@@ -19,11 +19,18 @@ describe("resolveCloudApiUrl", () => {
 	})
 
 	it("falls back to TUMBLE_CODE_API_URL", () => {
-		expect(resolveCloudApiUrl({}, { TUMBLE_CODE_API_URL: "https://b.example" })).toEqual({
+		expect(resolveCloudApiUrl({}, { TUMBLE_CODE_API_URL: "https://b.example/" })).toEqual({
 			ok: true,
 			url: "https://b.example",
 			source: "environment",
 		})
+	})
+
+	it("rejects an invalid TUMBLE_CODE_API_URL", () => {
+		const resolution = resolveCloudApiUrl({}, { TUMBLE_CODE_API_URL: "ftp://bad.example" })
+
+		expect(resolution.ok).toBe(false)
+		expect(!resolution.ok && resolution.message).toContain("TUMBLE_CODE_API_URL is not an http(s) URL")
 	})
 
 	it("explains how to configure a cloud when there is none", () => {

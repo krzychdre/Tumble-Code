@@ -318,6 +318,7 @@ describe("useTaskSubmit approvals", () => {
 			return <Text>harness</Text>
 		}
 		useCLIStore.getState().reset()
+		useCLIStore.getState().setPendingAsk({ id: "1", type: "command", content: "ls" })
 		render(<Harness />)
 
 		api![handler]()
@@ -325,6 +326,29 @@ describe("useTaskSubmit approvals", () => {
 		expect(sendToExtension).toHaveBeenCalledWith({ type: "askResponse", askResponse })
 		expect(useCLIStore.getState().pendingAsk).toBeNull()
 		expect(useCLIStore.getState().isLoading).toBe(true)
+	})
+
+	it("ignores handleApprove/handleReject when there is no pendingAsk", () => {
+		const sendToExtension = vi.fn<(message: WebviewMessage) => void>()
+		let api: UseTaskSubmitReturn | undefined
+		function Harness() {
+			api = useTaskSubmit({
+				...idleHost,
+				sendToExtension,
+				runTask: vi.fn(async () => undefined),
+				resetTranscript: vi.fn(),
+				permissionMode: "ask",
+				onPermissionModeChange: vi.fn(),
+			})
+			return <Text>harness</Text>
+		}
+		useCLIStore.getState().reset()
+		render(<Harness />)
+
+		api!.handleApprove()
+		api!.handleReject()
+
+		expect(sendToExtension).not.toHaveBeenCalled()
 	})
 })
 

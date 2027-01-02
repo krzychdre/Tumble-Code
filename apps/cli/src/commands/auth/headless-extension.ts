@@ -88,6 +88,9 @@ export async function activateHeadlessExtension({
 		}
 
 		disposed = true
+		if (cloudApiUrl) {
+			setRuntimeConfig("tumble-code", "cloudApiUrl", undefined)
+		}
 		Module._resolveFilename = originalResolve
 		delete require.cache[moduleId]
 		vscode.context.dispose()

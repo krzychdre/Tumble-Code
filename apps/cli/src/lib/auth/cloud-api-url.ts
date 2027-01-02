@@ -54,10 +54,15 @@ export function resolveCloudApiUrl(
 				}
 	}
 
-	const fromEnv = env.TUMBLE_CODE_API_URL?.trim()
+	if (env.TUMBLE_CODE_API_URL !== undefined && env.TUMBLE_CODE_API_URL.trim() !== "") {
+		const url = normalizeCloudApiUrl(env.TUMBLE_CODE_API_URL)
 
-	if (fromEnv) {
-		return { ok: true, url: fromEnv, source: "environment" }
+		return url
+			? { ok: true, url, source: "environment" }
+			: {
+					ok: false,
+					message: `TUMBLE_CODE_API_URL is not an http(s) URL: ${JSON.stringify(env.TUMBLE_CODE_API_URL)}`,
+				}
 	}
 
 	return {

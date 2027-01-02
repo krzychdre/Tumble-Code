@@ -106,11 +106,19 @@ function problemOf(entry: Record<string, unknown>): string | undefined {
 				.join("; ")
 }
 
+function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
+	if (key === "__proto__") {
+		Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true })
+	} else {
+		target[key] = value
+	}
+}
+
 /** The section in the manager's form. A profile or mode binding that cannot be read is skipped and reported. */
 export function readProfilesSection(section: ProfilesSection): ReadProfiles {
-	const apiConfigs: Record<string, PersistedProviderProfile> = {}
-	const secrets: ProfileSecrets = {}
-	const skipped: SkippedEntries = { list: {}, modes: {} }
+	const apiConfigs: Record<string, PersistedProviderProfile> = Object.create(null)
+	const secrets: ProfileSecrets = Object.create(null)
+	const skipped: SkippedEntries = { list: Object.create(null), modes: Object.create(null) }
 	const problems: string[] = []
 	// Keys are kept by id: a second profile with an id would share the first one's keys.
 	const nameOfId = new Map<string, string>()
@@ -121,34 +129,34 @@ export function readProfilesSection(section: ProfilesSection): ReadProfiles {
 			problemOf(entry) ??
 			(nameOfId.has(id) ? `its id "${id}" is the id of profile "${nameOfId.get(id)}"` : undefined)
 		if (problem) {
-			skipped.list[name] = entry
+			setOwn(skipped.list, name, entry)
 			problems.push(`profile "${name}": ${problem}`)
 			continue
 		}
 
 		nameOfId.set(id, name)
-		apiConfigs[name] = toPersistedProfile({ ...entry, id })
+		setOwn(apiConfigs, name, toPersistedProfile({ ...entry, id }))
 		const profileSecrets = Object.fromEntries(
 			profileCredentialKeys(entry.apiProvider)
-				.filter((key) => entry[key] !== undefined)
+				.filter((key) => Object.hasOwn(entry, key) && entry[key] !== undefined)
 				.map((key) => [key, entry[key]]),
 		)
 		if (Object.keys(profileSecrets).length > 0) {
-			secrets[id] = profileSecrets
+			setOwn(secrets, id, profileSecrets)
 		}
 	}
 
-	const modeApiConfigs: Record<string, string> = {}
+	const modeApiConfigs: Record<string, string> = Object.create(null)
 	for (const [mode, name] of Object.entries(section.modes ?? {})) {
-		const id = apiConfigs[name]?.id
+		const id = Object.hasOwn(apiConfigs, name) ? apiConfigs[name]?.id : undefined
 		if (id) {
-			modeApiConfigs[mode] = id
+			setOwn(modeApiConfigs, mode, id)
 			continue
 		}
 
-		skipped.modes[mode] = name
+		setOwn(skipped.modes, mode, name)
 		problems.push(
-			skipped.list[name]
+			Object.hasOwn(skipped.list, name)
 				? `mode "${mode}": its profile "${name}" is skipped`
 				: `mode "${mode}": no profile named "${name}"`,
 		)
@@ -177,28 +185,33 @@ export function writeProfilesSection(
 	secrets: ProfileSecrets,
 	skipped: SkippedEntries,
 ): ProfilesSection {
-	const list: ProfilesSection["list"] = {}
+	const list: ProfilesSection["list"] = Object.create(null)
 	const nameOfId = new Map<string, string>()
 	for (const [name, profile] of Object.entries(data.apiConfigs)) {
-		const { id, ...settings } = toFlatProfile(profile, profile.id ? secrets[profile.id] : undefined)
-		list[name] = { ...settings, id }
+		const profileSecrets = profile.id && Object.hasOwn(secrets, profile.id) ? secrets[profile.id] : undefined
+		const { id, ...settings } = toFlatProfile(profile, profileSecrets)
+		setOwn(list, name, { ...settings, id })
 		if (id) {
 			nameOfId.set(id, name)
 		}
 	}
 	for (const [name, entry] of Object.entries(skipped.list)) {
-		list[name] ??= entry
+		if (!Object.hasOwn(list, name)) {
+			setOwn(list, name, entry)
+		}
 	}
 
-	const modes: Record<string, string> = {}
+	const modes: Record<string, string> = Object.create(null)
 	for (const [mode, id] of Object.entries(data.modeApiConfigs ?? {})) {
 		const name = nameOfId.get(id)
 		if (name) {
-			modes[mode] = name
+			setOwn(modes, mode, name)
 		}
 	}
 	for (const [mode, name] of Object.entries(skipped.modes)) {
-		modes[mode] ??= name
+		if (!Object.hasOwn(modes, mode)) {
+			setOwn(modes, mode, name)
+		}
 	}
 
 	return {
@@ -221,24 +234,25 @@ export function addMovedProfiles(
 ): ReadProfiles {
 	const data = structuredClone(read.data)
 	const secrets = structuredClone(read.secrets)
-	const modeApiConfigs = (data.modeApiConfigs ??= {})
+	const modeApiConfigs = (data.modeApiConfigs ??= Object.create(null))
 	const ids = new Set(Object.values(data.apiConfigs).map((profile) => profile.id))
 
 	for (const [name, profile] of Object.entries(moved.data.apiConfigs)) {
-		if (data.apiConfigs[name] || read.skipped.list[name] || ids.has(profile.id)) {
+		if (Object.hasOwn(data.apiConfigs, name) || Object.hasOwn(read.skipped.list, name) || ids.has(profile.id)) {
 			continue
 		}
-		data.apiConfigs[name] = profile
+		setOwn(data.apiConfigs, name, profile)
 		ids.add(profile.id)
-		const profileSecrets = profile.id ? moved.secrets[profile.id] : undefined
+		const profileSecrets =
+			profile.id && Object.hasOwn(moved.secrets, profile.id) ? moved.secrets[profile.id] : undefined
 		if (profileSecrets) {
-			secrets[profile.id!] = profileSecrets
+			setOwn(secrets, profile.id!, profileSecrets)
 		}
 	}
 
 	for (const [mode, id] of Object.entries(moved.data.modeApiConfigs ?? {})) {
-		if (!modeApiConfigs[mode] && !read.skipped.modes[mode] && ids.has(id)) {
-			modeApiConfigs[mode] = id
+		if (!Object.hasOwn(modeApiConfigs, mode) && !Object.hasOwn(read.skipped.modes, mode) && ids.has(id)) {
+			setOwn(modeApiConfigs, mode, id)
 		}
 	}
 

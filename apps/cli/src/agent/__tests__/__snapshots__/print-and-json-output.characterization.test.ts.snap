@@ -628,6 +628,7 @@ exports[`print mode output (characterization) > command output 1`] = `
 "
 [command request]
   Command: ls -1
+[declined: manual approval required in non-interactive mode]
 
 [command output] a.txt
 b.txt
@@ -642,6 +643,7 @@ exports[`print mode output (characterization) > command output finalized in plac
 "
 [command request]
   Command: echo hi
+[declined: manual approval required in non-interactive mode]
 
 [command output] hi
 
@@ -717,10 +719,12 @@ exports[`print mode output (characterization) > tool asks 1`] = `
 [Tool Request] readFile
   path: src/a.ts
   content: src/a.ts
+[declined: manual approval required in non-interactive mode]
 
 [mcp request]
   Server: srv
   Tool: t
+[declined: manual approval required in non-interactive mode]
 
 [assistant] Read.
 

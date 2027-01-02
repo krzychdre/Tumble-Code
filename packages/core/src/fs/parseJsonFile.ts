@@ -25,10 +25,12 @@ class JsonSyntaxError {
 
 const LITERAL = /true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
 const ESCAPE = /["\\/bfnrt]|u[0-9a-fA-F]{4}/y
+const MAX_JSON_DEPTH = 512
 
 /** Offset of the first character where `text` stops being JSON (RFC 8259), or its length when it ends too early. */
 function firstErrorOffset(text: string): number {
 	let i = 0
+	let depth = 0
 	const fail = (): never => {
 		throw new JsonSyntaxError(i)
 	}
@@ -60,10 +62,12 @@ function firstErrorOffset(text: string): number {
 	const value = (): void => {
 		skipSpace()
 		if (text[i] === "{") {
+			if (++depth > MAX_JSON_DEPTH) fail()
 			i++
 			skipSpace()
 			if (text[i] === "}") {
 				i++
+				depth--
 				return
 			}
 			for (;;) {
@@ -77,11 +81,14 @@ function firstErrorOffset(text: string): number {
 				i++
 			}
 			expect("}")
+			depth--
 		} else if (text[i] === "[") {
+			if (++depth > MAX_JSON_DEPTH) fail()
 			i++
 			skipSpace()
 			if (text[i] === "]") {
 				i++
+				depth--
 				return
 			}
 			for (;;) {
@@ -91,6 +98,7 @@ function firstErrorOffset(text: string): number {
 				i++
 			}
 			expect("]")
+			depth--
 		} else if (text[i] === '"') {
 			string()
 		} else {

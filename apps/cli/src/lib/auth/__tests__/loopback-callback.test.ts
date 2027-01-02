@@ -1,3 +1,4 @@
+import http from "http"
 import { PassThrough } from "stream"
 
 import {
@@ -158,6 +159,31 @@ describe("startLoopbackListener", () => {
 		await expect(fetch(`${listener.redirectUrl}/auth/clerk/callback?code=t&state=s`)).rejects.toThrow()
 	})
 
+	it("rejects requests with an unexpected Host header", async () => {
+		listener = await startLoopbackListener()
+		listener.expectState("expected")
+		const port = Number(new URL(listener.redirectUrl).port)
+
+		const status = await new Promise<number>((resolve, reject) => {
+			const req = http.request(
+				{
+					hostname: "127.0.0.1",
+					port,
+					path: "/auth/clerk/callback?code=t&state=expected",
+					headers: { Host: "evil.example" },
+				},
+				(res) => {
+					res.resume()
+					resolve(res.statusCode ?? 0)
+				},
+			)
+			req.on("error", reject)
+			req.end()
+		})
+
+		expect(status).toBe(400)
+	})
+
 	it("rejects when the signal aborts (Ctrl+C)", async () => {
 		const controller = new AbortController()
 		listener = await startLoopbackListener({ signal: controller.signal })
@@ -181,6 +207,18 @@ describe("waitForPastedCallback", () => {
 		await expect(pasted).resolves.toMatchObject({ code: "t", state: "s" })
 		expect(onInvalidLine).toHaveBeenCalledTimes(1)
 		expect(onInvalidLine).toHaveBeenCalledWith("hello")
+	})
+
+	it("ignores pasted callback URLs with the wrong state when expectedState is set", async () => {
+		const input = new PassThrough()
+		const onInvalidLine = vi.fn()
+		const pasted = waitForPastedCallback({ input, expectedState: "right", onInvalidLine })
+
+		input.write("http://127.0.0.1:53682/auth/clerk/callback?code=t1&state=wrong\n")
+		input.write("http://127.0.0.1:53682/auth/clerk/callback?code=t2&state=right\n")
+
+		await expect(pasted).resolves.toMatchObject({ code: "t2", state: "right" })
+		expect(onInvalidLine).toHaveBeenCalledTimes(1)
 	})
 
 	it("rejects when the signal aborts", async () => {

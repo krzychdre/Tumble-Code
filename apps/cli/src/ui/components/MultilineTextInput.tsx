@@ -81,8 +81,39 @@ export interface MultilineTextInputProps {
  * Index of the start of the logical line containing cursorIndex.
  */
 function lineStartIndex(value: string, cursorIndex: number): number {
+	if (cursorIndex <= 0) {
+		return 0
+	}
 	const prevNewline = value.lastIndexOf("\n", cursorIndex - 1)
 	return prevNewline === -1 ? 0 : prevNewline + 1
+}
+
+function prevCodePointIndex(value: string, cursorIndex: number): number {
+	if (cursorIndex <= 0) {
+		return 0
+	}
+	const code = value.charCodeAt(cursorIndex - 1)
+	if (code >= 0xdc00 && code <= 0xdfff && cursorIndex >= 2) {
+		const prev = value.charCodeAt(cursorIndex - 2)
+		if (prev >= 0xd800 && prev <= 0xdbff) {
+			return cursorIndex - 2
+		}
+	}
+	return cursorIndex - 1
+}
+
+function nextCodePointIndex(value: string, cursorIndex: number): number {
+	if (cursorIndex >= value.length) {
+		return value.length
+	}
+	const code = value.charCodeAt(cursorIndex)
+	if (code >= 0xd800 && code <= 0xdbff && cursorIndex + 1 < value.length) {
+		const next = value.charCodeAt(cursorIndex + 1)
+		if (next >= 0xdc00 && next <= 0xdfff) {
+			return cursorIndex + 2
+		}
+	}
+	return cursorIndex + 1
 }
 
 /**
@@ -423,7 +454,7 @@ export function MultilineTextInput({
 				moveCursor(
 					key.meta || key.ctrl
 						? wordLeftIndex(currentValue, currentCursorIndex)
-						: Math.max(0, currentCursorIndex - 1),
+						: prevCodePointIndex(currentValue, currentCursorIndex),
 				)
 				return
 			}
@@ -432,7 +463,7 @@ export function MultilineTextInput({
 				moveCursor(
 					key.meta || key.ctrl
 						? wordRightIndex(currentValue, currentCursorIndex)
-						: Math.min(currentValue.length, currentCursorIndex + 1),
+						: nextCodePointIndex(currentValue, currentCursorIndex),
 				)
 				return
 			}
@@ -440,10 +471,8 @@ export function MultilineTextInput({
 			// Backspace/Delete
 			if (key.backspace || key.delete) {
 				if (currentCursorIndex > 0) {
-					applyEdit(
-						currentValue.slice(0, currentCursorIndex - 1) + currentValue.slice(currentCursorIndex),
-						currentCursorIndex - 1,
-					)
+					const prevIndex = prevCodePointIndex(currentValue, currentCursorIndex)
+					applyEdit(currentValue.slice(0, prevIndex) + currentValue.slice(currentCursorIndex), prevIndex)
 				}
 				return
 			}

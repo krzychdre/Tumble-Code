@@ -154,6 +154,24 @@ describe("tumble auth cloud login", () => {
 		expect(api.handleAuthCallback).toHaveBeenCalledWith("pasted", "state-1", "org_1")
 	})
 
+	it("ignores a wrong-state pasted callback URL without closing the loopback listener", async () => {
+		const input = Object.assign(new PassThrough(), { isTTY: true })
+		const { api, listener, dependencies, output } = setup({
+			listener: createListener(new Promise(() => {})),
+			input,
+		})
+
+		const login = loginToCloud(dependencies)
+		await vi.waitFor(() => expect(output().out).toContain("paste it here"))
+		input.write("http://127.0.0.1:53682/auth/clerk/callback?code=bad&state=wrong-state\n")
+		await vi.waitFor(() => expect(output().err).toContain("not a valid sign-in address"))
+		expect(listener.close).not.toHaveBeenCalled()
+
+		input.write("http://127.0.0.1:53682/auth/clerk/callback?code=good&state=state-1\n")
+		await expect(login).resolves.toMatchObject({ success: true })
+		expect(api.handleAuthCallback).toHaveBeenCalledWith("good", "state-1", null)
+	})
+
 	it("explains how to configure the cloud and starts nothing without a cloud URL", async () => {
 		const { dependencies, createCloudAuth, output } = setup({ settings: {} })
 
