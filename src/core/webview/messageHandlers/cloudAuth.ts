@@ -63,9 +63,16 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 		const updatedSettings: Partial<UserSettingsConfig> = { taskSyncEnabled: enabled }
 
 		try {
-			await CloudService.instance.updateUserSettings(updatedSettings)
+			const updated = await CloudService.instance.updateUserSettings(updatedSettings)
+			if (!updated) {
+				logger.warn(`Failed to update cloud settings for task sync (enabled=${enabled}); reverting UI state`)
+				await provider.postStateToWebview()
+				vscode.window.showErrorMessage("Failed to update task sync setting.")
+			}
 		} catch (error) {
 			logger.error(`Failed to update cloud settings for task sync: ${error}`)
+			await provider.postStateToWebview()
+			vscode.window.showErrorMessage("Failed to update task sync setting.")
 		}
 	},
 

@@ -154,9 +154,9 @@ describe("RetryQueue per-item backoff (R11)", () => {
 		await queue1.retryAll()
 		queue1.dispose()
 
-		const persisted = storage.get<Array<{ nextAttemptAt?: number }>>("roo.retryQueue")
-		expect(persisted).toHaveLength(1)
-		expect(persisted![0]!.nextAttemptAt).toBeGreaterThan(Date.now())
+		const persisted = storage.get<{ requests: Array<{ nextAttemptAt?: number }> }>("roo.retryQueue")
+		expect(persisted?.requests).toHaveLength(1)
+		expect(persisted!.requests[0]!.nextAttemptAt).toBeGreaterThan(Date.now())
 
 		const queue2 = new RetryQueue(storage, { retryDelay: 60_000, retryDelayMaxMs: 300_000, random: () => 1 })
 		// Fresh queue honours the persisted window.

@@ -4,6 +4,7 @@ const cloud = vi.hoisted(() => ({
 	login: vi.fn(),
 	logout: vi.fn(),
 	handleAuthCallback: vi.fn(),
+	updateUserSettings: vi.fn(),
 }))
 
 vi.mock("vscode", () => ({
@@ -25,6 +26,7 @@ function makeContext() {
 	return {
 		ctx: { provider: { postMessageToWebview, postStateToWebview } } as unknown as HandlerContext,
 		postMessageToWebview,
+		postStateToWebview,
 	}
 }
 
@@ -131,5 +133,39 @@ describe("cloud sign-in handlers", () => {
 			success: false,
 			error: "disk full",
 		})
+	})
+
+	it("taskSyncEnabled does not revert or show error when updateUserSettings succeeds", async () => {
+		const vscode = await import("vscode")
+		cloud.updateUserSettings.mockResolvedValueOnce(true)
+		const { ctx, postStateToWebview } = makeContext()
+
+		await cloudAuthHandlers.taskSyncEnabled!(ctx, { type: "taskSyncEnabled", bool: true })
+
+		expect(cloud.updateUserSettings).toHaveBeenCalledWith({ taskSyncEnabled: true })
+		expect(postStateToWebview).not.toHaveBeenCalled()
+		expect(vscode.window.showErrorMessage).not.toHaveBeenCalled()
+	})
+
+	it("taskSyncEnabled calls postStateToWebview and shows error when updateUserSettings returns false", async () => {
+		const vscode = await import("vscode")
+		cloud.updateUserSettings.mockResolvedValueOnce(false)
+		const { ctx, postStateToWebview } = makeContext()
+
+		await cloudAuthHandlers.taskSyncEnabled!(ctx, { type: "taskSyncEnabled", bool: false })
+
+		expect(postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Failed to update task sync setting.")
+	})
+
+	it("taskSyncEnabled calls postStateToWebview and shows error when updateUserSettings throws", async () => {
+		const vscode = await import("vscode")
+		cloud.updateUserSettings.mockRejectedValueOnce(new Error("network down"))
+		const { ctx, postStateToWebview } = makeContext()
+
+		await cloudAuthHandlers.taskSyncEnabled!(ctx, { type: "taskSyncEnabled", bool: true })
+
+		expect(postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Failed to update task sync setting.")
 	})
 })

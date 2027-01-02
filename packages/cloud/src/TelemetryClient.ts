@@ -246,7 +246,7 @@ export class CloudTelemetryClient implements TelemetryClient {
 		}
 	}
 
-	public async backfillMessages(messages: ClineMessage[], taskId: string): Promise<void> {
+	public async backfillMessages(messages: ClineMessage[], taskId: string, workspacePath?: string): Promise<void> {
 		if (!this.isTelemetryEnabled()) {
 			return
 		}
@@ -276,9 +276,9 @@ export class CloudTelemetryClient implements TelemetryClient {
 			// Worktree root, sent explicitly so the cloud web view can attribute
 			// this (possibly offline) task to its project. Kept out of `properties`
 			// to avoid embedding an absolute path in the per-event payload.
-			const workspacePath = this.providerRef?.deref()?.getTelemetryWorkspacePath?.()
-			if (workspacePath) {
-				formData.append("workspacePath", workspacePath)
+			const effectiveWorkspacePath = workspacePath ?? this.providerRef?.deref()?.getTelemetryWorkspacePath?.()
+			if (effectiveWorkspacePath) {
+				formData.append("workspacePath", effectiveWorkspacePath)
 			}
 
 			formData.append(
@@ -309,7 +309,11 @@ export class CloudTelemetryClient implements TelemetryClient {
 					)
 				} else {
 					// Not awaited, like the uploads after a live event.
-					void this.uploadTaskImages(taskId, messages)
+					// Explicit backfill (shareTask) uploads images even when task sync is disabled.
+					void this.uploadTaskImages(taskId, messages, {
+						force: true,
+						workspacePath: effectiveWorkspacePath,
+					})
 				}
 			} catch (fetchError) {
 				console.error(`[TelemetryClient#backfillMessages] Network error: ${fetchError}`)
@@ -329,13 +333,20 @@ export class CloudTelemetryClient implements TelemetryClient {
 	 * message until it changes. Failures are logged and dropped, never retried
 	 * here and never thrown.
 	 */
-	private async uploadTaskImages(taskId: string, messages: ClineMessage[]): Promise<void> {
+	private async uploadTaskImages(
+		taskId: string,
+		messages: ClineMessage[],
+		options: { force?: boolean; workspacePath?: string } = {},
+	): Promise<void> {
 		try {
-			if (!this.isTelemetryEnabled() || !this.isEventCapturable(TelemetryEventName.TASK_MESSAGE)) {
+			if (
+				!this.isTelemetryEnabled() ||
+				(!options.force && !this.isEventCapturable(TelemetryEventName.TASK_MESSAGE))
+			) {
 				return
 			}
 
-			const workspacePath = this.providerRef?.deref()?.getTelemetryWorkspacePath?.()
+			const workspacePath = options.workspacePath ?? this.providerRef?.deref()?.getTelemetryWorkspacePath?.()
 
 			for (const message of messages) {
 				if (message.partial === true || !message.text) {

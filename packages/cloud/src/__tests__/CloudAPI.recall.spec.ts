@@ -6,8 +6,10 @@ import type { ExtensionContext } from "vscode"
 
 import { CloudAPI } from "../CloudAPI.js"
 
+const apiUrl = vi.hoisted(() => ({ current: "http://cloud.test" }))
+
 vi.mock("../config", () => ({
-	getTumbleCodeApiUrl: () => "http://cloud.test",
+	getTumbleCodeApiUrl: () => apiUrl.current,
 }))
 
 const fetchMock = vi.fn()
@@ -47,6 +49,7 @@ function requested() {
 let api: CloudAPI
 
 beforeEach(() => {
+	apiUrl.current = "http://cloud.test"
 	fetchMock.mockReset()
 	vi.stubGlobal("fetch", fetchMock)
 	api = new CloudAPI({ getSessionToken: () => "jwt-1" } as unknown as AuthService, CONTEXT, () => {})
@@ -118,5 +121,16 @@ describe("CloudAPI recall calls", () => {
 		await expect(api.recallContext(FOLDER)).rejects.toThrow("Request to /api/recall/context?workspacePath=")
 		fetchMock.mockRejectedValueOnce(err)
 		await expect(api.recallContext(FOLDER)).rejects.toThrow("timed out")
+	})
+
+	it("reads getTumbleCodeApiUrl() dynamically on each request", async () => {
+		answer(200, { projectId: "prj_1", projectName: "tool", scope: "members" })
+		await api.recallContext(FOLDER)
+		expect(new URL(fetchMock.mock.calls[0]![0] as string).origin).toBe("http://cloud.test")
+
+		apiUrl.current = "https://self-hosted.example"
+		answer(200, { projectId: "prj_2", projectName: "tool", scope: "members" })
+		await api.recallContext(FOLDER)
+		expect(new URL(fetchMock.mock.calls[1]![0] as string).origin).toBe("https://self-hosted.example")
 	})
 })

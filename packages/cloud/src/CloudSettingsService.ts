@@ -23,6 +23,7 @@ import { getTumbleCodeApiUrl } from "./config.js"
 import { RefreshTimer } from "./RefreshTimer.js"
 
 const ORGANIZATION_SETTINGS_CACHE_KEY = "organization-settings"
+const ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY = "organization-settings-org-id"
 const USER_SETTINGS_CACHE_KEY = "user-settings"
 
 const parseExtensionSettingsResponse = (data: unknown) => {
@@ -54,6 +55,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	private context: ExtensionContext
 	private authService: AuthService
 	private settings: OrganizationSettings | undefined = undefined
+	private settingsOrganizationId: string | null = null
 	private userSettings: UserSettingsData | undefined = undefined
 	private timer: RefreshTimer
 	private authStateListener?: (data: { state: AuthState; previousState: AuthState }) => void
@@ -113,6 +115,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 		}
 
 		try {
+			const currentOrgId = this.authService.getStoredOrganizationId() ?? null
 			const response = await fetch(`${getTumbleCodeApiUrl()}/api/extension-settings`, {
 				headers: {
 					Authorization: `Bearer ${token}`,
@@ -133,14 +136,23 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 				return false
 			}
 
+			// Ignore responses from an organization that is no longer active.
+			const activeOrgId = this.authService.getStoredOrganizationId() ?? null
+			if (activeOrgId !== currentOrgId) {
+				return false
+			}
+
 			const { organization: newOrgSettings, user: newUserSettings } = result.data
+
+			const orgIdChanged = this.settingsOrganizationId !== currentOrgId
 
 			let orgChanged = false
 			let userChanged = false
 
-			// Check for organization settings changes
-			if (!this.settings || this.settings.version !== newOrgSettings.version) {
+			// Check for organization settings changes (including switching orgs with the same version)
+			if (!this.settings || orgIdChanged || this.settings.version !== newOrgSettings.version) {
 				this.settings = newOrgSettings
+				this.settingsOrganizationId = currentOrgId
 				orgChanged = true
 			}
 
@@ -167,6 +179,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 		// Store settings in separate globalState values
 		if (this.settings) {
 			await this.context.globalState.update(ORGANIZATION_SETTINGS_CACHE_KEY, this.settings)
+			await this.context.globalState.update(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY, this.settingsOrganizationId)
 		}
 
 		if (this.userSettings) {
@@ -176,7 +189,18 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 
 	private loadCachedSettings(): void {
 		// Load settings from separate globalState values
-		this.settings = this.context.globalState.get<OrganizationSettings>(ORGANIZATION_SETTINGS_CACHE_KEY)
+		const cachedOrg = this.context.globalState.get<OrganizationSettings>(ORGANIZATION_SETTINGS_CACHE_KEY)
+		const cachedOrgId = this.context.globalState.get<string | null>(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY) ?? null
+		const currentOrgId = this.authService.getStoredOrganizationId() ?? null
+
+		if (cachedOrg && cachedOrgId === currentOrgId) {
+			this.settings = cachedOrg
+			this.settingsOrganizationId = cachedOrgId
+		} else {
+			this.settings = undefined
+			this.settingsOrganizationId = null
+		}
+
 		this.userSettings = this.context.globalState.get<UserSettingsData>(USER_SETTINGS_CACHE_KEY)
 	}
 
@@ -282,10 +306,12 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 
 	private async removeSettings(): Promise<void> {
 		this.settings = undefined
+		this.settingsOrganizationId = null
 		this.userSettings = undefined
 
-		// Clear both cache keys
+		// Clear cache keys
 		await this.context.globalState.update(ORGANIZATION_SETTINGS_CACHE_KEY, undefined)
+		await this.context.globalState.update(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY, undefined)
 		await this.context.globalState.update(USER_SETTINGS_CACHE_KEY, undefined)
 	}
 

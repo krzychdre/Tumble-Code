@@ -180,9 +180,16 @@ export class BridgeOrchestrator {
 			auth: async (cb: (data: Record<string, unknown>) => void) => {
 				try {
 					const fresh = await this.options.getBridgeConfig()
+					if (this.started && this.socket === socket) {
+						this.userId = fresh.userId
+					}
 					cb({ token: fresh.token })
-				} catch {
-					cb({ token: config.token })
+				} catch (error) {
+					this.log(
+						"failed to refresh bridge config for reconnect:",
+						error instanceof Error ? error.message : String(error),
+					)
+					cb({})
 				}
 			},
 		})
@@ -202,6 +209,7 @@ export class BridgeOrchestrator {
 			void this.replayLiveTasks(socket)
 		})
 		socket.on("disconnect", (reason: string) => {
+			this.stopHeartbeat()
 			this.log("disconnected", reason)
 			// socket.io retries a transport drop by itself (`active` stays true);
 			// a server or client disconnect it does not.
@@ -305,10 +313,9 @@ export class BridgeOrchestrator {
 		this.rearmTimer = setTimeout(() => {
 			this.rearmTimer = null
 			if (this.started && this.socket === socket && !socket.connected) {
-				socket.connect()
-				// If this re-arm also fails, back off exponentially for the next one.
+				// If this re-arm also fails, the next `reconnect_failed` backs off exponentially.
 				this.rearmRetry++
-				this.scheduleRearm(socket, firstDelayMs)
+				socket.connect()
 			} else {
 				this.rearmRetry = 0
 			}

@@ -199,7 +199,7 @@ describe("CloudService", () => {
 
 			authStateListener({ state: "logged-out", previousState: "active-session" })
 
-			expect(mockContext.workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", [])
+			expect(mockContext.workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", { requests: [] })
 		})
 	})
 
@@ -642,6 +642,16 @@ describe("CloudService", () => {
 			// The up-front backfill still runs, but a non-404 error is not retried.
 			expect(mockTelemetryClient.backfillMessages).toHaveBeenCalledTimes(1)
 			expect(mockShareService.shareTask).toHaveBeenCalledTimes(1)
+		})
+
+		it("forwards optional workspacePath to backfillMessages", async () => {
+			const taskId = "test-task-id"
+			const clineMessages: ClineMessage[] = [{ ts: Date.now(), type: "say", say: "text", text: "Hello" }]
+			mockShareService.shareTask.mockResolvedValue({ success: true, shareUrl: "https://example.com/share/123" })
+
+			await cloudService.shareTask(taskId, "organization", clineMessages, "/other/workspace")
+
+			expect(mockTelemetryClient.backfillMessages).toHaveBeenCalledWith(clineMessages, taskId, "/other/workspace")
 		})
 
 		it("should work with default parameters", async () => {

@@ -91,13 +91,11 @@ export class CloudAPI {
 	private authService: AuthService
 	private context: ExtensionContext
 	private log: (...args: unknown[]) => void
-	private baseUrl: string
 
 	constructor(authService: AuthService, context: ExtensionContext, log?: (...args: unknown[]) => void) {
 		this.authService = authService
 		this.context = context
 		this.log = log || console.log
-		this.baseUrl = getTumbleCodeApiUrl()
 	}
 
 	private async request<T>(
@@ -114,7 +112,7 @@ export class CloudAPI {
 			throw new AuthenticationError()
 		}
 
-		const url = `${this.baseUrl}${endpoint}`
+		const url = `${getTumbleCodeApiUrl()}${endpoint}`
 
 		const requestHeaders = {
 			"Content-Type": "application/json",

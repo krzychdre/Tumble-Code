@@ -43,6 +43,9 @@ describe("CloudSettingsService", () => {
 
 	const makeService = async (cached: { org?: OrganizationSettings; user?: UserSettingsData } = {}) => {
 		cache.set("organization-settings", cached.org)
+		if (cached.org && !cache.has("organization-settings-org-id")) {
+			cache.set("organization-settings-org-id", authService.getStoredOrganizationId())
+		}
 		cache.set("user-settings", cached.user)
 		service = new CloudSettingsService(context, authService as unknown as AuthService, log)
 		await service.initialize()
@@ -191,9 +194,41 @@ describe("CloudSettingsService", () => {
 			expect(await refresh()).toBe(true)
 
 			expect(updated).toHaveBeenCalledTimes(changes ? 1 : 0)
-			expect(context.globalState.update).toHaveBeenCalledTimes(changes ? 2 : 0)
+			expect(context.globalState.update).toHaveBeenCalledTimes(changes ? 3 : 0)
 			expect(service.getSettings()).toEqual(org)
 			expect(service.getUserSettings()).toEqual(user)
+		})
+
+		it("updates settings and emits settings-updated when switching organizations with the same version", async () => {
+			authService.getStoredOrganizationId.mockReturnValue("org-a")
+			cache.set("organization-settings-org-id", "org-a")
+			await makeService({ org: ORG, user: USER })
+			const updated = vi.fn()
+			service.on("settings-updated", updated)
+
+			const orgBSettings: OrganizationSettings = {
+				version: 1,
+				defaultSettings: {},
+				allowList: { allowAll: false, providers: { openai: { allowAll: true } } },
+			}
+			authService.getStoredOrganizationId.mockReturnValue("org-b")
+			fetchMock.mockResolvedValue(ok({ organization: orgBSettings, user: USER }))
+
+			expect(await refresh()).toBe(true)
+
+			expect(updated).toHaveBeenCalledTimes(1)
+			expect(service.getSettings()).toEqual(orgBSettings)
+			expect(service.getAllowList()).toEqual(orgBSettings.allowList)
+			expect(cache.get("organization-settings-org-id")).toBe("org-b")
+		})
+
+		it("ignores cached organization settings belonging to a different organization on initialize", async () => {
+			cache.set("organization-settings-org-id", "org-a")
+			authService.getStoredOrganizationId.mockReturnValue("org-b")
+
+			await makeService({ org: ORG, user: USER })
+
+			expect(service.getSettings()).toBeUndefined()
 		})
 
 		it("does not fetch without a session token", async () => {
