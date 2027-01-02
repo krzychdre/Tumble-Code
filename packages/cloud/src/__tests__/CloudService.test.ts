@@ -7,6 +7,7 @@ import type { ClineMessage } from "@tumble-code/types"
 import { TaskNotFoundError } from "../errors.js"
 import { CloudService } from "../CloudService.js"
 import { WebAuthService } from "../WebAuthService.js"
+import { StaticTokenAuthService } from "../StaticTokenAuthService.js"
 import { CloudSettingsService } from "../CloudSettingsService.js"
 import { CloudShareService } from "../CloudShareService.js"
 import { CloudTelemetryClient as TelemetryClient } from "../TelemetryClient.js"
@@ -490,6 +491,20 @@ describe("CloudService", () => {
 			expect(mockStaticSettingsService.dispose).toHaveBeenCalled()
 			// Should NOT call off method since it's not a CloudSettingsService instance
 			expect(mockStaticSettingsService.off).not.toHaveBeenCalled()
+		})
+
+		it("should dispose StaticTokenAuthService when configured via TUMBLE_CODE_CLOUD_TOKEN", async () => {
+			CloudService.resetInstance()
+			vi.stubEnv("TUMBLE_CODE_CLOUD_TOKEN", "static-token")
+			const disposeSpy = vi.spyOn(StaticTokenAuthService.prototype, "dispose")
+			try {
+				const cloudService = await CloudService.createInstance(mockContext, () => [])
+				cloudService.dispose()
+				expect(disposeSpy).toHaveBeenCalledTimes(1)
+			} finally {
+				disposeSpy.mockRestore()
+				vi.unstubAllEnvs()
+			}
 		})
 	})
 

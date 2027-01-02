@@ -2,7 +2,10 @@
 
 // npx vitest run src/__tests__/LlmExchangeClient.spec.ts
 
+import { createHash } from "crypto"
 import { gunzipSync } from "zlib"
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 import type { LlmExchange } from "@tumble-code/types"
 
@@ -221,6 +224,173 @@ describe("LlmExchangeClient", () => {
 			await client.sendExchange(EXCHANGE)
 
 			expect(client.getRecordingState()).toBe(false)
+		})
+
+		it("recomputes blob SHA-256 hashes and wire body metadata after secret redaction", async () => {
+			const secret = "super-secret-provider-key-999"
+			client = new LlmExchangeClient(
+				authService,
+				() => [secret],
+				() => {},
+				{ sleep, now: () => now },
+			)
+			const sysText = `System prompt with ${secret}`
+			const toolsText = JSON.stringify([{ name: "t", desc: secret }])
+			const wireToolsJson = JSON.stringify([{ name: "t", token: secret }])
+			const origWireBody = JSON.stringify({
+				model: "glm-5.3",
+				messages: [{ role: "user", content: "hi" }],
+				tools: JSON.parse(wireToolsJson),
+			})
+
+			const exchangeWithSecrets: LlmExchange = {
+				...EXCHANGE,
+				request: {
+					...EXCHANGE.request,
+					system: { sha256: sha256(sysText), text: sysText },
+					tools: { sha256: sha256(toolsText), text: toolsText },
+					wire: {
+						url: "https://api.example/v1/chat/completions",
+						format: "openai-chat",
+						bodySha256: sha256(origWireBody),
+						bodyBytes: Buffer.byteLength(origWireBody, "utf8"),
+						fields: [
+							{ key: "model", kind: "value", value: "glm-5.3" },
+							{
+								key: "messages",
+								kind: "array",
+								delta: { keep: 0, append: [{ role: "user", content: "hi" }] },
+							},
+							{
+								key: "tools",
+								kind: "blob",
+								blob: { sha256: sha256(wireToolsJson), text: wireToolsJson },
+							},
+						],
+					},
+				},
+			}
+
+			expect(await client.sendExchange(exchangeWithSecrets)).toBe(true)
+			const sent1 = JSON.parse(gunzipSync(mockFetch.mock.calls[0]![1].body).toString("utf8")) as LlmExchange
+			expect(sent1.request.system.text).not.toContain(secret)
+			expect(sent1.request.system.sha256).toBe(sha256(sent1.request.system.text!))
+			expect(sent1.request.tools.text).not.toContain(secret)
+			expect(sent1.request.tools.sha256).toBe(sha256(sent1.request.tools.text!))
+			const wireBlob = sent1.request.wire!.fields![2] as { kind: "blob"; blob: { sha256: string; text: string } }
+			expect(wireBlob.blob.text).not.toContain(secret)
+			expect(wireBlob.blob.sha256).toBe(sha256(wireBlob.blob.text))
+			const expectedBody = JSON.stringify({
+				model: "glm-5.3",
+				messages: [{ role: "user", content: "hi" }],
+				tools: JSON.parse(wireBlob.blob.text),
+			})
+			expect(sent1.request.wire!.bodySha256).toBe(sha256(expectedBody))
+			expect(sent1.request.wire!.bodyBytes).toBe(Buffer.byteLength(expectedBody, "utf8"))
+
+			// Follow-up exchange referencing original system hash (without text) must be remapped to the redacted hash.
+			const followUp: LlmExchange = {
+				...EXCHANGE,
+				id: "5b0d2f6e-6a7e-4d55-9d36-3c1f0e7a9b11",
+				baseId: EXCHANGE.id,
+				sequence: 1,
+				request: {
+					...EXCHANGE.request,
+					system: { sha256: sha256(sysText) },
+					tools: { sha256: sha256(toolsText) },
+				},
+			}
+			expect(await client.sendExchange(followUp)).toBe(true)
+			const sent2 = JSON.parse(gunzipSync(mockFetch.mock.calls[1]![1].body).toString("utf8")) as LlmExchange
+			expect(sent2.request.system.sha256).toBe(sent1.request.system.sha256)
+			expect(sent2.request.tools.sha256).toBe(sent1.request.tools.sha256)
+		})
+
+		it("recomputes wire bodySha256/bodyBytes when a wire blob deduplicates to system/tools text", async () => {
+			const secret = "dedup-secret-value-1234"
+			client = new LlmExchangeClient(
+				authService,
+				() => [secret],
+				() => {},
+				{ sleep, now: () => now },
+			)
+			const sharedToolsJson = JSON.stringify([{ name: "t", token: secret }])
+			const sharedOrigSha = sha256(sharedToolsJson)
+			const origWireBody = JSON.stringify({ model: "glm-5.3", tools: JSON.parse(sharedToolsJson) })
+
+			const exchange: LlmExchange = {
+				...EXCHANGE,
+				request: {
+					...EXCHANGE.request,
+					tools: { sha256: sharedOrigSha, text: sharedToolsJson },
+					wire: {
+						url: "https://api.example/v1/chat/completions",
+						format: "openai-chat",
+						bodySha256: sha256(origWireBody),
+						bodyBytes: Buffer.byteLength(origWireBody, "utf8"),
+						fields: [
+							{ key: "model", kind: "value", value: "glm-5.3" },
+							{ key: "tools", kind: "blob", blob: { sha256: sharedOrigSha } },
+						],
+					},
+				},
+			}
+
+			expect(await client.sendExchange(exchange)).toBe(true)
+			const sent = JSON.parse(gunzipSync(mockFetch.mock.calls[0]![1].body).toString("utf8")) as LlmExchange
+			const expectedToolsText = sent.request.tools.text!
+			expect(expectedToolsText).not.toContain(secret)
+			const expectedBody = JSON.stringify({ model: "glm-5.3", tools: JSON.parse(expectedToolsText) })
+			expect(sent.request.wire!.bodySha256).toBe(sha256(expectedBody))
+			expect(sent.request.wire!.bodyBytes).toBe(Buffer.byteLength(expectedBody, "utf8"))
+		})
+
+		it("does not commit hash mappings on failed uploads and clears stale mappings on clean full snapshots", async () => {
+			let activeSecrets = ["rotated-secret-value-99"]
+			client = new LlmExchangeClient(
+				authService,
+				() => activeSecrets,
+				() => {},
+				{ sleep, now: () => now },
+			)
+			const sysText = "Prompt with rotated-secret-value-99"
+			const origSha = sha256(sysText)
+			const fullExchange: LlmExchange = {
+				...EXCHANGE,
+				request: { ...EXCHANGE.request, system: { sha256: origSha, text: sysText } },
+			}
+			const refExchange: LlmExchange = {
+				...EXCHANGE,
+				id: "6b0d2f6e-6a7e-4d55-9d36-3c1f0e7a9b12",
+				baseId: EXCHANGE.id,
+				sequence: 1,
+				request: { ...EXCHANGE.request, system: { sha256: origSha } },
+			}
+
+			// Failed upload must NOT poison the hash map.
+			mockFetch.mockResolvedValue({ ok: false, status: 500 })
+			expect(await client.sendExchange(fullExchange)).toBe(false)
+			mockFetch.mockResolvedValue(ok())
+			expect(await client.sendExchange(refExchange)).toBe(true)
+			const sentAfterFail = JSON.parse(
+				gunzipSync(mockFetch.mock.calls.at(-1)![1].body).toString("utf8"),
+			) as LlmExchange
+			expect(sentAfterFail.request.system.sha256).toBe(origSha)
+
+			// Accepted redacted upload records the mapping; later unredacted full snapshot clears it.
+			expect(await client.sendExchange(fullExchange)).toBe(true)
+			const redactedSent = JSON.parse(
+				gunzipSync(mockFetch.mock.calls.at(-1)![1].body).toString("utf8"),
+			) as LlmExchange
+			expect(redactedSent.request.system.sha256).not.toBe(origSha)
+
+			activeSecrets = []
+			expect(await client.sendExchange(fullExchange)).toBe(true)
+			expect(await client.sendExchange(refExchange)).toBe(true)
+			const sentAfterClear = JSON.parse(
+				gunzipSync(mockFetch.mock.calls.at(-1)![1].body).toString("utf8"),
+			) as LlmExchange
+			expect(sentAfterClear.request.system.sha256).toBe(origSha)
 		})
 	})
 })

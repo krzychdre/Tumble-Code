@@ -159,15 +159,17 @@ describe("gate", () => {
 		expect(cloud.sendLlmExchange).not.toHaveBeenCalled()
 	})
 
-	it("switch not read yet: captures, asks the cloud, and drops the exchange when it says off", async () => {
+	it("switch not read yet: skips capturing, warms the switch, and sends nothing", async () => {
 		record(undefined)
 		cloud.resolveExchangeRecording.mockResolvedValue(false)
 		const task = makeTask()
+		const build = vi.fn(() => request([USER_1]))
 
-		turn(task, [USER_1], "call_1")
+		expect(beginExchange(task, 0, build)).toBeUndefined()
 		await vi.waitFor(() => expect(cloud.resolveExchangeRecording).toHaveBeenCalled())
 		await settle()
 
+		expect(build).not.toHaveBeenCalled()
 		expect(cloud.sendLlmExchange).not.toHaveBeenCalled()
 	})
 
@@ -468,6 +470,19 @@ describe("answer, failure and outcome", () => {
 		turn(task, [USER_1], "call_1")
 		finishExchangeTurn(task)
 		await sentExchanges(1)
+		await settle()
+
+		expect(cloud.sendLlmExchangeOutcome).not.toHaveBeenCalled()
+	})
+
+	it("skips sending outcome when toolResults is empty and there is no usage", async () => {
+		record(true)
+		const task = makeTask()
+
+		beginExchange(task, 0, () => request([USER_1]))
+		completeExchange(task)
+		await sentExchanges(1)
+		finishExchangeTurn(task)
 		await settle()
 
 		expect(cloud.sendLlmExchangeOutcome).not.toHaveBeenCalled()

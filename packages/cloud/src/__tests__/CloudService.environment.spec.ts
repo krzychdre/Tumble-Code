@@ -121,12 +121,13 @@ describe("CloudService environment resolution (characterization)", () => {
 		// The queue CloudService wired in is the telemetry client's fourth argument.
 		const retryQueue = vi.mocked(CloudTelemetryClient).mock.calls[0]![3] as RetryQueue
 		await retryQueue.enqueue("https://example.test/x", { method: "POST" }, "telemetry")
+		// Dispose flushes the debounced persist timer immediately.
+		retryQueue.dispose()
 
 		expect(workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", {
 			requests: expect.arrayContaining([
 				expect.objectContaining({ url: "https://example.test/x", type: "telemetry" }),
 			]),
 		})
-		retryQueue.dispose()
 	})
 })

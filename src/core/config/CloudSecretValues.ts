@@ -1,3 +1,4 @@
+import { CloudService } from "@tumble-code/cloud"
 import { type TumbleCodeSettings, SECRET_STATE_KEYS } from "@tumble-code/types"
 
 import { logger } from "../../utils/logging"
@@ -5,6 +6,23 @@ import type { ContextProxy } from "./ContextProxy"
 import { onDidChangeStoredProfiles, type ProviderSettingsManager } from "./ProviderSettingsManager"
 
 const OPENAI_CODEX_CREDENTIALS_KEY = "openai-codex-oauth-credentials"
+
+interface McpServerSecretFields {
+	env?: Record<string, string>
+	headers?: Record<string, string>
+}
+
+type McpServerSecretSource = () => readonly McpServerSecretFields[]
+
+/** Extracts env values and custom header values from configured MCP servers. */
+function extractMcpServerSecrets(servers: readonly McpServerSecretFields[] | undefined): string[] {
+	if (!servers || servers.length === 0) {
+		return []
+	}
+	return servers
+		.flatMap((server) => [...Object.values(server.env ?? {}), ...Object.values(server.headers ?? {})])
+		.filter((value): value is string => typeof value === "string" && value.length > 0)
+}
 
 /** The credentials and custom header values of one settings object. */
 function secretValuesOf(settings: Partial<TumbleCodeSettings>): string[] {
@@ -20,11 +38,13 @@ function extractCodexOAuthSecrets(raw: string | undefined): string[] {
 		return []
 	}
 	try {
-		const parsed = JSON.parse(raw) as { tokens?: { access_token?: unknown; refresh_token?: unknown } } | null
+		const parsed = JSON.parse(raw) as {
+			tokens?: { access_token?: unknown; refresh_token?: unknown; id_token?: unknown }
+		} | null
 		if (!parsed || typeof parsed !== "object" || !parsed.tokens || typeof parsed.tokens !== "object") {
 			return []
 		}
-		return [parsed.tokens.access_token, parsed.tokens.refresh_token].filter(
+		return [parsed.tokens.access_token, parsed.tokens.refresh_token, parsed.tokens.id_token].filter(
 			(value): value is string => typeof value === "string",
 		)
 	} catch {
@@ -32,12 +52,25 @@ function extractCodexOAuthSecrets(raw: string | undefined): string[] {
 	}
 }
 
+function activeCloudSessionToken(): string | undefined {
+	try {
+		if (CloudService.hasInstance()) {
+			return CloudService.instance.authService?.getSessionToken()
+		}
+	} catch {
+		// CloudService may not be ready yet during startup or tests.
+	}
+	return undefined
+}
+
 /**
  * The values the cloud must never receive: the credentials and custom header values of
- * the live settings and of every stored provider profile, and the code-index keys. The
- * cloud reads `get` on every send, so the list is kept in memory and read again whenever
- * the stored profiles change (the settings file, also when edited by hand) and, by the
- * caller, whenever the extension's secret storage changes (the code-index keys).
+ * the live settings and of every stored provider profile, the code-index keys, Codex
+ * OAuth tokens (including `id_token`), optional MCP server env/header values, and the
+ * active cloud session token / `TUMBLE_CODE_CLOUD_TOKEN`. The cloud reads `get` on
+ * every send, so the list is kept in memory and read again whenever the stored profiles
+ * change (the settings file, also when edited by hand) and, by the caller, whenever the
+ * extension's secret storage changes (the code-index keys).
  */
 export class CloudSecretValues {
 	private values: readonly string[] = []
@@ -46,9 +79,18 @@ export class CloudSecretValues {
 	constructor(
 		private readonly contextProxy: ContextProxy,
 		private readonly providerSettingsManager: ProviderSettingsManager,
+		private readonly getMcpServers?: McpServerSecretSource,
+		private readonly getSessionToken?: () => string | undefined,
 	) {}
 
-	readonly get = (): readonly string[] => this.values
+	readonly get = (): readonly string[] => {
+		const sessionToken = this.getSessionToken?.() ?? activeCloudSessionToken()
+		const envToken = process.env.TUMBLE_CODE_CLOUD_TOKEN
+		const runtimeTokens = [sessionToken, envToken].filter(
+			(value): value is string => typeof value === "string" && value.length > 0,
+		)
+		return runtimeTokens.length > 0 ? [...this.values, ...runtimeTokens] : this.values
+	}
 
 	dispose() {
 		this.profilesSubscription.dispose()
@@ -62,6 +104,7 @@ export class CloudSecretValues {
 			this.values = [
 				...[this.contextProxy.getValues(), ...profiles].flatMap(secretValuesOf),
 				...extractCodexOAuthSecrets(codexRaw),
+				...extractMcpServerSecrets(this.getMcpServers?.()),
 			]
 		} catch (error) {
 			logger.error(

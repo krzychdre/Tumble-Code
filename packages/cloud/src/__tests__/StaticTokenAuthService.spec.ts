@@ -161,5 +161,34 @@ describe("StaticTokenAuthService", () => {
 			expect(stateChanged).not.toHaveBeenCalled()
 			expect(service.getState()).toBe("active-session")
 		})
+
+		it("chunks expiry timers longer than 2^31-1 ms (~24.85 days) instead of expiring immediately", async () => {
+			const sixtyDaysSec = 60 * 24 * 3600
+			const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout")
+			const service = makeService(makeJWT({ sub: "u", exp: nowSeconds() + sixtyDaysSec }))
+			const stateChanged = vi.fn()
+			service.on("auth-state-changed", stateChanged)
+
+			await service.initialize()
+
+			expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 2_147_483_647)
+			expectSession(service, true)
+
+			// Advance past the first 24.85-day chunk: still valid and re-scheduled.
+			vi.advanceTimersByTime(2_147_483_647)
+			expectSession(service, true)
+			expect(stateChanged).not.toHaveBeenCalled()
+
+			// Advance through the second chunk: still valid.
+			vi.advanceTimersByTime(2_147_483_647)
+			expectSession(service, true)
+			expect(stateChanged).not.toHaveBeenCalled()
+
+			// Advance past the full 60 days: now expires exactly once.
+			vi.advanceTimersByTime(sixtyDaysSec * 1000 - 2 * 2_147_483_647 + 1)
+			expectSession(service, false)
+			expect(stateChanged).toHaveBeenCalledTimes(1)
+			setTimeoutSpy.mockRestore()
+		})
 	})
 })

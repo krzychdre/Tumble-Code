@@ -23,6 +23,39 @@ describe("redactSecrets patterns", () => {
 			"TEST-LEAK-123",
 		],
 		["connect to http://:hunter2pass@10.0.0.5/v1", "http://[redacted]@10.0.0.5/v1", "hunter2pass"],
+		[
+			"connect to https://supersecrettoken123@git.example.com/org/repo",
+			"https://[redacted]@git.example.com/org/repo",
+			"supersecrettoken123",
+		],
+		[
+			"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA123456\n-----END RSA PRIVATE KEY-----",
+			"[redacted-private-key]",
+			"MIIEowIBAAKCAQEA123456",
+		],
+		[
+			"token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+			"[redacted-key]",
+			"SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+		],
+		["glpat-AbCdEf1234567890_xyz123", "[redacted-key]", "AbCdEf1234567890_xyz123"],
+		["hf_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456", "[redacted-key]", "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"],
+		["ASIAIOSFODNN7EXAMPLE", "[redacted-key]", "ASIAIOSFODNN7EXAMPLE"],
+		["ghr_1234567890abcdefghijklmnop", "[redacted-key]", "1234567890abcdefghijklmnop"],
+		["npm_1234567890abcdefghijklmnop", "[redacted-key]", "1234567890abcdefghijklmnop"],
+		["pypi-AgEIcHlwaS5vcmcCJGI1234567890", "[redacted-key]", "AgEIcHlwaS5vcmcCJGI1234567890"],
+		["sk_live_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
+		["rk_live_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
+		["Cookie: session=abc123def456; csrf=xyz", "Cookie: [redacted]", "abc123def456"],
+		["Set-Cookie: sid=topsecret987; HttpOnly", "Set-Cookie: [redacted]", "topsecret987"],
+		["export DB_PASSWD=superSecret99", "export DB_PASSWD=[redacted]", "superSecret99"],
+		["SERVICE_SECRET=mySecretValue123", "SERVICE_SECRET=[redacted]", "mySecretValue123"],
+		["API_ACCESS_KEY=AK1234567890abcd", "API_ACCESS_KEY=[redacted]", "AK1234567890abcd"],
+		["APP_PRIVATE_KEY=privKeyMaterial99", "APP_PRIVATE_KEY=[redacted]", "privKeyMaterial99"],
+		["CLOUD_CREDENTIALS=credTokenValue88", "CLOUD_CREDENTIALS=[redacted]", "credTokenValue88"],
+		["MY_AUTH_TOKEN=tokValue12345678", "MY_AUTH_TOKEN=[redacted]", "tokValue12345678"],
+		["api_key=test_9f8a7b6c5d4e3f2a", "api_key=[redacted]", "test_9f8a7b6c5d4e3f2a"],
+		["API_KEY=example_9f8a7b6c5d4e3f2a", "API_KEY=[redacted]", "example_9f8a7b6c5d4e3f2a"],
 	])("removes the secret from %j", (input, expected, secret) => {
 		const output = redactSecrets(input, [])
 		expect(output).toContain(expected)
@@ -33,11 +66,68 @@ describe("redactSecrets patterns", () => {
 		"Error reading file src/app.ts: ENOENT: no such file or directory",
 		"POST https://llm.example:8443/v1/chat/completions -> 500",
 		"git@github.com:org/repo.git and a task-1234567890 id",
+		"https://git@github.com/org/repo.git",
 		"sk-short",
 		"This endpoint uses basic authentication for access.",
 		"Basic settings are required.",
+		"interface User { password: string; token: number }",
+		"password: required",
+		"export DB_PASSWORD=${DB_PASSWORD}",
+		"APP_SECRET=<your-secret>",
+		"APP_SECRET=\nNEXT_LINE_VALUE=12345678",
 	])("leaves %j alone", (text) => {
 		expect(redactSecrets(text, [])).toBe(text)
+	})
+
+	it("scans many unclosed PEM BEGIN lines in linear time", () => {
+		const text = "-----BEGIN RSA PRIVATE KEY-----\n".repeat(2_000)
+		const start = Date.now()
+		expect(redactSecrets(text, [])).toBe(text)
+		expect(Date.now() - start).toBeLessThan(500)
+	})
+})
+
+describe("redactSecrets structure, base64 skip, copy-on-write, and cycles", () => {
+	it("never redacts object keys, only string values", () => {
+		const obj = { "sk-proj-abcdefghijklmnopqrstuvwx": "ok", normal: "sk-proj-abcdefghijklmnopqrstuvwx" }
+		expect(redactSecrets(obj, ["sk-proj-abcdefghijklmnopqrstuvwx"])).toEqual({
+			"sk-proj-abcdefghijklmnopqrstuvwx": "ok",
+			normal: "[redacted]",
+		})
+	})
+
+	it("skips scrubbing base64 image blocks and data:image URIs", () => {
+		const b64 = "A".repeat(2_048)
+		const block = { type: "base64", media_type: "image/png", data: b64 }
+		const dataUri = `data:image/png;base64,${b64}`
+		const result = redactSecrets({ block, dataUri, raw: b64 }, ["AAAA12345"])
+		expect(result.block).toBe(block)
+		expect(result.dataUri).toBe(dataUri)
+		expect(result.raw).toBe(b64)
+
+		// Non-image or non-base64 data inside a `{ type: "base64", data }` block must still be scrubbed.
+		const spoofed = { type: "base64", data: "sk-ant-abcdefghijklmnop1234" }
+		expect(redactSecrets(spoofed, []).data).toBe("[redacted-key]")
+		const nonImage = { type: "base64", media_type: "text/plain", data: "my-local-key-7f3a" }
+		expect(redactSecrets(nonImage, ["my-local-key-7f3a"]).data).toBe("[redacted]")
+	})
+
+	it("returns the exact original reference when nothing changes (copy-on-write)", () => {
+		const inner = { text: "plain message", list: [1, 2, "safe"] }
+		const outer = { inner, ok: true }
+		expect(redactSecrets(outer, ["my-local-key-7f3a"])).toBe(outer)
+	})
+
+	it("handles circular references without infinite recursion and preserves DAG shared refs", () => {
+		const shared = { note: "safe" }
+		const circular: Record<string, unknown> = { a: shared, b: shared, leak: "my-local-key-7f3a" }
+		circular.self = circular
+
+		const result = redactSecrets(circular, ["my-local-key-7f3a"])
+		expect(result.leak).toBe("[redacted]")
+		expect(result.self).toBe("[circular]")
+		expect(result.a).toEqual({ note: "safe" })
+		expect(result.b).toEqual({ note: "safe" })
 	})
 })
 

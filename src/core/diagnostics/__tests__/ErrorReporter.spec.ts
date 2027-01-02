@@ -6,6 +6,10 @@ const cloud = vi.hoisted(() => ({
 	hasInstance: vi.fn(() => false),
 	isErrorReportingEnabled: vi.fn(() => false),
 	sendErrorReport: vi.fn(async (_report: unknown) => {}),
+	getUserInfo: vi.fn((): { id?: string; organizationId?: string } | null => ({
+		id: "user-1",
+		organizationId: "org-1",
+	})),
 }))
 
 vi.mock("@tumble-code/cloud", () => ({
@@ -15,6 +19,7 @@ vi.mock("@tumble-code/cloud", () => ({
 			return {
 				isErrorReportingEnabled: cloud.isErrorReportingEnabled,
 				sendErrorReport: cloud.sendErrorReport,
+				getUserInfo: cloud.getUserInfo,
 				secretValues: () => ["my-local-key-7f3a"],
 			}
 		},
@@ -27,6 +32,7 @@ import {
 	captureApiRequest,
 	captureFinishReason,
 	captureStreamedToolCall,
+	clearCapturedRequest,
 	finishToolCallProbe,
 	isErrorReportingActive,
 	noteToolCallKind,
@@ -336,5 +342,52 @@ describe("signed in", () => {
 		cloud.sendErrorReport.mockRejectedValueOnce(new Error("offline"))
 		expect(() => reportApiError(makeTask(), new Error("y"), 0)).not.toThrow()
 		await sentReports(1)
+	})
+
+	it("drops the report if the account/organization changes while awaiting getTaskMode()", async () => {
+		cloud.getUserInfo.mockReturnValue({ id: "user-1", organizationId: "org-a" })
+		let resolveMode!: (mode: string) => void
+		const task = makeTask({
+			getTaskMode: () =>
+				new Promise<string>((resolve) => {
+					resolveMode = resolve
+				}),
+		})
+
+		reportApiError(task, new Error("boom"), 0)
+		// Switch org before getTaskMode resolves.
+		cloud.getUserInfo.mockReturnValue({ id: "user-1", organizationId: "org-b" })
+		resolveMode("code")
+		await settle()
+
+		expect(cloud.sendErrorReport).not.toHaveBeenCalled()
+		cloud.getUserInfo.mockReturnValue({ id: "user-1", organizationId: "org-1" })
+	})
+
+	it("does not overwrite streamed tool calls that both have an empty string id", async () => {
+		const task = makeTask()
+		captureApiRequest(task, () => ({ systemPrompt: "p", messages: [], toolNames: [], params: {} }))
+		captureStreamedToolCall(task, { id: "", name: "read_file", arguments: '{"path":"a.ts"}' })
+		captureStreamedToolCall(task, { id: "", name: "read_file", arguments: '{"path":"b.ts"}' })
+		reportEmptyResponse(task, "no_assistant_messages")
+
+		const [report] = await sentReports()
+		expect(report.response!.toolCalls).toHaveLength(2)
+		expect(report.response!.toolCalls!.map((c) => c.arguments)).toEqual(['{"path":"a.ts"}', '{"path":"b.ts"}'])
+	})
+
+	it("clears the retained request snapshot via clearCapturedRequest", async () => {
+		const task = makeTask()
+		captureApiRequest(task, () => ({
+			systemPrompt: "large prompt",
+			messages: [{ role: "user", content: "image payload" }],
+			toolNames: ["read_file"],
+			params: {},
+		}))
+		clearCapturedRequest(task)
+		reportEmptyResponse(task, "no_assistant_messages")
+
+		const [report] = await sentReports()
+		expect(report.request).toBeUndefined()
 	})
 })
