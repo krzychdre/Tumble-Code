@@ -83,6 +83,8 @@ def safe_local_redirect(path: str, fallback: str = "/app") -> str:
     """Ensure a redirect target stays strictly same-origin and relative."""
     if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
         return fallback
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        return fallback
     parts = urlsplit(path)
     if parts.scheme or parts.netloc:
         return fallback

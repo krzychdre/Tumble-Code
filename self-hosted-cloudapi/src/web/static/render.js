@@ -259,11 +259,15 @@
 	// otherwise learn who reads the page). A local one gets a src built from
 	// encoded parts, and its path is kept in data-local-path for the
 	// placeholder below.
-	const SAFE_IMAGE_BASE_RE = /^\/(?:app\/tasks|shared)\/[A-Za-z0-9._~%-]+\/images$/
+	const SAFE_IMAGE_BASE_RE = /^\/(?:app\/tasks|shared)\/([A-Za-z0-9._~%-]+)\/images$/
 
 	function safeImageBase(base) {
 		const s = String(base || "")
-		return SAFE_IMAGE_BASE_RE.test(s) ? s : null
+		const m = SAFE_IMAGE_BASE_RE.exec(s)
+		if (!m) return null
+		const id = m[1].toLowerCase()
+		if (id === "." || id === ".." || id === "%2e" || id === "%2e%2e" || id === ".%2e" || id === "%2e.") return null
+		return s
 	}
 
 	function bodyImages(html, base, ts) {

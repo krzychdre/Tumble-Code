@@ -196,9 +196,9 @@ def _strip_md_prefix(text: str) -> str:
                 j += 1
             pos = j
             matched = True
-        elif ch.isdigit():
+        elif ch.isdecimal():
             j = i
-            while j < n and text[j].isdigit():
+            while j < n and text[j].isdecimal():
                 j += 1
             if j + 1 < n and text[j] in ".)" and text[j + 1].isspace():
                 j += 1
