@@ -63,7 +63,11 @@ interface CostEntry {
 	cacheReads?: number
 }
 
-/** Upper bound on `seenMessageIds` within a single long-running task (FIFO eviction). */
+/**
+ * Upper bound on `seenMessageIds` within a single long-running task (FIFO eviction).
+ * Trade-off: above 10k messages in one task, evicted oldest IDs rely on
+ * `DeliveryReader` to suppress pure replays rather than this set.
+ */
 const MAX_SEEN_MESSAGE_IDS = 10_000
 
 function isBrokenPipeError(error: unknown): boolean {
@@ -193,7 +197,15 @@ export class JsonEventEmitter {
 	private unsubscribers: (() => void)[] = []
 	private pendingWrites = new Set<Promise<void>>()
 	private stdoutClosed = false
+	private stdoutErrorAttached = false
 	private drainPromise: Promise<void> | null = null
+	private closeDrain: (() => void) | null = null
+	private readonly onStdoutError = (error: NodeJS.ErrnoException): void => {
+		if (isBrokenPipeError(error)) {
+			this.stdoutClosed = true
+			this.closeDrain?.()
+		}
+	}
 	/**
 	 * Lightweight cost summary of each cost-bearing message, keyed by ts. The
 	 * extension writes a request's price into its api_req_started message in
@@ -243,13 +255,20 @@ export class JsonEventEmitter {
 
 	private handleStateChange(event: AgentStateChangeEvent): void {
 		// Only treat the next say:text as a prompt echo when a new task starts.
-		// Reset per-task tracking so seenMessageIds and costMessages do not
-		// grow unboundedly across task switches (PERF-W12).
+		// Note: `MessageProcessor.handleMessageUpdated` emits deliveries BEFORE
+		// `stateChange`, so clearing on `NO_TASK -> !NO_TASK` would wipe the
+		// task's initial message IDs and costs. Clear on leaving a task instead.
 		if (
 			event.previousState.state === AgentLoopState.NO_TASK &&
 			event.currentState.state !== AgentLoopState.NO_TASK
 		) {
 			this.expectPromptEchoAsUser = true
+		}
+
+		if (
+			event.previousState.state !== AgentLoopState.NO_TASK &&
+			event.currentState.state === AgentLoopState.NO_TASK
+		) {
 			this.seenMessageIds.clear()
 			this.costMessages.clear()
 		}
@@ -276,6 +295,10 @@ export class JsonEventEmitter {
 			unsub()
 		}
 		this.unsubscribers = []
+		if (this.stdoutErrorAttached) {
+			this.stdout.off("error", this.onStdoutError)
+			this.stdoutErrorAttached = false
+		}
 	}
 
 	private emitCommandOutputEvent(commandId: number, fullOutput: string | undefined, isDone: boolean): void {
@@ -680,10 +703,16 @@ export class JsonEventEmitter {
 			this.drainPromise = new Promise<void>((resolve) => {
 				const done = () => {
 					this.stdout.off("drain", done)
-					this.stdout.off("close", done)
+					this.stdout.off("finish", onClosed)
+					this.stdout.off("close", onClosed)
 					this.stdout.off("error", onError)
 					this.drainPromise = null
+					this.closeDrain = null
 					resolve()
+				}
+				const onClosed = () => {
+					this.stdoutClosed = true
+					done()
 				}
 				const onError = (error: NodeJS.ErrnoException) => {
 					if (isBrokenPipeError(error)) {
@@ -691,18 +720,28 @@ export class JsonEventEmitter {
 					}
 					done()
 				}
+				this.closeDrain = done
 				this.stdout.once("drain", done)
-				this.stdout.once("close", done)
+				this.stdout.once("finish", onClosed)
+				this.stdout.once("close", onClosed)
 				this.stdout.once("error", onError)
 			})
 		}
 		return this.drainPromise
 	}
 
+	private ensureStdoutErrorListener(): void {
+		if (!this.stdoutErrorAttached) {
+			this.stdout.on("error", this.onStdoutError)
+			this.stdoutErrorAttached = true
+		}
+	}
+
 	private writeToStdout(content: string): void {
 		if (this.stdoutClosed || this.stdout.destroyed) {
 			return
 		}
+		this.ensureStdoutErrorListener()
 
 		let needsDrain = false
 		const writePromise = new Promise<void>((resolve, reject) => {
@@ -710,6 +749,7 @@ export class JsonEventEmitter {
 				if (error) {
 					if (isBrokenPipeError(error)) {
 						this.stdoutClosed = true
+						this.closeDrain?.()
 						resolve()
 						return
 					}
@@ -723,6 +763,7 @@ export class JsonEventEmitter {
 			} catch (error) {
 				if (isBrokenPipeError(error)) {
 					this.stdoutClosed = true
+					this.closeDrain?.()
 					resolve()
 					return
 				}
