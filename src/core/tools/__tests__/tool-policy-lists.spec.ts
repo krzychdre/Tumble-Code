@@ -112,6 +112,7 @@ describe("per-tool policy lists (CORE-R4)", () => {
 				"search_task_history",
 				"search_past_sessions",
 				"read_past_session",
+				"search_marketplace",
 			]),
 		)
 	})
@@ -140,6 +141,7 @@ describe("per-tool policy lists (CORE-R4)", () => {
 				"search_task_history",
 				"search_past_sessions",
 				"read_past_session",
+				"search_marketplace",
 			]),
 		)
 	})
@@ -182,6 +184,7 @@ describe("per-tool policy lists (CORE-R4)", () => {
 			"update_todo_list",
 			"skill",
 			"tools_load",
+			"search_marketplace",
 		]
 		expect(sorted(SLIM_TOOLSET_ALLOWLIST)).toEqual(sorted(slim))
 		// The lookup set adds the aliases whose target is allowed.
