@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import subprocess
@@ -20,6 +21,7 @@ from src.models.task import Task, TaskMessage, TaskShare
 from src.models.user import User
 from src.services.session_export import (
     FRONTMATTER_KEYS,
+    _quote_frontmatter,
     build_handoff_markdown,
     build_skill_draft_markdown,
     escape_markdown_table_cell,
@@ -382,6 +384,7 @@ async def test_export_endpoints_headers_and_redaction(client, db_session):
     r_handoff = client.get("/app/tasks/task_alice_1/export/handoff.md")
     assert r_handoff.status_code == 200
     assert r_handoff.headers["x-content-type-options"] == "nosniff"
+    assert r_handoff.headers["cache-control"] == "no-store"
     assert r_handoff.headers["content-disposition"].startswith("attachment; ")
     assert "handoff-task_alice_1.md" in r_handoff.headers["content-disposition"]
     assert r_handoff.headers["content-type"].startswith("text/markdown")
@@ -411,6 +414,7 @@ async def test_export_endpoints_headers_and_redaction(client, db_session):
     r_skill = client.get("/app/tasks/task_alice_1/export/skill-draft.md")
     assert r_skill.status_code == 200
     assert r_skill.headers["x-content-type-options"] == "nosniff"
+    assert r_skill.headers["cache-control"] == "no-store"
     assert "skill-draft-task_alice_1.md" in r_skill.headers["content-disposition"]
     skill_md = r_skill.text
     assert "sk-ant-api03-SECRETVALUE1234567890" not in skill_md
@@ -450,6 +454,62 @@ def test_export_filename_and_frontmatter_injection_and_table_escaping():
     assert "evil" not in skill_fields
 
     assert escape_markdown_table_cell("a\\b|c\r\nd\ne") == "a\\\\b\\|c d e"
+
+
+def test_export_redacts_before_truncation_redacts_tags_and_quotes_trailing_newline():
+    # Secret spanning the 120-char title truncation boundary must be redacted before slicing.
+    boundary_secret = "sk-ant-api03-BOUNDARYSECRET1234567890ABCD"
+    padded_title = ("a" * 105) + boundary_secret
+    # Trailing newline must be JSON-quoted in frontmatter (\A...\Z, not ^...$).
+    trailing_nl_task = Task(
+        id="task_boundary",
+        user_id="u_alice",
+        title=padded_title,
+        git_branch="main\n",
+        tags=json.dumps(["ghp_1234567890abcdefghijklmnopqrstuv"]),
+        prompt_excerpt=("x" * 1985) + "sk-proj-EDGE9876543210ZYXWVUTSRQ",
+        q_completed=False,
+    )
+    md = build_handoff_markdown(trailing_nl_task, [])
+    assert boundary_secret not in md
+    assert "BOUNDARYSECRET" not in md
+    assert "sk-proj-EDGE9876543210ZYXWVUTSRQ" not in md
+    assert "ghp_1234567890abcdefghijklmnopqrstuv" not in md
+    assert "[REDACTED_SECRET]" in md
+    _, fields, _ = _parse_frontmatter(md)
+    # _quote_frontmatter uses \A...\Z so a trailing newline is JSON-quoted, never emitted raw.
+    assert _quote_frontmatter("main\n") == '"main\\n"'
+    assert fields["gitBranch"] == "main"
+
+    skill_md = build_skill_draft_markdown(trailing_nl_task, [])
+    assert "ghp_1234567890abcdefghijklmnopqrstuv" not in skill_md
+    assert "BOUNDARYSECRET" not in skill_md
+
+
+async def test_export_caps_messages_and_emits_truncation_notice(client, db_session):
+    await _seed_users_and_tasks(db_session)
+    db_session.add_all(
+        [
+            TaskMessage(
+                task_id="task_alice_1",
+                message_ts=10_000 + i,
+                message_data=json.dumps(
+                    {"ts": 10_000 + i, "type": "say", "say": "text", "text": f"msg {i}"}
+                ),
+            )
+            for i in range(510)
+        ]
+    )
+    await db_session.commit()
+    app.dependency_overrides[get_web_user_optional] = _as_web("u_alice", name="Alice")
+
+    resp = client.get("/app/tasks/task_alice_1/export/handoff.md")
+    assert resp.status_code == 200
+    assert "Export truncated after 500 messages" in resp.text
+
+    skill_resp = client.get("/app/tasks/task_alice_1/export/skill-draft.md")
+    assert skill_resp.status_code == 200
+    assert "Export truncated after 500 messages" in skill_resp.text
 
 
 # --- Recall cards integration -------------------------------------------------
@@ -531,9 +591,15 @@ async def test_task_list_pinned_and_tag_filters(db_session):
         id="task_alice_2",
         user_id="u_alice",
         title="Other task",
-        tags=json.dumps(["auth"]),
+        tags=json.dumps(["auth", "foo_bar"]),
     )
-    db_session.add(t_other)
+    t_wild = Task(
+        id="task_alice_3",
+        user_id="u_alice",
+        title="Wildcard control task",
+        tags=json.dumps(["fooxbar"]),
+    )
+    db_session.add_all([t_other, t_wild])
     await db_session.commit()
 
     # Exact tag match: "auth" must match task_alice_2 only, not "oauth" on task_alice_1.
@@ -543,6 +609,14 @@ async def test_task_list_pinned_and_tag_filters(db_session):
         await db_session.scalars(select(Task.id).where(*view_tag.conditions("u_alice")))
     ).all()
     assert found == ["task_alice_2"]
+
+    # Underscore wildcard escaping: "foo_bar" must not match "fooxbar".
+    found_under = (
+        await db_session.scalars(
+            select(Task.id).where(*ListView.parse(tag="foo_bar").conditions("u_alice"))
+        )
+    ).all()
+    assert found_under == ["task_alice_2"]
 
     # Invalid tag filter is silently dropped, never an error.
     assert ListView.parse(tag="bad tag!").tag == ""
@@ -575,7 +649,7 @@ def test_migration_a2b3c4d5e6f7_upgrade_downgrade_roundtrip(tmp_path):
         conn.executescript(baseline.read_text())
 
     env = {
-        "PATH": sys.executable,
+        "PATH": os.path.dirname(sys.executable),
         "DATABASE_URL": f"sqlite+aiosqlite:///{db_file}",
         "CLOUDAPI_ENV_FILE": "",
         "SECRET_KEY": "test-secret-key-for-the-test-suite-only",

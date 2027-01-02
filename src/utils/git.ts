@@ -1,6 +1,6 @@
 import * as vscode from "vscode"
 import * as path from "path"
-import { promises as fs } from "fs"
+import { constants as fsConstants, promises as fs } from "fs"
 import { execFile } from "child_process"
 import { promisify } from "util"
 
@@ -23,15 +23,27 @@ function git(args: string[], cwd?: string): Promise<{ stdout: string; stderr: st
 /** A full or abbreviated commit hash, the only thing getCommitInfo shows. */
 const COMMIT_HASH = /^[0-9a-f]{4,40}$/i
 /** A full SHA-1 (40 hex) or SHA-256 (64 hex) commit hash read directly from .git refs. */
-const FULL_COMMIT_HASH = /^[0-9a-f]{40,64}$/i
+const FULL_COMMIT_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i
 const MAX_GIT_BRANCH_LENGTH = 255
+const MAX_HEAD_FILE_BYTES = 4 * 1024
+const MAX_PACKED_REFS_BYTES = 2 * 1024 * 1024
+
+function hasControlChar(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i)
+		if (code <= 0x1f || code === 0x7f) {
+			return true
+		}
+	}
+	return false
+}
 
 /**
  * Ensures `refPath` (e.g. `refs/heads/main`) stays inside `baseDir` without
- * traversal segments or backslashes.
+ * traversal segments, backslashes, or control characters.
  */
 function resolveSafeRefPath(baseDir: string, refPath: string): string | undefined {
-	if (!refPath || refPath.startsWith("/") || refPath.includes("\\") || refPath.includes("\0")) {
+	if (!refPath || refPath.startsWith("/") || refPath.includes("\\") || hasControlChar(refPath)) {
 		return undefined
 	}
 	const segments = refPath.split("/")
@@ -46,44 +58,93 @@ function resolveSafeRefPath(baseDir: string, refPath: string): string | undefine
 	return resolvedTarget
 }
 
+/**
+ * Reads a regular file strictly inside `baseDir` without following symlinks
+ * and without reading more than `maxBytes`. Rejects symlinks, FIFOs,
+ * directories, escapes via realpath, and oversized files.
+ */
+async function readBoundedRegularFile(baseDir: string, relPath: string, maxBytes: number): Promise<string | undefined> {
+	const candidate = resolveSafeRefPath(baseDir, relPath)
+	if (!candidate) {
+		return undefined
+	}
+	let lstat
+	try {
+		lstat = await fs.lstat(candidate)
+	} catch {
+		return undefined
+	}
+	if (!lstat.isFile() || lstat.size > maxBytes) {
+		return undefined
+	}
+	try {
+		const [realBase, realTarget] = await Promise.all([fs.realpath(baseDir), fs.realpath(candidate)])
+		if (!realTarget.startsWith(realBase + path.sep)) {
+			return undefined
+		}
+	} catch {
+		return undefined
+	}
+	const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)
+	let handle: fs.FileHandle | undefined
+	try {
+		handle = await fs.open(candidate, openFlags)
+		const fstat = await handle.stat()
+		if (!fstat.isFile() || fstat.size > maxBytes) {
+			return undefined
+		}
+		const buf = Buffer.allocUnsafe(maxBytes + 1)
+		let total = 0
+		while (total <= maxBytes) {
+			const { bytesRead } = await handle.read(buf, total, buf.length - total, total)
+			if (bytesRead === 0) {
+				break
+			}
+			total += bytesRead
+		}
+		if (total > maxBytes) {
+			return undefined
+		}
+		return buf.toString("utf8", 0, total)
+	} catch {
+		return undefined
+	} finally {
+		await handle?.close().catch(() => undefined)
+	}
+}
+
 async function readRefCommit(refName: string, gitDir: string, commonDir: string): Promise<string | undefined> {
 	const candidateDirs = commonDir === gitDir ? [gitDir] : [gitDir, commonDir]
 	for (const dir of candidateDirs) {
-		const refPath = resolveSafeRefPath(dir, refName)
-		if (!refPath) {
-			return undefined
-		}
-		try {
-			const content = (await fs.readFile(refPath, "utf8")).trim()
+		const raw = await readBoundedRegularFile(dir, refName, MAX_HEAD_FILE_BYTES)
+		if (raw !== undefined) {
+			const content = raw.trim()
 			if (FULL_COMMIT_HASH.test(content)) {
 				return content.toLowerCase()
 			}
-		} catch {
-			// Try commonDir or packed-refs next.
 		}
 	}
 
 	// Fall back to packed-refs (stored in commonDir for linked worktrees).
 	const packedDirs = commonDir === gitDir ? [gitDir] : [commonDir, gitDir]
 	for (const dir of packedDirs) {
-		try {
-			const packed = await fs.readFile(path.join(dir, "packed-refs"), "utf8")
-			for (const line of packed.split(/\r?\n/)) {
-				if (!line || line.startsWith("#") || line.startsWith("^")) {
-					continue
-				}
-				const spaceIdx = line.indexOf(" ")
-				if (spaceIdx === -1) {
-					continue
-				}
-				const sha = line.slice(0, spaceIdx).trim()
-				const name = line.slice(spaceIdx + 1).trim()
-				if (name === refName && FULL_COMMIT_HASH.test(sha)) {
-					return sha.toLowerCase()
-				}
+		const packed = await readBoundedRegularFile(dir, "packed-refs", MAX_PACKED_REFS_BYTES)
+		if (packed === undefined) {
+			continue
+		}
+		for (const line of packed.split(/\r?\n/)) {
+			if (!line || line.startsWith("#") || line.startsWith("^")) {
+				continue
 			}
-		} catch {
-			// Ignore missing or unreadable packed-refs.
+			const spaceIdx = line.indexOf(" ")
+			if (spaceIdx === -1) {
+				continue
+			}
+			const sha = line.slice(0, spaceIdx).trim()
+			const name = line.slice(spaceIdx + 1).trim()
+			if (name === refName && FULL_COMMIT_HASH.test(sha)) {
+				return sha.toLowerCase()
+			}
 		}
 	}
 
@@ -115,8 +176,11 @@ export async function getCurrentGitBranchAndCommit(
 		}
 		const { gitDir, commonDir } = directories
 
-		const headPath = path.join(gitDir, "HEAD")
-		const headContent = (await fs.readFile(headPath, "utf8")).trim()
+		const rawHead = await readBoundedRegularFile(gitDir, "HEAD", MAX_HEAD_FILE_BYTES)
+		if (rawHead === undefined) {
+			return {}
+		}
+		const headContent = rawHead.trim()
 		if (!headContent) {
 			return {}
 		}
@@ -132,7 +196,7 @@ export async function getCurrentGitBranchAndCommit(
 			return {}
 		}
 		const refName = refMatch[1]
-		if (!resolveSafeRefPath(gitDir, refName)) {
+		if (hasControlChar(refName) || !resolveSafeRefPath(gitDir, refName)) {
 			return {}
 		}
 

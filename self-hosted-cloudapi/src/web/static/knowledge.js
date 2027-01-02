@@ -32,6 +32,22 @@
 
 	var currentTags = Array.isArray(state.tags) ? state.tags.slice() : []
 	var currentPinned = Boolean(state.pinned)
+	var requestSeq = 0
+	var inFlight = false
+
+	function setControlsDisabled(disabled) {
+		inFlight = disabled
+		;[pinBtn, tagInput, noteInput].forEach(function (el) {
+			if (el) el.disabled = disabled
+		})
+		;[pinForm, tagForm, noteForm].forEach(function (form) {
+			if (!form) return
+			var buttons = form.querySelectorAll("button")
+			buttons.forEach(function (btn) {
+				btn.disabled = disabled
+			})
+		})
+	}
 
 	function setStatus(message, isError) {
 		if (!statusEl) return
@@ -62,6 +78,7 @@
 			var removeBtn = document.createElement("button")
 			removeBtn.type = "button"
 			removeBtn.className = "tag-chip-remove"
+			removeBtn.disabled = inFlight
 			removeBtn.setAttribute("aria-label", "Remove tag " + tag)
 			removeBtn.textContent = "\u00d7"
 			removeBtn.addEventListener("click", function () {
@@ -76,6 +93,10 @@
 	}
 
 	function saveKnowledge(payload, okMessage) {
+		if (inFlight) return Promise.resolve(false)
+		var seq = ++requestSeq
+		setControlsDisabled(true)
+		renderTags()
 		setStatus("Saving…", false)
 		return fetch(state.endpoint, {
 			method: "POST",
@@ -101,17 +122,27 @@
 					})
 			})
 			.then(function (data) {
+				if (seq !== requestSeq) return false
 				currentPinned = Boolean(data.pinned)
 				currentTags = Array.isArray(data.tags) ? data.tags.slice() : []
 				renderPin()
-				renderTags()
 				if (noteInput && Object.prototype.hasOwnProperty.call(payload, "note")) {
 					noteInput.value = typeof data.note === "string" ? data.note : ""
 				}
 				setStatus(okMessage, false)
+				return true
 			})
 			.catch(function (err) {
-				setStatus(err && err.message ? err.message : "Could not save changes.", true)
+				if (seq === requestSeq) {
+					setStatus(err && err.message ? err.message : "Could not save changes.", true)
+				}
+				return false
+			})
+			.finally(function () {
+				if (seq === requestSeq) {
+					setControlsDisabled(false)
+					renderTags()
+				}
 			})
 	}
 
@@ -137,8 +168,8 @@
 			parts.forEach(function (tag) {
 				if (next.indexOf(tag) === -1) next.push(tag)
 			})
-			saveKnowledge({ tags: next }, "Tags saved.").then(function () {
-				tagInput.value = ""
+			saveKnowledge({ tags: next }, "Tags saved.").then(function (ok) {
+				if (ok) tagInput.value = ""
 			})
 		})
 	}

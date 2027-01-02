@@ -364,6 +364,45 @@ describe("getCurrentGitBranchAndCommit", () => {
 
 		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "not-a-valid-head\n")
 		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		// Non-40/64 hex length rejected.
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${"a".repeat(42)}\n`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		// Control character in ref name rejected.
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/bad\x00branch\n")
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+	})
+
+	it("rejects symlinked HEAD and symlinked loose ref files", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads"), { recursive: true })
+		const outside = path.join(workspace, "secret-sha")
+		await fs.writeFile(outside, `${SHA_A}\n`)
+
+		await fs.symlink(outside, path.join(workspace, ".git", "HEAD"))
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.unlink(path.join(workspace, ".git", "HEAD"))
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.symlink(outside, path.join(workspace, ".git", "refs", "heads", "main"))
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
+	})
+
+	it("rejects oversized HEAD, loose ref, and packed-refs files", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${SHA_A}${" ".repeat(5000)}`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.writeFile(path.join(workspace, ".git", "refs", "heads", "main"), `${SHA_A}${" ".repeat(5000)}`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
+
+		await fs.unlink(path.join(workspace, ".git", "refs", "heads", "main"))
+		await fs.writeFile(
+			path.join(workspace, ".git", "packed-refs"),
+			`${SHA_B} refs/heads/main\n${"# comment\n".repeat(250_000)}`,
+		)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
 	})
 })
 

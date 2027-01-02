@@ -7,17 +7,17 @@ Produces:
   ``SKILL.md`` draft.
 
 Every text field and generated section passes through
-``services.anonymizer.redact_secrets`` so API keys, tokens, and private keys
-never leave in an export. Frontmatter values use JSON quoting whenever they
-contain anything outside ``[A-Za-z0-9._/-]`` so newlines or ``---`` markers
-cannot inject frontmatter keys.
+``services.anonymizer.redact_secrets`` **before** any truncation so tokens,
+keys, and PEM blocks are never sliced prior to matching. Frontmatter values use
+JSON quoting whenever they contain anything outside ``[A-Za-z0-9._/-]``
+(anchored with ``\\A...\\Z`` so trailing newlines are quoted).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
@@ -43,7 +43,8 @@ FRONTMATTER_KEYS = (
 )
 
 _ALLOWED_AGENTS = frozenset({"claude-code", "tumble-code", "antigravity"})
-_PLAIN_FRONTMATTER_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+# \A...\Z avoids Python's `$` matching just before a trailing `\n`.
+_PLAIN_FRONTMATTER_RE = re.compile(r"\A[A-Za-z0-9._/-]+\Z")
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9_-]+")
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -72,6 +73,9 @@ _READ_TOOLS = frozenset(
     }
 )
 
+MAX_EXPORT_MESSAGES = 500
+MAX_EXPORT_BYTES = 4 * 1024 * 1024
+
 _MAX_REQUEST_CHARS = 2000
 _MAX_OUTCOME_CHARS = 2000
 _MAX_COMMANDS = 25
@@ -98,16 +102,27 @@ def _quote_frontmatter(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _one_line(text: str, max_len: int = 120) -> str:
-    cleaned = _CONTROL_RE.sub("", text).replace("\r", " ").replace("\n", " ")
+def _redact_one_line(text: str, max_len: int = 120) -> str:
+    """Redact secrets BEFORE normalizing whitespace or truncating."""
+    redacted = redact_secrets(text)
+    cleaned = _CONTROL_RE.sub("", redacted).replace("\r", " ").replace("\n", " ")
     collapsed = " ".join(cleaned.split())
     if len(collapsed) <= max_len:
         return collapsed
     return collapsed[: max_len - 1].rstrip() + "…"
 
 
-def _clean_text(text: str) -> str:
-    return _CONTROL_RE.sub("", text).replace("\r\n", "\n").replace("\r", "\n").strip()
+def _redact_clean(text: str, max_len: Optional[int] = None) -> str:
+    """Redact secrets BEFORE stripping control chars or truncating."""
+    cleaned = (
+        _CONTROL_RE.sub("", redact_secrets(text))
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .strip()
+    )
+    if max_len is not None and len(cleaned) > max_len:
+        return cleaned[:max_len]
+    return cleaned
 
 
 def _safe_slug(
@@ -174,7 +189,7 @@ def _strip_tagged_block(text: str, open_tag: str, close_tag: str) -> str:
 
 
 def _clean_prompt(text: str) -> str:
-    cleaned = _clean_text(text)
+    cleaned = _redact_clean(text)
     for open_tag, close_tag in (
         ("<environment_details>", "</environment_details>"),
         ("<system-reminder>", "</system-reminder>"),
@@ -186,44 +201,56 @@ def _clean_prompt(text: str) -> str:
     return cleaned.strip()
 
 
-def _extract_facts(messages: Iterable[dict]) -> dict:
+def _extract_facts(messages: Iterable[dict], *, pre_truncated: bool = False) -> dict:
     request = ""
     follow_ups: list[str] = []
     files_written: list[str] = []
     files_read: list[str] = []
     commands: list[str] = []
     outcome = ""
-    closing_notes: list[str] = []
+    closing_notes: deque[str] = deque(maxlen=3)
     tool_counts: Counter[str] = Counter()
+    truncated = pre_truncated
+    seen_messages = 0
+    seen_bytes = 0
 
     def _add_unique(target: list[str], value: str) -> None:
         if value and value not in target:
             target.append(value)
 
     for msg in messages:
+        seen_messages += 1
+        if seen_messages > MAX_EXPORT_MESSAGES:
+            truncated = True
+            break
         if not isinstance(msg, dict):
             continue
+        raw_text = msg.get("text")
+        text = raw_text if isinstance(raw_text, str) else ""
+        seen_bytes += len(text.encode("utf-8", errors="ignore"))
+        if seen_bytes > MAX_EXPORT_BYTES:
+            truncated = True
+            break
+
         msg_type = msg.get("type")
         say = msg.get("say")
         ask = msg.get("ask")
-        raw_text = msg.get("text")
-        text = raw_text if isinstance(raw_text, str) else ""
 
         if say == "text" and text:
             cleaned = _clean_prompt(text)
             if cleaned:
                 if not request:
-                    request = cleaned
+                    request = cleaned[:_MAX_REQUEST_CHARS]
                 elif len(cleaned) > 80:
                     closing_notes.append(cleaned[:800])
         elif say == "user_feedback" and text:
-            cleaned = _one_line(_clean_prompt(text), 160)
+            cleaned = _redact_one_line(_clean_prompt(text), 160)
             if cleaned:
                 follow_ups.append(cleaned)
         elif say == "completion_result" and text:
-            outcome = _clean_text(text)
+            outcome = _redact_clean(text, _MAX_OUTCOME_CHARS)
         elif (ask == "command" or say == "command") and text:
-            cmd = _one_line(_clean_text(text), 160)
+            cmd = _redact_one_line(text, 160)
             if cmd:
                 _add_unique(commands, cmd)
                 tool_counts["execute_command"] += 1
@@ -235,10 +262,12 @@ def _extract_facts(messages: Iterable[dict]) -> dict:
             if isinstance(parsed, dict):
                 tool_name = parsed.get("tool")
                 if isinstance(tool_name, str) and tool_name:
-                    tool_counts[tool_name] += 1
+                    safe_tool = _redact_one_line(tool_name, 80)
+                    if safe_tool:
+                        tool_counts[safe_tool] += 1
                     path = parsed.get("path")
                     if isinstance(path, str) and path.strip():
-                        clean_path = _one_line(path.strip(), 240)
+                        clean_path = _redact_one_line(path.strip(), 240)
                         if tool_name in _WRITE_TOOLS:
                             _add_unique(files_written, clean_path)
                         elif tool_name in _READ_TOOLS:
@@ -247,19 +276,16 @@ def _extract_facts(messages: Iterable[dict]) -> dict:
             continue
 
     return {
-        "request": request[:_MAX_REQUEST_CHARS],
+        "request": request,
         "follow_ups": follow_ups[:20],
         "files_written": files_written[:_MAX_WRITE_FILES],
         "files_read": files_read[:_MAX_READ_FILES],
         "commands": commands[:_MAX_COMMANDS],
-        "outcome": outcome[:_MAX_OUTCOME_CHARS],
-        "closing_notes": closing_notes[-3:],
+        "outcome": outcome,
+        "closing_notes": list(closing_notes),
         "tool_counts": tool_counts,
+        "truncated": truncated,
     }
-
-
-def _truncate_md(text: str) -> str:
-    return redact_secrets(_clean_text(text))
 
 
 def _handoff_id(task: Task, created_iso: str) -> str:
@@ -268,6 +294,10 @@ def _handoff_id(task: Task, created_iso: str) -> str:
     )
     suffix = _safe_slug(str(task.id or "task"), fallback="task", max_len=12).lower()
     return f"{stamp}-tc2tc-{suffix}"
+
+
+def _redacted_tags(task: Task) -> list[str]:
+    return [redact_secrets(tag) for tag in parse_tags(task.tags)]
 
 
 def _format_meta_lines(
@@ -279,16 +309,14 @@ def _format_meta_lines(
     workspace_parts: list[str] = []
     if task.workspace_path:
         workspace_parts.append(
-            f"**Workspace:** `{redact_secrets(_one_line(task.workspace_path, 240))}`"
+            f"**Workspace:** `{_redact_one_line(task.workspace_path, 240)}`"
         )
     if task.git_branch:
         workspace_parts.append(
-            f"**Branch:** `{redact_secrets(_one_line(task.git_branch, 255))}`"
+            f"**Branch:** `{_redact_one_line(task.git_branch, 255)}`"
         )
     if task.git_commit:
-        workspace_parts.append(
-            f"**Commit:** `{redact_secrets(_one_line(task.git_commit, 64))}`"
-        )
+        workspace_parts.append(f"**Commit:** `{_redact_one_line(task.git_commit, 64)}`")
     if workspace_parts:
         lines.append(" · ".join(workspace_parts))
 
@@ -302,7 +330,7 @@ def _format_meta_lines(
 
     how_parts: list[str] = []
     if task.models:
-        how_parts.append(f"**Model:** {redact_secrets(_one_line(task.models, 160))}")
+        how_parts.append(f"**Model:** {_redact_one_line(task.models, 160)}")
     how_parts.append(f"**Status:** {'done' if task.q_completed else 'open'}")
     if how_parts:
         lines.append(" · ".join(how_parts))
@@ -327,15 +355,16 @@ def build_handoff_markdown(
     messages: Iterable[dict],
     *,
     target_agent: str = "tumble-code",
+    truncated: bool = False,
 ) -> str:
     """Build an ``agent-interchange``-compatible handoff Markdown document."""
     to_agent = target_agent if target_agent in _ALLOWED_AGENTS else "tumble-code"
     created_iso = _iso_utc(task.created_at)
     updated_iso = _iso_utc(task.updated_at or task.created_at)
     raw_title = task.title or task.prompt_excerpt or DEFAULT_TITLE
-    title = _one_line(redact_secrets(raw_title), 120) or DEFAULT_TITLE
-    tags = parse_tags(task.tags)
-    facts = _extract_facts(messages)
+    title = _redact_one_line(raw_title, 120) or DEFAULT_TITLE
+    tags = _redacted_tags(task)
+    facts = _extract_facts(messages, pre_truncated=truncated)
     status = "done" if task.q_completed else "open"
 
     meta: dict[str, Optional[str]] = {
@@ -344,8 +373,12 @@ def build_handoff_markdown(
         "from": "tumble-code",
         "to": to_agent,
         "sourceSessionId": str(task.id or ""),
-        "cwd": _one_line(task.workspace_path, 255) if task.workspace_path else None,
-        "gitBranch": _one_line(task.git_branch, 255) if task.git_branch else None,
+        "cwd": _redact_one_line(task.workspace_path, 255)
+        if task.workspace_path
+        else None,
+        "gitBranch": _redact_one_line(task.git_branch, 255)
+        if task.git_branch
+        else None,
         "status": status,
         "created": created_iso,
         "updated": updated_iso,
@@ -362,45 +395,57 @@ def build_handoff_markdown(
         "",
     ]
 
-    request_text = facts["request"] or (task.prompt_excerpt or "")
+    if facts["truncated"]:
+        lines.extend(
+            [
+                f"> _Note: Export truncated after {MAX_EXPORT_MESSAGES} messages or "
+                f"{MAX_EXPORT_BYTES // (1024 * 1024)} MB of text._",
+                "",
+            ]
+        )
+
+    request_text = facts["request"] or (
+        _redact_clean(task.prompt_excerpt, _MAX_REQUEST_CHARS)
+        if task.prompt_excerpt
+        else ""
+    )
     if request_text:
-        lines.extend(["## The request", "", _truncate_md(request_text), ""])
+        lines.extend(["## The request", "", request_text, ""])
 
     if facts["follow_ups"]:
         lines.extend(["## What the user added along the way", ""])
         for item in facts["follow_ups"]:
-            lines.append(f"- {redact_secrets(item)}")
+            lines.append(f"- {item}")
         lines.append("")
 
     if task.note:
-        lines.extend(["## Session notes", "", _truncate_md(task.note), ""])
+        lines.extend(["## Session notes", "", _redact_clean(task.note), ""])
 
     if facts["files_written"]:
         lines.extend([f"## Files changed ({len(facts['files_written'])})", ""])
         for path in facts["files_written"]:
-            lines.append(f"- `{redact_secrets(path)}`")
+            lines.append(f"- `{path}`")
         lines.append("")
 
     if facts["files_read"]:
         lines.extend([f"## Files read ({len(facts['files_read'])})", ""])
         for path in facts["files_read"]:
-            lines.append(f"- `{redact_secrets(path)}`")
+            lines.append(f"- `{path}`")
         lines.append("")
 
     if facts["commands"]:
         lines.extend([f"## Commands run ({len(facts['commands'])})", ""])
         for cmd in facts["commands"]:
-            lines.append(f"- `{redact_secrets(cmd)}`")
+            lines.append(f"- `{cmd}`")
         lines.append("")
 
     if facts["closing_notes"]:
         lines.extend(["## The agent's own closing notes", ""])
         for note_block in facts["closing_notes"]:
-            redacted = _truncate_md(note_block)
-            lines.extend([*(f"> {ln}" for ln in redacted.split("\n")), ""])
+            lines.extend([*(f"> {ln}" for ln in note_block.split("\n")), ""])
 
     if facts["outcome"]:
-        lines.extend(["## Reported outcome", "", _truncate_md(facts["outcome"]), ""])
+        lines.extend(["## Reported outcome", "", facts["outcome"], ""])
 
     if facts["tool_counts"]:
         summary = ", ".join(
@@ -424,7 +469,7 @@ def build_handoff_markdown(
             "### Next steps",
             "",
             *(
-                [f"- [ ] {redact_secrets(step)}" for step in next_steps]
+                [f"- [ ] {step}" for step in next_steps]
                 if next_steps
                 else ["- [ ] _None recorded — read the briefing and decide._"]
             ),
@@ -436,7 +481,7 @@ def build_handoff_markdown(
             [
                 "### Notes from the previous agent",
                 "",
-                _truncate_md(task.note),
+                _redact_clean(task.note),
                 "",
             ]
         )
@@ -454,15 +499,20 @@ def build_handoff_markdown(
     return body if body.endswith("\n") else body + "\n"
 
 
-def build_skill_draft_markdown(task: Task, messages: Iterable[dict]) -> str:
+def build_skill_draft_markdown(
+    task: Task,
+    messages: Iterable[dict],
+    *,
+    truncated: bool = False,
+) -> str:
     """Build a reusable ``SKILL.md`` draft from a task session."""
     raw_title = task.title or task.prompt_excerpt or DEFAULT_TITLE
-    title = _one_line(redact_secrets(raw_title), 120) or DEFAULT_TITLE
-    tags = parse_tags(task.tags)
-    facts = _extract_facts(messages)
+    title = _redact_one_line(raw_title, 120) or DEFAULT_TITLE
+    tags = _redacted_tags(task)
+    facts = _extract_facts(messages, pre_truncated=truncated)
     name = _skill_slug(tags[0] if tags else title)
     desc_source = task.prompt_excerpt or facts["request"] or title
-    description = _one_line(redact_secrets(desc_source), 200)
+    description = _redact_one_line(desc_source, 200)
 
     lines = [
         "---",
@@ -472,27 +522,37 @@ def build_skill_draft_markdown(task: Task, messages: Iterable[dict]) -> str:
         "",
         f"# {title}",
         "",
-        "## When to use",
-        "",
-        (
-            f"Use this workflow when handling tasks similar to: {description}"
-            if description
-            else "Describe when an agent should load this skill."
-        ),
-        "",
     ]
+
+    if facts["truncated"]:
+        lines.extend(
+            [
+                f"> _Note: Export truncated after {MAX_EXPORT_MESSAGES} messages or "
+                f"{MAX_EXPORT_BYTES // (1024 * 1024)} MB of text._",
+                "",
+            ]
+        )
+
+    lines.extend(
+        [
+            "## When to use",
+            "",
+            (
+                f"Use this workflow when handling tasks similar to: {description}"
+                if description
+                else "Describe when an agent should load this skill."
+            ),
+            "",
+        ]
+    )
 
     context_rows: list[tuple[str, str]] = []
     if task.git_branch:
-        context_rows.append(
-            ("Git branch", redact_secrets(_one_line(task.git_branch, 255)))
-        )
+        context_rows.append(("Git branch", _redact_one_line(task.git_branch, 255)))
     if task.git_commit:
-        context_rows.append(
-            ("Git commit", redact_secrets(_one_line(task.git_commit, 64)))
-        )
+        context_rows.append(("Git commit", _redact_one_line(task.git_commit, 64)))
     if task.models:
-        context_rows.append(("Model(s)", redact_secrets(_one_line(task.models, 160))))
+        context_rows.append(("Model(s)", _redact_one_line(task.models, 160)))
     if tags:
         context_rows.append(("Tags", ", ".join(tags)))
     if context_rows:
@@ -508,28 +568,28 @@ def build_skill_draft_markdown(task: Task, messages: Iterable[dict]) -> str:
     if facts["files_read"]:
         lines.append(f"{step_num}. Inspect the relevant files:")
         for path in facts["files_read"][:10]:
-            lines.append(f"   - `{redact_secrets(path)}`")
+            lines.append(f"   - `{path}`")
         step_num += 1
     if facts["files_written"]:
         lines.append(f"{step_num}. Apply the required changes to:")
         for path in facts["files_written"][:15]:
-            lines.append(f"   - `{redact_secrets(path)}`")
+            lines.append(f"   - `{path}`")
         step_num += 1
     if facts["commands"]:
         lines.append(f"{step_num}. Verify with:")
         for cmd in facts["commands"][:10]:
-            lines.append(f"   - `{redact_secrets(cmd)}`")
+            lines.append(f"   - `{cmd}`")
         step_num += 1
     if step_num == 1:
         lines.append("1. Document the concrete steps derived from this session.")
     lines.append("")
 
     if facts["outcome"]:
-        lines.extend(["## Expected outcome", "", _truncate_md(facts["outcome"]), ""])
+        lines.extend(["## Expected outcome", "", facts["outcome"], ""])
 
     pitfalls: list[str] = []
     if task.note:
-        pitfalls.append(_truncate_md(task.note))
+        pitfalls.append(_redact_clean(task.note))
     if task.q_errors:
         pitfalls.append(
             f"- Observed {task.q_errors} error(s) during the original session."

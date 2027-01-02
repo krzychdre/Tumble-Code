@@ -11,19 +11,23 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import quote
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_db
 from src.dependencies import get_current_user
-from src.models.task import Task
+from src.models.task import Task, TaskMessage
 from src.routers.web_page import WebPage, not_found_page, require_web_page
 from src.services.recall_cards import mark_dirty
 from src.services.session_export import (
+    MAX_EXPORT_BYTES,
+    MAX_EXPORT_MESSAGES,
     build_handoff_markdown,
     build_skill_draft_markdown,
     export_filename,
@@ -38,7 +42,7 @@ from src.services.session_knowledge import (
     parse_tags_input,
 )
 from src.utils.content_disposition import attachment
-from src.web.presenters.task_detail import _load_task_messages
+from src.web.presenters.task_detail import _parse_messages
 
 router = APIRouter()
 
@@ -200,9 +204,9 @@ async def update_task_knowledge_web(
             )
         try:
             body = SessionKnowledgeUpdate.model_validate(payload)
-        except Exception as exc:
+        except ValidationError:
             return JSONResponse(
-                {"detail": str(exc)},
+                {"detail": "Invalid knowledge update payload"},
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             )
         fields = body.model_fields_set
@@ -264,13 +268,44 @@ async def update_task_knowledge_web(
         )
     except ValueError:
         return RedirectResponse(
-            url=f"/app/tasks/{task_id}?knowledge_error=invalid",
+            url=f"/app/tasks/{quote(task.id, safe='')}?knowledge_error=invalid",
             status_code=status.HTTP_303_SEE_OTHER,
         )
     await db.commit()
     return RedirectResponse(
-        url=f"/app/tasks/{task_id}", status_code=status.HTTP_303_SEE_OTHER
+        url=f"/app/tasks/{quote(task.id, safe='')}",
+        status_code=status.HTTP_303_SEE_OTHER,
     )
+
+
+async def _load_bounded_export_messages(
+    db: AsyncSession, task_id: str
+) -> tuple[list[dict], bool]:
+    """Load at most ``MAX_EXPORT_MESSAGES`` / ``MAX_EXPORT_BYTES`` for export."""
+    query = (
+        select(TaskMessage.message_data)
+        .where(TaskMessage.task_id == task_id)
+        .order_by(TaskMessage.message_ts, TaskMessage.id)
+        .limit(MAX_EXPORT_MESSAGES + 1)
+    )
+    rows = [payload for (payload,) in (await db.execute(query)).all()]
+    await db.commit()
+
+    truncated = len(rows) > MAX_EXPORT_MESSAGES
+    selected: list[str] = []
+    total_bytes = 0
+    for payload in rows[:MAX_EXPORT_MESSAGES]:
+        if not payload:
+            continue
+        size = len(payload.encode("utf-8", errors="ignore"))
+        if total_bytes + size > MAX_EXPORT_BYTES:
+            truncated = True
+            break
+        total_bytes += size
+        selected.append(payload)
+
+    messages = await anyio.to_thread.run_sync(_parse_messages, selected)
+    return messages, truncated
 
 
 def _markdown_download_response(content: str, filename: str) -> Response:
@@ -297,8 +332,10 @@ async def export_handoff_markdown(
     task = await _owned_task(db, task_id, user["user_id"])
     if task is None:
         return not_found_page(request, user)
-    messages = await _load_task_messages(db, task_id)
-    content = build_handoff_markdown(task, messages)
+    messages, truncated = await _load_bounded_export_messages(db, task_id)
+    content = await anyio.to_thread.run_sync(
+        lambda: build_handoff_markdown(task, messages, truncated=truncated)
+    )
     return _markdown_download_response(content, export_filename(task, "handoff"))
 
 
@@ -314,6 +351,8 @@ async def export_skill_draft_markdown(
     task = await _owned_task(db, task_id, user["user_id"])
     if task is None:
         return not_found_page(request, user)
-    messages = await _load_task_messages(db, task_id)
-    content = build_skill_draft_markdown(task, messages)
+    messages, truncated = await _load_bounded_export_messages(db, task_id)
+    content = await anyio.to_thread.run_sync(
+        lambda: build_skill_draft_markdown(task, messages, truncated=truncated)
+    )
     return _markdown_download_response(content, export_filename(task, "skill-draft"))
