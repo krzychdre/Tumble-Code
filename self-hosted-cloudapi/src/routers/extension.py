@@ -6,7 +6,7 @@ Implements endpoints under /api/extension:
 - GET /api/extension/bridge/config
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_db
@@ -81,6 +81,7 @@ async def unshare_task_endpoint(
 
 @router.get("/bridge/config")
 async def bridge_config_endpoint(
+    request: Request,
     current_user: dict = Depends(get_current_user),
 ):
     """Get bridge/websocket config."""
@@ -93,4 +94,5 @@ async def bridge_config_endpoint(
     return await get_bridge_config(
         user_id=current_user["user_id"],
         org_id=current_user.get("org_id"),
+        request_host=request.headers.get("host"),
     )

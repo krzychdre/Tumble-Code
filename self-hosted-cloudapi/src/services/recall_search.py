@@ -35,6 +35,7 @@ from src.services.session_quality import (
     KIND_COMPLETION_REPLY,
     KIND_INTERVENTION,
 )
+from src.services.task_summary import strip_task_wrappers
 
 QUERY_MAX = 200
 LIMIT_MAX = 10
@@ -123,9 +124,12 @@ async def search(
     started = time.monotonic()
     ts_query = func.to_tsquery(SIMPLE, expression)
     now_ms = int(time.time() * 1000)
+    clamped_last_ts = case(
+        (SessionCard.last_ts > now_ms, now_ms), else_=SessionCard.last_ts
+    )
     score = (
         func.ts_rank(SessionCard.search_vector, ts_query)
-        * func.power(0.5, (now_ms - SessionCard.last_ts) / HALF_LIFE_MS)
+        * func.power(0.5, (now_ms - clamped_last_ts) / HALF_LIFE_MS)
         * case((SessionCard.is_subtask, SUBTASK_WEIGHT), else_=1.0)
     )
     # Two steps: the most recent matching cards, then the best of those. A
@@ -243,13 +247,17 @@ _SPEAKERS = {
 
 async def _conversation(db: AsyncSession, task_id: str) -> str:
     """The user's messages and the completion results in order, no tool output."""
-    first = await db.scalar(
-        select(TaskMessage.message_data)
-        .where(TaskMessage.task_id == task_id)
-        .order_by(TaskMessage.message_ts)
-        .limit(1)
-    )
-    rows = await db.execute(
+    first_row = (
+        await db.execute(
+            select(TaskMessage.id, TaskMessage.message_data)
+            .where(TaskMessage.task_id == task_id)
+            .order_by(TaskMessage.message_ts)
+            .limit(1)
+        )
+    ).first()
+    first_id = first_row.id if first_row else None
+    first_data = first_row.message_data if first_row else None
+    rows_query = (
         select(TaskMessage.q_kind, TaskMessage.message_data)
         .where(
             TaskMessage.task_id == task_id,
@@ -257,13 +265,20 @@ async def _conversation(db: AsyncSession, task_id: str) -> str:
         )
         .order_by(TaskMessage.message_ts)
     )
+    if first_id is not None:
+        rows_query = rows_query.where(TaskMessage.id != first_id)
+    rows = await db.execute(rows_query)
     # A whole conversation: parsed and redacted off the event loop.
-    return await anyio.to_thread.run_sync(_redacted_conversation, first, rows.all())
+    return await anyio.to_thread.run_sync(
+        _redacted_conversation, first_data, rows.all()
+    )
 
 
 def _redacted_conversation(first, rows) -> str:
-    turns = [f"User: {_text(first)}"] if first else []
-    turns += [f"{_SPEAKERS[kind]}: {_text(data)}" for kind, data in rows]
+    turns = [f"User: {strip_task_wrappers(_text(first))}"] if first else []
+    turns += [
+        f"{_SPEAKERS[kind]}: {strip_task_wrappers(_text(data))}" for kind, data in rows
+    ]
     return redact_secrets("\n\n".join(turns))
 
 

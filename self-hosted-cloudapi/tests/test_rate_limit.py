@@ -13,6 +13,7 @@ from src.middleware.rate_limit import (
     RateLimitMiddleware,
     make_limiter,
     not_rate_limited,
+    rate_limit,
     route_endpoint,
 )
 
@@ -27,6 +28,11 @@ def _app(per_minute: int) -> FastAPI:
     @router.post("/ingest")
     @not_rate_limited
     async def ingest():
+        return {"ok": True}
+
+    @router.get("/images")
+    @rate_limit("5/minute")
+    async def images():
         return {"ok": True}
 
     nested = APIRouter(prefix="/nested")
@@ -68,6 +74,13 @@ def test_a_route_marked_not_rate_limited_is_never_refused():
     assert {client.post("/api/ingest").status_code for _ in range(10)} == {200}
 
 
+def test_a_route_with_a_custom_rate_limit_overrides_the_default():
+    client = TestClient(_app(2))
+
+    statuses = [client.get("/api/images").status_code for _ in range(7)]
+    assert statuses == [200, 200, 200, 200, 200, 429, 429]
+
+
 def test_an_unknown_path_is_not_counted():
     client = TestClient(_app(1))
 
@@ -103,7 +116,7 @@ def test_route_endpoint_finds_every_route_of_the_real_app():
     assert checked > 50
 
 
-def test_the_extension_ingest_routes_are_the_only_exempt_ones():
+def test_only_authenticated_high_volume_routes_are_exempt_from_rate_limit():
     from src.main import app
 
     exempt = sorted(
@@ -114,8 +127,19 @@ def test_the_extension_ingest_routes_are_the_only_exempt_ones():
     )
     assert exempt == [
         "GET /api/llm-exchanges/config",
+        "GET /app/tasks/{task_id}/images",
         "POST /api/events",
         "POST /api/llm-exchanges",
         "POST /api/llm-exchanges/outcome",
         "POST /api/tasks/{task_id}/images",
     ]
+
+    custom = {
+        f"{sorted(route.methods)[0]} {route.path}": getattr(
+            route.endpoint, "__rate_limit__"
+        )
+        for route in iter_route_contexts(app.router.routes)
+        if isinstance(route.original_route, APIRoute)
+        and getattr(route.endpoint, "__rate_limit__", None) is not None
+    }
+    assert custom == {"GET /shared/{share_token}/images": "600/minute"}

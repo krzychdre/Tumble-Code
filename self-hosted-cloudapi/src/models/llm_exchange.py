@@ -38,6 +38,7 @@ class LlmExchange(Base):
     __table_args__ = (
         # The dataset page and the export read one user's exchanges over a range.
         Index("ix_llm_exchanges_user_created", "user_id", "created_at"),
+        Index("ix_llm_exchanges_user_occurred", "user_id", "occurred_at"),
         # The reconstruction reads one task's exchanges.
         Index("ix_llm_exchanges_user_task", "user_id", "task_id"),
     )

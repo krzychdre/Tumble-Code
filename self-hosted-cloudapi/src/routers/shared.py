@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.settings import settings
 from src.auth.web_session import LoginRequired, WebUser, get_web_user_optional
 from src.database import get_db
+from src.middleware.rate_limit import rate_limit
 from src.realtime.hub import registry
 from src.routers.task_images import TS_MAX, TS_MIN, image_response
 from src.routers.web_page import not_found_page
@@ -94,7 +95,13 @@ async def shared_task(
     )
 
 
+# Generous per-IP limit so shared tasks with many images load smoothly without
+# opening an unauthenticated route to unlimited scraping or brute-force probes.
+SHARED_IMAGE_RATE_LIMIT = "600/minute"
+
+
 @router.get("/shared/{share_token}/images", response_class=Response)
+@rate_limit(SHARED_IMAGE_RATE_LIMIT)
 async def shared_task_image(
     share_token: str,
     ts: int = Query(..., ge=TS_MIN, le=TS_MAX),

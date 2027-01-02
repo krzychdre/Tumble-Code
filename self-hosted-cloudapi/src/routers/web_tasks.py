@@ -13,6 +13,7 @@ from starlette.datastructures import QueryParams
 
 from config.settings import settings
 from src.auth.web_session import cookie_should_be_secure
+from src.middleware.rate_limit import not_rate_limited
 from src.models.task import Task, TaskShare
 from src.realtime.hub import registry
 from src.routers.web_page import (
@@ -24,13 +25,14 @@ from src.routers.web_page import (
 )
 from src.routers.task_images import TS_MAX, TS_MIN, image_response
 from src.services.client_kind import CLIENT_LABELS
+from src.services.problems.base import chunks
 from src.services.recall_cards import rebuild_card
 from src.services.share_policy import sharing_policy
 from src.services.share_service import delete_tasks, share_task, unshare_task
 from src.services.task_access import share_expired, task_owner
 from src.services.task_images import load_task_image
 from src.services.task_summary import derive_title
-from src.services.task_tree import ancestors, subtree_size, subtrees
+from src.services.task_tree import ancestors, descendant_ids, subtree_size, subtrees
 from src.utils.json_script import json_for_script
 from src.web.presenters.task_detail import (
     _load_task_messages,
@@ -269,6 +271,48 @@ def _delete_blocked(user_id: str, task_id: str) -> bool:
     return task_id in registry.live_tasks(user_id)
 
 
+async def _subtree_delete_blocked(
+    db, user_id: str, task_id: str, *, include_subtasks: bool
+) -> bool:
+    """True when ``task_id`` is live, or (with ``include_subtasks``) any of its
+    descendants is live."""
+    live = registry.live_tasks(user_id)
+    if not live:
+        return False
+    if task_id in live:
+        return True
+    if not include_subtasks:
+        return False
+    result = await db.execute(descendant_ids([task_id], user_id))
+    return any(desc_id in live for (desc_id,) in result.all())
+
+
+async def _filter_unblocked_tasks(
+    db, user_id: str, task_ids: list[str], *, include_subtasks: bool
+) -> list[str]:
+    """Return the task ids that are not live (and, with ``include_subtasks``,
+    have no live descendant)."""
+    live = registry.live_tasks(user_id)
+    if not live:
+        return task_ids
+    candidates = [tid for tid in task_ids if tid not in live]
+    if not include_subtasks or not candidates:
+        return candidates
+    any_live_below = False
+    for chunk in chunks(candidates):
+        result = await db.execute(descendant_ids(chunk, user_id))
+        if any(desc_id in live for (desc_id,) in result.all()):
+            any_live_below = True
+            break
+    if not any_live_below:
+        return candidates
+    return [
+        tid
+        for tid in candidates
+        if not await _subtree_delete_blocked(db, user_id, tid, include_subtasks=True)
+    ]
+
+
 def _owner_share(share: TaskShare | None) -> dict | None:
     if share is None:
         return None
@@ -283,7 +327,11 @@ def _owner_share(share: TaskShare | None) -> dict | None:
     }
 
 
+# Exempt from the per-IP limit: a single task page can reference dozens or
+# hundreds of screenshots at once. The route requires a valid web session and
+# checks task ownership before returning any image bytes.
 @router.get("/app/tasks/{task_id}/images", response_class=Response)
+@not_rate_limited
 async def task_image(
     task_id: str,
     ts: int = Query(..., ge=TS_MIN, le=TS_MAX),
@@ -315,14 +363,17 @@ async def delete_task(
     the view last looked at, so the POST is idempotent and refresh-safe. A
     live task is kept and the task page shown again, which says to stop it.
     """
-    if _delete_blocked(web["user"]["user_id"], task_id):
-        return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
     form = await request.form()
+    include_subtasks = form.get("include_subtasks") == "1"
+    if await _subtree_delete_blocked(
+        web["db"], web["user"]["user_id"], task_id, include_subtasks=include_subtasks
+    ):
+        return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
     await delete_tasks(
         web["db"],
         [task_id],
         web["user"]["user_id"],
-        include_subtasks=form.get("include_subtasks") == "1",
+        include_subtasks=include_subtasks,
     )
     return RedirectResponse(url="/app", status_code=303)
 
@@ -413,12 +464,11 @@ async def bulk_delete_tasks(
     """
     form = await request.form()
     user_id = web["user"]["user_id"]
-    task_ids = [
-        t
-        for t in form.getlist("task_ids")
-        if isinstance(t, str) and t and not _delete_blocked(user_id, t)
-    ]
+    raw_task_ids = [t for t in form.getlist("task_ids") if isinstance(t, str) and t]
     include_subtasks = form.get("include_subtasks") == "1"
+    task_ids = await _filter_unblocked_tasks(
+        web["db"], user_id, raw_task_ids, include_subtasks=include_subtasks
+    )
 
     deleted = 0
     if task_ids:

@@ -36,9 +36,11 @@ from src.auth.origins import is_trusted_origin
 from src.auth.web_session import COOKIE_NAME, live_session, resolve_web_user
 from src.database import async_session_factory
 from src.models.task import Task
+from src.routers.task_images import TS_MAX, TS_MIN
 from src.services.client_kind import CLIENT_VSCODE
 from src.services.projects import project_id_for_folder, resolve_project
 from src.services.task_access import task_owner
+from src.services.task_tree import TASK_ID_MAX
 from src.services.telemetry_service import message_ts, upsert_task_message
 from src.realtime.hub import registry
 from src.realtime.partial_buffer import PartialMessageBuffer
@@ -102,6 +104,7 @@ USER_SESSIONS_MAX = 8
 USER_WAITING_MAX = 64
 _user_slots: dict[str, asyncio.Semaphore] = {}
 _waiting: Counter[str] = Counter()
+_user_refs: Counter[str] = Counter()
 
 
 class BridgeBusy(Exception):
@@ -118,19 +121,32 @@ _command_limiter = MovingWindowRateLimiter(MemoryStorage())
 @asynccontextmanager
 async def _user_session(user_id: str):
     """A database session for one of ``user_id``'s bridge events."""
-    slots = _user_slots.setdefault(user_id, asyncio.Semaphore(USER_SESSIONS_MAX))
+    slots = _user_slots.get(user_id)
+    if slots is None:
+        slots = asyncio.Semaphore(USER_SESSIONS_MAX)
+        _user_slots[user_id] = slots
     if slots.locked() and _waiting[user_id] >= USER_WAITING_MAX:
         raise BridgeBusy(user_id)
+    _user_refs[user_id] += 1
     _waiting[user_id] += 1
+    acquired = False
     try:
-        await slots.acquire()
-    finally:
-        _waiting[user_id] -= 1
-    try:
+        try:
+            await slots.acquire()
+            acquired = True
+        finally:
+            _waiting[user_id] -= 1
         async with async_session_factory() as db:
             yield db
     finally:
-        slots.release()
+        if acquired:
+            slots.release()
+        _user_refs[user_id] -= 1
+        if _user_refs[user_id] <= 0:
+            _user_refs.pop(user_id, None)
+            _waiting.pop(user_id, None)
+            if _user_slots.get(user_id) is slots:
+                _user_slots.pop(user_id, None)
 
 
 def _room(task_id: str) -> str:
@@ -583,7 +599,7 @@ async def on_task_join(sid, data):
     # the newest request it shows). Read after entering the room, so a message
     # saved meanwhile is either in this read or relayed.
     since = data.get("since")
-    if type(since) is int:
+    if type(since) is int and TS_MIN <= since <= TS_MAX:
         try:
             async with _user_session(meta["user_id"]) as db:
                 reply["messages"] = await _load_task_messages(db, task_id, since)
@@ -610,11 +626,26 @@ async def on_task_command(sid, data):
         return {"success": False, "error": "not a browser socket"}
     if not isinstance(data, dict):
         return {"success": False, "error": "bad payload"}
+    cmd_type = data.get("type")
+    task_id = data.get("taskId")
+    if (
+        not isinstance(cmd_type, str)
+        or not cmd_type.strip()
+        or len(cmd_type) > 64
+        or not isinstance(task_id, str)
+        or not task_id
+        or len(task_id) > TASK_ID_MAX
+        or (
+            "payload" in data
+            and data["payload"] is not None
+            and not isinstance(data["payload"], dict)
+        )
+    ):
+        return {"success": False, "error": "bad payload"}
     if not _command_limiter.hit(_command_rate, meta["user_id"]):
         return {"success": False, "error": "rate limited"}
     if not await _browser_session_live(sid):
         return {"success": False, "error": "unauthenticated"}
-    task_id = data.get("taskId")
     refusal, folder = await _owned_task(meta["user_id"], task_id)
     if refusal:
         return refusal

@@ -17,6 +17,7 @@ from src.dependencies import get_current_user
 from src.routers.events import capped_request
 from src.schemas.error_report import ErrorReportRequest
 from src.services.error_report_service import record_error_report
+from src.services.user_service import is_member_of
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -53,7 +54,9 @@ async def record_error_report_endpoint(
             exc.errors(include_url=False, include_context=False)
         )
 
-    await record_error_report(
-        db, current_user["user_id"], current_user.get("org_id"), report
-    )
+    user_id = current_user["user_id"]
+    org_id = current_user.get("org_id")
+    if org_id is not None and not await is_member_of(db, user_id, org_id):
+        org_id = None
+    await record_error_report(db, user_id, org_id, report)
     return {"success": True}

@@ -147,12 +147,13 @@ async def update_user_settings(
     """
     user_settings = await get_or_create_user_settings(db, user_id)
 
-    new_version = user_settings.version + 1
     stmt = (
         update(UserSettings)
         .where(UserSettings.user_id == user_id)
-        .values(settings=json.dumps(settings.model_dump(by_alias=False)))
-        .values(version=new_version)
+        .values(
+            settings=json.dumps(settings.model_dump(by_alias=False)),
+            version=UserSettings.version + 1,
+        )
     )
     if version is not None:
         # The CAS guard: only advance the row when it is still at the version
