@@ -14,6 +14,7 @@ alone. ``route_endpoint`` looks through the included routers instead
 """
 
 from collections import OrderedDict
+import itertools
 import threading
 import time
 from typing import Any, Callable, Optional
@@ -78,53 +79,57 @@ class BoundedMemoryStorage(MemoryStorage):
 
     def _prune_if_needed(self) -> None:
         now = time.monotonic()
-        if (
-            len(self.events) <= self._max_keys
-            and len(self.storage) <= self._max_keys
-            and now - self._last_prune < 60
-        ):
+        periodic_due = now - self._last_prune >= 60
+        over_events = len(self.events) > self._max_keys
+        over_storage = len(self.storage) > self._max_keys
+        if not periodic_due and not over_events and not over_storage:
             return
         with self._prune_lock:
             now = time.monotonic()
-            if (
-                len(self.events) <= self._max_keys
-                and len(self.storage) <= self._max_keys
-                and now - self._last_prune < 60
-            ):
+            periodic_due = now - self._last_prune >= 60
+            over_events = len(self.events) > self._max_keys
+            over_storage = len(self.storage) > self._max_keys
+            if not periodic_due and not over_events and not over_storage:
                 return
-            self._last_prune = now
             now_wall = time.time()
+            target = int(self._max_keys * 0.9)
 
-            # MemoryStorage.events stores list[Entry] (newest first) with .expiry.
-            for key in list(self.events.keys()):
-                key_lock = self.locks.get(key)
-                if key_lock is not None:
-                    with key_lock:
-                        kept = [
-                            e for e in self.events.get(key, ()) if e.expiry > now_wall
-                        ]
-                        if kept:
-                            self.events[key] = kept
-                        else:
-                            self.events.pop(key, None)
-                            self.locks.pop(key, None)
-                else:
-                    self.events.pop(key, None)
+            if periodic_due:
+                self._last_prune = now
+                # MemoryStorage.events stores list[Entry] (newest first) with .expiry.
+                for key in list(self.events.keys()):
+                    key_lock = self.locks.get(key)
+                    if key_lock is not None:
+                        with key_lock:
+                            kept = [
+                                e
+                                for e in self.events.get(key, ())
+                                if e.expiry > now_wall
+                            ]
+                            if kept:
+                                self.events[key] = kept
+                            else:
+                                self.events.pop(key, None)
+                                self.locks.pop(key, None)
+                    else:
+                        self.events.pop(key, None)
+
+                for key in list(self.expirations.keys()):
+                    exp = self.expirations.get(key)
+                    if exp is not None and exp <= now_wall:
+                        self.storage.pop(key, None)
+                        self.expirations.pop(key, None)
+                        self.locks.pop(key, None)
+
             if len(self.events) > self._max_keys:
-                excess = len(self.events) - self._max_keys
-                for key in list(self.events.keys())[:excess]:
+                excess = len(self.events) - target
+                for key in list(itertools.islice(self.events.keys(), excess)):
                     self.events.pop(key, None)
                     self.locks.pop(key, None)
 
-            for key in list(self.expirations.keys()):
-                exp = self.expirations.get(key)
-                if exp is not None and exp <= now_wall:
-                    self.storage.pop(key, None)
-                    self.expirations.pop(key, None)
-                    self.locks.pop(key, None)
             if len(self.storage) > self._max_keys:
-                excess = len(self.storage) - self._max_keys
-                for key in list(self.storage.keys())[:excess]:
+                excess = len(self.storage) - target
+                for key in list(itertools.islice(self.storage.keys(), excess)):
                     self.storage.pop(key, None)
                     self.expirations.pop(key, None)
                     self.locks.pop(key, None)

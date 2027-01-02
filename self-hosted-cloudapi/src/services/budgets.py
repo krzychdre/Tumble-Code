@@ -34,8 +34,10 @@ from src.models.budget import (
 from src.models.event import UsageRollup, quarter_of
 from src.models.organization import Membership, Organization
 from src.models.project import Project
+from src.models.settings import OrganizationSettings
 from src.models.task import Task
 from src.services.organizations import ROLE_ADMIN
+from src.services.task_access import TeamTaskVerdict, org_feed_verdict
 from src.services.telemetry_vocab import LLM_COMPLETION_EVENT
 from src.utils.clientzone import UTC, day_start_utc, today
 
@@ -73,10 +75,21 @@ class BudgetEvaluation:
     status: str  # "ok" | "warning" | "exceeded"
     period_start: datetime
     can_manage: bool = True
+    period: Optional[str] = None
+    organization_id: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        # Snapshot scalar columns before any caller calls db.rollback(), which
+        # expires live ORM attributes even when expire_on_commit=False.
+        if self.period is None:
+            object.__setattr__(self, "period", self.budget.period)
+        if self.organization_id is None and self.budget.organization_id is not None:
+            object.__setattr__(self, "organization_id", self.budget.organization_id)
 
     @property
     def label(self) -> str:
-        period_label = PERIOD_LABELS.get(self.budget.period, self.budget.period)
+        period = self.period if self.period is not None else self.budget.period
+        period_label = PERIOD_LABELS.get(period, period)
         if self.scope == "organization":
             owner = self.organization_name or "Organization"
         else:
@@ -111,12 +124,10 @@ class BudgetEvaluation:
 
     @property
     def href(self) -> str:
-        if self.scope == "organization" and self.budget.organization_id:
+        if self.scope == "organization" and self.organization_id:
             if self.can_manage:
-                return (
-                    f"/app/organizations/{self.budget.organization_id}/settings#budgets"
-                )
-            return f"/app/organizations/{self.budget.organization_id}"
+                return f"/app/organizations/{self.organization_id}/settings#budgets"
+            return f"/app/organizations/{self.organization_id}"
         return "/app/settings#budgets"
 
     @property
@@ -659,7 +670,24 @@ async def list_user_budgets_with_status(
         )
     ).all()
     org_roles = {org_id: role for org_id, role in memberships}
-    active_org_ids = list(org_roles.keys())
+    settings_by_org: dict[str, OrganizationSettings] = {}
+    if org_roles:
+        settings_rows = (
+            await db.scalars(
+                select(OrganizationSettings).where(
+                    OrganizationSettings.organization_id.in_(org_roles.keys())
+                )
+            )
+        ).all()
+        settings_by_org = {s.organization_id: s for s in settings_rows}
+    # Match web_metrics.py: never expose aggregate org spend/project names
+    # when the org's visibility policy denies org data to the caller's role.
+    active_org_ids = [
+        org_id
+        for org_id, role in org_roles.items()
+        if org_feed_verdict(role, settings_by_org.get(org_id))
+        is not TeamTaskVerdict.NONE
+    ]
     scope_filter = and_(
         SpendBudget.user_id == user_id, SpendBudget.organization_id.is_(None)
     )

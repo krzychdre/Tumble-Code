@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import delete, func, literal, select, tuple_
+from sqlalchemy import delete, func, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.error_report import ErrorReport
@@ -41,7 +41,7 @@ from src.models.event import TelemetryEvent
 from src.models.llm_exchange import LlmBlob, LlmExchange
 from src.models.retention import RetentionPolicy
 from src.models.task import Task, TaskImage, TaskMessage, TaskShare
-from src.services.problems.base import chunks
+from src.services.problems.base import IN_CHUNK, chunks
 from src.services.share_service import delete_tasks
 from src.services.telemetry_vocab import EMBEDDING_EVENT, LLM_COMPLETION_EVENT
 
@@ -288,12 +288,9 @@ async def plan_sweep(
         tel_count, tel_bytes = counted.one()
         plan.event_count += tel_count
         plan.event_bytes += tel_bytes
-        counted = await db.execute(
-            _count_and_size(ErrorReport.id, ErrorReport.payload, measure_size).where(
-                *_report_filters(user_id, event_cutoff)
-            )
+        report_count, report_bytes = await _count_unlinked_old_reports(
+            db, user_id, event_cutoff, plan.task_ids, measure_size
         )
-        report_count, report_bytes = counted.one()
         plan.report_count += report_count
         plan.event_count += report_count
         plan.event_bytes += report_bytes
@@ -320,6 +317,61 @@ def _report_filters(user_id: str, cutoff: datetime):
     the tail of a conversation, which should not outlive the policy.
     """
     return (ErrorReport.user_id == user_id, ErrorReport.created_at < cutoff)
+
+
+async def _count_unlinked_old_reports(
+    db: AsyncSession,
+    user_id: str,
+    event_cutoff: datetime,
+    exclude_task_ids: list[str],
+    measure_size: bool,
+) -> tuple[int, int]:
+    """Count (and optionally size) aged error reports not deleted with ``exclude_task_ids``.
+
+    Preserves ``ErrorReport.task_id IS NULL`` rows and avoids exceeding SQLite's
+    bind-parameter limit when ``exclude_task_ids`` is larger than ``IN_CHUNK``.
+    """
+    base_filters = _report_filters(user_id, event_cutoff)
+    if not exclude_task_ids:
+        return (
+            await db.execute(
+                _count_and_size(
+                    ErrorReport.id, ErrorReport.payload, measure_size
+                ).where(*base_filters)
+            )
+        ).one()
+    if len(exclude_task_ids) <= IN_CHUNK:
+        return (
+            await db.execute(
+                _count_and_size(
+                    ErrorReport.id, ErrorReport.payload, measure_size
+                ).where(
+                    *base_filters,
+                    or_(
+                        ErrorReport.task_id.is_(None),
+                        ErrorReport.task_id.not_in(exclude_task_ids),
+                    ),
+                )
+            )
+        ).one()
+    total_count, total_bytes = (
+        await db.execute(
+            _count_and_size(ErrorReport.id, ErrorReport.payload, measure_size).where(
+                *base_filters
+            )
+        )
+    ).one()
+    for chunk in chunks(list(dict.fromkeys(exclude_task_ids)), IN_CHUNK):
+        o_count, o_bytes = (
+            await db.execute(
+                _count_and_size(
+                    ErrorReport.id, ErrorReport.payload, measure_size
+                ).where(*base_filters, ErrorReport.task_id.in_(chunk))
+            )
+        ).one()
+        total_count -= o_count
+        total_bytes -= o_bytes
+    return max(0, total_count), max(0, total_bytes)
 
 
 def _telemetry_filters(user_id: str, cutoff: datetime):
