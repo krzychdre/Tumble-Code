@@ -79,7 +79,11 @@ describe("ListFilesTool.execute", () => {
 			expect(listFiles).toHaveBeenCalledWith(path.join(CWD, "src"), listedRecursively, 200)
 			const message = approvalMessage(callbacks)
 			expect(message).toMatchObject({ tool, path: "src", isOutsideWorkspace: false, toolCallId: "call-1" })
-			expect(callbacks.pushToolResult).toHaveBeenCalledWith(message.content)
+			expect(message.content).toBeUndefined()
+			expect(callbacks.askApproval.mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(listFiles).mock.invocationCallOrder[0],
+			)
+			expect(callbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("a.ts"))
 			expect(task.consecutiveMistakeCount).toBe(0)
 		},
 	)
@@ -107,11 +111,12 @@ describe("ListFilesTool.execute", () => {
 		expect(approvalMessage(callbacks).isOutsideWorkspace).toBe(true)
 	})
 
-	it("returns nothing when the listing is rejected", async () => {
+	it("returns nothing and never scans disk when the listing is rejected", async () => {
 		const callbacks = makeCallbacks(false)
 
 		await new ListFilesTool().execute({ path: "src" }, makeTask(), callbacks)
 
+		expect(listFiles).not.toHaveBeenCalled()
 		expect(callbacks.pushToolResult).not.toHaveBeenCalled()
 	})
 

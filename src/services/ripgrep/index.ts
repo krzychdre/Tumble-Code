@@ -161,7 +161,7 @@ export async function regexSearchFiles(
 		args.push("--glob", filePattern)
 	}
 
-	args.push("--context", "1", "--no-messages", directoryPath)
+	args.push("--context", "1", "--no-messages", "--", directoryPath)
 
 	let run: RunRipgrepResult
 	try {
@@ -260,7 +260,7 @@ function describeSearchFailure(error: unknown, regex: string): string {
 }
 
 function formatResults(fileResults: SearchFileResult[], cwd: string): string {
-	const groupedResults: { [key: string]: SearchResult[] } = {}
+	const groupedResults = new Map<string, SearchResult[]>()
 
 	const totalResults = fileResults.reduce((sum, file) => sum + file.searchResults.length, 0)
 	let output = ""
@@ -275,14 +275,14 @@ function formatResults(fileResults: SearchFileResult[], cwd: string): string {
 	for (const file of fileResults) {
 		if (remaining <= 0) break
 		const relativeFilePath = path.relative(cwd, file.file)
-		if (!groupedResults[relativeFilePath]) {
+		if (!groupedResults.has(relativeFilePath)) {
 			const shown = file.searchResults.slice(0, remaining)
-			groupedResults[relativeFilePath] = shown
+			groupedResults.set(relativeFilePath, shown)
 			remaining -= shown.length
 		}
 	}
 
-	for (const [filePath, fileResults] of Object.entries(groupedResults)) {
+	for (const [filePath, fileResults] of groupedResults.entries()) {
 		output += `# ${filePath.toPosix()}\n`
 
 		fileResults.forEach((result) => {

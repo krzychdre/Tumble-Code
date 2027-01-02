@@ -659,7 +659,7 @@ export class FileWatcher implements IFileWatcher {
 
 			// Read file content
 			const fileContent = await vscode.workspace.fs.readFile(vscode.Uri.file(filePath))
-			const content = fileContent.toString()
+			const content = Buffer.from(fileContent).toString("utf-8")
 
 			// Calculate hash
 			const newHash = createHash("sha256").update(content).digest("hex")

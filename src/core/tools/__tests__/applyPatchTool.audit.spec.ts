@@ -126,4 +126,36 @@ describe("ApplyPatchTool audit fixes", () => {
 		expect(pushToolResult).toHaveBeenCalledWith("Rejected a.ts")
 		expect(task.consecutiveMistakeCount).toBe(1)
 	})
+
+	it("does not unlink the file on a self-move", async () => {
+		const pathUtils = await import("../../../utils/pathUtils")
+		const outsideSpy = vi.spyOn(pathUtils, "isPathOutsideWorkspace").mockReturnValue(false)
+		const task = makeTask(() => true)
+		vi.mocked(applyComputedEdit).mockImplementationOnce(async (_t, _relPath, _c, _cb, options) => {
+			await options.save?.({ writesDirectly: false, diagnosticsEnabled: false, writeDelayMs: 0 })
+			return "saved"
+		})
+		const patch = [
+			"*** Begin Patch",
+			"*** Update File: a.ts",
+			"*** Move to: ./a.ts",
+			"@@",
+			"-line1",
+			"+line2",
+			"*** End Patch",
+		].join("\n")
+
+		try {
+			await new ApplyPatchTool().execute({ patch }, task, {
+				askApproval: vi.fn(),
+				handleError: vi.fn(),
+				pushToolResult: vi.fn(),
+			})
+
+			expect(fs.writeFile).toHaveBeenCalled()
+			expect(fs.unlink).not.toHaveBeenCalled()
+		} finally {
+			outsideSpy.mockRestore()
+		}
+	})
 })

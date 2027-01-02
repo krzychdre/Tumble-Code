@@ -43,8 +43,9 @@ export class ShellIntegrationManager {
 	/** The .zshrc that loads the shell integration, then the user's own startup files. */
 	private static zshrcContent(): string {
 		const shellIntegrationPath = this.getShellIntegrationPath("zsh")
+		const escapedPath = shellIntegrationPath.replace(/([\\"`$])/g, "\\$1")
 		return `
-	source "${shellIntegrationPath}"
+	source "${escapedPath}"
 	ZDOTDIR=\${ROO_ZDOTDIR:-$HOME}
 	unset ROO_ZDOTDIR
 	[ -f "$ZDOTDIR/.zshenv" ] && source "$ZDOTDIR/.zshenv"
@@ -74,17 +75,9 @@ export class ShellIntegrationManager {
 			// eslint-disable-next-line @typescript-eslint/no-require-imports
 			const fs = require("fs") as typeof import("fs")
 
-			// Remove .zshrc file
-			const zshrcPath = path.join(tmpDir, ".zshrc")
-			if (fs.existsSync(zshrcPath)) {
-				logger.debug(`${logPrefix}: Removing .zshrc file at ${zshrcPath}`)
-				fs.unlinkSync(zshrcPath)
-			}
-
-			// Remove the directory
 			if (fs.existsSync(tmpDir)) {
 				logger.debug(`${logPrefix}: Removing directory at ${tmpDir}`)
-				fs.rmdirSync(tmpDir)
+				fs.rmSync(tmpDir, { recursive: true, force: true })
 			}
 
 			// Remove it from the map

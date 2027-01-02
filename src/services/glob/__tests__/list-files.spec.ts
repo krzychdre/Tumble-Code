@@ -374,20 +374,42 @@ describe("buildRecursiveArgs edge cases", () => {
 		expect(args[gIndex + 1]).toBe("*")
 	})
 
-	it("should correctly detect nested hidden directories with mixed separators", async () => {
+	it("should NOT treat ancestor hidden directories as targeting a hidden directory", async () => {
 		const mockSpawn = vi.mocked(childProcess.spawn)
 		mockSpawn.mockReturnValue(createMockRipgrepProcess(["file.txt\n"]) as any)
 
-		// Test with complex path including hidden directory
+		// Worktrees live under ~/.roo/worktrees/<repo>; ancestor `.roo` must not disable .gitignore.
+		await listFiles("/home/user/.roo/worktrees/my-repo", true, 100)
+
+		const [, args] = mockSpawn.mock.calls[0]
+		expect(args).not.toContain("--no-ignore-vcs")
+		expect(args).not.toContain("--no-ignore")
+		expect(args).toContain("--")
+	})
+
+	it("should NOT treat '.' or './' as hidden directories", async () => {
+		const mockSpawn = vi.mocked(childProcess.spawn)
+		mockSpawn.mockReturnValue(createMockRipgrepProcess(["file.txt\n"]) as any)
+
+		await listFiles(".", true, 100)
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore-vcs")
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore")
+
+		mockSpawn.mockClear()
+		await listFiles("./", true, 100)
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore-vcs")
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore")
+	})
+
+	it("should not disable .gitignore for non-hidden subdir under a hidden ancestor", async () => {
+		const mockSpawn = vi.mocked(childProcess.spawn)
+		mockSpawn.mockReturnValue(createMockRipgrepProcess(["file.txt\n"]) as any)
+
 		await listFiles("/test//normal/.hidden//subdir/", true, 100)
 
-		const [rgPath, args] = mockSpawn.mock.calls[0]
-		// When targeting a path containing a hidden directory, these flags should be present
-		expect(args).toContain("--no-ignore-vcs")
-		expect(args).toContain("--no-ignore")
-		expect(args).toContain("-g")
-		const gIndex = args.indexOf("-g")
-		expect(args[gIndex + 1]).toBe("*")
+		const [, args] = mockSpawn.mock.calls[0]
+		expect(args).not.toContain("--no-ignore-vcs")
+		expect(args).not.toContain("--no-ignore")
 	})
 
 	it("should not detect hidden directories when path only has dots in filenames", async () => {

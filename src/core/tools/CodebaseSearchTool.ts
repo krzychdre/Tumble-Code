@@ -76,7 +76,17 @@ export class CodebaseSearchTool extends BaseTool<"codebase_search"> {
 				throw new Error("Code Indexing is not configured (Missing OpenAI Key or Qdrant URL).")
 			}
 
-			const searchResults: VectorStoreSearchResult[] = await manager.searchIndex(query, directoryPrefix)
+			const rawResults: VectorStoreSearchResult[] = await manager.searchIndex(query, directoryPrefix)
+			const searchResults = task.rooIgnoreController
+				? rawResults.filter(
+						(result) =>
+							!result.payload ||
+							!("filePath" in result.payload) ||
+							task.rooIgnoreController!.validateAccess(
+								path.resolve(workspacePath, result.payload.filePath),
+							),
+					)
+				: rawResults
 
 			if (!searchResults || searchResults.length === 0) {
 				pushToolResult(`No relevant code snippets found for the query: "${query}"`)

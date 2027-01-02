@@ -42,6 +42,9 @@ export class CodeIndexManager {
 
 	// Flag to prevent race conditions during error recovery
 	private _isRecoveringFromError = false
+	// Serializes _recreateServices calls and guards against superseded invocations.
+	private _recreateServicesQueue: Promise<void> = Promise.resolve()
+	private _recreateGeneration = 0
 
 	// --- Auto-retry state ---
 	// Kept across recoverFromError() so retries can re-initialize without the webview.
@@ -55,7 +58,8 @@ export class CodeIndexManager {
 		let folder: vscode.WorkspaceFolder | undefined
 
 		if (workspacePath) {
-			folder = vscode.workspace.workspaceFolders?.find((f) => f.uri.fsPath === workspacePath)
+			workspacePath = path.resolve(workspacePath)
+			folder = vscode.workspace.workspaceFolders?.find((f) => path.resolve(f.uri.fsPath) === workspacePath)
 		} else {
 			const activeEditor = vscode.window.activeTextEditor
 			if (activeEditor) {
@@ -68,7 +72,7 @@ export class CodeIndexManager {
 				}
 				folder = workspaceFolders[0]
 			}
-			workspacePath = folder.uri.fsPath
+			workspacePath = path.resolve(folder.uri.fsPath)
 		}
 
 		if (!CodeIndexManager.instances.has(workspacePath)) {
@@ -96,7 +100,7 @@ export class CodeIndexManager {
 	 * Disposes the manager of one workspace folder (e.g. a folder removed from the workspace).
 	 */
 	public static disposeInstance(workspacePath: string): void {
-		CodeIndexManager.instances.get(workspacePath)?.dispose()
+		CodeIndexManager.instances.get(path.resolve(workspacePath))?.dispose()
 	}
 
 	public static disposeAll(): void {
@@ -533,7 +537,22 @@ export class CodeIndexManager {
 	 * Private helper method to recreate services with current configuration.
 	 * Used by both initialize() and handleSettingsChange().
 	 */
-	private async _recreateServices(): Promise<void> {
+	private _recreateServices(): Promise<void> {
+		const generation = ++this._recreateGeneration
+		const run = () => this._recreateServicesImpl(generation)
+		const result = this._recreateServicesQueue.then(run, run)
+		// Keep the queue resolved so a failed recreation never blocks subsequent ones.
+		this._recreateServicesQueue = result.then(
+			() => undefined,
+			() => undefined,
+		)
+		return result
+	}
+
+	private async _recreateServicesImpl(generation: number): Promise<void> {
+		if (this._disposed || generation !== this._recreateGeneration) {
+			return
+		}
 		// Dispose the previous orchestrator (stops its watcher for good) and ignore controller
 		this._disposeServices()
 
@@ -570,10 +589,18 @@ export class CodeIndexManager {
 			}
 		}
 
+		if (this._disposed || generation !== this._recreateGeneration) {
+			return
+		}
+
 		// Create RooIgnoreController instance. Owned by this manager from here on.
 		const rooIgnoreController = new RooIgnoreController(workspacePath)
 		this._rooIgnoreController = rooIgnoreController
 		await rooIgnoreController.initialize()
+		if (this._disposed || generation !== this._recreateGeneration) {
+			this._disposeServices()
+			return
+		}
 
 		// (Re)Create shared service instances
 		const { embedder, vectorStore, scanner, fileWatcher } = this._serviceFactory.createServices(
@@ -585,9 +612,9 @@ export class CodeIndexManager {
 
 		// Validate embedder configuration before proceeding
 		const validationResult = await this._serviceFactory.validateEmbedder(embedder)
-		if (this._disposed) {
-			// Disposed while validating: nothing will ever dispose these services, so do it here
-			// instead of handing a live FileWatcher to an orchestrator of a dead manager.
+		if (this._disposed || generation !== this._recreateGeneration) {
+			// Disposed or superseded while validating: nothing will ever dispose these services, so do it here
+			// instead of handing a live FileWatcher to an orchestrator of a dead/stale manager.
 			fileWatcher.dispose()
 			this._disposeServices()
 			return

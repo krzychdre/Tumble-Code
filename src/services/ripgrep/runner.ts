@@ -1,4 +1,5 @@
 import * as childProcess from "child_process"
+import { StringDecoder } from "string_decoder"
 
 /**
  * One place that spawns ripgrep for every caller (search_files, list_files and
@@ -60,6 +61,8 @@ export function runRipgrep({
 }: RunRipgrepOptions): Promise<RunRipgrepResult> {
 	return new Promise((resolve, reject) => {
 		const lines: string[] = []
+		const stdoutDecoder = new StringDecoder("utf8")
+		const stderrDecoder = new StringDecoder("utf8")
 		let pending = ""
 		let stderr = ""
 		let settled = false
@@ -101,8 +104,14 @@ export function runRipgrep({
 
 		const finish = (exitCode: number | null) => {
 			if (settled) return
-			if (!stopReason && pending) {
-				addLine(pending)
+			if (!stopReason) {
+				pending += stdoutDecoder.end()
+				if (stderr.length < MAX_STDERR_LENGTH) {
+					stderr = (stderr + stderrDecoder.end()).slice(0, MAX_STDERR_LENGTH)
+				}
+				if (pending) {
+					addLine(pending)
+				}
 			}
 			pending = ""
 			settled = true
@@ -139,7 +148,7 @@ export function runRipgrep({
 
 		rgProcess.stdout.on("data", (data: Buffer | string) => {
 			if (settled) return
-			pending += data.toString()
+			pending += typeof data === "string" ? data : stdoutDecoder.write(data)
 			const parts = pending.split("\n")
 			pending = parts.pop() ?? ""
 			for (const part of parts) {
@@ -149,7 +158,8 @@ export function runRipgrep({
 
 		rgProcess.stderr.on("data", (data: Buffer | string) => {
 			if (stderr.length < MAX_STDERR_LENGTH) {
-				stderr = (stderr + data.toString()).slice(0, MAX_STDERR_LENGTH)
+				const chunk = typeof data === "string" ? data : stderrDecoder.write(data)
+				stderr = (stderr + chunk).slice(0, MAX_STDERR_LENGTH)
 			}
 		})
 

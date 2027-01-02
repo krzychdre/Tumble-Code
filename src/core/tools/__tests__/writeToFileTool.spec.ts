@@ -297,15 +297,15 @@ describe("writeToFileTool", () => {
 		)
 
 		it.skipIf(process.platform === "win32")(
-			"creates parent directories when path has stabilized (partial)",
+			"does not create parent directories prematurely during partial streaming",
 			async () => {
 				// First call - path not yet stabilized
 				await executeWriteFileTool({}, { fileExists: false, isPartial: true })
 				expect(mockedCreateDirectoriesForFile).not.toHaveBeenCalled()
 
-				// Second call with same path - path is now stabilized
+				// Second call with same path - still deferred until execute() approval flow
 				await executeWriteFileTool({}, { fileExists: false, isPartial: true })
-				expect(mockedCreateDirectoriesForFile).toHaveBeenCalledWith(absoluteFilePath)
+				expect(mockedCreateDirectoriesForFile).not.toHaveBeenCalled()
 			},
 		)
 
@@ -340,6 +340,38 @@ describe("writeToFileTool", () => {
 			await executeWriteFileTool({ content: testContentWithMarkdown })
 
 			expect(mockCline.diffViewProvider.update).toHaveBeenCalledWith("Line 1\nLine 2", true)
+		})
+
+		it("does not strip fences from .md/.mdx files or single-sided fences", async () => {
+			await executeWriteFileTool({ path: "README.md", content: testContentWithMarkdown })
+			expect(mockCline.diffViewProvider.update).toHaveBeenLastCalledWith(testContentWithMarkdown, true)
+
+			await executeWriteFileTool({ path: "notes.mdx", content: testContentWithMarkdown })
+			expect(mockCline.diffViewProvider.update).toHaveBeenLastCalledWith(testContentWithMarkdown, true)
+
+			const onlyOpening = "```js\nconst a = 1"
+			await executeWriteFileTool({ path: "file.txt", content: onlyOpening })
+			expect(mockCline.diffViewProvider.update).toHaveBeenLastCalledWith(onlyOpening, true)
+
+			const onlyClosing = "const a = 1\n```"
+			await executeWriteFileTool({ path: "file.txt", content: onlyClosing })
+			expect(mockCline.diffViewProvider.update).toHaveBeenLastCalledWith(onlyClosing, true)
+		})
+
+		it("does not create directories for a rejected direct write outside the workspace", async () => {
+			mockedIsPathOutsideWorkspace.mockReturnValue(true)
+			mockAskApproval.mockResolvedValue(false)
+			mockCline.providerRef.deref.mockReturnValue({
+				getState: vi.fn().mockResolvedValue({
+					diagnosticsEnabled: true,
+					writeDelayMs: 1000,
+					preventFocusDisruption: true,
+				}),
+			})
+
+			await executeWriteFileTool({ path: "/outside/dir/file.txt" }, { fileExists: false })
+
+			expect(mockedCreateDirectoriesForFile).not.toHaveBeenCalled()
 		})
 
 		it("passes through empty content unchanged", async () => {

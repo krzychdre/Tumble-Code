@@ -44,6 +44,7 @@ vi.mock("../../../utils/pathUtils", () => ({
 
 vi.mock("../../../utils/path", () => ({
 	getReadablePath: vi.fn((_cwd: string, relPath: string) => `readable:${relPath}`),
+	arePathsEqual: vi.fn((a: string, b: string) => path.resolve(a) === path.resolve(b)),
 }))
 
 vi.mock("../../prompts/responses", () => ({
