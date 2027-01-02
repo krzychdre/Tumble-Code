@@ -346,6 +346,33 @@ describe("JsonEventEmitter result emission", () => {
 		expect((emitter as unknown as { stdoutClosed: boolean }).stdoutClosed).toBe(true)
 	})
 
+	it("surfaces non-EPIPE stdout errors in flush instead of swallowing them", async () => {
+		const { EventEmitter } = await import("events")
+		const ioError = Object.assign(new Error("input/output error"), { code: "EIO" })
+		const fakeStdout = Object.assign(new EventEmitter(), {
+			destroyed: false,
+			write: (_chunk: string, cb: (err?: Error | null) => void) => {
+				setTimeout(() => {
+					fakeStdout.emit("error", ioError)
+					cb()
+				}, 10)
+				return false
+			},
+		}) as unknown as NodeJS.WriteStream
+
+		const emitter = new JsonEventEmitter({ mode: "stream-json", stdout: fakeStdout })
+		emitMessage(emitter, {
+			ts: 890,
+			type: "say",
+			say: "text",
+			partial: false,
+			text: "backpressured eio payload",
+		} as ClineMessage)
+
+		await expect(emitter.flush()).rejects.toThrow("input/output error")
+		emitter.detach()
+	})
+
 	it("waits for drain backpressure before resolving flush", async () => {
 		let drained = false
 		const stdout = new Writable({

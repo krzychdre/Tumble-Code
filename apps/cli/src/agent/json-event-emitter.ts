@@ -198,13 +198,17 @@ export class JsonEventEmitter {
 	private pendingWrites = new Set<Promise<void>>()
 	private stdoutClosed = false
 	private stdoutErrorAttached = false
+	private stdoutError: Error | null = null
 	private drainPromise: Promise<void> | null = null
 	private closeDrain: (() => void) | null = null
 	private readonly onStdoutError = (error: NodeJS.ErrnoException): void => {
 		if (isBrokenPipeError(error)) {
 			this.stdoutClosed = true
 			this.closeDrain?.()
+			return
 		}
+		this.stdoutError ??= error
+		this.closeDrain?.()
 	}
 	/**
 	 * Lightweight cost summary of each cost-bearing message, keyed by ts. The
@@ -753,6 +757,7 @@ export class JsonEventEmitter {
 						resolve()
 						return
 					}
+					this.closeDrain?.()
 					reject(error)
 					return
 				}
@@ -767,6 +772,7 @@ export class JsonEventEmitter {
 					resolve()
 					return
 				}
+				this.closeDrain?.()
 				reject(error)
 			}
 		})
@@ -790,6 +796,11 @@ export class JsonEventEmitter {
 	async flush(): Promise<void> {
 		while (this.pendingWrites.size > 0) {
 			await Promise.all([...this.pendingWrites])
+		}
+		if (this.stdoutError) {
+			const error = this.stdoutError
+			this.stdoutError = null
+			throw error
 		}
 	}
 }
