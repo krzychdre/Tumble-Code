@@ -8,7 +8,7 @@ import { fileExistsAtPath } from "../../../utils/fs"
 import { isPathOutsideWorkspace } from "../../../utils/pathUtils"
 import { getReadablePath } from "../../../utils/path"
 import { ToolUse, ToolResponse } from "../../../shared/tools"
-import { editFileTool } from "../EditFileTool"
+import { editFileTool, matchAndReplace } from "../EditFileTool"
 
 vi.mock("../helpers/toolWriteResult", () => ({
 	pushToolWriteResult: vi.fn().mockResolvedValue("Tool result message"),
@@ -805,6 +805,47 @@ describe("editFileTool", () => {
 
 			expect(mockTask.consecutiveMistakeCount).toBe(0)
 			expect(mockAskApproval).toHaveBeenCalled()
+		})
+	})
+})
+
+describe("matchAndReplace", () => {
+	it("matches exact literal text first", () => {
+		expect(matchAndReplace("a = 1\nb = 2", "a = 1", "a = 10", 1)).toEqual({
+			ok: true,
+			content: "a = 10\nb = 2",
+		})
+	})
+
+	it("falls back to whitespace-tolerant matching", () => {
+		expect(matchAndReplace("const   x = 1;\n", "const x = 1;", "const x = 2;", 1)).toEqual({
+			ok: true,
+			content: "const x = 2;\n",
+		})
+	})
+
+	it("falls back to token-based matching", () => {
+		expect(matchAndReplace("foo\nbar", " foo bar ", "baz", 1)).toEqual({
+			ok: true,
+			content: "baz",
+		})
+	})
+
+	it("reports no_match, exact_count_mismatch, and fuzzy_count_mismatch", () => {
+		expect(matchAndReplace("alpha\nbeta", "gamma", "delta", 1)).toEqual({
+			ok: false,
+			reason: "no_match",
+		})
+		expect(matchAndReplace("dup\ndup", "dup", "one", 1)).toEqual({
+			ok: false,
+			reason: "exact_count_mismatch",
+			exactOccurrences: 2,
+		})
+		expect(matchAndReplace("a  b\na   b", "a b", "c", 1)).toEqual({
+			ok: false,
+			reason: "fuzzy_count_mismatch",
+			wsOccurrences: 2,
+			tokenOccurrences: 2,
 		})
 	})
 })

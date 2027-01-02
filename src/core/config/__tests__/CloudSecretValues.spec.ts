@@ -119,8 +119,18 @@ describe("CloudSecretValues", () => {
 				manager,
 				() => [
 					{
-						env: { GITHUB_TOKEN: "mcp-env-secret-1" },
-						headers: { "X-Api-Key": "mcp-header-secret-2" },
+						env: {
+							GITHUB_TOKEN: "mcp-env-secret-1",
+							NODE_ENV: "production",
+							PATH: "/usr/local/bin",
+							LOG_LEVEL: "development",
+						},
+						headers: {
+							"X-Api-Key": "mcp-header-secret-2",
+							"Content-Type": "application/json",
+							Accept: "text/event-stream",
+							Authorization: "Bearer mcp-bearer-token-5",
+						},
 					},
 				],
 				() => "active-session-token-3",
@@ -129,7 +139,14 @@ describe("CloudSecretValues", () => {
 			await secrets.refresh()
 
 			expect([...secrets.get()].sort()).toEqual(
-				["active-session-token-3", "env-cloud-token-xyz", "mcp-env-secret-1", "mcp-header-secret-2"].sort(),
+				[
+					"active-session-token-3",
+					"env-cloud-token-xyz",
+					"mcp-env-secret-1",
+					"mcp-header-secret-2",
+					"Bearer mcp-bearer-token-5",
+					"mcp-bearer-token-5",
+				].sort(),
 			)
 
 			// Token rotations are picked up dynamically inside get() without another refresh().

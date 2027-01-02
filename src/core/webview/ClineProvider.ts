@@ -4,24 +4,25 @@ import axios from "axios"
 import pWaitFor from "p-wait-for"
 import * as vscode from "vscode"
 
+import type {
+	TaskProviderLike,
+	TaskProviderEvents,
+	GlobalState,
+	ProviderSettings,
+	TumbleCodeSettings,
+	ProviderSettingsEntry,
+	StaticAppProperties,
+	GitProperties,
+	TelemetryProperties,
+	TelemetryPropertiesProvider,
+	HistoryItem,
+	ClineMessage,
+	CreateTaskOptions,
+	ExtensionMessage,
+	ExtensionState,
+	RunningTaskStatus,
+} from "@tumble-code/types"
 import {
-	type TaskProviderLike,
-	type TaskProviderEvents,
-	type GlobalState,
-	type ProviderSettings,
-	type TumbleCodeSettings,
-	type ProviderSettingsEntry,
-	type StaticAppProperties,
-	type GitProperties,
-	type TelemetryProperties,
-	type TelemetryPropertiesProvider,
-	type HistoryItem,
-	type ClineAsk,
-	type ClineMessage,
-	type CreateTaskOptions,
-	type ExtensionMessage,
-	type ExtensionState,
-	type RunningTaskStatus,
 	TumbleCodeEventName,
 	openRouterDefaultModelId,
 	readCliRuntimeEnv,
@@ -64,7 +65,6 @@ import type { TodoItem } from "@tumble-code/types"
 import type { TaskHistoryStore } from "../task-persistence"
 import { SubagentRegistry } from "./SubagentRegistry"
 import { panelRegistry } from "./panelRegistry"
-import { rehydrateSubagents } from "./subagentBackfill"
 import { BackgroundSubagents } from "./BackgroundSubagents"
 import { PendingEditOperations, type PendingEditOperation } from "./PendingEditOperations"
 import {
@@ -84,10 +84,19 @@ import { TaskHistoryGateway } from "./TaskHistoryGateway"
 import { TelemetryPropertiesSource } from "./TelemetryPropertiesSource"
 import { ModeProfileQueries } from "./ModeProfileQueries"
 import { BackgroundTaskRunner } from "./BackgroundTaskRunner"
-import { profileTaskOptions } from "./profileTaskOptions"
 import { CodeIndexStatusBridge } from "./CodeIndexStatusBridge"
 import { fetchAndPostMarketplaceData } from "./marketplaceData"
+import { TaskSessionController, type TaskSessionHost } from "./TaskSessionController"
 import { CONTROL_REQUEST_TIMEOUT_MS } from "../../api/providers/utils/timeout-config"
+
+// Unit specs invoke several session methods directly on plain stand-in objects
+// via `ClineProvider.prototype.*.call(standIn)` without running the constructor.
+function sessionController(provider: ClineProvider): TaskSessionController {
+	return (
+		(provider as unknown as { taskSessions?: TaskSessionController }).taskSessions ??
+		new TaskSessionController(provider as unknown as TaskSessionHost)
+	)
+}
 
 /** The task events after which a task may have started or stopped working, or begun to wait for the user. */
 const RUNNING_TASK_EVENTS = [
@@ -150,6 +159,8 @@ export class ClineProvider
 	private readonly codeIndexBridge: CodeIndexStatusBridge
 	private _workspaceTracker?: WorkspaceTracker // workSpaceTracker read-only for access outside this class
 	protected mcpHub?: McpHub // Change from private to protected
+	private readonly mcpServerChangeListeners = new Set<() => void>()
+	private mcpHubChangeSubscription?: { dispose(): void }
 	protected skillsManager?: SkillsManager
 	private marketplaceManager: MarketplaceManager
 	private taskCreationCallback: (task: Task) => void
@@ -217,6 +228,12 @@ export class ClineProvider
 	 * ClineProvider). See {@link WebviewStatePusher}.
 	 */
 	private readonly statePusher: WebviewStatePusher
+
+	/**
+	 * Task creation, history rehydration, switching, reattachment, stop and
+	 * resume orchestration (`cancelTask` stays on `ClineProvider`).
+	 */
+	private readonly taskSessions: TaskSessionController
 
 	/** The parent/child delegation state machine (CORE-R2). */
 	private readonly delegation: DelegationService
@@ -291,6 +308,7 @@ export class ClineProvider
 			detachDelegatedParent: (parentTaskId, childTaskId) => this.delegation.detach(parentTaskId, childTaskId),
 			onDetachedTaskCompleted: () => void this.postMessageToWebview({ type: "taskCompletedOffScreen" }),
 		})
+		this.taskSessions = new TaskSessionController(this as unknown as TaskSessionHost)
 		this.statePusher = new WebviewStatePusher({
 			getStateToPostToWebview: async (options) => {
 				const state = await this.getStateToPostToWebview(
@@ -485,6 +503,9 @@ export class ClineProvider
 				}
 				this.mcpHub = hub
 				this.mcpHub.registerClient(this)
+				this.mcpHubChangeSubscription?.dispose()
+				this.mcpHubChangeSubscription = hub.onDidChangeServers?.(() => this.emitMcpServersChanged())
+				this.emitMcpServersChanged()
 			})
 			.catch((error) => {
 				logger.error(`Failed to initialize MCP Hub: ${error}`)
@@ -832,6 +853,9 @@ export class ClineProvider
 
 		this._workspaceTracker?.dispose()
 		this._workspaceTracker = undefined
+		this.mcpHubChangeSubscription?.dispose()
+		this.mcpHubChangeSubscription = undefined
+		this.mcpServerChangeListeners.clear()
 		await this.mcpHub?.unregisterClient(this)
 		this.mcpHub = undefined
 		await this.skillsManager?.dispose()
@@ -921,127 +945,21 @@ export class ClineProvider
 		historyItem: HistoryItem & { parentTask?: Task },
 		options?: { startTask?: boolean },
 	) {
-		// Check if we're rehydrating the current task to avoid flicker
-		const currentTask = this.getCurrentTask()
-		const isRehydratingCurrentTask = currentTask && currentTask.taskId === historyItem.id
-
-		if (!isRehydratingCurrentTask) {
-			// The subagents of the task being opened are restored after it is
-			// on the stack, via `rehydrateSubagents` below.
-			await this.switchAwayFromCurrentTask()
-			await this.taskSlot.waitForPendingDestroy(historyItem.id)
-		}
-
-		// Restore the saved mode and its provider profile (or the CLI's
-		// per-mode settings) before the task reads its configuration.
-		await this.modeProfiles.restoreForHistoryItem(historyItem)
-
-		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
-
-		// The profile is known only now, after the saved mode and profile were
-		// restored above. A reopened task obeys the same organization allow
-		// list as a new one. On rejection the current task (when rehydrating
-		// it) is left in place; otherwise it was already closed above, exactly
-		// as `createTask` does, and the webview is told there is no task open.
-		let profileOptions: ReturnType<typeof profileTaskOptions>
-		try {
-			profileOptions = profileTaskOptions(apiConfiguration, organizationAllowList)
-		} catch (error) {
-			await this.postStateToWebview()
-			throw error
-		}
-
-		const task = this.newTaskFromHistory(
-			historyItem,
-			{ profileOptions, enableCheckpoints, checkpointTimeout },
-			options?.startTask ?? true,
-		)
-
-		if (isRehydratingCurrentTask) {
-			// Replace the current task in-place to avoid UI flicker (the
-			// slot's flicker-free rehydrate path aborts the old instance,
-			// removes its listeners and installs the new one atomically).
-			await this.taskSlot.replaceInPlace(task)
-
-			logger.info(
-				`[createTaskWithHistoryItem] rehydrated task ${task.taskId}.${task.instanceId} in-place (flicker-free)`,
-			)
-		} else {
-			await this.setCurrentTask(task)
-
-			logger.info(
-				`[createTaskWithHistoryItem] ${task.parentTask ? "child" : "parent"} task ${task.taskId}.${task.instanceId} instantiated`,
-			)
-		}
-
-		// Restore the historical parallel-subagent panel for this task. Reads
-		// `parallelChildIds` + the `subagents.json` sidecar written by
-		// `run_parallel_tasks`; no-op (panel stays empty) for pre-fix history
-		// items or tasks that never fanned out. Done after the Task is on the
-		// stack so `getCurrentTask()` matches the parent we are restoring,
-		// and before the eager state push so the push carries the restored
-		// rows. Best-effort: a missing/corrupt sidecar never breaks the
-		// parent rehydration.
-		await rehydrateSubagents(this, historyItem)
-
-		// Eager state push so the webview shows the new task immediately;
-		// resumeTaskFromHistory pushes further updates asynchronously.
-		await this.postStateToWebview()
-
-		// A message edit confirmed with a checkpoint restore continues in the restored task.
-		this.pendingEdits.replayInto(task, `task-${task.taskId}`)
-
-		return task
+		return sessionController(this).createTaskWithHistoryItem(historyItem, options)
 	}
 
-	/**
-	 * The Task for `historyItem`, with the options every rebuild from history
-	 * shares (on screen in createTaskWithHistoryItem, off screen in
-	 * createDetachedTaskFromHistory).
-	 */
 	private newTaskFromHistory(
 		historyItem: HistoryItem & { parentTask?: Task },
-		settings: Pick<Awaited<ReturnType<ClineProvider["getState"]>>, "enableCheckpoints" | "checkpointTimeout"> & {
-			profileOptions: ReturnType<typeof profileTaskOptions>
+		settings: Pick<ProviderState, "enableCheckpoints" | "checkpointTimeout"> & {
+			profileOptions: ReturnType<typeof import("./profileTaskOptions").profileTaskOptions>
 		},
 		startTask: boolean,
 	): Task {
-		const { profileOptions, enableCheckpoints, checkpointTimeout } = settings
-		return new Task({
-			provider: this,
-			...profileOptions,
-			// A finished subagent opens read-only (see TaskResumption): no
-			// checkpoint may restore its worktree's state into the workspace.
-			enableCheckpoints: enableCheckpoints && !historyItem.isSubagent,
-			checkpointTimeout,
-			historyItem,
-			parentTask: historyItem.parentTask,
-			taskNumber: historyItem.number,
-			workspacePath: historyItem.workspace,
-			onCreated: this.taskCreationCallback,
-			startTask,
-			// Preserve the status from the history item to avoid overwriting it when the task saves messages
-			initialStatus: historyItem.status,
-		})
+		return sessionController(this).newTaskFromHistory(historyItem, settings, startTask)
 	}
 
-	/**
-	 * Rebuilds a task from history off screen, not started (a parent resumed
-	 * after its child completed off screen; see DelegationService.complete).
-	 * It runs on its own profile and mode; the panel's mode, profile and slot
-	 * stay with the task the user is looking at.
-	 */
 	private async createDetachedTaskFromHistory(historyItem: HistoryItem): Promise<Task> {
-		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
-		const own = await this.modeProfiles.getApiConfigurationForTask(historyItem)
-		const profileOptions = profileTaskOptions(own?.apiConfiguration ?? apiConfiguration, organizationAllowList)
-		const task = this.newTaskFromHistory(
-			historyItem,
-			{ profileOptions, enableCheckpoints, checkpointTimeout },
-			false,
-		)
-		this.taskSlot.detach(task)
-		return task
+		return sessionController(this).createDetachedTaskFromHistory(historyItem)
 	}
 
 	public async postMessageToWebview(message: ExtensionMessage) {
@@ -1198,71 +1116,7 @@ export class ClineProvider
 	}
 
 	async showTaskWithId(id: string): Promise<void> {
-		if (id !== this.getCurrentTask()?.taskId) {
-			// Another panel (the sidebar or another editor tab) runs this task:
-			// rebuilding it here would start a second Task with the same id,
-			// both writing the same task files. Show it in that panel instead.
-			const host = this.findLiveTask(id) ? undefined : panelRegistry.findTaskHost(id)
-			if (host) {
-				await host.showTaskWithId(id)
-				await host.revealView()
-				return
-			}
-
-			// A parallel subagent still running is a headless background task:
-			// rebuilding it from history would start a second Task with the
-			// same id. Its parent's subagents panel shows it live instead.
-			if (this.getBackgroundTask(id)) {
-				const parentTaskId =
-					this.backgroundTaskRunner.subagentParentOf(id) ??
-					(await this.getHistoryItem(id).catch(() => undefined))?.parentTaskId
-				if (parentTaskId && parentTaskId !== id) {
-					return this.showTaskWithId(parentTaskId)
-				}
-				await this.postMessageToWebview({ type: "action", action: "chatButtonClicked" })
-				return
-			}
-
-			const historyItem = await this.getHistoryItem(id)
-
-			await this.taskSlot.waitForPendingDestroy(id)
-
-			// A task the user left while it was working is still running:
-			// put that instance back on screen instead of rebuilding it.
-			const liveTask = this.taskSlot.findLiveInstance(id)
-			if (liveTask) {
-				await this.reattachTask(liveTask, historyItem)
-				await this.postMessageToWebview({ type: "action", action: "chatButtonClicked" })
-				return
-			}
-
-			// Resolve the parentTask reference from the current task so that
-			// subtask delegation metadata survives history-item round-trips
-			// (only the IDs are persisted, not the live Task objects). With the
-			// single-task slot, the previous find() over the stack could only
-			// ever match the current task anyway. The root id needs no live
-			// object: the Task takes it from the history item.
-			let parentTask: Task | undefined
-			const current = this.getCurrentTask()
-			if (historyItem.parentTaskId && current?.taskId === historyItem.parentTaskId) {
-				parentTask = current
-			}
-
-			// A parent whose child still works off screen is shown, not
-			// resumed: resuming it would run it next to its own child. The
-			// child's completion brings it back (DelegationService.complete).
-			const awaitsLiveChild =
-				!!historyItem.awaitingChildId && !!this.taskSlot.findLiveInstance(historyItem.awaitingChildId)
-			const task = await this.createTaskWithHistoryItem(
-				{ ...historyItem, parentTask },
-				{ startTask: !awaitsLiveChild },
-			)
-			if (awaitsLiveChild) {
-				await task.overwriteClineMessages(await task.history.getSavedClineMessages())
-			}
-		}
-
-		await this.postMessageToWebview({ type: "action", action: "chatButtonClicked" })
+		return sessionController(this).showTaskWithId(id)
 	}
 
 	exportTaskWithId(id: string): Promise<void> {
@@ -1497,6 +1351,26 @@ export class ClineProvider
 		return this.mcpHub
 	}
 
+	/** Subscribes to MCP hub readiness and subsequent server config changes. */
+	public onDidChangeMcpServers(listener: () => void): vscode.Disposable {
+		this.mcpServerChangeListeners.add(listener)
+		return {
+			dispose: () => {
+				this.mcpServerChangeListeners.delete(listener)
+			},
+		}
+	}
+
+	private emitMcpServersChanged(): void {
+		for (const listener of this.mcpServerChangeListeners) {
+			try {
+				listener()
+			} catch (error) {
+				logger.debug(`[ClineProvider] MCP server change listener failed: ${String(error)}`)
+			}
+		}
+	}
+
 	public getSkillsManager(): SkillsManager | undefined {
 		return this.skillsManager
 	}
@@ -1541,124 +1415,16 @@ export class ClineProvider
 		options: CreateTaskOptions = {},
 		configuration: TumbleCodeSettings = {},
 	): Promise<Task> {
-		await this.setValues(configuration)
-
-		if (configuration.allowedCommands) {
-			await vscode.workspace
-				.getConfiguration(Package.name)
-				.update("allowedCommands", configuration.allowedCommands, vscode.ConfigurationTarget.Global)
-		}
-
-		if (configuration.deniedCommands) {
-			await vscode.workspace
-				.getConfiguration(Package.name)
-				.update("deniedCommands", configuration.deniedCommands, vscode.ConfigurationTarget.Global)
-		}
-
-		if (configuration.commandExecutionTimeout !== undefined) {
-			await vscode.workspace
-				.getConfiguration(Package.name)
-				.update(
-					"commandExecutionTimeout",
-					configuration.commandExecutionTimeout,
-					vscode.ConfigurationTarget.Global,
-				)
-		}
-
-		if (configuration.currentApiConfigName) {
-			await this.setProviderProfile(configuration.currentApiConfigName)
-		}
-
-		// Register custom modes so the CustomModesManager knows about them.
-		// setValues writes to global state, but the manager overwrites that
-		// when it merges .roomodes + global settings on refresh.  Persisting
-		// via updateCustomMode ensures modes survive the merge cycle.
-		if (configuration.customModes?.length) {
-			for (const mode of configuration.customModes) {
-				await this.customModesManager.updateCustomMode(mode.slug, mode)
-			}
-		}
-
-		const { apiConfiguration, organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
-
-		// Single-open-task invariant: always enforce for user-initiated top-level tasks
-		if (!parentTask) {
-			// Subagents from the previous task never leak into the new task's panel.
-			await this.switchAwayFromCurrentTask()
-		}
-
-		const task = new Task({
-			provider: this,
-			...profileTaskOptions(apiConfiguration, organizationAllowList),
-			enableCheckpoints,
-			checkpointTimeout,
-			task: text,
-			images,
-			// The root of a delegation chain is the parent's root, or the
-			// parent itself when the parent is a top-level task. Read the id,
-			// not a Task object: a Task only keeps its root as an id string,
-			// so every level below the first child used to record its parent
-			// as the root.
-			rootTaskId: parentTask ? (parentTask.rootTaskId ?? parentTask.taskId) : undefined,
-			parentTask,
-			// The old array read (`length + 1`) always evaluated to 1 because
-			// every production path popped the previous task first.
-			taskNumber: 1,
-			onCreated: this.taskCreationCallback,
-			initialTodos: options.initialTodos,
-			// Ensure this task is the current task before startTask() emits
-			// its initial state update, so state.currentTaskId is available ASAP.
-			startTask: false,
-			...options,
-		})
-
-		await this.setCurrentTask(task)
-		// Gate the explicit start so callers passing `startTask: false`
-		// (e.g. delegateParentAndOpenChild) can persist surrounding metadata
-		// before the task loop begins. Without this, the child loop starts here
-		// and the later child.start() becomes a no-op (_started guard).
-		if (options.startTask !== false) {
-			task.start()
-		}
-
-		logger.info(
-			`[createTask] ${task.parentTask ? "child" : "parent"} task ${task.taskId}.${task.instanceId} instantiated`,
-		)
-
-		return task
+		return sessionController(this).createTask(text, images, parentTask, options, configuration)
 	}
 
-	/**
-	 * Creates, not started, the delegated child of a parent that works off
-	 * screen (see DelegationService.delegate). The child works off screen too,
-	 * in `mode` on the profile pinned to it, else on its parent's profile; the
-	 * panel's mode, profile and slot stay with the task the user is looking at.
-	 */
 	private async createDetachedChildTask(
 		text: string,
 		parentTask: Task,
 		mode: string,
 		options: CreateTaskOptions,
 	): Promise<Task> {
-		const { organizationAllowList, enableCheckpoints, checkpointTimeout } = await this.getState()
-		const modeProfile = await this.getApiConfigurationForMode(mode)
-		const task = new Task({
-			provider: this,
-			...profileTaskOptions(modeProfile?.apiConfiguration ?? parentTask.apiConfiguration, organizationAllowList),
-			enableCheckpoints,
-			checkpointTimeout,
-			task: text,
-			taskMode: mode,
-			rootTaskId: parentTask.rootTaskId ?? parentTask.taskId,
-			parentTask,
-			taskNumber: 1,
-			onCreated: this.taskCreationCallback,
-			...options,
-			startTask: false,
-		})
-		task.setTaskApiConfigName(modeProfile?.name ?? parentTask.taskApiConfigName)
-		this.taskSlot.detach(task)
-		return task
+		return sessionController(this).createDetachedChildTask(text, parentTask, mode, options)
 	}
 
 	/** Look up a live headless background task (parallel subagent) by id. */
@@ -1686,67 +1452,16 @@ export class ClineProvider
 		return this.taskSlot.findLiveInstance(taskId) ?? this.getBackgroundTask(taskId)
 	}
 
-	/**
-	 * Stops one live task of this panel, whichever kind it is, the way the
-	 * panel's own Stop does for that kind; false when the panel has no live
-	 * task by that id. A parent stopped as "user_cancelled" also cancels the
-	 * parallel subagents it waits on (RunParallelTasksTool).
-	 */
 	public async stopTask(taskId: string): Promise<boolean> {
-		if (this.getCurrentTask()?.taskId === taskId) {
-			await this.cancelTask()
-			return true
-		}
-		if (this.getBackgroundTask(taskId)) {
-			this.cancelSubagent(taskId)
-			return true
-		}
-		const detached = this.taskSlot.findLiveInstance(taskId)
-		if (!detached) {
-			return false
-		}
-		// A detached task leaves the detached set on its own TaskAborted.
-		logger.info(`[stopTask] cancelling detached task ${detached.taskId}.${detached.instanceId}`)
-		detached.abortReason = "user_cancelled"
-		detached.cancelCurrentRequest(true)
-		await detached.abortTask().catch((error) => logger.debug(`[stopTask] abortTask failed: ${String(error)}`))
-		return true
+		return sessionController(this).stopTask(taskId)
 	}
 
-	/**
-	 * Resumes a stopped task the way its Resume Task button does: shows it
-	 * (rebuilt from history when nothing runs it) and answers the resume_task
-	 * ask the rebuilt task waits on. Showing alone resumes nothing, and a task
-	 * just stopped is already on screen, so showing it is a no-op. With
-	 * `message` it answers as typing into the opened task does, which also
-	 * continues a finished task (resume_completed_task). False when the task
-	 * does not reach such an ask in time (it runs, or it finished).
-	 */
 	public async resumeStoppedTask(
 		taskId: string,
 		message?: { text: string; images?: string[] },
 		timeoutMs = 10_000,
 	): Promise<boolean> {
-		await this.showTaskWithId(taskId)
-		const asks: ClineAsk[] = message ? ["resume_task", "resume_completed_task"] : ["resume_task"]
-		const waitingTask = () => {
-			const task = this.findLiveTask(taskId)
-			const last = task?.clineMessages.at(-1)
-			return last?.type === "ask" && asks.includes(last.ask!) && !last.partial && !last.isAnswered
-				? task
-				: undefined
-		}
-		try {
-			await pWaitFor(() => waitingTask() !== undefined, { timeout: timeoutMs, interval: 100 })
-		} catch {
-			return false
-		}
-		if (message) {
-			waitingTask()?.handleWebviewAskResponse("messageResponse", message.text, message.images)
-		} else {
-			waitingTask()?.handleWebviewAskResponse("yesButtonClicked")
-		}
-		return true
+		return sessionController(this).resumeStoppedTask(taskId, message, timeoutMs)
 	}
 
 	/** Cancels one live parallel subagent (its row's Stop, or the bridge). */
@@ -1937,33 +1652,12 @@ export class ClineProvider
 		await this.switchAwayFromCurrentTask()
 	}
 
-	/**
-	 * Leaves the current task at a task boundary (new task, clearTask, open
-	 * from history, reattach). The subagent panel is reset first, while the
-	 * leaving task is still current: the broadcast carries its id as
-	 * `sourceTaskId`, which the webview's scope guard accepts, and drops the
-	 * rows of finished fan-outs.
-	 */
 	private async switchAwayFromCurrentTask(): Promise<void> {
-		this.subagentRegistry.clearSettled()
-		await this.leaveCurrentTask()
+		return sessionController(this).switchAwayFromCurrentTask()
 	}
 
-	/**
-	 * Puts a detached, still running task back on screen: the same steps as
-	 * opening a task from history (leave the current task, restore the
-	 * task's mode and profile, its subagent panel, push the state), with the
-	 * live instance instead of a new one.
-	 */
 	private async reattachTask(task: Task, historyItem: HistoryItem): Promise<void> {
-		await this.switchAwayFromCurrentTask()
-		// Install first: the profile restore below then updates this task,
-		// which already runs on that profile.
-		await this.setCurrentTask(task)
-		await this.modeProfiles.restoreForHistoryItem(historyItem)
-		await rehydrateSubagents(this, historyItem)
-		await this.postStateToWebview()
-		logger.info(`[reattachTask] task ${task.taskId}.${task.instanceId} is back on screen`)
+		return sessionController(this).reattachTask(task, historyItem)
 	}
 
 	public resumeTask(taskId: string): void {
