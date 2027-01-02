@@ -47,6 +47,7 @@ describe("redactSecrets patterns", () => {
 		["sk_live_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
 		["sk_test_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
 		["rk_live_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
+		["rk_test_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
 		["SG.AbCdEf1234567890xy.1234567890abcdefghijklmnop", "[redacted-key]", "1234567890abcdefghijklmnop"],
 		['\\"password\\": \\"superSecret99\\"', '\\"password\\": \\"[redacted]\\"', "superSecret99"],
 		['\\"api_key\\": \\"myApiKeyValue99\\"', '\\"api_key\\": \\"[redacted]\\"', "myApiKeyValue99"],
@@ -91,11 +92,29 @@ describe("redactSecrets patterns", () => {
 		"password: required",
 		"token: empty",
 		"secret: optional",
+		'const token = "string"',
+		'"token": "required"',
+		'"secret": "optional"',
 		"export DB_PASSWORD=${DB_PASSWORD}",
 		"APP_SECRET=<your-secret>",
 		"APP_SECRET=\nNEXT_LINE_VALUE=12345678",
 	])("leaves %j alone", (text) => {
 		expect(redactSecrets(text, [])).toBe(text)
+	})
+
+	it("redacts escaped backslashes, full Digest headers, and avoids double-redacting auth schemes", () => {
+		expect(redactSecrets('{\\"token\\": \\"abc\\\\def99\\"}', [])).toBe('{\\"token\\": \\"[redacted]\\"}')
+		expect(redactSecrets('Authorization: Digest username="alice", realm="app", response="deadbeef1234"', [])).toBe(
+			"Authorization: Digest [redacted]",
+		)
+		expect(
+			redactSecrets('{"Authorization": "Digest username=\\"alice\\", response=\\"deadbeef\\"", "ok": 1}', []),
+		).toBe('{"Authorization": "Digest [redacted]", "ok": 1}')
+		expect(redactSecrets("Authorization: ApiKey myApiKey99", [])).toBe("Authorization: ApiKey [redacted]")
+		expect(redactSecrets("Authorization: Token mySecretTok99", [])).toBe("Authorization: Token [redacted]")
+		expect(redactSecrets("Authorization: Negotiate myKerberos99", [])).toBe("Authorization: Negotiate [redacted]")
+		expect(redactSecrets("Authorization: Bot myDiscordBot99", [])).toBe("Authorization: Bot [redacted]")
+		expect(redactSecrets("Authorization: ApiKey [redacted]", [])).toBe("Authorization: ApiKey [redacted]")
 	})
 
 	it("redacts unclosed PEM BEGIN blocks to end-of-string in linear time", () => {

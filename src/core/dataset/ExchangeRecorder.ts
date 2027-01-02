@@ -377,24 +377,32 @@ async function deliver(
 	error: LlmExchange["error"] | undefined,
 	finishedAt: number,
 ): Promise<boolean> {
-	if (accountId() !== capture.account) {
-		state.chain = undefined
+	if (accountId() !== capture.account || state.account !== capture.account) {
+		if (state.account === capture.account) {
+			state.chain = undefined
+		}
 		return false
 	}
 	if (!(await CloudService.instance.resolveExchangeRecording())) {
 		// Switched off (or signed out): drop it, and the chain the server never saw.
-		state.chain = undefined
+		if (state.account === capture.account) {
+			state.chain = undefined
+		}
 		return false
 	}
-	if (accountId() !== capture.account) {
+	if (accountId() !== capture.account || state.account !== capture.account) {
 		// Signed in as another user or switched org while awaiting the recording switch.
-		state.chain = undefined
+		if (state.account === capture.account) {
+			state.chain = undefined
+		}
 		return false
 	}
 	const { exchange, chain } = buildExchange(state.chain, capture, status, response, error, finishedAt)
 	const ok = await CloudService.instance.sendLlmExchange(exchange)
-	// Not accepted: the server may lack this exchange, so nothing may build on it.
-	state.chain = ok ? chain : undefined
+	// Not accepted, or account/org changed while in flight: never write A's chain onto B's state.
+	if (state.account === capture.account) {
+		state.chain = ok && accountId() === capture.account ? chain : undefined
+	}
 	return ok
 }
 
@@ -437,6 +445,9 @@ function sendOutcome(task: ExchangeTask, state: RecorderState, pending: Pending,
 	const delivered = pending.delivered ?? Promise.resolve(false)
 	enqueue(state, "sending an outcome", async () => {
 		if (!(await delivered)) {
+			return
+		}
+		if (accountId() !== pending.capture.account) {
 			return
 		}
 		await CloudService.instance.sendLlmExchangeOutcome({

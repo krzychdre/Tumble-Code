@@ -224,4 +224,25 @@ describe("DeliveryReader", () => {
 		expect(reader.transcript).toBe(ownedRef)
 		expect(reader.transcript[1]).toBe(m2More)
 	})
+
+	it("detects equal-length in-place mutation of a finalized api_req_started message", () => {
+		const reader = new DeliveryReader()
+		const apiMsg: ClineMessage = {
+			ts: 10,
+			type: "say",
+			say: "api_req_started",
+			text: '{"cost":0.10}',
+			partial: false,
+		}
+		const statePush = { type: "state", state: { clineMessages: [apiMsg] } } as unknown as ExtensionMessage
+
+		expect(reader.read(statePush)).toHaveLength(1)
+		expect(reader.read(statePush)).toEqual([])
+
+		// Mutate message.text in place with the exact same string length.
+		apiMsg.text = '{"cost":0.25}'
+		const news = reader.read({ type: "messageUpdated", clineMessage: apiMsg } as ExtensionMessage)
+		expect(news).toHaveLength(1)
+		expect(news[0]!.message.text).toBe('{"cost":0.25}')
+	})
 })

@@ -371,7 +371,7 @@ export class LlmExchangeClient {
 					signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 				})
 				if (response.ok) {
-					const accepted = (await this.readAnswer(token, response)).resnapshot !== true
+					const accepted = (await this.readAnswer(initialIdentity, response)).resnapshot !== true
 					if (accepted && rehashed) {
 						this.applyRedactedHashUpdates(rehashed.hashUpdates)
 					}
@@ -393,12 +393,12 @@ export class LlmExchangeClient {
 	 * The server answers `recording: false` when the switch was turned off since it was
 	 * read, and `resnapshot: true` when the uploaded delta's base is not stored.
 	 */
-	private async readAnswer(token: string, response: Response): Promise<{ resnapshot?: unknown }> {
+	private async readAnswer(identityKey: string, response: Response): Promise<{ resnapshot?: unknown }> {
 		try {
 			const body = (await response.json()) as { recording?: unknown; resnapshot?: unknown }
 			if (typeof body?.recording === "boolean") {
 				this.flag = {
-					identityKey: this.sessionIdentity(token),
+					identityKey,
 					enabled: body.recording,
 					expiresAt: this.now() + RECORDING_FLAG_TTL_MS,
 				}

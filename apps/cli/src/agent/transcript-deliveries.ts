@@ -98,7 +98,13 @@ function hashString(value: string): string {
 	return createHash("sha256").update(value).digest("base64url")
 }
 
-const finalizedContentCache = new WeakMap<ClineMessage, DeliveredContent>()
+interface CachedFinalizedContent {
+	content: DeliveredContent
+	text: string | undefined
+	reasoning: string | undefined
+}
+
+const finalizedContentCache = new WeakMap<ClineMessage, CachedFinalizedContent>()
 
 function contentOf(message: ClineMessage): DeliveredContent {
 	const partial = message.partial === true
@@ -114,11 +120,11 @@ function contentOf(message: ClineMessage): DeliveredContent {
 	const cached = finalizedContentCache.get(message)
 	if (
 		cached &&
-		cached.condenseCost === condenseCost &&
-		cached.textLength === message.text?.length &&
-		cached.reasoningLength === message.reasoning?.length
+		cached.content.condenseCost === condenseCost &&
+		cached.text === message.text &&
+		cached.reasoning === message.reasoning
 	) {
-		return cached
+		return cached.content
 	}
 	const computed: DeliveredContent = {
 		partial: false,
@@ -128,7 +134,11 @@ function contentOf(message: ClineMessage): DeliveredContent {
 		reasoningHash: message.reasoning !== undefined ? hashString(message.reasoning) : undefined,
 		condenseCost,
 	}
-	finalizedContentCache.set(message, computed)
+	finalizedContentCache.set(message, {
+		content: computed,
+		text: message.text,
+		reasoning: message.reasoning,
+	})
 	return computed
 }
 
@@ -237,7 +247,7 @@ export class DeliveryReader {
 			const content = contentOf(delivery.message)
 			const before = previous.get(delivery.message.ts)
 			next.set(delivery.message.ts, content)
-			if (nextIndex) {
+			if (nextIndex && !nextIndex.has(delivery.message.ts)) {
 				nextIndex.set(delivery.message.ts, i)
 			}
 

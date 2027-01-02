@@ -48,6 +48,8 @@ const TYPE_OR_PROSE_WORDS = new Set([
 	"token",
 ])
 
+const AUTH_SCHEME_WORDS = new Set(["token", "apikey", "digest", "bot", "negotiate", "bearer", "basic"])
+
 const SECRET_ENV_NAME_RE = /(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)/
 
 /** Returns true if every character is standard base64 (`[A-Za-z0-9+/=\r\n]`). */
@@ -156,23 +158,54 @@ function scrubSecrets(text: string): string {
 			},
 		)
 		.replace(
-			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*(?:\\?["'])?(?:Token|ApiKey|Digest|Bot|Negotiate)[^\S\n]+)([^\s"',}&\\]+)/gi,
+			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)(Digest)[^\S\n]+([^\r\n]*)/gi,
+			(_match, prefix: string, quote: string, scheme: string, rest: string) => {
+				if (quote === '"') {
+					const m = /^((?:\\.|[^"\r\n])*)/.exec(rest)
+					const valueLen = m?.[1]?.length ?? rest.length
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
+				}
+				if (quote === "'") {
+					const m = /^((?:\\.|[^'\r\n])*)/.exec(rest)
+					const valueLen = m?.[1]?.length ?? rest.length
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
+				}
+				if (quote === '\\"') {
+					const endIdx = rest.indexOf('\\"')
+					const tail = endIdx !== -1 ? rest.slice(endIdx) : ""
+					return `${prefix}${quote}${scheme} ${REDACTED}${tail}`
+				}
+				if (quote === "\\'") {
+					const endIdx = rest.indexOf("\\'")
+					const tail = endIdx !== -1 ? rest.slice(endIdx) : ""
+					return `${prefix}${quote}${scheme} ${REDACTED}${tail}`
+				}
+				return `${prefix}${scheme} ${REDACTED}`
+			},
+		)
+		.replace(
+			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*(?:\\?["'])?(?:Token|ApiKey|Bot|Negotiate)[^\S\n]+)((?:\\\\|\\[^"'\r\n\\]|[^\s"',}&\\])+)/gi,
 			"$1[redacted]",
 		)
 		.replace(
-			/((?:\\?["'])?(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)([^\s"',}&\\]{4,})/gi,
+			/((?:\\?["'])?(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)((?:\\\\|\\[^"'\r\n\\]|[^\s"',}&\\]){4,})/gi,
 			(match, prefix: string, quote: string, val: string) => {
-				// Avoid corrupting TypeScript/prose declarations like `password: string`.
-				if (!quote && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
+				const lowerPrefix = prefix.toLowerCase()
+				const keyWord = lowerPrefix.replace(/['":=\s\\]/g, "")
+				// Avoid double-redacting auth scheme prefixes (e.g. `Authorization: ApiKey [redacted]`).
+				if (keyWord === "authorization" && AUTH_SCHEME_WORDS.has(val.toLowerCase())) {
+					return match
+				}
+				const isBroadWord =
+					/\b(?:password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=]/.test(lowerPrefix) &&
+					!/[-_]/.test(keyWord)
+				// Avoid corrupting TypeScript/prose declarations like `password: string` or `"token": "required"`.
+				if ((!quote || isBroadWord) && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
 					return match
 				}
 				if (PLACEHOLDER_RE.test(val)) {
 					return match
 				}
-				const lowerPrefix = prefix.toLowerCase()
-				const isBroadWord =
-					/\b(?:password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=]/.test(lowerPrefix) &&
-					!/[-_]/.test(lowerPrefix.replace(/['":=\s\\]/g, ""))
 				if (isBroadWord && !quote && !looksLikeSecretValue(val)) {
 					return match
 				}
@@ -199,7 +232,7 @@ function scrubSecrets(text: string): string {
 		.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[redacted-key]")
 		.replace(/\bnpm_[A-Za-z0-9]{20,}/g, "[redacted-key]")
 		.replace(/\bpypi-[A-Za-z0-9_-]{20,}/g, "[redacted-key]")
-		.replace(/\b(?:(?:sk|rk)_live|sk_test)_[A-Za-z0-9]{16,}/g, "[redacted-key]")
+		.replace(/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g, "[redacted-key]")
 		.replace(/\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g, "[redacted-key]")
 }
 
