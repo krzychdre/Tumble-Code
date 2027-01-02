@@ -132,4 +132,18 @@ describe("BackgroundSubagents", () => {
 			expect(section).toContain("Call wait_for_subagents")
 		})
 	})
+
+	it("prunes parent entries once running, unread, and listeners are all empty", () => {
+		const subagents = new BackgroundSubagents({ getLiveTaskInstance: () => undefined })
+		const ref = subagents.start("p1", { description: "a", mode: "code" })
+		const unsubscribe = subagents.subscribe("p1", () => {})
+		subagents.finish("p1", ref.number, done(0))
+		expect((subagents as any).parents.has("p1")).toBe(true)
+
+		subagents.takeUnread("p1")
+		expect((subagents as any).parents.has("p1")).toBe(true)
+
+		unsubscribe()
+		expect((subagents as any).parents.has("p1")).toBe(false)
+	})
 })

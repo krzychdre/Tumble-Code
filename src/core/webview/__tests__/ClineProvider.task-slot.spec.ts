@@ -554,3 +554,44 @@ describe("showTaskWithId puts a task running off screen back on screen", () => {
 		})
 	})
 })
+
+describe("TaskSlot destruction tracking and detach listener cleanup", () => {
+	it("waits for an in-flight destroy of the same taskId via waitForPendingDestroy", async () => {
+		const provider = makeProvider()
+		let finishAbort!: () => void
+		const taskA = makeLiveTask("task-A")
+		;(taskA.abortTask as any).mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					finishAbort = resolve
+				}),
+		)
+		await provider.taskSlot.set(taskA)
+
+		const clearPromise = provider.taskSlot.clear()
+		let waited = false
+		const waitPromise = provider.taskSlot.waitForPendingDestroy("task-A").then(() => {
+			waited = true
+		})
+
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		expect(waited).toBe(false)
+
+		finishAbort()
+		await Promise.all([clearPromise, waitPromise])
+		expect(waited).toBe(true)
+	})
+
+	it("releases the previous detached entry's listeners when detaching the same taskId again", () => {
+		const provider = makeProvider()
+		const first = makeLiveTask("task-A")
+		const second = makeLiveTask("task-A")
+
+		provider.taskSlot.detach(first)
+		expect(first.listenerCount(TumbleCodeEventName.TaskAborted)).toBe(1)
+
+		provider.taskSlot.detach(second)
+		expect(first.listenerCount(TumbleCodeEventName.TaskAborted)).toBe(0)
+		expect(second.listenerCount(TumbleCodeEventName.TaskAborted)).toBe(1)
+	})
+})

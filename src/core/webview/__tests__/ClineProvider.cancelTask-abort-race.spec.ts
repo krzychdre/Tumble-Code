@@ -310,14 +310,14 @@ describe("ClineProvider cancelTask abort-race (TE-7)", () => {
 			expect(provider.createTaskWithHistoryItem).toHaveBeenCalledOnce()
 		})
 
-		it("provider dispose leaves running background tasks alone (today's behavior)", async () => {
+		it("provider dispose aborts running background tasks and clears them", async () => {
 			const bg = makeBackgroundTaskFake()
 			await provider.backgroundTaskRunner.createBackgroundTask("extract memories")
 
 			await provider.dispose()
 
-			expect(bg.abortTask).not.toHaveBeenCalled()
-			expect(provider.getBackgroundTask("bg-writer")).toBe(bg)
+			expect(bg.abortTask).toHaveBeenCalledTimes(1)
+			expect(provider.getBackgroundTask("bg-writer")).toBeUndefined()
 		})
 	})
 

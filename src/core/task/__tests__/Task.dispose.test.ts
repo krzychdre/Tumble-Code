@@ -298,4 +298,29 @@ describe("Task dispose method", () => {
 		// Mark task as aborted so afterEach doesn't try to dispose again.
 		task.abort = true
 	})
+
+	test("abortTask() runs Task.dispose() cleanup steps without recursing or double-emitting TaskAborted", async () => {
+		const abortedSpy = vi.fn()
+		task.on(TumbleCodeEventName.TaskAborted, abortedSpy)
+
+		const apiDispose = vi.fn()
+		;(task.api as any).dispose = apiDispose
+		const condenseDisposeSpy = vi.spyOn((task as any).condenseResolver, "dispose")
+		const dropHeldPartialPostSpy = vi.spyOn(task.history, "dropHeldPartialPost")
+		const removeAllListenersSpy = vi.spyOn(task, "removeAllListeners")
+		const taskDisposeSpy = vi.spyOn(task, "dispose")
+		const lifecycleDisposeSpy = vi.spyOn(task.lifecycle, "dispose")
+		vi.spyOn(task.history, "saveClineMessages").mockResolvedValue(true)
+
+		await task.abortTask(true)
+
+		expect(taskDisposeSpy).toHaveBeenCalledTimes(1)
+		expect(lifecycleDisposeSpy).toHaveBeenCalledTimes(1)
+		expect(dropHeldPartialPostSpy).toHaveBeenCalledTimes(1)
+		expect(apiDispose).toHaveBeenCalledTimes(1)
+		expect(condenseDisposeSpy).toHaveBeenCalledTimes(1)
+		expect(removeAllListenersSpy).toHaveBeenCalledTimes(1)
+		expect(abortedSpy).toHaveBeenCalledTimes(1)
+		expect(task.listenerCount(TumbleCodeEventName.TaskAborted)).toBe(0)
+	})
 })

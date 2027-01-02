@@ -199,12 +199,12 @@ export async function raceNextChunkWithAbort<T>(
 	signal: AbortSignal,
 	idleTimeoutMs?: number,
 ): Promise<IteratorResult<T>> {
-	const nextPromise = iterator.next()
-
 	if (signal.aborted) {
-		// Already aborted — reject immediately, no listener to leak
+		// Already aborted — reject immediately without calling iterator.next() or leaking a listener
 		throw new Error("Request cancelled by user")
 	}
+
+	const nextPromise = iterator.next()
 
 	const onAbort = () => {
 		rejectRef(new Error("Request cancelled by user"))
@@ -222,6 +222,13 @@ export async function raceNextChunkWithAbort<T>(
 
 	try {
 		return await Promise.race([nextPromise, abortPromise])
+	} catch (error) {
+		// If abort or idle timeout won the race, swallow any later rejection from
+		// nextPromise so it does not escape as an UnhandledPromiseRejection.
+		if (error instanceof StreamIdleTimeoutError || signal.aborted) {
+			nextPromise.catch(() => {})
+		}
+		throw error
 	} finally {
 		signal.removeEventListener("abort", onAbort)
 		clearTimeout(idleTimer)

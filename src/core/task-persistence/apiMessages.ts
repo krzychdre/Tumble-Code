@@ -68,7 +68,16 @@ export async function readApiMessages({
 }
 
 async function readCurrentApiMessages(taskId: string, filePath: string): Promise<ApiMessage[]> {
-	const fileContent = await fs.readFile(filePath, "utf8")
+	let fileContent: string
+	try {
+		fileContent = await fs.readFile(filePath, "utf8")
+	} catch (error) {
+		// Not a corrupt file (for example a permission error): leave it where it is.
+		logger.warn(
+			`[readApiMessages] Failed to read ${filePath} for task ${taskId}, returning empty: ${error instanceof Error ? error.message : String(error)}`,
+		)
+		return []
+	}
 	let parsedData: unknown
 	try {
 		parsedData = JSON.parse(fileContent)

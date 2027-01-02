@@ -689,3 +689,28 @@ describe("BackgroundTaskRunner.startAutoDream", () => {
 		expect(showInformationMessage).toHaveBeenCalledWith("common:info.memory_consolidated 3")
 	})
 })
+
+describe("BackgroundTaskRunner.dispose", () => {
+	it("aborts all live background tasks and clears subagent parent lookups", async () => {
+		const { host } = makeHost()
+		const runner = new BackgroundTaskRunner(host)
+		const task = await runner.createBackgroundTask("work", {
+			subagentInfo: {
+				parentTaskId: "parent",
+				rootTaskId: "parent",
+				workspace: "/work",
+				runId: "r1",
+				index: 0,
+				description: "child",
+			},
+		})
+		expect(runner.liveSubagents()).toHaveLength(1)
+		expect(runner.subagentParentOf(task.taskId)).toBe("parent")
+
+		await runner.dispose()
+
+		expect(task.abortTask).toHaveBeenCalledTimes(1)
+		expect(runner.liveSubagents()).toHaveLength(0)
+		expect(runner.subagentParentOf(task.taskId)).toBeUndefined()
+	})
+})

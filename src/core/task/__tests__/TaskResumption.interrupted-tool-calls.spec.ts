@@ -95,4 +95,124 @@ describe("TaskResumption interrupted tool calls", () => {
 			{ type: "tool_result", tool_use_id: "toolu_b", content: INTERRUPTED, is_error: true },
 		])
 	})
+
+	it("preserves a trailing truncation marker message intact", async () => {
+		const marker: ApiMessage = {
+			role: "user",
+			ts: 2,
+			isTruncationMarker: true,
+			truncationId: "trunc-1",
+			content: [{ type: "text", text: "Truncated earlier messages" }],
+		}
+		const apiHistory: ApiMessage[] = [
+			{ role: "user", ts: 1, truncationParent: "trunc-1", content: [{ type: "text", text: "old" }] },
+			marker,
+		]
+		let overwritten: ApiMessage[] | undefined
+		let userContent: Anthropic.Messages.ContentBlockParam[] = []
+		const clineMessages: ClineMessage[] = [{ ts: 2, type: "say", say: "text", text: "working" } as ClineMessage]
+
+		const access = {
+			taskId: "task-trunc",
+			instanceId: "1",
+			cwd: "/tmp",
+			isInitialized: false,
+			abort: false,
+			abandoned: false,
+			clineMessages,
+			apiConversationHistory: apiHistory,
+			providerRef: new WeakRef({}),
+			history: {
+				getSavedClineMessages: async () => clineMessages,
+				overwriteClineMessages: async () => {},
+				getSavedApiConversationHistory: async () => apiHistory,
+				overwriteApiConversationHistory: async (h: ApiMessage[]) => {
+					overwritten = h
+				},
+			},
+			askSay: { ask: async () => ({ response: "yesButtonClicked" }), say: async () => {} },
+			emit: () => true,
+			initiateTaskLoop: async (content: Anthropic.Messages.ContentBlockParam[]) => {
+				userContent = content
+			},
+		} as unknown as TaskResumptionAccess
+
+		await new TaskResumption(access).resumeTaskFromHistory()
+
+		expect(overwritten?.at(-1)).toMatchObject({ isTruncationMarker: true, truncationId: "trunc-1" })
+		expect(userContent).toEqual([{ type: "text", text: "[TASK RESUMPTION] Resuming task..." }])
+	})
+
+	it("skips removing last api_req_started when its JSON text is corrupt", async () => {
+		const apiHistory: ApiMessage[] = [{ role: "user", ts: 1, content: [{ type: "text", text: "hi" }] }]
+		const clineMessages: ClineMessage[] = [
+			{ ts: 1, type: "say", say: "text", text: "initial task" } as ClineMessage,
+			{ ts: 2, type: "say", say: "api_req_started", text: "{not json" } as ClineMessage,
+		]
+		let savedCline: ClineMessage[] = []
+		const access = {
+			taskId: "task-corrupt-req",
+			instanceId: "1",
+			cwd: "/tmp",
+			isInitialized: false,
+			abort: false,
+			abandoned: false,
+			clineMessages,
+			apiConversationHistory: apiHistory,
+			providerRef: new WeakRef({}),
+			history: {
+				getSavedClineMessages: async () => [...clineMessages],
+				overwriteClineMessages: async (msgs: ClineMessage[]) => {
+					savedCline = msgs
+				},
+				getSavedApiConversationHistory: async () => apiHistory,
+				overwriteApiConversationHistory: async () => {},
+			},
+			askSay: { ask: async () => ({ response: "yesButtonClicked" }), say: async () => {} },
+			emit: () => true,
+			initiateTaskLoop: async () => {},
+		} as unknown as TaskResumptionAccess
+
+		await new TaskResumption(access).resumeTaskFromHistory()
+
+		expect(savedCline).toHaveLength(2)
+		expect(savedCline[1].say).toBe("api_req_started")
+	})
+
+	it("handles empty API conversation history gracefully using the first clineMessage text", async () => {
+		const clineMessages: ClineMessage[] = [
+			{ ts: 1, type: "say", say: "text", text: "start task text" } as ClineMessage,
+		]
+		let overwritten: ApiMessage[] | undefined
+		let userContent: Anthropic.Messages.ContentBlockParam[] = []
+		const access = {
+			taskId: "task-empty-api",
+			instanceId: "1",
+			cwd: "/tmp",
+			isInitialized: false,
+			abort: false,
+			abandoned: false,
+			clineMessages,
+			apiConversationHistory: [],
+			providerRef: new WeakRef({}),
+			history: {
+				getSavedClineMessages: async () => clineMessages,
+				overwriteClineMessages: async () => {},
+				getSavedApiConversationHistory: async () => [],
+				overwriteApiConversationHistory: async (h: ApiMessage[]) => {
+					overwritten = h
+				},
+			},
+			askSay: { ask: async () => ({ response: "yesButtonClicked" }), say: async () => {} },
+			emit: () => true,
+			initiateTaskLoop: async (content: Anthropic.Messages.ContentBlockParam[]) => {
+				userContent = content
+			},
+		} as unknown as TaskResumptionAccess
+
+		await new TaskResumption(access).resumeTaskFromHistory()
+
+		expect(overwritten).toEqual([])
+		expect(userContent).toEqual([{ type: "text", text: "<user_message>\nstart task text\n</user_message>" }])
+	})
 })

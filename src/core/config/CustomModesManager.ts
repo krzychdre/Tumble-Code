@@ -35,8 +35,7 @@ export class CustomModesManager {
 	private static readonly cacheTTL = 10_000
 
 	private disposables: vscode.Disposable[] = []
-	private isWriting = false
-	private writeQueue: Array<() => Promise<void>> = []
+	private writeChain: Promise<void> = Promise.resolve()
 	private cachedModes: ModeConfig[] | null = null
 	private cachedAt: number = 0
 	// One warning per session: getCustomModes runs on a 10s cache, not once.
@@ -51,32 +50,10 @@ export class CustomModesManager {
 		})
 	}
 
-	private async queueWrite(operation: () => Promise<void>): Promise<void> {
-		this.writeQueue.push(operation)
-
-		if (!this.isWriting) {
-			await this.processWriteQueue()
-		}
-	}
-
-	private async processWriteQueue(): Promise<void> {
-		if (this.isWriting || this.writeQueue.length === 0) {
-			return
-		}
-
-		this.isWriting = true
-
-		try {
-			while (this.writeQueue.length > 0) {
-				const operation = this.writeQueue.shift()
-
-				if (operation) {
-					await operation()
-				}
-			}
-		} finally {
-			this.isWriting = false
-		}
+	private queueWrite(operation: () => Promise<void>): Promise<void> {
+		const next = this.writeChain.then(operation, operation)
+		this.writeChain = next.catch(() => {})
+		return next
 	}
 
 	private async getWorkspaceRoomodes(): Promise<string | undefined> {

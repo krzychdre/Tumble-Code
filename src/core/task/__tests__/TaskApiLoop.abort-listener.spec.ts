@@ -59,22 +59,47 @@ describe("AP-5: raceNextChunkWithAbort listener cleanup", () => {
 		expect(abortCall![2]).toEqual({ once: true })
 	})
 
-	it("should reject immediately if signal is already aborted (no listener added)", async () => {
+	it("should reject immediately if signal is already aborted (no listener added, iterator.next not called)", async () => {
 		const controller = new AbortController()
 		controller.abort()
 		const signal = controller.signal
 
-		const iterator: AsyncIterator<string> = {
-			next: async () => ({ done: false, value: "test" }),
-		}
+		const next = vi.fn(async () => ({ done: false, value: "test" }))
+		const iterator: AsyncIterator<string> = { next }
 
 		const addSpy = vi.spyOn(signal, "addEventListener")
 
 		await expect(raceNextChunkWithAbort(iterator, signal)).rejects.toThrow("Request cancelled by user")
 
-		// No listener should have been added since signal was already aborted
+		// No listener should have been added and iterator.next() must not have been called
 		const abortCalls = addSpy.mock.calls.filter((call) => call[0] === "abort")
 		expect(abortCalls).toHaveLength(0)
+		expect(next).not.toHaveBeenCalled()
+	})
+
+	it("should swallow a late rejection from iterator.next() after abort or idle timeout", async () => {
+		const unhandled: unknown[] = []
+		const onUnhandled = (reason: unknown) => unhandled.push(reason)
+		process.on("unhandledRejection", onUnhandled)
+		try {
+			const controller = new AbortController()
+			let rejectNext!: (err: Error) => void
+			const iterator: AsyncIterator<string> = {
+				next: () =>
+					new Promise<IteratorResult<string>>((_, reject) => {
+						rejectNext = reject
+					}),
+			}
+
+			const race = raceNextChunkWithAbort(iterator, controller.signal, 10)
+			await expect(race).rejects.toThrow(/sent no data/)
+
+			rejectNext(new Error("late socket failure"))
+			await new Promise((resolve) => setTimeout(resolve, 10))
+			expect(unhandled).toEqual([])
+		} finally {
+			process.off("unhandledRejection", onUnhandled)
+		}
 	})
 
 	it("should clean up listener even when iterator throws", async () => {
