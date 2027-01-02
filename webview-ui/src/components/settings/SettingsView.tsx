@@ -188,6 +188,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	const uriScheme = useExtensionSelector((s) => s.uriScheme)
 	const settingsImportedAt = useExtensionSelector((s) => s.settingsImportedAt)
 	const storageErrorMessage = useExtensionSelector((s) => s.storageErrorMessage)
+	const liveEnhancementApiConfigId = useExtensionSelector((s) => s.enhancementApiConfigId)
 	const extensionState = useExtensionSelector(pickCachedSettings, isEqualCachedSettings)
 
 	const [isDiscardDialogShow, setDiscardDialogShow] = useState(false)
@@ -235,6 +236,12 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	} = useCachedSettings(extensionState)
 
 	const apiConfiguration = useMemo(() => settings.apiConfiguration ?? {}, [settings.apiConfiguration])
+
+	// Keep buffered-immediate `enhancementApiConfigId` synced with external host
+	// updates while Settings stays open (safe: `isImmediateSetting` keeps Save clean).
+	useEffect(() => {
+		draftStore.setField("enhancementApiConfigId", liveEnhancementApiConfigId)
+	}, [draftStore, liveEnhancementApiConfigId])
 
 	useEffect(() => {
 		// Update only when currentApiConfigName is changed.

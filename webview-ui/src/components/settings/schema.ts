@@ -75,9 +75,11 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * - `mcpEnabled`, `autoApprovalMode`, `showWorktreesInHomeScreen`: their
  *   controls read the live state and post at once; Save must not echo the
  *   buffer's stale copy (see IMMEDIATE_ONLY_SETTINGS).
- * - custom sounds (`selectCustomSound` / `resetCustomSound`), modes and mode
- *   prompts (ModesView) and the enhancement profile: written at once through
- *   their own host messages.
+ * - `enhancementApiConfigId`: kept in `BUFFERED_KEYS` so `PromptsSettings`
+ *   binds it with `useSetting` (synced with live updates, never dirties Save),
+ *   but excluded from `SAVED_SETTINGS_KEYS` because it posts its own host message.
+ * - custom sounds (`selectCustomSound` / `resetCustomSound`) and modes/mode
+ *   prompts (ModesView): written at once through their own host messages.
  */
 export const SETTINGS_SCHEMA = {
 	language: onSave,

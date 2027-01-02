@@ -3,9 +3,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectSeparator } fro
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { cn } from "@src/lib/utils"
+import type { CloudOrganizationMembership } from "@tumble-code/types"
 import { CREATE_TEAM_VALUE, PERSONAL_ACCOUNT_VALUE, useOrganizationSwitch } from "@src/hooks/useOrganizationSwitch"
 
-const EMPTY_ORGANIZATIONS: never[] = []
+const EMPTY_ORGANIZATIONS: readonly CloudOrganizationMembership[] = []
 
 export const CloudAccountSwitcher = () => {
 	const { t } = useAppTranslation()
