@@ -136,10 +136,18 @@ export class CloudSecretValues {
 		try {
 			const profiles = await this.providerSettingsManager.listProfileSettings()
 			const codexRaw = await this.contextProxy.getRawSecret?.(OPENAI_CODEX_CREDENTIALS_KEY).catch(() => undefined)
+			let mcpSecrets: string[] = []
+			try {
+				mcpSecrets = extractMcpServerSecrets(this.getMcpServers?.())
+			} catch (mcpError) {
+				logger.warn(
+					`[CloudSecretValues] reading MCP server secrets failed: ${mcpError instanceof Error ? mcpError.message : String(mcpError)}`,
+				)
+			}
 			this.values = [
 				...[this.contextProxy.getValues(), ...profiles].flatMap(secretValuesOf),
 				...extractCodexOAuthSecrets(codexRaw),
-				...extractMcpServerSecrets(this.getMcpServers?.()),
+				...mcpSecrets,
 			]
 		} catch (error) {
 			logger.error(

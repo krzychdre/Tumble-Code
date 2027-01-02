@@ -211,7 +211,7 @@ describe("McpHub", () => {
 		;(vscode.workspace as any).isTrusted = true
 		watchers = []
 		vi.mocked(chokidar.watch).mockImplementation((paths: any) => {
-			const watcher = { on: vi.fn().mockReturnThis(), close: vi.fn() }
+			const watcher = { on: vi.fn().mockReturnThis(), close: vi.fn().mockResolvedValue(undefined) }
 			watchers.push({ paths: ([] as string[]).concat(paths).join(","), ...watcher })
 			return watcher as any
 		})

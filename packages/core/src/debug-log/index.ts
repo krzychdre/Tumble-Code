@@ -19,8 +19,6 @@ import * as fs from "fs"
 import * as path from "path"
 import * as os from "os"
 
-const DEBUG_LOG_PATH = path.join(os.homedir(), ".roo", "cli-debug.log")
-
 let debugLogEnabled = false
 
 /**
@@ -28,7 +26,7 @@ let debugLogEnabled = false
  * user knows which file to attach (or that --debug would have written it).
  */
 export function getDebugLogPath(): string {
-	return DEBUG_LOG_PATH
+	return path.join(os.homedir(), ".roo", "cli-debug.log")
 }
 
 /**
@@ -50,11 +48,12 @@ const MAX_LOG_BYTES = 10 * 1024 * 1024
  * it, also when an older version created it readable by all.
  */
 function prepareLogFile(): void {
+	const logPath = getDebugLogPath()
 	try {
-		fs.mkdirSync(path.dirname(DEBUG_LOG_PATH), { recursive: true, mode: 0o700 })
-		fs.chmodSync(DEBUG_LOG_PATH, 0o600)
-		if (fs.statSync(DEBUG_LOG_PATH).size > MAX_LOG_BYTES) {
-			fs.renameSync(DEBUG_LOG_PATH, `${DEBUG_LOG_PATH}.1`)
+		fs.mkdirSync(path.dirname(logPath), { recursive: true, mode: 0o700 })
+		fs.chmodSync(logPath, 0o600)
+		if (fs.statSync(logPath).size > MAX_LOG_BYTES) {
+			fs.renameSync(logPath, `${logPath}.1`)
 		}
 	} catch {
 		// No log yet (the first entry creates it), or logging cannot work here.
@@ -77,7 +76,7 @@ export function debugLog(message: string, data?: unknown): void {
 			? `[${timestamp}] ${message}: ${JSON.stringify(data, null, 2)}\n`
 			: `[${timestamp}] ${message}\n`
 
-		fs.appendFileSync(DEBUG_LOG_PATH, entry, { mode: 0o600 })
+		fs.appendFileSync(getDebugLogPath(), entry, { mode: 0o600 })
 	} catch {
 		// NO-OP - don't let logging errors break functionality
 	}
