@@ -19,7 +19,8 @@ import { CloudService, getTumbleCodeApiUrl } from "@tumble-code/cloud"
 export type CloudAuthService = Pick<
 	CloudService,
 	"login" | "logout" | "handleAuthCallback" | "isAuthenticated" | "getAuthState" | "getUserInfo" | "on" | "off"
->
+> &
+	Partial<Pick<CloudService, "cloudAPI">>
 
 export interface CloudAuthOnlyDependencies {
 	createCloudService?: (
@@ -125,6 +126,20 @@ export async function activateCloudAuthOnly(
 		waitForSettledSession: async (timeoutMs) => {
 			await waitFor(() => isSettled(cloud), timeoutMs)
 			return getStatus()
+		},
+
+		listCloudTasks: async (params) => {
+			if (!cloud.isAuthenticated() || !cloud.cloudAPI) {
+				throw new Error("Not signed in to Tumble Code Cloud. Run: tumble auth cloud login")
+			}
+			return cloud.cloudAPI.listCloudTasks(params)
+		},
+
+		getCloudTaskHandoff: async (taskId, params) => {
+			if (!cloud.isAuthenticated() || !cloud.cloudAPI) {
+				throw new Error("Not signed in to Tumble Code Cloud. Run: tumble auth cloud login")
+			}
+			return cloud.cloudAPI.getCloudTaskHandoff(taskId, params)
 		},
 
 		dispose: () => disposeCloudService(),

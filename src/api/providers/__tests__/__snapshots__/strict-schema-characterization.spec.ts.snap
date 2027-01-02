@@ -1139,6 +1139,46 @@ exports[`strict tool schema characterization (API-3) > native tools > BaseProvid
       },
       "strict": true
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_marketplace",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "item_type": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "mcp",
+              "mode",
+              "all"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_results": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query",
+          "item_type",
+          "tags",
+          "max_results"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
   }
 ]"
 `;
@@ -1846,6 +1886,44 @@ exports[`strict tool schema characterization (API-3) > native tools > OpenAiNati
         "session_id",
         "part",
         "offset"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "search_marketplace",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "item_type": {
+          "type": "string",
+          "enum": [
+            "skill",
+            "mcp",
+            "mode",
+            "all"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_results": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query",
+        "item_type",
+        "tags",
+        "max_results"
       ],
       "additionalProperties": false
     },
@@ -2613,6 +2691,46 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
       },
       "strict": true
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_marketplace",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "item_type": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "mcp",
+              "mode",
+              "all"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_results": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query",
+          "item_type",
+          "tags",
+          "max_results"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
   }
 ]"
 `;
@@ -3345,6 +3463,44 @@ exports[`strict tool schema characterization (API-3) > nativeWithImages tools > 
         "session_id",
         "part",
         "offset"
+      ],
+      "additionalProperties": false
+    },
+    "strict": true
+  },
+  {
+    "type": "function",
+    "name": "search_marketplace",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "item_type": {
+          "type": "string",
+          "enum": [
+            "skill",
+            "mcp",
+            "mode",
+            "all"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_results": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query",
+        "item_type",
+        "tags",
+        "max_results"
       ],
       "additionalProperties": false
     },

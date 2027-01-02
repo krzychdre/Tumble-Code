@@ -22,7 +22,7 @@ import { CreateModeDialog } from "@src/components/modes/CreateModeDialog"
 import ModesView from "@src/components/modes/ModesView"
 import ApiConfigManager from "@src/components/settings/ApiConfigManager"
 import { MaxCostInput } from "@src/components/settings/MaxCostInput"
-import { ExtensionStateContext } from "@src/context/ExtensionStateContext"
+import { TestExtensionStateProvider } from "@src/context/__tests__/TestExtensionStateProvider"
 import { vscode } from "@src/utils/vscode"
 
 vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage: vi.fn() } }))
@@ -113,9 +113,9 @@ describe("VSCodeTextField call sites: modes", () => {
 
 	it("ModesView description: nothing is saved while typing, the trimmed text when the field is left", async () => {
 		render(
-			<ExtensionStateContext.Provider value={baseState as any}>
+			<TestExtensionStateProvider value={baseState}>
 				<ModesView onSelectApiConfiguration={vi.fn()} />
-			</ExtensionStateContext.Provider>,
+			</TestExtensionStateProvider>,
 		)
 		const description = control(screen.getByTestId("code-description-textfield"))
 		await waitFor(() => expect(description.value).not.toBe(""))

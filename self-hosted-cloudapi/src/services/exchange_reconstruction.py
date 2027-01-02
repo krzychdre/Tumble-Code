@@ -33,6 +33,7 @@ from src.services.exchange_quality import (
     result_issues,
     split_issues,
 )
+from src.services.problems.base import chunks
 
 
 @dataclass
@@ -254,6 +255,9 @@ def _time_key(row: LlmExchange):
     return (row.occurred_at, row.sequence, row.created_at)
 
 
+MAX_CHAIN_DEPTH = 512
+
+
 def reconstruct(
     rows: Iterable[LlmExchange], blobs: dict[str, str], verify_wire: bool = False
 ) -> list[Exchange]:
@@ -264,12 +268,18 @@ def reconstruct(
     for row in ordered:
         # Walk back to a full snapshot (or a missing base), then forward.
         chain = [row]
+        chain_ids = {row.id}
         cursor = row
-        while cursor.base_id and cursor.base_id not in done:
+        while (
+            cursor.base_id
+            and cursor.base_id not in done
+            and len(chain) < MAX_CHAIN_DEPTH
+        ):
             parent = by_id.get(cursor.base_id)
-            if parent is None or parent in chain:
+            if parent is None or parent.id in chain_ids:
                 break
             chain.append(parent)
+            chain_ids.add(parent.id)
             cursor = parent
         for link in reversed(chain):
             if link.id in done:
@@ -339,3 +349,43 @@ async def load_task(
     )
     blobs = {sha: content for sha, content in blob_rows.all()}
     return await anyio.to_thread.run_sync(reconstruct, rows, blobs, verify_wire)
+
+
+async def load_tasks(
+    db: AsyncSession,
+    user_id: str,
+    task_ids: list[str],
+    verify_wire: bool = False,
+) -> dict[str, list[Exchange]]:
+    """The user's exchanges for each task in ``task_ids``, batch-loaded."""
+    if not task_ids:
+        return {}
+    by_task: dict[str, list[LlmExchange]] = {}
+    blobs_by_task: dict[str, dict[str, str]] = {}
+    for chunk in chunks(task_ids):
+        rows = (
+            await db.scalars(
+                select(LlmExchange).where(
+                    LlmExchange.user_id == user_id,
+                    LlmExchange.task_id.in_(chunk),
+                )
+            )
+        ).all()
+        for row in rows:
+            by_task.setdefault(row.task_id, []).append(row)
+        blob_rows = await db.execute(
+            select(LlmBlob.task_id, LlmBlob.sha256, LlmBlob.content).where(
+                LlmBlob.user_id == user_id, LlmBlob.task_id.in_(chunk)
+            )
+        )
+        for tid, sha, content in blob_rows.all():
+            blobs_by_task.setdefault(tid, {})[sha] = content
+
+    def _reconstruct_all() -> dict[str, list[Exchange]]:
+        return {
+            tid: reconstruct(by_task[tid], blobs_by_task.get(tid, {}), verify_wire)
+            for tid in task_ids
+            if tid in by_task
+        }
+
+    return await anyio.to_thread.run_sync(_reconstruct_all)

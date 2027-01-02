@@ -20,7 +20,6 @@
  */
 
 import type { ClineMessage } from "@tumble-code/types"
-import { consolidateApiRequests, consolidateTokenUsage } from "@tumble-code/core/cli"
 
 import type { JsonEvent, JsonEventCost, JsonFinalOutput } from "@/types/json-events.js"
 
@@ -54,38 +53,100 @@ function parseToolInfo(text: string | undefined): { name: string; input: Record<
 	}
 }
 
+/** Lightweight cost record retained per cost-bearing message instead of the full ClineMessage (PERF-W12). */
+interface CostEntry {
+	ts: number
+	cost?: number
+	tokensIn?: number
+	tokensOut?: number
+	cacheWrites?: number
+	cacheReads?: number
+}
+
+/**
+ * Upper bound on `seenMessageIds` within a single long-running task (FIFO eviction).
+ * Trade-off: above 10k messages in one task, evicted oldest IDs rely on
+ * `DeliveryReader` to suppress pure replays rather than this set.
+ */
+const MAX_SEEN_MESSAGE_IDS = 10_000
+
+function isBrokenPipeError(error: unknown): boolean {
+	const code = (error as NodeJS.ErrnoException | null | undefined)?.code
+	return code === "EPIPE" || code === "ERR_STREAM_DESTROYED"
+}
+
 /** The messages that carry the price of a task (as counted by consolidateTokenUsage). */
 function isCostMessage(msg: ClineMessage): boolean {
 	return msg.type === "say" && (msg.say === "api_req_started" || msg.say === "condense_context")
 }
 
-function hasReportedCost(msg: ClineMessage): boolean {
+function toCostEntry(msg: ClineMessage): CostEntry {
 	if (msg.say === "condense_context") {
-		return typeof msg.contextCondense?.cost === "number"
+		const cost = msg.contextCondense?.cost
+		return typeof cost === "number" ? { ts: msg.ts, cost } : { ts: msg.ts }
+	}
+	if (!msg.text) {
+		return { ts: msg.ts }
 	}
 	try {
-		return typeof JSON.parse(msg.text || "{}").cost === "number"
+		const parsed = JSON.parse(msg.text) as Record<string, unknown> | null
+		if (!parsed || typeof parsed !== "object") {
+			return { ts: msg.ts }
+		}
+		return {
+			ts: msg.ts,
+			...(typeof parsed.cost === "number" ? { cost: parsed.cost } : {}),
+			...(typeof parsed.tokensIn === "number" ? { tokensIn: parsed.tokensIn } : {}),
+			...(typeof parsed.tokensOut === "number" ? { tokensOut: parsed.tokensOut } : {}),
+			...(typeof parsed.cacheWrites === "number" ? { cacheWrites: parsed.cacheWrites } : {}),
+			...(typeof parsed.cacheReads === "number" ? { cacheReads: parsed.cacheReads } : {}),
+		}
 	} catch {
-		return false
+		return { ts: msg.ts }
 	}
 }
 
 /**
  * The cost of the whole task: every API request (and context condensing),
- * summed by the same helper the TUI footer and the extension use. Undefined
- * while no request has reported a price.
+ * matching `consolidateTokenUsage`. Undefined while no request has reported a price.
  */
-function computeTaskCost(messages: ClineMessage[]): JsonEventCost | undefined {
-	if (!messages.some(hasReportedCost)) {
+function computeTaskCost(entries: Iterable<CostEntry>): JsonEventCost | undefined {
+	let hasCost = false
+	let totalCost = 0
+	let inputTokens = 0
+	let outputTokens = 0
+	let cacheWrites: number | undefined
+	let cacheReads: number | undefined
+
+	for (const entry of entries) {
+		if (typeof entry.cost === "number") {
+			hasCost = true
+			totalCost += entry.cost
+		}
+		if (typeof entry.tokensIn === "number") {
+			inputTokens += entry.tokensIn
+		}
+		if (typeof entry.tokensOut === "number") {
+			outputTokens += entry.tokensOut
+		}
+		if (typeof entry.cacheWrites === "number") {
+			cacheWrites = (cacheWrites ?? 0) + entry.cacheWrites
+		}
+		if (typeof entry.cacheReads === "number") {
+			cacheReads = (cacheReads ?? 0) + entry.cacheReads
+		}
+	}
+
+	if (!hasCost) {
 		return undefined
 	}
-	const usage = consolidateTokenUsage(consolidateApiRequests(messages))
+
 	return {
-		totalCost: usage.totalCost,
-		inputTokens: usage.totalTokensIn,
-		outputTokens: usage.totalTokensOut,
-		cacheWrites: usage.totalCacheWrites,
-		cacheReads: usage.totalCacheReads,
+		totalCost,
+		inputTokens,
+		outputTokens,
+		cacheWrites,
+		cacheReads,
 	}
 }
 
@@ -135,12 +196,26 @@ export class JsonEventEmitter {
 	private events: JsonEvent[] = []
 	private unsubscribers: (() => void)[] = []
 	private pendingWrites = new Set<Promise<void>>()
+	private stdoutClosed = false
+	private stdoutErrorAttached = false
+	private stdoutError: Error | null = null
+	private drainPromise: Promise<void> | null = null
+	private closeDrain: (() => void) | null = null
+	private readonly onStdoutError = (error: NodeJS.ErrnoException): void => {
+		if (isBrokenPipeError(error)) {
+			this.stdoutClosed = true
+			this.closeDrain?.()
+			return
+		}
+		this.stdoutError ??= error
+		this.closeDrain?.()
+	}
 	/**
-	 * The latest version of each cost-bearing message, keyed by ts. The
+	 * Lightweight cost summary of each cost-bearing message, keyed by ts. The
 	 * extension writes a request's price into its api_req_started message in
 	 * place, after the message was first sent.
 	 */
-	private costMessages = new Map<number, ClineMessage>()
+	private costMessages = new Map<number, CostEntry>()
 	private client: ExtensionClient | undefined
 	private seenMessageIds = new Set<number>()
 	private readonly deltas = new JsonDeltaTracker()
@@ -184,12 +259,37 @@ export class JsonEventEmitter {
 
 	private handleStateChange(event: AgentStateChangeEvent): void {
 		// Only treat the next say:text as a prompt echo when a new task starts.
+		// Note: `MessageProcessor.handleMessageUpdated` emits deliveries BEFORE
+		// `stateChange`, so clearing on `NO_TASK -> !NO_TASK` would wipe the
+		// task's initial message IDs and costs. Clear on leaving a task instead.
 		if (
 			event.previousState.state === AgentLoopState.NO_TASK &&
 			event.currentState.state !== AgentLoopState.NO_TASK
 		) {
 			this.expectPromptEchoAsUser = true
 		}
+
+		if (
+			event.previousState.state !== AgentLoopState.NO_TASK &&
+			event.currentState.state === AgentLoopState.NO_TASK
+		) {
+			this.seenMessageIds.clear()
+			this.costMessages.clear()
+			this.deltas.reset()
+		}
+	}
+
+	private markMessageSeen(ts: number): void {
+		if (this.seenMessageIds.has(ts)) {
+			return
+		}
+		if (this.seenMessageIds.size >= MAX_SEEN_MESSAGE_IDS) {
+			const oldest = this.seenMessageIds.values().next().value
+			if (oldest !== undefined) {
+				this.seenMessageIds.delete(oldest)
+			}
+		}
+		this.seenMessageIds.add(ts)
 	}
 
 	/**
@@ -200,6 +300,11 @@ export class JsonEventEmitter {
 			unsub()
 		}
 		this.unsubscribers = []
+		this.deltas.reset()
+		if (this.stdoutErrorAttached) {
+			this.stdout.off("error", this.onStdoutError)
+			this.stdoutErrorAttached = false
+		}
 	}
 
 	private emitCommandOutputEvent(commandId: number, fullOutput: string | undefined, isDone: boolean): void {
@@ -308,7 +413,7 @@ export class JsonEventEmitter {
 			// is not new, so no prompt echo follows either: its next say:text
 			// is the model's.
 			if (isCostMessage(delivery.message)) {
-				this.costMessages.set(delivery.message.ts, delivery.message)
+				this.costMessages.set(delivery.message.ts, toCostEntry(delivery.message))
 			}
 			this.expectPromptEchoAsUser = false
 			return
@@ -326,7 +431,7 @@ export class JsonEventEmitter {
 		// Before the duplicate filter below: a request's cost arrives as an
 		// update of a message that was already seen complete.
 		if (isCostMessage(msg)) {
-			this.costMessages.set(msg.ts, msg)
+			this.costMessages.set(msg.ts, toCostEntry(msg))
 		}
 
 		// In json mode, only emit complete (non-partial) messages
@@ -340,7 +445,7 @@ export class JsonEventEmitter {
 		}
 
 		if (isDone) {
-			this.seenMessageIds.add(msg.ts)
+			this.markMessageSeen(msg.ts)
 			this.deltas.clearMessage(msg.ts)
 		}
 
@@ -541,13 +646,13 @@ export class JsonEventEmitter {
 	 * written after a message was first sent).
 	 */
 	private getTaskCost(): JsonEventCost | undefined {
-		const byTs = new Map(this.costMessages)
+		const byTs = new Map<number, CostEntry>(this.costMessages)
 		for (const msg of this.client?.getMessages() ?? []) {
 			if (isCostMessage(msg)) {
-				byTs.set(msg.ts, msg)
+				byTs.set(msg.ts, toCostEntry(msg))
 			}
 		}
-		return computeTaskCost([...byTs.values()].sort((a, b) => a.ts - b.ts))
+		return computeTaskCost(byTs.values())
 	}
 
 	/**
@@ -596,27 +701,110 @@ export class JsonEventEmitter {
 		this.writeToStdout(JSON.stringify(output, null, 2) + "\n")
 	}
 
+	private waitForDrain(): Promise<void> {
+		if (this.stdoutClosed || this.stdout.destroyed) {
+			return Promise.resolve()
+		}
+		if (!this.drainPromise) {
+			this.drainPromise = new Promise<void>((resolve) => {
+				const done = () => {
+					this.stdout.off("drain", done)
+					this.stdout.off("finish", onClosed)
+					this.stdout.off("close", onClosed)
+					this.stdout.off("error", onError)
+					this.drainPromise = null
+					this.closeDrain = null
+					resolve()
+				}
+				const onClosed = () => {
+					this.stdoutClosed = true
+					done()
+				}
+				const onError = (error: NodeJS.ErrnoException) => {
+					if (isBrokenPipeError(error)) {
+						this.stdoutClosed = true
+					}
+					done()
+				}
+				this.closeDrain = done
+				this.stdout.once("drain", done)
+				this.stdout.once("finish", onClosed)
+				this.stdout.once("close", onClosed)
+				this.stdout.once("error", onError)
+			})
+		}
+		return this.drainPromise
+	}
+
+	private ensureStdoutErrorListener(): void {
+		if (!this.stdoutErrorAttached) {
+			this.stdout.on("error", this.onStdoutError)
+			this.stdoutErrorAttached = true
+		}
+	}
+
 	private writeToStdout(content: string): void {
+		if (this.stdoutClosed || this.stdout.destroyed) {
+			return
+		}
+		this.ensureStdoutErrorListener()
+
+		let needsDrain = false
 		const writePromise = new Promise<void>((resolve, reject) => {
-			this.stdout.write(content, (error?: Error | null) => {
+			const onWriteComplete = (error?: Error | null) => {
 				if (error) {
+					if (isBrokenPipeError(error)) {
+						this.stdoutClosed = true
+						this.closeDrain?.()
+						resolve()
+						return
+					}
+					this.stdoutError ??= error
+					this.closeDrain?.()
 					reject(error)
 					return
 				}
 				resolve()
+			}
+			try {
+				needsDrain = !this.stdout.write(content, onWriteComplete)
+			} catch (error) {
+				if (isBrokenPipeError(error)) {
+					this.stdoutClosed = true
+					this.closeDrain?.()
+					resolve()
+					return
+				}
+				this.stdoutError ??= error instanceof Error ? error : new Error(String(error))
+				this.closeDrain?.()
+				reject(error)
+			}
+		})
+
+		const tracked = needsDrain
+			? Promise.all([writePromise, this.waitForDrain()]).then(() => undefined)
+			: writePromise
+
+		this.pendingWrites.add(tracked)
+
+		void tracked
+			.catch(() => {
+				// Avoid unhandledRejection on fire-and-forget writes; callers
+				// awaiting flush() still observe non-EPIPE errors.
 			})
-		})
-
-		this.pendingWrites.add(writePromise)
-
-		void writePromise.finally(() => {
-			this.pendingWrites.delete(writePromise)
-		})
+			.finally(() => {
+				this.pendingWrites.delete(tracked)
+			})
 	}
 
 	async flush(): Promise<void> {
 		while (this.pendingWrites.size > 0) {
 			await Promise.all([...this.pendingWrites])
+		}
+		if (this.stdoutError) {
+			const error = this.stdoutError
+			this.stdoutError = null
+			throw error
 		}
 	}
 }

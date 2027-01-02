@@ -99,9 +99,9 @@ describe("OpenAiHandler under the compact profile", () => {
 				expect(body).not.toHaveProperty("max_completion_tokens")
 				expect(body.parallel_tool_calls).toBe(true)
 
-				// includeMaxTokens sends the model's raw value, -1 included, as before.
+				// includeMaxTokens omits negative/non-positive values like openAiModelInfoSaneDefaults.maxTokens (-1).
 				const withMax = await sentBody({ ...LOCAL, ...flag, includeMaxTokens: true })
-				expect(withMax.max_completion_tokens).toBe(-1)
+				expect(withMax).not.toHaveProperty("max_completion_tokens")
 
 				expect((await sentBody({ ...LOCAL, ...flag }, { parallelToolCalls: false })).parallel_tool_calls).toBe(
 					false,

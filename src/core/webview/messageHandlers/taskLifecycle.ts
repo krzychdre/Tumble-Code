@@ -115,12 +115,20 @@ export const taskLifecycleHandlers: DomainHandlerMap<"taskLifecycle"> = {
 			// Task created successfully - notify the UI to reset
 			await provider.postMessageToWebview({ type: "invoke", invoke: "newChat" })
 		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
 			// For all errors, reset the UI and show error
 			await provider.postMessageToWebview({ type: "invoke", invoke: "newChat" })
+			await provider
+				.postMessageToWebview({ type: "taskStartError", text: message.taskId, error: errorMessage })
+				.catch((postError) => {
+					logger.warn(
+						`[newTask] Failed to emit taskStartError: ${
+							postError instanceof Error ? postError.message : String(postError)
+						}`,
+					)
+				})
 			// Show error to user
-			vscode.window.showErrorMessage(
-				`Failed to create task: ${error instanceof Error ? error.message : String(error)}`,
-			)
+			vscode.window.showErrorMessage(`Failed to create task: ${errorMessage}`)
 		}
 	},
 
@@ -159,23 +167,41 @@ export const taskLifecycleHandlers: DomainHandlerMap<"taskLifecycle"> = {
 		await provider.postStateToWebview()
 	},
 
-	exportCurrentTask: (ctx) => {
+	exportCurrentTask: async (ctx) => {
 		const { provider } = ctx
 		const currentTaskId = provider.getCurrentTask()?.taskId
-		if (currentTaskId) {
-			provider.exportTaskWithId(currentTaskId)
+		if (!currentTaskId) {
+			return
+		}
+		try {
+			await provider.exportTaskWithId(currentTaskId)
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[exportCurrentTask] Failed to export task ${currentTaskId}: ${errorMessage}`)
+			vscode.window.showErrorMessage(`Failed to export task: ${errorMessage}`)
 		}
 	},
 
-	showTaskWithId: (ctx, message) => {
+	showTaskWithId: async (ctx, message) => {
 		const { provider } = ctx
-		provider.showTaskWithId(message.text!).catch((error) => {
+		try {
+			await provider.showTaskWithId(message.text!)
+		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			logger.error(`[showTaskWithId] Failed to show task ${message.text}: ${errorMessage}`)
+			await provider
+				.postMessageToWebview({ type: "taskStartError", text: message.text, error: errorMessage })
+				.catch((postError) => {
+					logger.warn(
+						`[showTaskWithId] Failed to emit taskStartError: ${
+							postError instanceof Error ? postError.message : String(postError)
+						}`,
+					)
+				})
 			// Append the cause: "Task not found" and an I/O failure need
 			// very different reactions from the user.
 			vscode.window.showErrorMessage(t("common:errors.task_show_failed") + ": " + errorMessage)
-		})
+		}
 	},
 
 	condenseTaskContextRequest: (ctx, message) => {
@@ -193,9 +219,15 @@ export const taskLifecycleHandlers: DomainHandlerMap<"taskLifecycle"> = {
 		})
 	},
 
-	deleteTaskWithId: (ctx, message) => {
+	deleteTaskWithId: async (ctx, message) => {
 		const { provider } = ctx
-		provider.deleteTaskWithId(message.text!)
+		try {
+			await provider.deleteTaskWithId(message.text!)
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[deleteTaskWithId] Failed to delete task ${message.text}: ${errorMessage}`)
+			vscode.window.showErrorMessage(`Failed to delete task: ${errorMessage}`)
+		}
 	},
 
 	deleteMultipleTasksWithIds: async (ctx, message) => {
@@ -215,7 +247,7 @@ export const taskLifecycleHandlers: DomainHandlerMap<"taskLifecycle"> = {
 
 				const batchPromises = batch.map(async (id) => {
 					try {
-						await provider.deleteTaskWithId(id)
+						await provider.deleteTaskWithId(id, true, { postState: false })
 						return { id, success: true }
 					} catch (error) {
 						// Keep error logging for debugging purposes
@@ -259,9 +291,15 @@ export const taskLifecycleHandlers: DomainHandlerMap<"taskLifecycle"> = {
 		}
 	},
 
-	exportTaskWithId: (ctx, message) => {
+	exportTaskWithId: async (ctx, message) => {
 		const { provider } = ctx
-		provider.exportTaskWithId(message.text!)
+		try {
+			await provider.exportTaskWithId(message.text!)
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[exportTaskWithId] Failed to export task ${message.text}: ${errorMessage}`)
+			vscode.window.showErrorMessage(`Failed to export task: ${errorMessage}`)
+		}
 	},
 
 	getTaskWithAggregatedCosts: async (ctx, message) => {

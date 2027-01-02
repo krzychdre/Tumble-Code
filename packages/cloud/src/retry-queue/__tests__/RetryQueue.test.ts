@@ -1,11 +1,11 @@
 import type { Mock } from "vitest"
 
-import { RetryQueue } from "../RetryQueue.js"
+import { RetryQueue, type PersistedRetryQueue } from "../RetryQueue.js"
 import type { QueuedRequest, RetryQueueConfig, RetryQueueStorage } from "../types.js"
 
 const STORAGE_KEY = "roo.retryQueue"
 
-const createStorage = (initial?: QueuedRequest[]) => {
+const createStorage = (initial?: QueuedRequest[] | PersistedRetryQueue) => {
 	const data = new Map<string, unknown>(initial ? [[STORAGE_KEY, initial]] : [])
 	return {
 		data,
@@ -44,12 +44,13 @@ describe("RetryQueue", () => {
 		authHeaders?: () => Record<string, string> | undefined,
 	) => {
 		// retryDelay 0: back-to-back retryAll() cycles are immediate (per-item backoff is covered in its own spec).
-		const queue = new RetryQueue(storage, { retryDelay: 0, ...config }, log, authHeaders)
+		const queue = new RetryQueue(storage, { retryDelay: 0, persistDebounceMs: 0, ...config }, log, authHeaders)
 		queues.push(queue)
 		return queue
 	}
 
-	const queuedUrls = () => (storage.data.get(STORAGE_KEY) as QueuedRequest[]).map((request) => request.url)
+	const persistedRequests = () => (storage.data.get(STORAGE_KEY) as PersistedRetryQueue).requests
+	const queuedUrls = () => persistedRequests().map((request) => request.url)
 
 	beforeEach(() => {
 		vi.useFakeTimers()
@@ -70,7 +71,7 @@ describe("RetryQueue", () => {
 
 			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry", "op")
 
-			const [request] = storage.data.get(STORAGE_KEY) as QueuedRequest[]
+			const [request] = persistedRequests()
 			expect(request).toMatchObject({
 				url: "https://api.example.com/a",
 				type: "telemetry",
@@ -128,7 +129,7 @@ describe("RetryQueue", () => {
 				},
 				update: () => Promise.reject(new Error("write failed")),
 			}
-			const queue = new RetryQueue(broken, {}, log)
+			const queue = new RetryQueue(broken, { persistDebounceMs: 0 }, log)
 			queues.push(queue)
 
 			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
@@ -162,7 +163,103 @@ describe("RetryQueue", () => {
 			queue.clear()
 
 			expect(queue.getStats().totalQueued).toBe(0)
-			expect(storage.data.get(STORAGE_KEY)).toEqual([])
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
+		})
+
+		it("drops oversized individual requests exceeding maxItemBodyBytes", async () => {
+			const queue = makeQueue({ maxItemBodyBytes: 100 })
+			await queue.enqueue("https://api.example.com/big", { method: "POST", body: "x".repeat(150) }, "telemetry")
+
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(log).toHaveBeenCalledWith(expect.stringContaining("Dropping oversized request"))
+		})
+
+		it("evicts oldest requests to stay within maxTotalBytes budget", async () => {
+			const body = "a".repeat(200)
+			const queue = makeQueue({ maxTotalBytes: 700, maxItemBodyBytes: 500 })
+
+			await queue.enqueue("https://api.example.com/1", { method: "POST", body }, "telemetry")
+			await queue.enqueue("https://api.example.com/2", { method: "POST", body }, "telemetry")
+			await queue.enqueue("https://api.example.com/3", { method: "POST", body }, "telemetry")
+
+			const urls = queuedUrls()
+			expect(urls.length).toBeLessThan(3)
+			expect(urls.at(-1)).toBe("https://api.example.com/3")
+		})
+
+		it("debounces rapid enqueue persists and flushes on dispose", async () => {
+			const queue = makeQueue({ persistDebounceMs: 200 })
+
+			await queue.enqueue("https://api.example.com/1", { method: "POST" }, "telemetry")
+			await queue.enqueue("https://api.example.com/2", { method: "POST" }, "telemetry")
+			await queue.enqueue("https://api.example.com/3", { method: "POST" }, "telemetry")
+
+			expect(storage.update).not.toHaveBeenCalled()
+
+			await vi.advanceTimersByTimeAsync(200)
+			expect(storage.update).toHaveBeenCalledTimes(1)
+			expect(queuedUrls()).toEqual([
+				"https://api.example.com/1",
+				"https://api.example.com/2",
+				"https://api.example.com/3",
+			])
+
+			await queue.enqueue("https://api.example.com/4", { method: "POST" }, "telemetry")
+			expect(storage.update).toHaveBeenCalledTimes(1)
+			queue.dispose()
+			expect(storage.update).toHaveBeenCalledTimes(2)
+		})
+	})
+
+	describe("cross-user persistence isolation", () => {
+		it("persists userId with requests and resumes them on restart for the same user", async () => {
+			const first = makeQueue()
+			expect(first.clearIfUserChanged("user-a")).toBe(false)
+			await first.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+			first.dispose()
+
+			expect(storage.data.get(STORAGE_KEY)).toMatchObject({
+				userId: "user-a",
+				requests: [expect.objectContaining({ url: "https://api.example.com/a" })],
+			})
+
+			const second = makeQueue()
+			expect(second.clearIfUserChanged("user-a")).toBe(false)
+			expect(second.getStats().totalQueued).toBe(1)
+		})
+
+		it("clears an owned persisted queue when a different user signs in after restart", async () => {
+			storage = createStorage({
+				userId: "user-a",
+				requests: [stored("a1", "https://api.example.com/a", 1)],
+			})
+
+			const queue = makeQueue()
+			expect(queue.clearIfUserChanged("user-b")).toBe(true)
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ userId: "user-b", requests: [] })
+		})
+
+		it.each([
+			["legacy array", [stored("old", "https://api.example.com/old", 1)]],
+			["unowned object", { requests: [stored("old", "https://api.example.com/old", 1)] }],
+			["empty-string userId object", { userId: "", requests: [stored("old", "https://api.example.com/old", 1)] }],
+		])("clears a persisted %s queue when a user signs in", async (_label, initial) => {
+			storage = createStorage(initial)
+
+			const queue = makeQueue()
+			expect(queue.clearIfUserChanged("user-b")).toBe(true)
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ userId: "user-b", requests: [] })
+		})
+
+		it("clears a legacy unowned persisted queue even when userId is undefined", async () => {
+			storage = createStorage([stored("old", "https://api.example.com/old", 1)])
+
+			const queue = makeQueue()
+			expect(queue.clearIfUserChanged(undefined)).toBe(true)
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
 		})
 	})
 
@@ -201,7 +298,7 @@ describe("RetryQueue", () => {
 				"https://api.example.com/b",
 			])
 			expect(queue.getStats().totalQueued).toBe(0)
-			expect(storage.data.get(STORAGE_KEY)).toEqual([])
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
 		})
 
 		it("sends fresh auth headers over the stored ones, marked as a retry, with a timeout signal", async () => {
@@ -249,7 +346,7 @@ describe("RetryQueue", () => {
 			fail()
 			await queue.retryAll()
 
-			expect(storage.data.get(STORAGE_KEY)).toMatchObject([{ retryCount: 1, lastError }])
+			expect(persistedRequests()).toMatchObject([{ retryCount: 1, lastError }])
 			expect(queue.getStats().totalQueued).toBe(1)
 
 			await queue.retryAll()
@@ -372,7 +469,59 @@ describe("RetryQueue", () => {
 
 			await queue.retryAll()
 			expect(queue.getStats().totalQueued).toBe(0)
-			expect(storage.data.get(STORAGE_KEY)).toEqual([])
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
+		})
+
+		it("discards a request answered with 429 and Retry-After once maxRetries is reached", async () => {
+			vi.setSystemTime(new Date("2026-10-25T00:00:00Z"))
+			fetchMock.mockResolvedValue(response(429, "1"))
+			const queue = makeQueue({ maxRetries: 2 })
+			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+
+			await queue.retryAll()
+			expect(queue.getStats()).toMatchObject({ totalQueued: 1, totalRetries: 1 })
+
+			await vi.advanceTimersByTimeAsync(1_000)
+			await queue.retryAll()
+			expect(queue.getStats().totalQueued).toBe(0)
+			expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
+		})
+
+		it("treats whitespace-only Retry-After as absent and uses default backoff", async () => {
+			vi.setSystemTime(new Date("2026-10-25T00:00:00Z"))
+			const queue = makeQueue({ retryDelay: 5_000, retryDelayMaxMs: 60_000, random: () => 0.5 })
+			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+			fetchMock.mockResolvedValueOnce(response(429, "   "))
+
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+
+			// Should not be treated as 0ms: immediate retry must be paused.
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+		})
+
+		it("clamps Retry-After delay to [0, retryDelayMaxMs]", async () => {
+			vi.setSystemTime(new Date("2026-10-25T00:00:00Z"))
+			const queue = makeQueue({ retryDelayMaxMs: 10_000, maxRetries: 5 })
+			await queue.enqueue("https://api.example.com/a", { method: "POST" }, "telemetry")
+
+			// Excessive positive Retry-After is clamped to retryDelayMaxMs (10s).
+			fetchMock.mockResolvedValueOnce(response(429, "999999"))
+			await queue.retryAll()
+			await vi.advanceTimersByTimeAsync(9_999)
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+			await vi.advanceTimersByTimeAsync(1)
+
+			// Negative Retry-After is clamped to 0ms so the next cycle retries immediately.
+			fetchMock.mockResolvedValueOnce(response(429, "-5"))
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(2)
+			fetchMock.mockResolvedValueOnce(response(200))
+			await queue.retryAll()
+			expect(fetchMock).toHaveBeenCalledTimes(3)
+			expect(queue.getStats().totalQueued).toBe(0)
 		})
 
 		it("does not re-insert or persist in-flight items after clear()", async () => {
@@ -392,7 +541,7 @@ describe("RetryQueue", () => {
 			await retryPromise
 
 			expect(queue.getStats().totalQueued).toBe(0)
-			expect(storage.get("roo.retryQueue")).toEqual([])
+			expect(storage.get("roo.retryQueue")).toEqual({ requests: [] })
 		})
 
 		it("skips a cycle while paused or while another cycle runs", async () => {

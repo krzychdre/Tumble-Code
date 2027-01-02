@@ -63,6 +63,8 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 	private pgid?: number
 	private subprocess?: ResultPromise<{ all: true; stdin: "ignore" }>
 	private pidUpdatePromise?: Promise<void>
+	private pidUpdateTimer?: ReturnType<typeof setTimeout>
+	private pidUpdateResolve?: () => void
 	private askpassServer?: AskpassServer
 
 	constructor(terminal: RooTerminal) {
@@ -142,8 +144,16 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 			// Find the actual command PID after a small delay
 			if (this.pid) {
 				this.pidUpdatePromise = new Promise<void>((resolve) => {
-					setTimeout(() => {
-						psTree(this.pid!, (err, children) => {
+					this.pidUpdateResolve = resolve
+					this.pidUpdateTimer = setTimeout(() => {
+						this.pidUpdateTimer = undefined
+						const targetPid = this.pid
+						if (!targetPid) {
+							this.pidUpdateResolve = undefined
+							resolve()
+							return
+						}
+						psTree(targetPid, (err, children) => {
 							if (!err && children.length > 0) {
 								// Update PID to the first child (the actual command)
 								const actualPid = parseInt(children[0].PID)
@@ -151,6 +161,7 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 									this.pid = actualPid
 								}
 							}
+							this.pidUpdateResolve = undefined
 							resolve()
 						})
 					}, 100)
@@ -186,6 +197,13 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 				exitDetails = { exitCode: 1 }
 			}
 			this.subprocess = undefined
+		}
+
+		if (this.pidUpdateTimer) {
+			clearTimeout(this.pidUpdateTimer)
+			this.pidUpdateTimer = undefined
+			this.pidUpdateResolve?.()
+			this.pidUpdateResolve = undefined
 		}
 
 		if (this.pgid) {

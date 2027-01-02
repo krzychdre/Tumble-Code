@@ -140,5 +140,37 @@ describe("anthropic-filter", () => {
 			expect(result).toHaveLength(1)
 			expect(result[0].content).toEqual([{ type: "text", text: "Valid text" }])
 		})
+
+		it("should drop standalone OpenAI encrypted reasoning entries with missing content", () => {
+			const messages = [
+				{ role: "user", content: "Hello" },
+				{ type: "reasoning", id: "rs_1", encrypted_content: "enc_abc", summary: [] },
+				{ role: "assistant", content: "Hi there!" },
+			] as unknown as Anthropic.Messages.MessageParam[]
+
+			const result = filterNonAnthropicBlocks(messages)
+
+			expect(result).toEqual([
+				{ role: "user", content: "Hello" },
+				{ role: "assistant", content: "Hi there!" },
+			])
+		})
+
+		it("should drop entries with null or non-array non-string content without throwing", () => {
+			const messages = [
+				{ role: "user", content: "Hello" },
+				{ role: "assistant", content: null },
+				{ role: "assistant", content: 42 },
+				{ role: "assistant", content: { unexpected: true } },
+				{ role: "user", content: "Still here" },
+			] as unknown as Anthropic.Messages.MessageParam[]
+
+			const result = filterNonAnthropicBlocks(messages)
+
+			expect(result).toEqual([
+				{ role: "user", content: "Hello" },
+				{ role: "user", content: "Still here" },
+			])
+		})
 	})
 })

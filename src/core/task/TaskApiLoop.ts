@@ -199,12 +199,12 @@ export async function raceNextChunkWithAbort<T>(
 	signal: AbortSignal,
 	idleTimeoutMs?: number,
 ): Promise<IteratorResult<T>> {
-	const nextPromise = iterator.next()
-
 	if (signal.aborted) {
-		// Already aborted — reject immediately, no listener to leak
+		// Already aborted — reject immediately without calling iterator.next() or leaking a listener
 		throw new Error("Request cancelled by user")
 	}
+
+	const nextPromise = iterator.next()
 
 	const onAbort = () => {
 		rejectRef(new Error("Request cancelled by user"))
@@ -222,6 +222,13 @@ export async function raceNextChunkWithAbort<T>(
 
 	try {
 		return await Promise.race([nextPromise, abortPromise])
+	} catch (error) {
+		// If abort or idle timeout won the race, swallow any later rejection from
+		// nextPromise so it does not escape as an UnhandledPromiseRejection.
+		if (error instanceof StreamIdleTimeoutError || signal.aborted) {
+			nextPromise.catch(() => {})
+		}
+		throw error
 	} finally {
 		signal.removeEventListener("abort", onAbort)
 		clearTimeout(idleTimer)
@@ -1008,11 +1015,64 @@ export class TaskApiLoop {
 			cycleState?: ProviderState
 		} = {},
 	): ApiStream {
+		const ctx = await this.prepareRequestContext(retryAttempt, options)
+		const request = await this.buildOutboundRequest(ctx, retryAttempt)
+		const imageRetries = options.imageRetries ?? 0
+		const first = await this.awaitFirstChunkWithLearning({
+			iterator: request.iterator,
+			abortSignal: request.abortSignal,
+			wireSink: request.wireSink,
+			cleanConversationHistory: request.cleanConversationHistory,
+			retryAttempt,
+			imageRetries,
+		})
+
+		if (first.ok) {
+			yield first.value
+			this.access.isWaitingForFirstChunk = false
+		} else if (first.retryForLearnedImage) {
+			yield* this.attemptApiRequest(retryAttempt, {
+				rateLimitRetries: options.rateLimitRetries,
+				imageRetries: imageRetries + 1,
+			})
+			return
+		} else {
+			// Handle errors with retry logic (S3: the dispatch lives in
+			// RetryHandler; the callback re-enters this generator for the
+			// automatic retries)
+			yield* this.retryHandler.handleApiRequestError(
+				first.error,
+				retryAttempt,
+				ctx.autoApprovalEnabled,
+				request.iterator,
+				options.rateLimitRetries ?? 0,
+				options.previousError,
+				(nextAttempt, nextOptions) => this.attemptApiRequest(nextAttempt, { ...nextOptions, imageRetries }),
+			)
+			return
+		}
+
+		// No error - yield remaining chunks
+		yield* request.iterator
+	}
+
+	private async prepareRequestContext(
+		retryAttempt: number,
+		options: {
+			skipProviderRateLimit?: boolean
+			contextAlreadyManaged?: boolean
+			cycleState?: ProviderState
+		},
+	): Promise<{
+		state: ProviderState | undefined
+		mode: string
+		systemPrompt: string
+		autoApprovalEnabled: boolean | undefined
+	}> {
 		const state = options.cycleState ?? (await this.access.providerRef.deref()?.getState())
 
 		const {
 			autoApprovalEnabled,
-			requestDelaySeconds,
 			autoCondenseContext = SETTINGS_DEFAULTS.autoCondenseContext,
 			autoCondenseContextPercent = SETTINGS_DEFAULTS.autoCondenseContextPercent,
 			profileThresholds = {},
@@ -1092,6 +1152,15 @@ export class TaskApiLoop {
 		if (!approvalResult.shouldProceed) {
 			throw new Error(AUTO_APPROVAL_LIMIT_MESSAGE)
 		}
+
+		return { state, mode, systemPrompt, autoApprovalEnabled }
+	}
+
+	private async buildOutboundRequest(
+		ctx: { state: ProviderState | undefined; mode: string; systemPrompt: string },
+		retryAttempt: number,
+	) {
+		const { state, mode, systemPrompt } = ctx
 
 		// Build tools array
 		const modelInfo = this.access.api.getModel().info
@@ -1174,6 +1243,22 @@ export class TaskApiLoop {
 			{ once: true },
 		)
 
+		return { iterator, abortSignal, wireSink, cleanConversationHistory }
+	}
+
+	private async awaitFirstChunkWithLearning(params: {
+		iterator: AsyncGenerator<ApiStreamChunk>
+		abortSignal: AbortSignal
+		wireSink: ReturnType<typeof beginExchange>
+		cleanConversationHistory: ReturnType<ApiRequestBuilder["buildRequestMessages"]>["messages"]
+		retryAttempt: number
+		imageRetries: number
+	}): Promise<
+		| { ok: true; value: ApiStreamChunk }
+		| { ok: false; retryForLearnedImage: true }
+		| { ok: false; retryForLearnedImage: false; error: unknown }
+	> {
+		const { iterator, abortSignal, wireSink, cleanConversationHistory, retryAttempt, imageRetries } = params
 		try {
 			// Await first chunk. The same race as every later chunk (processStream), so its abort listener is
 			// removed as soon as the chunk arrives instead of staying on the signal for the whole stream. The
@@ -1193,8 +1278,7 @@ export class TaskApiLoop {
 				}
 				throw error
 			}
-			yield firstChunk.value
-			this.access.isWaitingForFirstChunk = false
+			return { ok: true, value: firstChunk.value }
 		} catch (error) {
 			this.access.isWaitingForFirstChunk = false
 			this.access.currentRequestAbortController = undefined
@@ -1205,7 +1289,6 @@ export class TaskApiLoop {
 			}
 			failExchange(this.task, error, this.access.abort)
 
-			const imageRetries = options.imageRetries ?? 0
 			if (
 				imageRetries < MAX_IMAGE_RETRIES &&
 				(await learnFromImageRefusal(
@@ -1218,30 +1301,11 @@ export class TaskApiLoop {
 				logger.info(`[Task#${this.access.taskId}] The provider refused an image; learned its limit, retrying`)
 				// Refit the stored images to the learned limit; the request leaves out the images over the learned count.
 				await this.access.history.overwriteApiConversationHistory(this.access.apiConversationHistory)
-				yield* this.attemptApiRequest(retryAttempt, {
-					rateLimitRetries: options.rateLimitRetries,
-					imageRetries: imageRetries + 1,
-				})
-				return
+				return { ok: false, retryForLearnedImage: true }
 			}
 
-			// Handle errors with retry logic (S3: the dispatch lives in
-			// RetryHandler; the callback re-enters this generator for the
-			// automatic retries)
-			yield* this.retryHandler.handleApiRequestError(
-				error,
-				retryAttempt,
-				autoApprovalEnabled,
-				iterator,
-				options.rateLimitRetries ?? 0,
-				options.previousError,
-				(nextAttempt, nextOptions) => this.attemptApiRequest(nextAttempt, { ...nextOptions, imageRetries }),
-			)
-			return
+			return { ok: false, retryForLearnedImage: false, error }
 		}
-
-		// No error - yield remaining chunks
-		yield* iterator
 	}
 
 	/**

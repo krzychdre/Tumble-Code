@@ -78,5 +78,36 @@
 		"completed": "Selesai",
 		"unfinished": "Belum selesai"
 	},
-	"tokensInOutWithSubtasks": "Token dengan subtugas: {{in}} masuk, {{out}} keluar (tugas ini saja: {{ownIn}} masuk, {{ownOut}} keluar)"
+	"tokensInOutWithSubtasks": "Token dengan subtugas: {{in}} masuk, {{out}} keluar (tugas ini saja: {{ownIn}} masuk, {{ownOut}} keluar)",
+	"cloud": {
+		"tabLocal": "Lokal",
+		"tabCloud": "Cloud",
+		"searchPlaceholder": "Cari sesi cloud...",
+		"refresh": "Muat ulang",
+		"loading": "Memuat sesi cloud...",
+		"notSignedIn": "Masuk ke Tumble Code Cloud untuk menelusuri dan mencari sesi cloud Anda.",
+		"empty": "Tidak ada sesi cloud ditemukan.",
+		"filterClientAll": "Semua klien",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Semua status",
+		"filterStatusDone": "Selesai",
+		"filterStatusUnfinished": "Belum selesai",
+		"openInBrowser": "Buka di browser",
+		"copyShareUrl": "Salin URL berbagi",
+		"shareUrlCopied": "URL berbagi disalin.",
+		"unshare": "Hentikan berbagi",
+		"unshared": "Tautan berbagi dicabut.",
+		"delete": "Hapus salinan cloud",
+		"deleteTitle": "Hapus Sesi Cloud",
+		"deleteMessage": "Apakah Anda yakin ingin menghapus sesi ini beserta subtugasnya dari cloud? Salinan lokal Anda tidak akan terpengaruh.",
+		"previous": "Sebelumnya",
+		"next": "Berikutnya",
+		"pageSummary": "{{start}}–{{end}} dari {{total}}",
+		"sharedBadge": "Dibagikan",
+		"actionFailed": "Tindakan gagal.",
+		"dismissNotice": "Tutup pemberitahuan",
+		"handoff": "Lanjutkan di sini (serah terima)",
+		"handoffStarted": "Tugas lokal baru telah dimulai dari ringkasan serah terima cloud."
+	}
 }

@@ -34,6 +34,10 @@
     <div class="detail-title-actions">
       <button type="button" class="btn ghost small btn-export" data-export="md" hidden>Export .md</button>
       <button type="button" class="btn ghost small btn-export" data-export="json" hidden>Export .json</button>
+      {% if can_delete and not share_url %}
+      <a class="btn ghost small" href="/app/tasks/{{ task.id }}/export/handoff.md">Export Handoff</a>
+      <a class="btn ghost small" href="/app/tasks/{{ task.id }}/export/skill-draft.md">Skill Draft</a>
+      {% endif %}
       {% if can_delete %}
       {# A live task is not deleted, as on the list (realtime/sio.py,
          on_task_event); live.js keeps this in step with the task's state. The
@@ -49,16 +53,18 @@
   {# Phone only: the summary of what folds away under it. live.js keeps the
      mode and the figures current. #}
   <button type="button" id="details-toggle" class="details-toggle" aria-expanded="false" aria-controls="detail-more">
-    Details<span class="details-sum"> · <span id="sum-mode">&#8212;</span>{% if spend_table %} · <span id="sum-tokens">{{ spend_table.rows[0].tokens }}</span> tok · <span id="sum-cost" class="details-cost">{{ spend_table.rows[0].cost }}</span>{% endif %}{% if subtask_count %} · {{ subtask_count }} subtask{{ '' if subtask_count == 1 else 's' }}{% endif %}</span>
+    Details<span class="details-sum"> · <span id="sum-mode">&#8212;</span>{% if spend_table %} · <span id="sum-tokens">{{ spend_table.rows[0].tokens }}</span> tok · <span id="sum-cost" class="details-cost">{{ spend_table.rows[0].cost }}</span>{% endif %}<span id="sum-subtasks"{% if not subtask_count %} hidden{% endif %}> · {{ subtask_count }} subtask{{ '' if subtask_count == 1 else 's' }}</span></span>
   </button>
   {% endif %}
 </div>
 
 {% if share_error %}<div class="notice notice-error" role="alert">{{ share_error }}</div>{% endif %}
+{% if knowledge_error %}<div class="notice notice-error" role="alert">{{ knowledge_error }}</div>{% endif %}
 <div class="detail-more" id="detail-more">
 <div class="detail-facts detail-meta-card panel">
   <div class="meta-row">
     {% if workspace %}<span class="detail-workspace meta-item" title="{{ workspace }}"><span aria-hidden="true">📁</span> {{ workspace }}</span>{% endif %}
+    {% if git_branch or git_commit %}<span class="badge badge-git meta-item" title="{{ git_branch or '' }}{% if git_branch and git_commit %} @ {% endif %}{{ git_commit or '' }}">{% if git_branch %}{{ git_branch }}{% endif %}{% if git_commit %}{% if git_branch %} · {% endif %}{{ git_commit[:7] }}{% endif %}</span>{% endif %}
     {% if client_label %}<span class="badge badge-client meta-item">{{ client_label }}</span>{% endif %}
     {% if models %}
     {# What answered. A run is not necessarily one model, so each is named with
@@ -91,6 +97,14 @@
     <form class="detail-recall" method="post" action="/app/tasks/{{ task.id }}/recall">
       <button class="meta-pill-btn{{ ' is-off' if task.recall_excluded else ' is-on' }}" type="submit">
         {% if task.recall_excluded %}Recall: Off · Enable{% else %}Recall: On · Exclude{% endif %}
+      </button>
+    </form>
+    {% endif %}
+    {% if can_delete and not share_url %}
+    <form class="detail-pin" id="knowledge-pin-form" method="post" action="/app/tasks/{{ task.id }}/knowledge">
+      <input type="hidden" name="action" value="toggle_pin">
+      <button class="meta-pill-btn{{ ' is-on' if task_pinned else '' }}" id="knowledge-pin-btn" type="submit" aria-pressed="{{ 'true' if task_pinned else 'false' }}">
+        {% if task_pinned %}Pinned · Unpin{% else %}Pin session{% endif %}
       </button>
     </form>
     {% endif %}
@@ -133,6 +147,33 @@
   </div>
   {% endif %}
 </div>
+
+{% if can_delete and not share_url %}
+<section class="knowledge-panel panel" aria-label="Session tags and notes">
+  <div class="knowledge-row">
+    <div class="knowledge-tags-wrap">
+      <span class="field-label">Tags</span>
+      <div id="knowledge-tag-list" class="tag-chip-list">
+        {% for tag in task_tags %}
+        <span class="tag-chip"><span>{{ tag }}</span></span>
+        {% endfor %}
+      </div>
+      <form id="knowledge-tag-form" class="knowledge-tag-form" method="post" action="/app/tasks/{{ task.id }}/knowledge">
+        <input id="knowledge-tag-input" type="text" name="tags" placeholder="Add tags (comma-separated, e.g. bug-fix, auth)…" maxlength="820" aria-label="Tags">
+        <button class="btn ghost small" type="submit">Save tags</button>
+      </form>
+    </div>
+  </div>
+  <form id="knowledge-note-form" class="knowledge-note-form" method="post" action="/app/tasks/{{ task.id }}/knowledge">
+    <label class="field-label" for="knowledge-note-input">Private note</label>
+    <textarea id="knowledge-note-input" name="note" rows="3" maxlength="4000" placeholder="Capture context, decisions, or traps for your future self…">{{ task_note }}</textarea>
+    <div class="knowledge-actions">
+      <button class="btn ghost small" type="submit">Save note</button>
+      <span id="knowledge-status" class="knowledge-status" role="status" aria-live="polite"></span>
+    </div>
+  </form>
+</section>
+{% endif %}
 
 {% if live or spend_table %}
 <section class="task-stats panel" aria-label="What this task spent">
@@ -198,13 +239,13 @@
 {% endif %}
 </div>
 
-{% if subtasks %}
-<section class="subtasks panel" id="subtasks">
+{% if subtasks or live %}
+<section class="subtasks panel" id="subtasks"{% if not subtasks %} hidden{% endif %}>
   {# No total here: the rows add up to the "subtasks" line at the top. #}
-  <h2 class="chart-title">Subtasks <span class="count-pill">{{ subtask_count }}</span></h2>
+  <h2 class="chart-title">Subtasks <span class="count-pill" id="subtask-count">{{ subtask_count }}</span></h2>
   {# The whole tree, nested: a subtask that delegated further shows its own
      subtasks one level in, rather than being a dead end until opened. #}
-  <ul class="subtask-list">
+  <ul class="subtask-list" id="subtask-list">
     {% for s in subtasks recursive %}
     <li>
       <a class="subtask-link" style="--depth: {{ loop.depth0 }}" href="/app/tasks/{{ s.id }}"{% if s.hover_title %} title="{{ s.hover_title }}"{% endif %}>
@@ -326,6 +367,10 @@
 <script src="/static/format.js?v={{ asset_v }}"></script>
 <script src="/static/render.js?v={{ asset_v }}"></script>
 <script src="/static/timeline.js?v={{ asset_v }}"></script>
+{% if can_delete and not share_url and knowledge_json %}
+<script id="knowledge-config" type="application/json">{{ knowledge_json }}</script>
+<script src="/static/knowledge.js?v={{ asset_v }}"></script>
+{% endif %}
 {% if live %}
 <script src="/static/vendor/socket.io.min.js?v={{ asset_v }}"></script>
 <script src="/static/follow.js?v={{ asset_v }}"></script>

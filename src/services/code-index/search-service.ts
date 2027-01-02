@@ -63,7 +63,6 @@ export class CodeIndexSearchService {
 			return results
 		} catch (error) {
 			logger.error("[CodeIndexSearchService] Error during search:", error)
-			this.stateManager.setSystemState("Error", `Search failed: ${(error as Error).message}`)
 
 			// Capture telemetry for the error
 			TelemetryService.instance.captureEvent(TelemetryEventName.CODE_INDEX_ERROR, {
@@ -72,7 +71,7 @@ export class CodeIndexSearchService {
 				location: "searchIndex",
 			})
 
-			throw error // Re-throw the error after setting state
+			throw error // Re-throw without flipping the whole index state to Error on a transient query failure
 		}
 	}
 }

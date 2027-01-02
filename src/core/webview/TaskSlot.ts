@@ -75,6 +75,8 @@ export class TaskSlot {
 	private currentTask?: Task
 	/** Detached tasks by id, each with the release of its end-of-work listeners. */
 	private readonly detached = new Map<string, { task: Task; release: () => void }>()
+	/** In-flight destructions by task id, awaited before recreating that task. */
+	private readonly destroying = new Map<string, Promise<void>>()
 
 	constructor(private readonly host: TaskSlotHost) {}
 
@@ -182,11 +184,36 @@ export class TaskSlot {
 	}
 
 	/**
+	 * Awaits any in-flight destruction for `taskId` so callers do not recreate
+	 * a task while its previous instance is still aborting and cleaning up.
+	 */
+	async waitForPendingDestroy(taskId: string): Promise<void> {
+		const pending = this.destroying.get(taskId)
+		if (pending) {
+			await pending
+		}
+	}
+
+	/**
 	 * Aborts `task`, removes its provider listeners and, for a delegated
 	 * child, repairs the parent's metadata. Shared by {@link clear} and the
 	 * end of a detached task.
 	 */
 	private async destroy(task: Task, options?: { skipDelegationRepair?: boolean }): Promise<void> {
+		const previous = this.destroying.get(task.taskId)
+		const run = (previous ? previous.catch(() => {}) : Promise.resolve()).then(() =>
+			this.performDestroy(task, options),
+		)
+		const tracked = run.finally(() => {
+			if (this.destroying.get(task.taskId) === tracked) {
+				this.destroying.delete(task.taskId)
+			}
+		})
+		this.destroying.set(task.taskId, tracked)
+		await tracked
+	}
+
+	private async performDestroy(task: Task, options?: { skipDelegationRepair?: boolean }): Promise<void> {
 		// Capture delegation metadata before abort/dispose, since abortTask(true)
 		// is async.
 		const childTaskId = task.taskId
@@ -310,6 +337,10 @@ export class TaskSlot {
 		const listeners = DETACHED_TASK_END_EVENTS.map((event) => [event, () => end(event)] as const)
 		for (const [event, listener] of listeners) {
 			task.once(event, listener)
+		}
+		const previous = this.detached.get(task.taskId)
+		if (previous) {
+			previous.release()
 		}
 		this.detached.set(task.taskId, {
 			task,

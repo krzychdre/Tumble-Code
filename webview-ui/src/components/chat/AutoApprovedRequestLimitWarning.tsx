@@ -2,6 +2,7 @@ import React, { memo, useState } from "react"
 import { Trans } from "react-i18next"
 
 import type { ClineMessage } from "@tumble-code/types"
+import { safeJsonParse } from "@tumble-code/core/browser"
 
 import { vscode } from "@src/utils/vscode"
 import { Button } from "@src/components/ui"
@@ -12,7 +13,10 @@ type AutoApprovedRequestLimitWarningProps = {
 
 export const AutoApprovedRequestLimitWarning = memo(({ message }: AutoApprovedRequestLimitWarningProps) => {
 	const [buttonClicked, setButtonClicked] = useState(false)
-	const { count, type = "requests" } = JSON.parse(message.text ?? "{}")
+	const parsed = safeJsonParse<{ count?: number; type?: string }>(message.text, {})
+	const safeData = parsed && typeof parsed === "object" ? parsed : {}
+	const count = safeData.count
+	const type = typeof safeData.type === "string" ? safeData.type : "requests"
 
 	if (buttonClicked) {
 		return null

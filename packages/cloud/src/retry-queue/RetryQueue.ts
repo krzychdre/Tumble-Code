@@ -6,6 +6,31 @@ type AuthHeaderProvider = () => Record<string, string> | undefined
 /** Headers that carry a credential; never stored with a queued request. */
 const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie"])
 
+const DEFAULT_MAX_TOTAL_BYTES = 1_048_576 // 1 MiB
+const DEFAULT_MAX_ITEM_BODY_BYTES = 256 * 1024 // 256 KiB
+const DEFAULT_PERSIST_DEBOUNCE_MS = 250
+
+function bodyByteLength(body: RequestInit["body"] | undefined): number {
+	if (typeof body === "string") {
+		return Buffer.byteLength(body, "utf8")
+	}
+	if (body instanceof ArrayBuffer) {
+		return body.byteLength
+	}
+	if (ArrayBuffer.isView(body)) {
+		return body.byteLength
+	}
+	return 0
+}
+
+function estimateRequestBytes(request: QueuedRequest): number {
+	try {
+		return Buffer.byteLength(JSON.stringify(request), "utf8")
+	} catch {
+		return bodyByteLength(request.options?.body)
+	}
+}
+
 /**
  * The request options as they may be kept: the headers without credentials,
  * as a plain object. The queue is persisted (in the CLI to a JSON file), and
@@ -31,6 +56,11 @@ function hasCredentials(options: RequestInit | undefined): boolean {
 	return found
 }
 
+export interface PersistedRetryQueue {
+	userId?: string
+	requests: QueuedRequest[]
+}
+
 export class RetryQueue {
 	private queue: Map<string, QueuedRequest> = new Map()
 	private storage: RetryQueueStorage
@@ -38,12 +68,14 @@ export class RetryQueue {
 	private log: (...args: unknown[]) => void
 	private isProcessing = false
 	private retryTimer?: NodeJS.Timeout
+	private persistTimer?: NodeJS.Timeout
 	private readonly STORAGE_KEY = "roo.retryQueue"
 	private authHeaderProvider?: AuthHeaderProvider
 	private queuePausedUntil?: number // Timestamp when the queue can resume processing
 	private isPaused = false // Manual pause state (e.g., for auth state changes)
 	private currentUserId?: string // Track current user ID for conditional clearing
 	private hasHadUser = false // Track if we've ever had a user (to distinguish from first login)
+	private hasUnownedPersistedRequests = false // Legacy/unowned persisted entries must be cleared on sign-in
 	private clearGeneration = 0
 
 	constructor(
@@ -61,6 +93,9 @@ export class RetryQueue {
 			retryDelay: 60000,
 			retryDelayMaxMs: 600000,
 			maxQueueSize: 100,
+			maxTotalBytes: DEFAULT_MAX_TOTAL_BYTES,
+			maxItemBodyBytes: DEFAULT_MAX_ITEM_BODY_BYTES,
+			persistDebounceMs: DEFAULT_PERSIST_DEBOUNCE_MS,
 			persistQueue: true,
 			networkCheckInterval: 60000,
 			requestTimeout: 30000,
@@ -76,16 +111,42 @@ export class RetryQueue {
 		if (!this.config.persistQueue) return
 
 		try {
-			const stored = this.storage.get<QueuedRequest[]>(this.STORAGE_KEY)
-			if (stored && Array.isArray(stored)) {
-				// A queue written by an older version kept each request's
-				// Authorization header: drop it and write the queue back without it.
+			const stored = this.storage.get<PersistedRetryQueue | QueuedRequest[]>(this.STORAGE_KEY)
+			if (!stored) return
+
+			if (Array.isArray(stored)) {
+				// Legacy unowned queue format (no userId persisted alongside requests).
+				// Mark as unowned so clearIfUserChanged() clears it on sign-in instead
+				// of risking sending another user's queued payloads under a new token.
+				// Also strip any Authorization/Cookie header kept by older versions.
 				const hadCredentials = stored.some((request) => hasCredentials(request.options))
 				stored.forEach((request) => {
 					this.queue.set(request.id, { ...request, options: withoutCredentials(request.options ?? {}) })
 				})
-				this.log(`[RetryQueue] Loaded ${stored.length} persisted requests from workspace storage`)
-				if (hadCredentials) {
+				this.hasUnownedPersistedRequests = stored.length > 0
+				const evicted = this.evictToBudgets()
+				this.log(`[RetryQueue] Loaded ${this.queue.size} persisted requests from legacy workspace storage`)
+				if (hadCredentials || evicted) {
+					void this.persistQueue()
+				}
+				return
+			}
+
+			if (typeof stored === "object" && Array.isArray(stored.requests)) {
+				const storedUserId =
+					typeof stored.userId === "string" && stored.userId.length > 0 ? stored.userId : undefined
+				this.currentUserId = storedUserId
+				this.hasHadUser = Boolean(storedUserId)
+				// A queue written by an older version kept each request's
+				// Authorization header: drop it and write the queue back without it.
+				const hadCredentials = stored.requests.some((request) => hasCredentials(request.options))
+				stored.requests.forEach((request) => {
+					this.queue.set(request.id, { ...request, options: withoutCredentials(request.options ?? {}) })
+				})
+				this.hasUnownedPersistedRequests = !storedUserId && stored.requests.length > 0
+				const evicted = this.evictToBudgets()
+				this.log(`[RetryQueue] Loaded ${this.queue.size} persisted requests from workspace storage`)
+				if (hadCredentials || evicted) {
 					void this.persistQueue()
 				}
 			}
@@ -94,12 +155,69 @@ export class RetryQueue {
 		}
 	}
 
+	private clearPersistTimer(): void {
+		if (this.persistTimer) {
+			clearTimeout(this.persistTimer)
+			this.persistTimer = undefined
+		}
+	}
+
+	private async schedulePersist(): Promise<void> {
+		if (!this.config.persistQueue) return
+
+		const debounceMs = this.config.persistDebounceMs ?? 0
+		if (debounceMs <= 0) {
+			this.clearPersistTimer()
+			await this.persistQueue()
+			return
+		}
+
+		this.clearPersistTimer()
+		this.persistTimer = setTimeout(() => {
+			this.persistTimer = undefined
+			void this.persistQueue()
+		}, debounceMs)
+		this.persistTimer.unref?.()
+	}
+
+	private evictToBudgets(): boolean {
+		const maxTotalBytes = this.config.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES
+		let evicted = false
+
+		while (this.queue.size > this.config.maxQueueSize) {
+			const oldestId = this.queue.keys().next().value
+			if (!oldestId) break
+			this.queue.delete(oldestId)
+			evicted = true
+		}
+
+		let totalBytes = 0
+		for (const req of this.queue.values()) {
+			totalBytes += estimateRequestBytes(req)
+		}
+
+		while (totalBytes > maxTotalBytes && this.queue.size > 0) {
+			const oldestEntry = this.queue.entries().next().value
+			if (!oldestEntry) break
+			const [oldestId, oldestRequest] = oldestEntry
+			this.queue.delete(oldestId)
+			totalBytes -= estimateRequestBytes(oldestRequest)
+			evicted = true
+		}
+
+		return evicted
+	}
+
 	private async persistQueue(): Promise<void> {
+		this.clearPersistTimer()
 		if (!this.config.persistQueue) return
 
 		try {
-			const requests = Array.from(this.queue.values())
-			await this.storage.update(this.STORAGE_KEY, requests)
+			const payload: PersistedRetryQueue = {
+				...(this.currentUserId !== undefined ? { userId: this.currentUserId } : {}),
+				requests: Array.from(this.queue.values()),
+			}
+			await this.storage.update(this.STORAGE_KEY, payload)
 		} catch (error) {
 			this.log("[RetryQueue] Failed to persist queue:", error)
 		}
@@ -111,17 +229,20 @@ export class RetryQueue {
 		type: QueuedRequest["type"] = "other",
 		operation?: string,
 	): Promise<void> {
-		if (this.queue.size >= this.config.maxQueueSize) {
-			const oldestId = Array.from(this.queue.keys())[0]
-			if (oldestId) {
-				this.queue.delete(oldestId)
-			}
+		const sanitizedOptions = withoutCredentials(options)
+		const maxItemBodyBytes = this.config.maxItemBodyBytes ?? DEFAULT_MAX_ITEM_BODY_BYTES
+		const itemBodyBytes = bodyByteLength(sanitizedOptions.body)
+		if (itemBodyBytes > maxItemBodyBytes) {
+			this.log(
+				`[RetryQueue] Dropping oversized request (${itemBodyBytes} bytes > ${maxItemBodyBytes} limit): ${url}`,
+			)
+			return
 		}
 
 		const request: QueuedRequest = {
 			id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
 			url,
-			options: withoutCredentials(options),
+			options: sanitizedOptions,
 			timestamp: Date.now(),
 			retryCount: 0,
 			type,
@@ -129,7 +250,8 @@ export class RetryQueue {
 		}
 
 		this.queue.set(request.id, request)
-		await this.persistQueue()
+		this.evictToBudgets()
+		await this.schedulePersist()
 
 		this.log(`[RetryQueue] Queued request: ${url}`)
 	}
@@ -183,17 +305,18 @@ export class RetryQueue {
 					// Check if we got a 429 rate limiting response
 					if (response && response.status === 429) {
 						const retryAfter = response.headers.get("Retry-After")
+						const trimmedRetryAfter = retryAfter?.trim()
 						let delayMs: number
-						if (retryAfter) {
+						if (trimmedRetryAfter) {
 							// Parse Retry-After (could be seconds or a date).
 							// Number() only accepts fully-numeric values: parseInt would
 							// truncate an ISO-8601 date to its year (e.g. 2026).
-							const retryAfterSeconds = Number(retryAfter)
-							if (!isNaN(retryAfterSeconds)) {
+							const retryAfterSeconds = Number(trimmedRetryAfter)
+							if (Number.isFinite(retryAfterSeconds)) {
 								delayMs = retryAfterSeconds * 1000
 							} else {
 								// Try parsing as a date
-								const retryDate = new Date(retryAfter)
+								const retryDate = new Date(trimmedRetryAfter)
 								if (!isNaN(retryDate.getTime())) {
 									delayMs = retryDate.getTime() - Date.now()
 								} else {
@@ -206,8 +329,9 @@ export class RetryQueue {
 								capMs: this.config.retryDelayMaxMs,
 								random: this.config.random,
 							})
-							request.retryCount++
 						}
+						delayMs = Math.max(0, Math.min(delayMs, this.config.retryDelayMaxMs))
+						request.retryCount++
 						// Pause the entire queue
 						this.queuePausedUntil = Date.now() + delayMs
 						this.log(`[RetryQueue] Rate limited, pausing entire queue for ${delayMs}ms`)
@@ -359,6 +483,7 @@ export class RetryQueue {
 
 	public clear(): void {
 		this.clearGeneration++
+		this.hasUnownedPersistedRequests = false
 		this.queue.clear()
 		this.persistQueue().catch((error) => {
 			this.log("[RetryQueue] Failed to persist after clear:", error)
@@ -388,21 +513,39 @@ export class RetryQueue {
 	 * Returns true if queue was cleared, false otherwise.
 	 */
 	public clearIfUserChanged(newUserId: string | undefined): boolean {
+		// Never retain legacy/unowned persisted requests across any auth transition,
+		// including resuming when the new user's ID is still undefined.
+		if (this.hasUnownedPersistedRequests) {
+			this.log(
+				`[RetryQueue] Clearing legacy unowned persisted queue on auth transition for ${newUserId ?? "unknown user"}`,
+			)
+			this.currentUserId = newUserId
+			if (newUserId !== undefined) {
+				this.hasHadUser = true
+			}
+			this.hasUnownedPersistedRequests = false
+			this.clear()
+			return true
+		}
+
 		// First time ever setting a user (initial login)
 		if (!this.hasHadUser && newUserId !== undefined) {
 			this.currentUserId = newUserId
 			this.hasHadUser = true
+			if (this.queue.size > 0) {
+				void this.persistQueue()
+			}
 			return false
 		}
 
 		// If user IDs are different (including logout case where newUserId is undefined)
 		if (this.currentUserId !== newUserId) {
 			this.log(`[RetryQueue] User changed from ${this.currentUserId} to ${newUserId}, clearing queue`)
-			this.clear()
 			this.currentUserId = newUserId
 			if (newUserId !== undefined) {
 				this.hasHadUser = true
 			}
+			this.clear()
 			return true
 		}
 
@@ -412,6 +555,10 @@ export class RetryQueue {
 	public dispose(): void {
 		if (this.retryTimer) {
 			clearInterval(this.retryTimer)
+			this.retryTimer = undefined
+		}
+		if (this.persistTimer) {
+			void this.persistQueue()
 		}
 	}
 }

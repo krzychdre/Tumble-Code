@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.error_report import ErrorReport
 from src.models.task import Task, TaskMessage
+from src.services.anonymizer import redact_secrets
 from src.services.client_kind import CLIENT_CLI
 from src.services.diagnostics_service import (
     SOURCE_CONVERSATION,
@@ -303,21 +304,24 @@ async def load_evidence(db: AsyncSession, user_id: str, groups: list[dict]) -> d
 
 
 def _report_evidence(sample: dict, report: dict, tool: Optional[str]) -> list[str]:
-    lines = [f"Summary: {inline(report['summary'])}", ""]
+    lines = [f"Summary: {inline(redact_secrets(report['summary']))}", ""]
     facts = [(label, value) for label, value in report["facts"]]
     if report.get("task_id"):
         facts.append(("Task", report["task_id"]))
     if facts:
         lines += (
             ["Facts:", ""]
-            + [f"- {label}: {inline(value)}" for label, value in facts]
+            + [
+                f"- {label}: {inline(redact_secrets(str(value)))}"
+                for label, value in facts
+            ]
             + [""]
         )
     if report["error_message"]:
         lines += [
             "Error message:",
             "",
-            fenced(clip(report["error_message"], ERROR_MAX)),
+            fenced(clip(redact_secrets(report["error_message"]), ERROR_MAX)),
             "",
         ]
 
@@ -329,14 +333,14 @@ def _report_evidence(sample: dict, report: dict, tool: Optional[str]) -> list[st
         lines += [
             f"Tool call {inline(call['name'])}, raw arguments exactly as the model sent them:",
             "",
-            fenced(clip(call["arguments"], ARGUMENTS_MAX)),
+            fenced(clip(redact_secrets(call["arguments"]), ARGUMENTS_MAX)),
             "",
         ]
     if report["tool_result"]:
         lines += [
             "Tool result (what the model was told):",
             "",
-            fenced(clip(report["tool_result"])),
+            fenced(clip(redact_secrets(report["tool_result"]))),
             "",
         ]
 
@@ -362,7 +366,7 @@ def _report_evidence(sample: dict, report: dict, tool: Optional[str]) -> list[st
                 lines += [
                     f"{inline(message['role'])}:",
                     "",
-                    fenced(clip(message["content"])),
+                    fenced(clip(redact_secrets(message["content"]))),
                     "",
                 ]
     else:
@@ -372,21 +376,26 @@ def _report_evidence(sample: dict, report: dict, tool: Optional[str]) -> list[st
         if response["stop_reason"]:
             lines += [f"Response stop reason: {inline(response['stop_reason'])}", ""]
         if response["text"]:
-            lines += ["Response text:", "", fenced(clip(response["text"])), ""]
+            lines += [
+                "Response text:",
+                "",
+                fenced(clip(redact_secrets(response["text"]))),
+                "",
+            ]
         elif not calls:
             lines += ["The response has no text and no tool call.", ""]
         if response["reasoning"]:
             lines += [
                 "Response reasoning:",
                 "",
-                fenced(clip(response["reasoning"], REASONING_MAX)),
+                fenced(clip(redact_secrets(response["reasoning"]), REASONING_MAX)),
                 "",
             ]
         if response["error_body"]:
             lines += [
                 "Error body:",
                 "",
-                fenced(clip(response["error_body"], ERROR_MAX)),
+                fenced(clip(redact_secrets(response["error_body"]), ERROR_MAX)),
                 "",
             ]
         if response["usage"]:

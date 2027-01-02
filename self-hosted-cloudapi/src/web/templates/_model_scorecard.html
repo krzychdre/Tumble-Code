@@ -1,0 +1,44 @@
+{% if scorecard and scorecard.has_data %}
+<section class="panel table-panel scorecard-panel" aria-labelledby="model-scorecard-heading">
+  <h2 class="chart-title" id="model-scorecard-heading">Model scorecard</h2>
+  <div class="diag-table-wrap">
+    <table class="breakdown diag-table scorecard-table" id="table-model-scorecard">
+      <caption class="sr-only">Per-model cost, tokens, cache hit ratio, average latency, and session quality rates</caption>
+      <thead>
+        <tr>
+          <th scope="col">Model</th>
+          <th scope="col" class="diag-num">Tasks</th>
+          <th scope="col" class="diag-num">Cost</th>
+          <th scope="col" class="diag-num">Tokens in</th>
+          <th scope="col" class="diag-num">Tokens out</th>
+          <th scope="col" class="diag-num" title="cache_read / (input + cache_read)">Cache hit</th>
+          <th scope="col" class="diag-num" title="Average request duration">Avg latency</th>
+          <th scope="col" class="diag-num" title="Completed tasks / tasks">Completed</th>
+          <th scope="col" class="diag-num" title="Errors / requests">Errors</th>
+          <th scope="col" class="diag-num" title="Provider retries / requests">Retries</th>
+          <th scope="col" class="diag-num" title="User corrections / requests">Interventions</th>
+          <th scope="col" class="diag-num" title="Context condenses / requests">Condense</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in scorecard.rows %}
+        <tr>
+          <td class="bd-name">{{ row.model }}</td>
+          <td class="bd-num">{{ row.task_count|fmt_int }}</td>
+          <td class="bd-num">{{ row.cost|fmt_cost }}</td>
+          <td class="bd-num" title="{{ row.tokens_in|fmt_int }}">{{ row.tokens_in_fmt }}</td>
+          <td class="bd-num" title="{{ row.tokens_out|fmt_int }}">{{ row.tokens_out_fmt }}</td>
+          <td class="bd-num" title="{{ row.cache_read|fmt_int }} read · {{ row.cache_write|fmt_int }} write">{{ row.cache_hit_fmt }}</td>
+          <td class="bd-num">{{ row.avg_latency_fmt }}</td>
+          <td class="bd-num">{{ row.completion_rate_fmt }}</td>
+          <td class="bd-num">{{ row.error_rate_fmt }}</td>
+          <td class="bd-num">{{ row.retry_rate_fmt }}</td>
+          <td class="bd-num">{{ row.intervention_rate_fmt }}</td>
+          <td class="bd-num">{{ row.condense_rate_fmt }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}

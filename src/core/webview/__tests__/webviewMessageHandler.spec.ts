@@ -67,6 +67,7 @@ const mockClineProvider = {
 		getValue: vi.fn(),
 	},
 	postStateToWebview: vi.fn(),
+	postStateToWebviewWithoutClineMessages: vi.fn(),
 	getCurrentTask: vi.fn(),
 	getTaskWithId: vi.fn(),
 	createTaskWithHistoryItem: vi.fn(),
@@ -408,7 +409,7 @@ describe("webviewMessageHandler - mcpEnabled", () => {
 		})
 
 		expect(mockMcpHub.handleMcpEnabledChange).toHaveBeenCalledExactlyOnceWith(enabled)
-		expect(mockClineProvider.postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(mockClineProvider.postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 	})
 
 	it("handles missing McpHub instance gracefully and still posts state", async () => {
@@ -419,7 +420,7 @@ describe("webviewMessageHandler - mcpEnabled", () => {
 			updatedSettings: { mcpEnabled: true },
 		})
 
-		expect(mockClineProvider.postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(mockClineProvider.postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 	})
 })
 

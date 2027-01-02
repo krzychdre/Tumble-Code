@@ -97,14 +97,14 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 
 	constructor(options: ApiHandlerOptions) {
 		super()
-		this.options = options
+		// Default to including reasoning.summary: "auto" for models that support Responses API
+		// reasoning summaries unless explicitly disabled, without mutating the caller's options.
+		this.options =
+			options.enableResponsesReasoningSummary === undefined
+				? { ...options, enableResponsesReasoningSummary: true }
+				: options
 		// Generate a session ID for request tracking
 		this.sessionId = uuidv7()
-		// Default to including reasoning.summary: "auto" for models that support Responses API
-		// reasoning summaries unless explicitly disabled.
-		if (this.options.enableResponsesReasoningSummary === undefined) {
-			this.options.enableResponsesReasoningSummary = true
-		}
 		// `||`, not `??`: openai 7 rejects an empty key before sending, openai 5 did not.
 		const apiKey = this.options.openAiNativeApiKey || "not-provided"
 		// Include originator, session_id, and User-Agent headers for API tracking and debugging
@@ -129,8 +129,10 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		// Use Responses API for ALL models
+		// Clear any prior turn's metadata before building the request so a failed/aborted turn never leaks stale data.
+		this.core.clearResponseMetadata()
 		const model = this.getModel()
-		this.core.startResponse()
+		const state = this.core.createState()
 
 		const requestBody = this.buildRequestBody(
 			model,
@@ -148,24 +150,29 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 			"User-Agent": responsesApiUserAgent(),
 		}
 
-		yield* this.core.streamRequest({
-			body: requestBody,
-			modelId: model.id,
-			info: model.info,
-			signal: metadata?.signal,
-			// The request body is built as a plain record (it carries fields the SDK's
-			// overloads do not know), so the SDK call is untyped on purpose.
-			openSdkStream: (body, signal) =>
-				(this.client as any).responses.create(body, { signal, headers: requestHeaders }),
-			fallbackRequest: async () => ({
-				url: responsesEndpointUrl(this.options.openAiNativeBaseUrl),
-				headers: {
-					Authorization: `Bearer ${this.options.openAiNativeApiKey ?? "not-provided"}`,
-					...requestHeaders,
-				},
+		try {
+			yield* this.core.streamRequest({
 				body: requestBody,
-			}),
-		})
+				modelId: model.id,
+				info: model.info,
+				signal: metadata?.signal,
+				state,
+				// The request body is built as a plain record (it carries fields the SDK's
+				// overloads do not know), so the SDK call is untyped on purpose.
+				openSdkStream: (body, signal) =>
+					(this.client as any).responses.create(body, { signal, headers: requestHeaders }),
+				fallbackRequest: async () => ({
+					url: responsesEndpointUrl(this.options.openAiNativeBaseUrl),
+					headers: {
+						Authorization: `Bearer ${this.options.openAiNativeApiKey ?? "not-provided"}`,
+						...requestHeaders,
+					},
+					body: requestBody,
+				}),
+			})
+		} finally {
+			this.core.recordResponseMetadata(state)
+		}
 	}
 
 	private buildRequestBody(
@@ -276,9 +283,12 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		// Registered so that cancelRequest() aborts it
-		const abortController = this.core.openRequest()
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
+		// Registered so that cancelRequest() or options.signal aborts it
+		const abortController = this.core.openRequest(options?.signal)
 
 		try {
 			const model = this.getModel()
@@ -363,7 +373,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 
 			throw handleProviderError(error, this.providerName)
 		} finally {
-			this.core.closeRequest()
+			this.core.closeRequest(abortController)
 		}
 	}
 }

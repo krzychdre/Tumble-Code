@@ -17,7 +17,7 @@ export const openRouterDefaultModelInfo: ModelInfo = {
 	supportsReasoningBudget: true,
 	supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 	requiredReasoningEffort: true,
-	reasoningEffort: "high",
+	reasoningEffort: "medium",
 	supportsReasoningBinary: true,
 	effortRequiresReasoning: true,
 	supportsTemperature: false,

@@ -47,6 +47,35 @@ export interface EntrypointTruncation {
 }
 
 /**
+ * Truncate UTF-8 text to at most `maxBytes` bytes, cutting at the last
+ * complete line boundary when possible and never splitting a multi-byte
+ * character or surrogate pair.
+ */
+export function truncateUtf8AtLine(text: string, maxBytes: number): string {
+	if (Buffer.byteLength(text, "utf8") <= maxBytes) return text
+	const lines = text.split("\n")
+	let bytes = 0
+	let kept = 0
+	for (const line of lines) {
+		const lineBytes = Buffer.byteLength(line, "utf8")
+		const next = kept === 0 ? lineBytes : bytes + 1 + lineBytes
+		if (next > maxBytes) break
+		bytes = next
+		kept++
+	}
+	if (kept > 0) return lines.slice(0, kept).join("\n")
+	let out = ""
+	let used = 0
+	for (const char of text) {
+		const cb = Buffer.byteLength(char, "utf8")
+		if (used + cb > maxBytes) break
+		out += char
+		used += cb
+	}
+	return out
+}
+
+/**
  * Truncate the MEMORY.md index content to the line cap (200) then the byte cap
  * (25KB), cutting at the last complete line under the byte limit. Appends a
  * warning describing which cap fired so the model knows the index was clipped.
@@ -55,7 +84,7 @@ export function truncateEntrypointContent(raw: string): EntrypointTruncation {
 	const trimmed = raw.trim()
 	const contentLines = trimmed.split("\n")
 	const lineCount = contentLines.length
-	const byteCount = trimmed.length
+	const byteCount = Buffer.byteLength(trimmed, "utf8")
 
 	const wasLineTruncated = lineCount > MAX_ENTRYPOINT_LINES
 	const wasByteTruncated = byteCount > MAX_ENTRYPOINT_BYTES
@@ -66,9 +95,8 @@ export function truncateEntrypointContent(raw: string): EntrypointTruncation {
 
 	let truncated = wasLineTruncated ? contentLines.slice(0, MAX_ENTRYPOINT_LINES).join("\n") : trimmed
 
-	if (truncated.length > MAX_ENTRYPOINT_BYTES) {
-		const cutAt = truncated.lastIndexOf("\n", MAX_ENTRYPOINT_BYTES)
-		truncated = truncated.slice(0, cutAt > 0 ? cutAt : MAX_ENTRYPOINT_BYTES)
+	if (Buffer.byteLength(truncated, "utf8") > MAX_ENTRYPOINT_BYTES) {
+		truncated = truncateUtf8AtLine(truncated, MAX_ENTRYPOINT_BYTES)
 	}
 
 	const reasons: string[] = []

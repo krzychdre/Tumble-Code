@@ -31,9 +31,16 @@ const getCachedModels = async (request: ModelSourceRequest, context: ModelSource
 					baseUrl: request.options?.liteLlmBaseUrl ?? context.apiConfiguration.litellmBaseUrl ?? "",
 				}
 			: sourceId === "ollama"
-				? { provider: sourceId, baseUrl: request.options?.baseUrl, apiKey: request.options?.apiKey }
+				? {
+						provider: sourceId,
+						baseUrl: request.options?.baseUrl ?? context.apiConfiguration.ollamaBaseUrl,
+						apiKey: request.options?.apiKey ?? context.apiConfiguration.ollamaApiKey,
+					}
 				: sourceId === "lmstudio"
-					? { provider: sourceId, baseUrl: request.options?.baseUrl }
+					? {
+							provider: sourceId,
+							baseUrl: request.options?.baseUrl ?? context.apiConfiguration.lmStudioBaseUrl,
+						}
 					: sourceId === "deepseek"
 						? {
 								provider: sourceId,

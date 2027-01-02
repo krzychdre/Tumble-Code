@@ -74,7 +74,7 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 				type: "use_mcp_tool",
 				serverName,
 				toolName: resolvedToolName,
-				arguments: params.arguments ? JSON.stringify(params.arguments) : undefined,
+				arguments: parsedArguments ? JSON.stringify(parsedArguments) : undefined,
 			} satisfies ClineAskUseMcpServer)
 
 			const executionId = task.lastMessageTs?.toString() ?? Date.now().toString()
@@ -129,19 +129,19 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 
 		// Some weak models (DeepSeek V4, Qwen, GLM, ...) emit MCP tool arguments as a
 		// JSON-encoded string (e.g. '{"headless": true}') rather than a structured
-		// object. Unwrap it before the type check below; if it is not valid JSON,
-		// leave it as-is and let the existing validation reject the malformed input.
-		if (typeof (params.arguments as unknown) === "string") {
+		// object. Unwrap it before the type check below without mutating `params`.
+		let rawArguments: unknown = params.arguments
+		if (typeof rawArguments === "string") {
 			try {
-				params.arguments = JSON.parse(params.arguments as unknown as string)
+				rawArguments = JSON.parse(rawArguments)
 			} catch {
 				// Not valid JSON — fall through to the object check, which rejects it.
 			}
 		}
 
 		let parsedArguments: Record<string, unknown> | undefined
-		if (params.arguments !== undefined) {
-			if (typeof params.arguments !== "object" || params.arguments === null || Array.isArray(params.arguments)) {
+		if (rawArguments !== undefined) {
+			if (typeof rawArguments !== "object" || rawArguments === null || Array.isArray(rawArguments)) {
 				this.recordFailure(task, "use_mcp_tool")
 				await task.say("error", t("mcp:errors.invalidJsonArgument", { toolName: params.tool_name }))
 				task.didToolFailInCurrentTurn = true
@@ -152,7 +152,7 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 				)
 				return { isValid: false }
 			}
-			parsedArguments = params.arguments
+			parsedArguments = rawArguments as Record<string, unknown>
 		}
 
 		return {
@@ -298,7 +298,12 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 				}
 				if (item.type === "image") {
 					// Handle image content (MCP image content has mimeType and data properties)
-					if (item.mimeType && item.data) {
+					if (
+						typeof item.mimeType === "string" &&
+						item.mimeType.startsWith("image/") &&
+						typeof item.data === "string" &&
+						item.data.length > 0
+					) {
 						if (item.data.startsWith("data:")) {
 							images.push(item.data)
 						} else {

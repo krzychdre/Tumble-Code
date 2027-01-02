@@ -14,6 +14,7 @@ import { getDefaultExtensionPath } from "@/lib/utils/extension.js"
 import { isRecord } from "@/lib/utils/guards.js"
 import { readProfiles, summarizeProviderSettings } from "@/lib/utils/provider-config.js"
 import { formatLocalIso } from "@/lib/utils/time-zone.js"
+import { listCloudSessions } from "./cloud-sessions.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -229,11 +230,19 @@ async function withHostAndSignalHandlers<T>(
 	hostOptions: ListHostOptions,
 	fn: (host: ExtensionHost) => Promise<T>,
 ): Promise<T> {
-	const host = await createListHost(options, hostOptions)
+	let host: ExtensionHost | undefined
+	let shuttingDown = false
 
 	const shutdown = async (exitCode: number) => {
-		await host.dispose()
-		process.exit(exitCode)
+		if (shuttingDown) {
+			return
+		}
+		shuttingDown = true
+		try {
+			await host?.dispose()
+		} finally {
+			process.exit(exitCode)
+		}
 	}
 
 	const onSigint = () => void shutdown(130)
@@ -243,11 +252,12 @@ async function withHostAndSignalHandlers<T>(
 	process.on("SIGTERM", onSigterm)
 
 	try {
+		host = await createListHost(options, hostOptions)
 		return await fn(host)
 	} finally {
 		process.off("SIGINT", onSigint)
 		process.off("SIGTERM", onSigterm)
-		await host.dispose()
+		await host?.dispose()
 	}
 }
 
@@ -281,7 +291,17 @@ export async function listModes(options: BaseListOptions): Promise<void> {
 	})
 }
 
-export async function listSessions(options: BaseListOptions): Promise<void> {
+export async function listSessions(
+	options: BaseListOptions & { cloud?: boolean; limit?: number; offset?: number },
+): Promise<void> {
+	if (options.cloud) {
+		await listCloudSessions({
+			format: options.format,
+			limit: options.limit,
+			offset: options.offset,
+		})
+		return
+	}
 	const format = parseFormat(options.format)
 	const workspacePath = resolveWorkspacePath(options.workspace)
 	const sessions = await readWorkspaceTaskSessions(workspacePath)

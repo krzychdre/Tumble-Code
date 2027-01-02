@@ -25,6 +25,7 @@ from src.services.organizations import run_organization_sync_loop
 from src.services.recall_cards import run_recall_loop
 from src.routers import (
     auth,
+    budgets,
     extension,
     settings as settings_router,
     events,
@@ -32,8 +33,11 @@ from src.routers import (
     browser,
     llm_exchanges,
     recall,
+    sessions,
 )
 from src.routers import task_images
+from src.routers import session_handoff
+from src.routers import session_knowledge
 from src.routers import (
     shared,
     web_dataset,
@@ -101,9 +105,11 @@ async def lifespan(app: FastAPI):
     tables failed on tables that already existed.
     """
     # Imported here so tests can point src.database.engine elsewhere.
+    from src.auth.authentik import close_http_client, init_http_client
     from src.database import engine
     from src.realtime.sio import flush_pending_messages, sio
 
+    init_http_client()
     _log_banner()
 
     sweeper = None
@@ -140,6 +146,7 @@ async def lifespan(app: FastAPI):
     # above wrote their sockets' rows already): write them before the engine
     # goes away. Nothing is held when the bridge is off.
     await flush_pending_messages()
+    await close_http_client()
     await engine.dispose()
     logger.info("Tumble Cloud API stopped")
 
@@ -194,6 +201,13 @@ app.include_router(extension.router)
 # Cross-session recall for the extension
 app.include_router(recall.router)
 
+# Cloud sessions JSON API for the extension and CLI
+app.include_router(sessions.router)
+
+# Spend budgets JSON API (/api/budgets/summary) and settings CRUD
+app.include_router(budgets.router)
+app.include_router(budgets.web_router)
+
 # Settings API
 app.include_router(settings_router.router)
 
@@ -208,6 +222,12 @@ app.include_router(llm_exchanges.router)
 
 # Images the task messages point to by path (the task page shows them)
 app.include_router(task_images.router)
+
+# Session handoff API (cross-device / cross-agent)
+app.include_router(session_handoff.router)
+
+# Session knowledge (pins, tags, notes) and Markdown exports
+app.include_router(session_knowledge.router)
 
 
 # Web UI: task list and task page, metrics, diagnostics, retention settings,

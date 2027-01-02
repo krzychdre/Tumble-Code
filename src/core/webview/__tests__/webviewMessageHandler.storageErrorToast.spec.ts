@@ -34,7 +34,7 @@ const showErrorMessage = vi.mocked(vscode.window.showErrorMessage)
 
 const makeProvider = (overrides: Partial<Record<string, any>> = {}): ClineProvider => {
 	return {
-		postMessageToWebview: vi.fn(),
+		postMessageToWebview: vi.fn().mockResolvedValue(undefined),
 		postStateToWebview: vi.fn(),
 		providerSettingsManager: {
 			saveConfig: vi.fn(),

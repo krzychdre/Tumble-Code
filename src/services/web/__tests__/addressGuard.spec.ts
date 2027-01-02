@@ -43,8 +43,12 @@ describe("assertPublicHttpUrl", () => {
 			["http://10.255.255.254/admin", /private network range/],
 			["http://172.16.0.1/", /private network range/],
 			["http://172.31.255.254/", /private network range/],
+			["http://192.0.0.1/", /IETF protocol assignment/],
 			["http://192.168.1.1/", /private network range/],
+			["http://198.18.0.1/", /benchmark testing/],
+			["http://198.19.255.254/", /benchmark testing/],
 			["http://100.64.0.1/", /carrier-grade NAT/],
+			["http://[2001:0000::1]/", /Teredo/],
 			["http://[fc00::1]/", /unique-local/],
 			["http://[fd12:3456::1]/", /unique-local/],
 			["http://[fe80::1]/", /link-local/],
@@ -129,6 +133,9 @@ describe("blockedAddressReason (resolved addresses)", () => {
 		["169.254.169.254", /link-local/],
 		["::1", /IPv6 loopback/],
 		["::ffff:127.0.0.1", /loopback/],
+		["192.0.0.1", /IETF protocol assignment/],
+		["198.18.0.1", /benchmark testing/],
+		["2001:0000::1", /Teredo/],
 		["fd00::1", /unique-local/],
 	])("blocks %s", (address, pattern) => {
 		expect(blockedAddressReason(address)).toMatch(pattern)

@@ -551,10 +551,39 @@ describe("ClineProvider state builders (CORE-R1 characterization)", () => {
 
 	it("the posted state omits the host-only keys that getState() carries", async () => {
 		const provider = await makeProvider({ cloudMode: "signedIn", settings: FULL_SETTINGS })
+		const state = await provider.getState()
 		const posted = await provider.getStateToPostToWebview()
-		for (const key of ["lastShownAnnouncementId", "apiModelId", "diagnosticsEnabled"]) {
+		expect(state).toHaveProperty("mcpServers")
+		for (const key of ["lastShownAnnouncementId", "apiModelId", "diagnosticsEnabled", "mcpServers"]) {
 			expect(posted).not.toHaveProperty(key)
 		}
+	})
+
+	it("incremental webview state omits static and redundant fields and skips OAuth/custom-sound lookups", async () => {
+		const provider = await makeProvider({ cloudMode: "signedIn", settings: FULL_SETTINGS })
+		const { openAiCodexOAuthManager } = await import("../../../integrations/openai-codex/oauth")
+		const authStatusSpy = vi.mocked(openAiCodexOAuthManager.getAuthenticationStatus)
+		authStatusSpy.mockClear()
+		const stateBuilder = (
+			provider as unknown as {
+				stateBuilder: {
+					getStateToPostToWebview(options: {
+						includeTaskHistory: boolean
+						incremental?: boolean
+					}): Promise<Record<string, unknown>>
+					resolveCustomSoundUris: () => Promise<unknown>
+				}
+			}
+		).stateBuilder
+		const resolveSoundSpy = vi.spyOn(stateBuilder, "resolveCustomSoundUris")
+
+		const posted = await stateBuilder.getStateToPostToWebview({ includeTaskHistory: false, incremental: true })
+
+		for (const key of ["mcpServers", "codebaseIndexModels", "customSoundUris", "openAiCodexIsAuthenticated"]) {
+			expect(posted, key).not.toHaveProperty(key)
+		}
+		expect(authStatusSpy).not.toHaveBeenCalled()
+		expect(resolveSoundSpy).not.toHaveBeenCalled()
 	})
 	// Decision 18: "use current profile" and an empty memory folder are saved
 	// as "", stored as "" and posted back as "", so the Settings view shows the

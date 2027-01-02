@@ -440,4 +440,26 @@ describe("empty cache protection", () => {
 			expect(result2).toEqual(mockModels)
 		})
 	})
+
+	describe("baseUrl cache key scoping", () => {
+		it("shares the provider-only key for default baseUrl and isolates custom baseUrls", async () => {
+			const defaultModels = {
+				"openrouter/default": { maxTokens: 4096, contextWindow: 128000, supportsPromptCache: false },
+			}
+			const customModels = {
+				"custom/model": { maxTokens: 2048, contextWindow: 64000, supportsPromptCache: false },
+			}
+
+			mockGetOpenRouterModels.mockResolvedValueOnce(defaultModels)
+			await getModels({ provider: "openrouter", baseUrl: "https://openrouter.ai/api/v1/" })
+			expect(mockSet).toHaveBeenCalledWith("openrouter", defaultModels)
+
+			mockSet.mockClear()
+			mockGetOpenRouterModels.mockResolvedValueOnce(customModels)
+			await getModels({ provider: "openrouter", baseUrl: "https://custom.example.com/api/v1" })
+			const [customKey, storedModels] = mockSet.mock.calls[0]
+			expect(customKey).toMatch(/^openrouter_[a-f0-9]{12}$/)
+			expect(storedModels).toEqual(customModels)
+		})
+	})
 })

@@ -60,7 +60,10 @@ export interface BackoffLadderOptions {
  * `min(base * 2^attempt, cap) / 2 + random * min(base * 2^attempt, cap) / 2`.
  */
 export function backoffDelayMs(attempt: number, { baseMs, capMs, random = Math.random }: BackoffOptions): number {
-	const raw = Math.min(baseMs * 2 ** attempt, capMs)
+	if (baseMs <= 0 || capMs <= 0) {
+		return 0
+	}
+	const raw = Math.min(baseMs * 2 ** Math.min(attempt, 1023), capMs)
 	return Math.floor(raw / 2 + random() * (raw / 2))
 }
 
@@ -69,7 +72,10 @@ export function backoffDelayMs(attempt: number, { baseMs, capMs, random = Math.r
  * Exact integers, so specs can assert the ladder.
  */
 export function backoffDelayMsNoJitter(attempt: number, { baseMs, capMs }: BackoffLadderOptions): number {
-	return Math.min(baseMs * 2 ** attempt, capMs)
+	if (baseMs <= 0 || capMs <= 0) {
+		return 0
+	}
+	return Math.min(baseMs * 2 ** Math.min(attempt, 1023), capMs)
 }
 
 /** Options for {@link countdown}. */
@@ -104,6 +110,10 @@ export async function countdown(seconds: number, options: CountdownOptions): Pro
 
 		await onTick(i)
 		await sleep(stepMs)
+
+		if (isAborted?.()) {
+			throw abortError ?? new Error("Countdown aborted")
+		}
 	}
 }
 

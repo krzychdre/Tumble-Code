@@ -304,8 +304,8 @@ describe("LmStudioHandler", () => {
 			// Now cancel
 			handler.cancelRequest()
 
-			// The abort controller should be cleared
-			expect((handler as any).abortController).toBeUndefined()
+			// All active abort controllers should be cleared
+			expect((handler as any).activeControllers.size).toBe(0)
 		})
 
 		it("should create a fresh AbortController per request", async () => {

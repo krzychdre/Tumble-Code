@@ -66,7 +66,7 @@ export default defineConfig(({ mode }) => {
 		"process.env.PKG_NAME": JSON.stringify(pkg.name),
 		"process.env.PKG_VERSION": JSON.stringify(pkg.version),
 		"process.env.PKG_OUTPUT_CHANNEL": JSON.stringify("Roo-Code"),
-		...(gitSha ? { "process.env.PKG_SHA": JSON.stringify(gitSha) } : {}),
+		"process.env.PKG_SHA": gitSha ? JSON.stringify(gitSha) : "undefined",
 	}
 
 	// TODO: We can use `@tumble-code/build` to generate `define` once the

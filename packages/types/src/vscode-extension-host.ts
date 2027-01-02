@@ -19,7 +19,7 @@ import type {
 	InstallMarketplaceItemOptions,
 	DiscoveredSkillPreview,
 } from "./marketplace.js"
-import type { OrganizationAllowList, ShareVisibility } from "./cloud.js"
+import type { CloudTaskListParams, CloudTaskListResponse, OrganizationAllowList, ShareVisibility } from "./cloud.js"
 import type { GitCommit } from "./git.js"
 import type { McpServer } from "./mcp.js"
 import type { ModelSourceRequest, ModelSourceResult } from "./model-source.js"
@@ -338,6 +338,15 @@ export interface ExtensionMessage {
 	copyProgressBytesCopied?: number
 	copyProgressTotalBytes?: number
 	copyProgressItemName?: string
+	/** For `cloudTasks`: paginated cloud sessions list or error. */
+	cloudTasks?: CloudTaskListResponse
+	/** For `cloudTaskActionResult`: result of deleting, unsharing, opening, copying, or handing off a cloud task. */
+	cloudTaskActionResult?: {
+		action: "delete" | "unshare" | "open" | "copyShareUrl" | "handoff"
+		taskId: string
+		success: boolean
+		error?: string
+	}
 	// folderSelected
 	path?: string
 }
@@ -464,6 +473,12 @@ export interface WebviewMessage {
 	worktreeForce?: boolean
 	worktreeNewWindow?: boolean
 	worktreeIncludeContent?: string
+	/** For `requestCloudTasks`: list/search query parameters. */
+	cloudTaskQuery?: CloudTaskListParams
+	/** For `deleteCloudTask`: whether to remove subtasks along with the task. */
+	includeSubtasks?: boolean
+	/** For `copyCloudShareUrl`: explicit share URL to copy. */
+	shareUrl?: string
 	/** Plan review panel init/update payload. */
 	planReview?: { filePath?: string; markdown?: string; baselineMarkdown?: string; language?: string }
 }

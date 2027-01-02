@@ -1,9 +1,30 @@
 import os from "os"
 import path from "path"
 
-import { arePathsEqual, readTaskSessionsFromStoragePath, type TaskSessionEntry } from "@tumble-code/core/cli"
+import {
+	arePathsEqual,
+	extractRooCustomStoragePath,
+	readTaskSessionsFromStoragePath,
+	type TaskSessionEntry,
+} from "@tumble-code/core/cli"
+
+import { loadSettings } from "@/lib/storage/index.js"
 
 const DEFAULT_CLI_TASK_STORAGE_PATH = path.join(os.homedir(), ".vscode-mock", "global-storage")
+
+async function resolveDefaultCliTaskStoragePath(): Promise<string> {
+	try {
+		const settings = await loadSettings()
+		const customStoragePath = extractRooCustomStoragePath(settings)
+		if (customStoragePath) {
+			return customStoragePath
+		}
+	} catch {
+		// Fall back to default storage if settings cannot be read or parsed.
+	}
+
+	return DEFAULT_CLI_TASK_STORAGE_PATH
+}
 
 export function filterSessionsForWorkspace(sessions: TaskSessionEntry[], workspacePath: string): TaskSessionEntry[] {
 	return sessions
@@ -13,9 +34,10 @@ export function filterSessionsForWorkspace(sessions: TaskSessionEntry[], workspa
 
 export async function readWorkspaceTaskSessions(
 	workspacePath: string,
-	storagePath = DEFAULT_CLI_TASK_STORAGE_PATH,
+	storagePath?: string,
 ): Promise<TaskSessionEntry[]> {
-	const sessions = await readTaskSessionsFromStoragePath(storagePath)
+	const resolvedStoragePath = storagePath ?? (await resolveDefaultCliTaskStoragePath())
+	const sessions = await readTaskSessionsFromStoragePath(resolvedStoragePath)
 	return filterSessionsForWorkspace(sessions, workspacePath)
 }
 

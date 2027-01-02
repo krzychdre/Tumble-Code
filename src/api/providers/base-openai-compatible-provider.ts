@@ -49,7 +49,7 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 	protected readonly options: ApiHandlerOptions
 
 	protected client: OpenAI | null = null
-	protected abortController?: AbortController
+	private readonly activeControllers = new Set<AbortController>()
 
 	constructor({
 		providerName,
@@ -77,7 +77,7 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 
 		this.client = new OpenAI({
 			baseURL,
-			apiKey: this.options.apiKey,
+			apiKey: this.options.apiKey || "not-provided",
 			defaultHeaders: DEFAULT_HEADERS,
 			timeout: this.timeoutMs,
 			fetch: wireCaptureFetch,
@@ -91,7 +91,7 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		if (!this.client) {
 			this.client = new OpenAI({
 				baseURL: this.baseURL,
-				apiKey: this.options.apiKey,
+				apiKey: this.options.apiKey || "not-provided",
 				defaultHeaders: DEFAULT_HEADERS,
 				timeout: this.timeoutMs,
 				fetch: wireCaptureFetch,
@@ -105,6 +105,12 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 	 * schema does not have the field.
 	 */
 	protected readonly sendsParallelToolCalls: boolean = true
+
+	/**
+	 * Whether inline `<think>` tags are parsed into reasoning chunks. DeepSeek sends its
+	 * reasoning exclusively in `reasoning_content` and leaves literal `<think>` text alone.
+	 */
+	protected readonly parseThinkTags: boolean = true
 
 	/** The conversation in Chat Completions form, system prompt first. */
 	protected convertMessages(
@@ -127,7 +133,9 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 					settings: this.options,
 					format: "openai",
 				}) ?? undefined,
-			temperature: this.options.modelTemperature ?? info.defaultTemperature ?? this.defaultTemperature,
+			...(info.supportsTemperature === false
+				? {}
+				: { temperature: this.options.modelTemperature ?? info.defaultTemperature ?? this.defaultTemperature }),
 		}
 	}
 
@@ -147,7 +155,11 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		systemPrompt: string,
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
-	) {
+	): Promise<{
+		stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>
+		controller: AbortController
+		cleanup: () => void
+	}> {
 		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming = {
 			model: this.getModel().id,
 			...this.getSamplingParams(),
@@ -162,13 +174,16 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		}
 
 		// A fresh controller for this request: the task's signal (the Stop button) or
-		// cancelRequest() aborts it, and createMessage clears it once the stream ends.
-		this.abortController = createRequestAbortController(metadata?.signal)
+		// cancelRequest() aborts it, and createMessage removes it once the stream ends.
+		const { controller, cleanup } = createRequestAbortController(metadata?.signal)
+		this.activeControllers.add(controller)
 
 		try {
-			return await this.getClient().chat.completions.create(params, { signal: this.abortController.signal })
+			const stream = await this.getClient().chat.completions.create(params, { signal: controller.signal })
+			return { stream, controller, cleanup }
 		} catch (error) {
-			this.abortController = undefined
+			this.activeControllers.delete(controller)
+			cleanup()
 			throw handleProviderError(error, this.providerName)
 		}
 	}
@@ -178,15 +193,18 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const stream = await this.createStream(systemPrompt, messages, metadata)
+		const { stream, controller, cleanup } = await this.createStream(systemPrompt, messages, metadata)
 
 		try {
 			yield* streamChatCompletion(stream, {
-				thinkTags: true,
+				thinkTags: this.parseThinkTags,
 				mapUsage: (usage) => this.processUsageMetrics(usage, this.getModel().info),
 			})
+		} catch (error) {
+			throw handleProviderError(error, this.providerName)
 		} finally {
-			this.abortController = undefined
+			this.activeControllers.delete(controller)
+			cleanup()
 		}
 	}
 
@@ -198,14 +216,17 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
 			model: this.getModel().id,
 			messages: [{ role: "user", content: prompt }],
 			...this.getExtraStreamParams(),
 		}
 
-		const response = await this.sendCompletion(params)
+		const response = await this.sendCompletion(params, options?.signal)
 
 		return {
 			text: response.choices?.[0]?.message.content || "",
@@ -214,26 +235,30 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 	}
 
 	/**
-	 * Sends a one-shot (non-streamed) request that cancelRequest() can abort; errors are
-	 * rethrown through handleProviderError.
+	 * Sends a one-shot (non-streamed) request that cancelRequest() or `signal` can abort;
+	 * errors are rethrown through handleProviderError.
 	 */
 	protected async sendCompletion(
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+		signal?: AbortSignal,
 	): Promise<OpenAI.Chat.Completions.ChatCompletion> {
-		this.abortController = new AbortController()
+		const { controller, cleanup } = createRequestAbortController(signal)
+		this.activeControllers.add(controller)
 		try {
-			return await this.getClient().chat.completions.create(params, { signal: this.abortController.signal })
+			return await this.getClient().chat.completions.create(params, { signal: controller.signal })
 		} catch (error) {
 			throw handleProviderError(error, this.providerName)
 		} finally {
-			this.abortController = undefined
+			this.activeControllers.delete(controller)
+			cleanup()
 		}
 	}
 
 	cancelRequest(destroyClient: boolean = false): void {
-		if (this.abortController) {
-			this.abortController.abort()
-			this.abortController = undefined
+		const controllers = [...this.activeControllers]
+		this.activeControllers.clear()
+		for (const controller of controllers) {
+			controller.abort()
 		}
 
 		if (destroyClient && this.client) {

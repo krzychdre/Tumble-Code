@@ -2,6 +2,7 @@
 
 from typing import Callable, Optional
 
+from sqlalchemy import event
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -37,12 +38,25 @@ if ASYNC_DATABASE_URL.startswith("postgresql"):
 _PG_SESSION_SETTINGS = {"plan_cache_mode": "force_custom_plan", "jit": "off"}
 
 
+def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
+    """Make SQLite enforce foreign keys (and ON DELETE actions) like Postgres."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
 def make_engine(url: str, **options) -> AsyncEngine:
     """An async engine on ``url``; on Postgres every connection it opens
-    starts with the app's session settings."""
+    starts with the app's session settings, and on SQLite every connection
+    enforces foreign keys."""
     if url.startswith("postgresql"):
         options["connect_args"] = {"server_settings": _PG_SESSION_SETTINGS}
-    return create_async_engine(url, **options)
+    engine = create_async_engine(url, **options)
+    if url.startswith("sqlite"):
+        event.listen(engine.sync_engine, "connect", _enable_sqlite_foreign_keys)
+    return engine
 
 
 engine = make_engine(ASYNC_DATABASE_URL, **_engine_kwargs)

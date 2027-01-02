@@ -5449,6 +5449,229 @@ table.diag-table th.diag-num {
 	padding-right: var(--s2);
 }
 
+/* --- Session knowledge panel, tags, pins, git badges (F4) -------------- */
+.badge-git,
+.badge-pinned {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 var(--s2);
+	height: 1.35rem;
+	border-radius: var(--r-pill);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	border: 1px solid var(--line);
+	background: var(--surface-2);
+	color: var(--text-dim);
+}
+.badge-pinned {
+	border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+	background: var(--signal-wash);
+	color: var(--signal);
+}
+.knowledge-panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s3);
+	padding: var(--s3) var(--s4);
+	margin-bottom: var(--s4);
+}
+.knowledge-tags-wrap {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s2);
+}
+.tag-chip-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--s1);
+}
+.tag-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s1);
+	padding: 0 var(--s2);
+	height: 1.5rem;
+	border-radius: var(--r-pill);
+	border: 1px solid var(--line-strong);
+	background: var(--surface-2);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: var(--t-label);
+}
+.tag-chip-remove {
+	border: 0;
+	background: transparent;
+	color: var(--text-faint);
+	cursor: pointer;
+	padding: 0 2px;
+	font-size: var(--t-micro);
+	line-height: 1;
+}
+.tag-chip-remove:hover {
+	color: var(--text);
+}
+.knowledge-tag-form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--s2);
+	align-items: center;
+}
+.knowledge-tag-form input {
+	flex: 1 1 16rem;
+	min-width: 10rem;
+	height: var(--control-h-sm);
+	padding: 0 var(--s2);
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-1);
+	color: var(--text);
+	font-size: var(--t-micro);
+}
+.knowledge-note-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s2);
+}
+.knowledge-note-form textarea {
+	width: 100%;
+	min-height: 4rem;
+	padding: var(--s2);
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-1);
+	color: var(--text);
+	font-size: var(--t-micro);
+	resize: vertical;
+}
+.knowledge-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--s2);
+}
+.knowledge-status {
+	font-family: var(--mono);
+	font-size: var(--t-label);
+	color: var(--text-dim);
+}
+.knowledge-status.is-error {
+	color: var(--signal);
+}
+
+/* --- Model scorecard & spend budgets (F6) ------------------------------ */
+.budget-alerts {
+	margin-bottom: var(--s3);
+}
+.budget-banner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--s2);
+}
+.budget-banner a {
+	color: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+	margin-left: auto;
+}
+.scorecard-panel {
+	margin-bottom: var(--s4);
+}
+.scorecard-table td.bd-num,
+.scorecard-table th.diag-num {
+	white-space: nowrap;
+}
+.budget-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s3);
+	margin: var(--s3) 0;
+}
+.budget-item {
+	padding: var(--s3);
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-1);
+	display: flex;
+	flex-direction: column;
+	gap: var(--s2);
+}
+.budget-item-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--s2);
+}
+.budget-label {
+	font-weight: 600;
+	font-size: var(--t-body);
+}
+.budget-badge-ok {
+	border-color: color-mix(in srgb, var(--d-cache) 35%, transparent);
+	background: var(--d-cache-wash);
+	color: var(--d-cache);
+}
+.budget-badge-warning {
+	border-color: color-mix(in srgb, var(--signal) 40%, transparent);
+	background: var(--signal-wash);
+	color: var(--signal);
+}
+.budget-badge-exceeded {
+	border-color: color-mix(in srgb, var(--d-error) 40%, transparent);
+	background: var(--d-error-wash);
+	color: var(--d-error);
+}
+.budget-usage {
+	display: flex;
+	align-items: center;
+	gap: var(--s3);
+	flex-wrap: wrap;
+}
+.budget-meter {
+	flex: 1 1 12rem;
+	max-width: 24rem;
+	height: 0.5rem;
+	accent-color: var(--d-cache);
+}
+.budget-meter-warning {
+	accent-color: var(--signal);
+}
+.budget-meter-exceeded {
+	accent-color: var(--d-error);
+}
+.budget-edit-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--s2);
+}
+.budget-edit-form select,
+.budget-inline-field input {
+	height: var(--control-h-sm);
+	padding: 0 var(--s2);
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--bg);
+	color: var(--text);
+	font-size: var(--t-micro);
+}
+.budget-inline-field {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s1);
+}
+.budget-inline-field input {
+	width: 6.5rem;
+}
+.budget-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s1);
+	font-size: var(--t-micro);
+}
+.budget-delete-form {
+	align-self: flex-end;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,

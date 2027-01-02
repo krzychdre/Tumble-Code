@@ -17,7 +17,10 @@ import { logger } from "../../../utils/logging"
 
 const memoryCache = new NodeCache({ stdTTL: 5 * 60, checkperiod: 5 * 60 })
 
-const getCacheKey = (router: FetchableModelSourceId, modelId: string) => sanitize(`${router}_${modelId}`)
+const getCacheKey = (router: FetchableModelSourceId, modelId: string, baseUrl?: string) => {
+	const normalizedBase = baseUrl?.trim().replace(/\/+$/, "")
+	return sanitize(normalizedBase ? `${router}_${normalizedBase}_${modelId}` : `${router}_${modelId}`)
+}
 
 // The only place that turns a cache key into a file path, so the write and the
 // read fallback can never disagree about which file holds a model's endpoints.
@@ -40,10 +43,12 @@ export const getModelEndpoints = async ({
 	router,
 	modelId,
 	endpoint,
+	baseUrl,
 }: {
 	router: FetchableModelSourceId
 	modelId?: string
 	endpoint?: string
+	baseUrl?: string
 }): Promise<ModelRecord> => {
 	// OpenRouter is the only provider that supports model endpoints, but you
 	// can see how we'd extend this to other providers in the future.
@@ -51,28 +56,43 @@ export const getModelEndpoints = async ({
 		return {}
 	}
 
-	const key = getCacheKey(router, modelId)
+	const key = getCacheKey(router, modelId, baseUrl)
 	let modelProviders = memoryCache.get<ModelRecord>(key)
 
 	if (modelProviders) {
 		return modelProviders
 	}
 
-	modelProviders = await getOpenRouterModelEndpoints(modelId)
+	modelProviders = await getOpenRouterModelEndpoints(modelId, baseUrl ? { openRouterBaseUrl: baseUrl } : undefined)
 
 	// Copy model-level capabilities from the parent model to each endpoint
 	// These are capabilities that don't vary by provider (tools, reasoning, etc.)
 	if (Object.keys(modelProviders).length > 0) {
-		const parentModels = await getModels({ provider: "openrouter" })
+		const parentModels = await getModels({ provider: "openrouter", baseUrl })
 		const parentModel = parentModels[modelId]
 
 		if (parentModel) {
 			// Copy model-level capabilities to all endpoints
-			// Clone arrays to avoid shared mutable references
+			// Clone objects/arrays to avoid shared mutable references
 			for (const endpointKey of Object.keys(modelProviders)) {
 				modelProviders[endpointKey].supportsReasoningEffort = parentModel.supportsReasoningEffort
 				modelProviders[endpointKey].requiredReasoningEffort = parentModel.requiredReasoningEffort
 				modelProviders[endpointKey].reasoningEffort = parentModel.reasoningEffort
+				modelProviders[endpointKey].preserveReasoning = parentModel.preserveReasoning
+				modelProviders[endpointKey].thinkingBlocks = parentModel.thinkingBlocks
+				modelProviders[endpointKey].longContextPricing = parentModel.longContextPricing
+					? {
+							...parentModel.longContextPricing,
+							...(parentModel.longContextPricing.appliesToServiceTiers
+								? { appliesToServiceTiers: [...parentModel.longContextPricing.appliesToServiceTiers] }
+								: {}),
+						}
+					: undefined
+				modelProviders[endpointKey].maxImageSide = parentModel.maxImageSide
+				modelProviders[endpointKey].maxImagePixels = parentModel.maxImagePixels
+				modelProviders[endpointKey].maxImageTokens = parentModel.maxImageTokens
+				modelProviders[endpointKey].imagePatchSize = parentModel.imagePatchSize
+				modelProviders[endpointKey].maxImagesPerRequest = parentModel.maxImagesPerRequest
 				modelProviders[endpointKey].supportedParameters = parentModel.supportedParameters
 					? [...parentModel.supportedParameters]
 					: undefined

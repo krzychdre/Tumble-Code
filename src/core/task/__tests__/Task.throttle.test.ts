@@ -33,6 +33,23 @@ vi.mock("@tumble-code/telemetry", () => ({
 }))
 
 // Mock task persistence to avoid disk writes
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@tumble-code/core/fs")>()
+	return {
+		...actual,
+		writeFileAtomic: vi.fn().mockResolvedValue(undefined),
+		safeWriteJson: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
+vi.mock("fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("fs/promises")>()
+	return {
+		...actual,
+		mkdir: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
 vi.mock("../../task-persistence", () => ({
 	readApiMessages: vi.fn().mockResolvedValue([]),
 	saveApiMessages: vi.fn().mockResolvedValue(undefined),
@@ -128,6 +145,7 @@ describe("Task token usage updates", () => {
 
 		vi.advanceTimersByTime(1600)
 		await addMessage("Message 3")
+		await vi.advanceTimersByTimeAsync(CLINE_MESSAGES_SAVE_IDLE_MS)
 		expect(usageEmits()).toHaveLength(2)
 		expect(task.tokenUsageSnapshot!.totalTokensIn).toBeGreaterThan(firstSnapshot!.totalTokensIn)
 	})

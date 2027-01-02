@@ -251,6 +251,7 @@
 		"noProviderMatchFound": "找不到供應商",
 		"noMatchFound": "找不到符合的設定檔",
 		"retiredProviderMessage": "抱歉，此供應商已不再受支援。我們發現實際使用它的 Tumble 使用者非常少，我們需要縮減程式碼庫的範圍，以便繼續快速交付並更好地服務社群。這是一個非常艱難的決定，但它能讓我們專注於對你最重要的事情。我們知道這很遺憾。",
+		"unsupportedProviderMessage": "此版本不支援供應商「{{provider}}」。其已儲存的設定已保留；請選擇受支援的供應商以繼續。",
 		"unknownModelWarning": "The model \"{{modelId}}\" is not in this provider's model list. It is sent as is, with the capabilities and prices of the provider's default model, so the context window, output limit and cost shown may be wrong. Check the model id if requests fail.",
 		"vscodeLmDescription": "VS Code 語言模型 API 可以讓您使用其他擴充功能（如 GitHub Copilot）提供的模型。最簡單的方式是從 VS Code Marketplace 安裝 Copilot 和 Copilot Chat 擴充套件。",
 		"awsCustomArnUse": "輸入您要使用的模型的有效 Amazon Bedrock ARN。格式範例：",
@@ -749,7 +750,7 @@
 		"googleCloud": "請提供有效的 Google Cloud 專案 ID 和區域。",
 		"modelId": "請提供有效的模型 ID。",
 		"modelSelector": "請提供有效的模型選擇器。",
-		"openAi": "請提供有效的基礎 URL、API 金鑰和模型 ID。",
+		"openAi": "請提供有效的基礎 URL 和模型 ID。",
 		"arn": {
 			"regionMismatch": "警告：您 ARN 中的區域 ({{arnRegion}}) 與您選擇的區域 ({{region}}) 不符，可能導致存取問題。系統將使用 ARN 中指定的區域。"
 		},

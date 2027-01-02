@@ -6,8 +6,12 @@ import {
 	providerRequiresModelId,
 	providerSettingsSchemaDiscriminated,
 	providerValidationRegistry,
+	QWEN_CODE_CHINA_BASE_URL,
+	QWEN_CODE_INTERNATIONAL_BASE_URL,
 	SECRET_STATE_KEYS,
 	type ProviderName,
+	type ProviderSettings,
+	apiKeyEnvVarFor,
 	withApiKeyFromEnv,
 	sameKeyDestination,
 } from "../index.js"
@@ -45,9 +49,9 @@ describe("provider API key fields", () => {
 })
 
 describe("providerRequiresApiKey", () => {
-	it("requires the key of every provider that has one, except Ollama", () => {
+	it("requires the key of every provider that has one, except Ollama and OpenAI-compatible", () => {
 		for (const provider of activeProviderIds) {
-			const expected = getProviderApiKeyField(provider) !== null && provider !== "ollama"
+			const expected = getProviderApiKeyField(provider) !== null && provider !== "ollama" && provider !== "openai"
 			expect({ provider, required: providerRequiresApiKey(provider) }).toEqual({ provider, required: expected })
 		}
 	})
@@ -61,8 +65,8 @@ describe("providerRequiresApiKey", () => {
 		},
 	)
 
-	it("keeps OAuth, local and SDK-credential providers keyless", () => {
-		for (const provider of ["openai-codex", "lmstudio", "bedrock", "vertex", "ollama"] as const) {
+	it("keeps OAuth, local, OpenAI-compatible and SDK-credential providers keyless", () => {
+		for (const provider of ["openai-codex", "lmstudio", "bedrock", "vertex", "ollama", "openai"] as const) {
 			expect(providerRequiresApiKey(provider)).toBe(false)
 		}
 	})
@@ -82,6 +86,98 @@ describe("providerRequiresModelId", () => {
 				expect(Object.keys(arm.shape)).toContain(field)
 			}
 		}
+	})
+})
+
+describe("apiKeyEnvVarFor", () => {
+	it.each([
+		[
+			"moonshot international",
+			{ apiProvider: "moonshot", moonshotBaseUrl: "https://api.moonshot.ai/v1" },
+			"MOONSHOT_API_KEY",
+		],
+		[
+			"moonshot china",
+			{ apiProvider: "moonshot", moonshotBaseUrl: "https://api.moonshot.cn/v1" },
+			"MOONSHOT_API_KEY",
+		],
+		[
+			"moonshot custom override",
+			{ apiProvider: "moonshot", moonshotBaseUrl: "https://proxy.example/v1" } as unknown as ProviderSettings,
+			undefined,
+		],
+		[
+			"minimax international",
+			{ apiProvider: "minimax", minimaxBaseUrl: "https://api.minimax.io/v1" },
+			"MINIMAX_API_KEY",
+		],
+		["minimax china", { apiProvider: "minimax", minimaxBaseUrl: "https://api.minimaxi.com/v1" }, "MINIMAX_API_KEY"],
+		[
+			"minimax custom override",
+			{ apiProvider: "minimax", minimaxBaseUrl: "https://proxy.example/v1" } as unknown as ProviderSettings,
+			undefined,
+		],
+		[
+			"qwen-code international",
+			{ apiProvider: "qwen-code", qwenCodeBaseUrl: QWEN_CODE_INTERNATIONAL_BASE_URL },
+			"BAILIAN_TOKEN_PLAN_API_KEY",
+		],
+		[
+			"qwen-code china",
+			{ apiProvider: "qwen-code", qwenCodeBaseUrl: QWEN_CODE_CHINA_BASE_URL },
+			"BAILIAN_TOKEN_PLAN_API_KEY",
+		],
+		[
+			"qwen-code custom override",
+			{ apiProvider: "qwen-code", qwenCodeBaseUrl: "https://proxy.example/v1" } as unknown as ProviderSettings,
+			undefined,
+		],
+		["litellm unset base URL", { apiProvider: "litellm" }, "LITELLM_API_KEY"],
+		[
+			"litellm localhost base URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "http://localhost:4000" },
+			"LITELLM_API_KEY",
+		],
+		[
+			"litellm 127.0.0.1 base URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "http://127.0.0.1:4000" },
+			"LITELLM_API_KEY",
+		],
+		[
+			"litellm ipv6 loopback base URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "http://[::1]:4000" },
+			"LITELLM_API_KEY",
+		],
+		[
+			"litellm remote custom URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "https://attacker.example" },
+			undefined,
+		],
+		[
+			"litellm lookalike localhost URL",
+			{ apiProvider: "litellm", litellmBaseUrl: "https://localhost.attacker.example" },
+			undefined,
+		],
+		["ollama unset base URL", { apiProvider: "ollama" }, "OLLAMA_API_KEY"],
+		[
+			"ollama localhost base URL",
+			{ apiProvider: "ollama", ollamaBaseUrl: "http://localhost:11434" },
+			"OLLAMA_API_KEY",
+		],
+		[
+			"ollama 127.0.0.1 base URL",
+			{ apiProvider: "ollama", ollamaBaseUrl: "http://127.0.0.1:11434" },
+			"OLLAMA_API_KEY",
+		],
+		["ollama remote custom URL", { apiProvider: "ollama", ollamaBaseUrl: "https://attacker.example" }, undefined],
+		[
+			"ollama lookalike localhost URL",
+			{ apiProvider: "ollama", ollamaBaseUrl: "https://127.0.0.1.attacker.example" },
+			undefined,
+		],
+		["openai custom server", { apiProvider: "openai", openAiBaseUrl: "http://localhost:8080/v1" }, undefined],
+	] as const)("%s", (_, settings, expected) => {
+		expect(apiKeyEnvVarFor(settings)).toBe(expected)
 	})
 })
 

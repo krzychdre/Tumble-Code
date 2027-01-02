@@ -81,10 +81,13 @@ export class FakeAIHandler implements ApiHandler, SingleCompletionHandler {
 
 	// Delegates when the injected fake reports usage, and otherwise reports none
 	// — the fake's shape is supplied by whoever is testing with it.
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const fake = this.ai as Partial<SingleCompletionHandler>
 		if (typeof fake.completePromptWithUsage === "function") {
-			return fake.completePromptWithUsage(prompt)
+			return fake.completePromptWithUsage(prompt, options)
 		}
 		return { text: await this.ai.completePrompt(prompt) }
 	}

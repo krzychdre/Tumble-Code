@@ -199,14 +199,26 @@ describe("resolveModel matches the handler's getModel()", () => {
 	})
 
 	// Regression (defect 2): unknown Gemini ids used to be sized with a Claude record.
-	it("vertex sizes an unknown Gemini id with the Gemini stand-in", () => {
+	it("vertex sizes an unknown Gemini id with the Gemini stand-in without pricing", () => {
 		const entry = runtimeProviderRegistry.vertex
 		const apiModelId = "gemini-9-ultra"
 		const handler = entry.factory({ apiModelId })
 		const standIn = entry.factory({ apiModelId: vertexUnknownGeminiModelStandInId }).getModel()
 
 		expect(handler.constructor.name).toBe("VertexHandler")
-		expect(handler.getModel()).toEqual({ ...standIn, id: apiModelId })
+		expect(handler.getModel()).toEqual({
+			...standIn,
+			id: apiModelId,
+			info: {
+				...standIn.info,
+				inputPrice: undefined,
+				outputPrice: undefined,
+				cacheWritesPrice: undefined,
+				cacheReadsPrice: undefined,
+				tiers: undefined,
+				longContextPricing: undefined,
+			},
+		})
 		expect(outcome(() => entry.resolveModel({ apiModelId }))).toEqual(outcome(() => handler.getModel()))
 	})
 
@@ -331,5 +343,16 @@ describe("unknown model id (owner decision 5)", () => {
 
 		expect(id).toBe(legacy)
 		expect(info.deprecated).toBe(true)
+	})
+
+	it("lmstudio preloadModel does nothing when lmStudioModelId is missing or empty", async () => {
+		lmStudioFetchers.hasLoadedFullDetails.mockClear()
+		lmStudioFetchers.forceFullModelDetailsLoad.mockClear()
+
+		await runtimeProviderRegistry.lmstudio.preloadModel!({})
+		await runtimeProviderRegistry.lmstudio.preloadModel!({ lmStudioModelId: "" })
+
+		expect(lmStudioFetchers.hasLoadedFullDetails).not.toHaveBeenCalled()
+		expect(lmStudioFetchers.forceFullModelDetailsLoad).not.toHaveBeenCalled()
 	})
 })

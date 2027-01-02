@@ -9,6 +9,7 @@ import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { streamChatCompletion } from "../transform/chat-completions-stream"
 import { convertToOpenAiMessages } from "../transform/openai-format"
+import { markUserMessagesForCaching, withEphemeralCache } from "../transform/caching/anthropic"
 import { sanitizeOpenAiCallId } from "../../utils/tool-id"
 
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
@@ -17,19 +18,12 @@ import { handleProviderError } from "./utils/error-handler"
 import { RouterProvider } from "./router-provider"
 
 /**
- * Fields LiteLLM reads that the OpenAI SDK types do not declare: an
- * Anthropic-style `cache_control` marker on a content part, and
+ * Field LiteLLM reads that the OpenAI SDK types do not declare:
  * `provider_specific_fields` on a tool call (where the Gemini thought
  * signature goes).
  */
-type EphemeralCacheControl = { cache_control: { type: "ephemeral" } }
 type ToolCallWithProviderFields = OpenAI.Chat.ChatCompletionMessageToolCall & {
 	provider_specific_fields?: Record<string, unknown>
-}
-
-/** A copy of `part` with an ephemeral `cache_control` marker appended. */
-function withEphemeralCache<T extends object>(part: T): T & EphemeralCacheControl {
-	return { ...part, cache_control: { type: "ephemeral" } }
 }
 
 /**
@@ -122,14 +116,14 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 	 * OpenAI reasoning models, which it recognizes by the deployment's model, not by the name we send.
 	 */
 	private requestParams(modelId: string, info: ModelInfo) {
-		const { temperature, reasoning } = getModelParams({
+		const { maxTokens, temperature, reasoning } = getModelParams({
 			format: "openai",
 			modelId,
 			model: info,
 			settings: this.options,
 			defaultTemperature: undefined,
 		})
-		return { max_tokens: info.maxTokens ?? undefined, temperature, ...reasoning }
+		return { max_tokens: maxTokens ?? undefined, temperature, ...reasoning }
 	}
 
 	override async *createMessage(
@@ -154,35 +148,9 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 				content: [withEphemeralCache({ type: "text" as const, text: systemPrompt })],
 			}
 
-			// Find the last two user messages to apply caching
-			const userMsgIndices = openAiMessages.reduce(
-				(acc, msg, index) => (msg.role === "user" ? [...acc, index] : acc),
-				[] as number[],
-			)
-			const lastUserMsgIndex = userMsgIndices[userMsgIndices.length - 1] ?? -1
-			const secondLastUserMsgIndex = userMsgIndices[userMsgIndices.length - 2] ?? -1
-
-			// Apply cache_control to the last two user messages
-			enhancedMessages = openAiMessages.map((message, index) => {
-				if ((index === lastUserMsgIndex || index === secondLastUserMsgIndex) && message.role === "user") {
-					// Handle both string and array content types
-					if (typeof message.content === "string") {
-						return {
-							...message,
-							content: [withEphemeralCache({ type: "text" as const, text: message.content })],
-						}
-					} else if (Array.isArray(message.content)) {
-						// Apply cache control to the last content item in the array
-						return {
-							...message,
-							content: message.content.map((content, contentIndex) =>
-								contentIndex === message.content.length - 1 ? withEphemeralCache(content) : content,
-							),
-						}
-					}
-				}
-				return message
-			})
+			// Apply cache_control to the last two user messages, skipping trailing image_url blocks.
+			enhancedMessages = openAiMessages
+			markUserMessagesForCaching(enhancedMessages, { skipImageUrlLastPart: true })
 		} else {
 			// No cache control - use simple format
 			systemMessage = { role: "system", content: systemPrompt }
@@ -209,6 +177,7 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 			},
 			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 			tool_choice: metadata?.tool_choice,
+			parallel_tool_calls: metadata?.parallelToolCalls,
 			...this.requestParams(modelId, info),
 		}
 
@@ -235,7 +204,10 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const { id: modelId, info } = await this.fetchModel()
 
 		try {
@@ -245,7 +217,9 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 				...this.requestParams(modelId, info),
 			}
 
-			const response = await this.client.chat.completions.create(requestOptions)
+			const response = options?.signal
+				? await this.client.chat.completions.create(requestOptions, { signal: options.signal })
+				: await this.client.chat.completions.create(requestOptions)
 			return {
 				text: response.choices[0]?.message.content || "",
 				usage: openAiCompletionUsage(response.usage),

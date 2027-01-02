@@ -37,9 +37,7 @@ class Membership(Base, TimestampMixin):
     )
 
     id = Column(String, primary_key=True, default=lambda: generate_id("mem_"))
-    user_id = Column(
-        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     organization_id = Column(
         String,
         ForeignKey("organizations.id", ondelete="CASCADE"),

@@ -5,7 +5,7 @@ import { Plus, Globe, Folder, Edit, Trash2, Settings } from "lucide-react"
 import type { SkillMetadata } from "@tumble-code/types"
 
 import { useAppTranslation } from "@/i18n/TranslationContext"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useExtensionSelector } from "@/context/ExtensionStateContext"
 import { useModeSelection } from "@/hooks/useModeSelection"
 import {
 	AlertDialog,
@@ -35,7 +35,9 @@ import { CreateSkillDialog } from "./CreateSkillDialog"
 
 export const SkillsSettings: React.FC = () => {
 	const { t } = useAppTranslation()
-	const { cwd, skills, customModes } = useExtensionState()
+	const cwd = useExtensionSelector((s) => s.cwd)
+	const skills = useExtensionSelector((s) => s.skills)
+	const customModes = useExtensionSelector((s) => s.customModes)
 
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 	const [skillToDelete, setSkillToDelete] = useState<SkillMetadata | null>(null)

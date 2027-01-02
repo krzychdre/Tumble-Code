@@ -251,6 +251,8 @@ export class TaskHistoryStore {
 	private fsWatcher: fsSync.FSWatcher | null = null
 	/** Per-task directory watchers for portable change detection. */
 	private taskDirWatchers: Map<string, fsSync.FSWatcher> = new Map()
+	/** Task IDs with an in-flight `ensureTaskDirWatcher` call (prevents TOCTOU handle leaks). */
+	private inFlightTaskWatchers: Set<string> = new Set()
 	/**
 	 * Refcounts of "live" task IDs: tasks that currently occupy some
 	 * provider's task slot. A live task's watcher is pinned and never
@@ -550,6 +552,7 @@ export class TaskHistoryStore {
 			}
 		}
 		this.taskDirWatchers.clear()
+		this.inFlightTaskWatchers.clear()
 
 		this.listeners.clear()
 
@@ -1408,73 +1411,86 @@ export class TaskHistoryStore {
 	 * targeted refresh).
 	 */
 	private async ensureTaskDirWatcher(taskId: string): Promise<void> {
-		if (this.disposed || this.taskDirWatchers.has(taskId)) {
+		if (this.disposed || this.taskDirWatchers.has(taskId) || this.inFlightTaskWatchers.has(taskId)) {
 			return
 		}
-		const tasksDir = await this.getTasksDir()
-		const taskDir = path.join(tasksDir, taskId)
+		this.inFlightTaskWatchers.add(taskId)
 		try {
-			const stat = await fs.stat(taskDir)
-			if (!stat.isDirectory()) {
-				return
-			}
-		} catch {
-			// Directory doesn't exist (anymore) — make sure we don't have a
-			// stale watcher for it, and schedule a targeted refresh so the
-			// cache is pruned.
-			const existing = this.taskDirWatchers.get(taskId)
-			if (existing) {
-				try {
-					existing.close()
-				} catch {
-					// ignore
-				}
-				this.taskDirWatchers.delete(taskId)
-			}
-			this.scheduleTargetedRefresh(taskId)
-			return
-		}
-
-		try {
-			const watcher = fsSync.watch(taskDir, { recursive: false }, (_eventType, filename) => {
-				if (this.disposed) {
+			const tasksDir = await this.getTasksDir()
+			const taskDir = path.join(tasksDir, taskId)
+			try {
+				const stat = await fs.stat(taskDir)
+				if (!stat.isDirectory()) {
 					return
 				}
-				// Only react to changes that could touch history_item.json.
-				if (filename && filename === GlobalFileNames.historyItem) {
-					this.scheduleTargetedRefresh(taskId)
-				}
-			})
-			watcher.on("change", () => {
-				/* no-op: we already handle the event above */
-			})
-			watcher.on("error", () => {
-				// Per-task watcher errors are non-fatal; periodic reconcile
-				// covers us. Drop the broken watcher so a later refresh can
-				// re-arm it.
-				const current = this.taskDirWatchers.get(taskId)
-				if (current === watcher) {
+			} catch {
+				// Directory doesn't exist (anymore) — make sure we don't have a
+				// stale watcher for it, and schedule a targeted refresh so the
+				// cache is pruned.
+				const existing = this.taskDirWatchers.get(taskId)
+				if (existing) {
 					try {
-						watcher.close()
+						existing.close()
 					} catch {
 						// ignore
 					}
 					this.taskDirWatchers.delete(taskId)
 				}
-			})
-			// If the directory was deleted out from under us between stat and
-			// watch, the watcher will emit an error or close; handle close by
-			// dropping it and pruning the cache.
-			watcher.on("close", () => {
-				const current = this.taskDirWatchers.get(taskId)
-				if (current === watcher) {
-					this.taskDirWatchers.delete(taskId)
+				if (!this.disposed) {
 					this.scheduleTargetedRefresh(taskId)
 				}
-			})
-			this.taskDirWatchers.set(taskId, watcher)
-		} catch {
-			// Some platforms can't watch every directory; non-fatal.
+				return
+			}
+
+			// Re-check after awaits: dispose() or another caller may have run
+			// while resolving tasksDir / stat(taskDir).
+			if (this.disposed || this.taskDirWatchers.has(taskId)) {
+				return
+			}
+
+			try {
+				const watcher = fsSync.watch(taskDir, { recursive: false }, (_eventType, filename) => {
+					if (this.disposed) {
+						return
+					}
+					// Only react to changes that could touch history_item.json.
+					if (filename && filename === GlobalFileNames.historyItem) {
+						this.scheduleTargetedRefresh(taskId)
+					}
+				})
+				watcher.on("change", () => {
+					/* no-op: we already handle the event above */
+				})
+				watcher.on("error", () => {
+					// Per-task watcher errors are non-fatal; periodic reconcile
+					// covers us. Drop the broken watcher so a later refresh can
+					// re-arm it.
+					const current = this.taskDirWatchers.get(taskId)
+					if (current === watcher) {
+						try {
+							watcher.close()
+						} catch {
+							// ignore
+						}
+						this.taskDirWatchers.delete(taskId)
+					}
+				})
+				// If the directory was deleted out from under us between stat and
+				// watch, the watcher will emit an error or close; handle close by
+				// dropping it and pruning the cache.
+				watcher.on("close", () => {
+					const current = this.taskDirWatchers.get(taskId)
+					if (current === watcher) {
+						this.taskDirWatchers.delete(taskId)
+						this.scheduleTargetedRefresh(taskId)
+					}
+				})
+				this.taskDirWatchers.set(taskId, watcher)
+			} catch {
+				// Some platforms can't watch every directory; non-fatal.
+			}
+		} finally {
+			this.inFlightTaskWatchers.delete(taskId)
 		}
 	}
 

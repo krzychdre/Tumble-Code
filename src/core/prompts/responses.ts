@@ -396,19 +396,42 @@ export const compactResponses = {
 	},
 }
 
+const ALLOWED_IMAGE_MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"])
+
 // to avoid circular dependency
 const formatImagesIntoBlocks = (images?: string[]): Anthropic.ImageBlockParam[] => {
-	return images
-		? images.map((dataUrl) => {
-				// data:image/png;base64,base64string
-				const [rest, base64] = dataUrl.split(",")
-				const mimeType = rest.split(":")[1].split(";")[0]
-				return {
-					type: "image",
-					source: { type: "base64", media_type: mimeType, data: base64 },
-				} as Anthropic.ImageBlockParam
-			})
-		: []
+	if (!images) {
+		return []
+	}
+	const blocks: Anthropic.ImageBlockParam[] = []
+	for (const dataUrl of images) {
+		if (typeof dataUrl !== "string") {
+			continue
+		}
+		const commaIndex = dataUrl.indexOf(",")
+		if (commaIndex === -1) {
+			continue
+		}
+		const header = dataUrl.slice(0, commaIndex)
+		const data = dataUrl.slice(commaIndex + 1)
+		const match = header.match(/^data:([^;,]+);base64$/i)
+		if (!match || !data) {
+			continue
+		}
+		const mediaType = match[1].toLowerCase()
+		if (!ALLOWED_IMAGE_MEDIA_TYPES.has(mediaType)) {
+			continue
+		}
+		blocks.push({
+			type: "image",
+			source: {
+				type: "base64",
+				media_type: mediaType as Anthropic.Base64ImageSource["media_type"],
+				data,
+			},
+		})
+	}
+	return blocks
 }
 
 const toolUseInstructionsReminderNative = `# Reminder: Instructions for Tool Use

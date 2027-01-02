@@ -18,6 +18,7 @@ both auth paths), which is what makes the relay safe and simple.
 
 from __future__ import annotations
 
+import secrets
 import time
 from typing import Optional, TypedDict
 
@@ -83,6 +84,8 @@ class ConnectionRegistry:
     # the oldest answers are forgotten (and simply looked up again if needed),
     # so a client naming endless task ids cannot grow the cache without bound.
     TASK_ACCESS_CACHE_SIZE = 256
+    # Cap tracked instanceState snapshots to prevent unbounded memory growth.
+    TASK_STATE_MAX = 4096
 
     def __init__(self) -> None:
         self.reset()
@@ -99,11 +102,18 @@ class ConnectionRegistry:
         self._task_access_by_sid: dict[str, dict[str, bool]] = {}
         # task_id -> the extension sid that streams it; see note_task_event().
         self._task_sid: dict[str, str] = {}
-        # task_id -> its last instanceState snapshot
+        # Reverse index: extension sid -> set of task_ids it streams.
+        self._tasks_by_sid: dict[str, set[str]] = {}
+        # task_id -> its last instanceState snapshot (insertion order = recency)
         self._task_state: dict[str, dict] = {}
+        # task_id -> its parent_task_id when known (used to skip subtask_tree
+        # DB work on root tasks' instanceState updates).
+        self._task_parent: dict[str, Optional[str]] = {}
         # browser sid -> the web session (Session.id) its handshake cookie
         # named, so signing that session out can close the socket.
         self._session_by_sid: dict[str, str] = {}
+        # Reverse index: session_id -> set of browser sids.
+        self._sids_by_session: dict[str, set[str]] = {}
 
     # --- generic socket metadata ------------------------------------------
 
@@ -117,7 +127,15 @@ class ConnectionRegistry:
     ) -> None:
         self._meta[sid] = SocketMeta(role=role, user_id=user_id, org_id=org_id)
         if session_id is not None:
+            prev = self._session_by_sid.get(sid)
+            if prev is not None and prev != session_id:
+                sids = self._sids_by_session.get(prev)
+                if sids:
+                    sids.discard(sid)
+                    if not sids:
+                        self._sids_by_session.pop(prev, None)
             self._session_by_sid[sid] = session_id
+            self._sids_by_session.setdefault(session_id, set()).add(sid)
 
     def session_id(self, sid: str) -> Optional[str]:
         """The web session a browser socket was opened with, if known."""
@@ -125,7 +143,7 @@ class ConnectionRegistry:
 
     def sids_of_session(self, session_id: str) -> list[str]:
         """The sockets opened with ``session_id``'s cookie."""
-        return [sid for sid, sess in self._session_by_sid.items() if sess == session_id]
+        return list(self._sids_by_session.get(session_id, ()))
 
     def meta(self, sid: str) -> Optional[SocketMeta]:
         return self._meta.get(sid)
@@ -133,7 +151,13 @@ class ConnectionRegistry:
     def detach(self, sid: str) -> Optional[SocketMeta]:
         """Remove a socket, and with an extension socket the tasks it streamed."""
         meta = self._meta.pop(sid, None)
-        self._session_by_sid.pop(sid, None)
+        session_id = self._session_by_sid.pop(sid, None)
+        if session_id is not None:
+            sids = self._sids_by_session.get(session_id)
+            if sids:
+                sids.discard(sid)
+                if not sids:
+                    self._sids_by_session.pop(session_id, None)
         self._task_access_by_sid.pop(sid, None)
         self._instance_by_sid.pop(sid, None)
         if meta and meta["role"] == "extension":
@@ -145,15 +169,35 @@ class ConnectionRegistry:
                 self._ext_sids_by_user.pop(uid, None)
         # The window is gone, so its tasks' snapshots (isRunning, the pending
         # ask) no longer describe anything live.
-        self.forget_tasks([t for t, owner in self._task_sid.items() if owner == sid])
+        owned_tasks = list(self._tasks_by_sid.pop(sid, ()))
+        if owned_tasks:
+            self.forget_tasks(owned_tasks)
         return meta
 
     def forget_tasks(self, task_ids: list[str]) -> None:
         """Drop the snapshots and windows of tasks that are gone (their window
         detached, or they were deleted)."""
         for task_id in task_ids:
-            self._task_sid.pop(task_id, None)
+            sid = self._task_sid.pop(task_id, None)
+            if sid is not None:
+                tasks = self._tasks_by_sid.get(sid)
+                if tasks:
+                    tasks.discard(task_id)
+                    if not tasks:
+                        self._tasks_by_sid.pop(sid, None)
             self._task_state.pop(task_id, None)
+            self._task_parent.pop(task_id, None)
+
+    def task_parent(self, task_id: str) -> Optional[str]:
+        return self._task_parent.get(task_id)
+
+    def remember_task_parent(self, task_id: str, parent_id: Optional[str]) -> None:
+        if (
+            task_id not in self._task_parent
+            and len(self._task_parent) >= self.TASK_STATE_MAX
+        ):
+            self._task_parent.pop(next(iter(self._task_parent)))
+        self._task_parent[task_id] = parent_id
 
     # --- task ownership cache ---------------------------------------------
 
@@ -189,9 +233,27 @@ class ConnectionRegistry:
         if sid in sids:
             sids.remove(sid)
         sids.append(sid)
+        prev = self._instance_by_sid.get(sid)
         inst = dict(instance or {})
+        # Always use a server-assigned opaque windowId (never client-chosen)
+        # so one user cannot collide with or spoof another user's instance id.
+        inst["windowId"] = (
+            prev["windowId"]
+            if prev and isinstance(prev.get("windowId"), str)
+            else secrets.token_hex(8)
+        )
         inst["lastHeartbeat"] = time.time()
         self._instance_by_sid[sid] = inst
+
+    def extension_sid_for_window(self, user_id: str, window_id: str) -> Optional[str]:
+        """Look up an extension socket strictly within ``user_id``'s own windows."""
+        if not window_id:
+            return None
+        for sid in self._ext_sids_by_user.get(user_id, ()):
+            inst = self._instance_by_sid.get(sid)
+            if inst and inst.get("windowId") == window_id:
+                return sid
+        return None
 
     def heartbeat(self, sid: str) -> None:
         inst = self._instance_by_sid.get(sid)
@@ -210,10 +272,25 @@ class ConnectionRegistry:
         """
         if sid not in self._meta:
             return False
+        prev_sid = self._task_sid.get(task_id)
+        if prev_sid is not None and prev_sid != sid:
+            prev_tasks = self._tasks_by_sid.get(prev_sid)
+            if prev_tasks:
+                prev_tasks.discard(task_id)
+                if not prev_tasks:
+                    self._tasks_by_sid.pop(prev_sid, None)
         self._task_sid[task_id] = sid
+        self._tasks_by_sid.setdefault(sid, set()).add(task_id)
         if data.get("type") != EVT_INSTANCE_STATE:
             return False
-        before = _live_key(self._task_state.get(task_id))
+        before = _live_key(self._task_state.pop(task_id, None))
+        if len(self._task_state) >= self.TASK_STATE_MAX:
+            # Prefer evicting idle (non-live) snapshots first.
+            evicted = next(
+                (tid for tid, snap in self._task_state.items() if not live_state(snap)),
+                next(iter(self._task_state)),
+            )
+            self._task_state.pop(evicted, None)
         self._task_state[task_id] = dict(data)
         inst = self._instance_by_sid.get(sid)
         if inst is not None:

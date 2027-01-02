@@ -69,11 +69,12 @@ export default function MermaidBlock({ code }: MermaidBlockProps) {
 				containerRef.current.innerHTML = ""
 			}
 
+			let renderId: string | undefined
 			loadMermaid()
 				.then(async (mermaid) => {
 					await mermaid.parse(code)
-					const id = `mermaid-${Math.random().toString(36).substring(2)}`
-					return mermaid.render(id, code)
+					renderId = `mermaid-${Math.random().toString(36).substring(2)}`
+					return mermaid.render(renderId, code)
 				})
 				.then(({ svg }) => {
 					if (generation === renderGeneration.current && containerRef.current) {
@@ -85,9 +86,14 @@ export default function MermaidBlock({ code }: MermaidBlockProps) {
 						return
 					}
 					console.warn("Mermaid parse/render failed:", err)
-					setError(err.message || "Failed to render Mermaid diagram")
+					const message = err instanceof Error ? err.message : String(err ?? "")
+					setError(message || "Failed to render Mermaid diagram")
 				})
 				.finally(() => {
+					// Clean up orphaned error nodes Mermaid may append to document.body.
+					if (renderId) {
+						document.getElementById(`d${renderId}`)?.remove()
+					}
 					if (generation === renderGeneration.current) {
 						setIsLoading(false)
 					}
@@ -206,21 +212,18 @@ async function svgToPng(svgEl: SVGElement): Promise<string> {
 
 	// Get the original viewBox
 	const viewBox = svgClone.getAttribute("viewBox")?.split(" ").map(Number) || []
-	const originalWidth = viewBox[2] || svgClone.clientWidth
-	const originalHeight = viewBox[3] || svgClone.clientHeight
+	const originalWidth = viewBox[2] || svgClone.clientWidth || 1
+	const originalHeight = viewBox[3] || svgClone.clientHeight || 1
 
-	// Calculate the scale factor to fit editor width while maintaining aspect ratio
-
-	// Unless we can find a way to get the actual editor window dimensions through the VS Code API (which might be possible but would require changes to the extension side),
-	// the fixed width seems like a reliable approach.
-	const editorWidth = 3_600
-
-	const scale = editorWidth / originalWidth
-	const scaledHeight = originalHeight * scale
+	// Cap exported canvas dimensions to avoid excessive GPU/memory allocations.
+	const MAX_EXPORT_DIM = 2048
+	const scale = Math.min(MAX_EXPORT_DIM / originalWidth, MAX_EXPORT_DIM / originalHeight)
+	const targetWidth = Math.max(1, Math.round(originalWidth * scale))
+	const targetHeight = Math.max(1, Math.round(originalHeight * scale))
 
 	// Update SVG dimensions
-	svgClone.setAttribute("width", `${editorWidth}`)
-	svgClone.setAttribute("height", `${scaledHeight}`)
+	svgClone.setAttribute("width", `${targetWidth}`)
+	svgClone.setAttribute("height", `${targetHeight}`)
 
 	const serializer = new XMLSerializer()
 	const svgString = serializer.serializeToString(svgClone)
@@ -236,8 +239,8 @@ async function svgToPng(svgEl: SVGElement): Promise<string> {
 
 		img.onload = () => {
 			const canvas = document.createElement("canvas")
-			canvas.width = editorWidth
-			canvas.height = scaledHeight
+			canvas.width = targetWidth
+			canvas.height = targetHeight
 
 			const ctx = canvas.getContext("2d")
 			if (!ctx) return reject("Canvas context not available")
@@ -251,7 +254,7 @@ async function svgToPng(svgEl: SVGElement): Promise<string> {
 			ctx.imageSmoothingEnabled = true
 			ctx.imageSmoothingQuality = "high"
 
-			ctx.drawImage(img, 0, 0, editorWidth, scaledHeight)
+			ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
 			resolve(canvas.toDataURL("image/png", 1.0))
 		}
 		img.onerror = reject

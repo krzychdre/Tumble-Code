@@ -101,6 +101,24 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 		return onExtensionMessage("fileContent", handler)
 	}, [])
 
+	// Memoize patch strings per file so expanding/collapsing the panel does not recompute diffs.
+	const displayDiffByPath = useMemo(() => {
+		const map = new Map<string, string>()
+		for (const [path, entries] of byPath.entries()) {
+			const originalContent = entries[0].originalContent
+			const lookupPath = path.startsWith("./") ? path.slice(2) : path
+			const finalContent = finalContentByPath[lookupPath]
+			const hasMergedDiff = originalContent !== undefined && finalContent != null && finalContent !== ""
+			map.set(
+				path,
+				hasMergedDiff
+					? createTwoFilesPatch(path, path, originalContent, finalContent)
+					: entries.map((e) => e.diff).join("\n\n"),
+			)
+		}
+		return map
+	}, [byPath, finalContentByPath])
+
 	if (fileChanges.length === 0) return null
 
 	const fileCount = byPath.size
@@ -137,14 +155,7 @@ const FileChangesPanel = memo(({ clineMessages, className }: FileChangesPanelPro
 			<CollapsibleContent>
 				<div className="flex flex-col gap-1 pb-2 pl-6">
 					{Array.from(byPath.entries()).map(([path, entries]) => {
-						const originalContent = entries[0].originalContent
-						const lookupPath = path.startsWith("./") ? path.slice(2) : path
-						const finalContent = finalContentByPath[lookupPath]
-						const hasMergedDiff =
-							originalContent !== undefined && finalContent != null && finalContent !== ""
-						const displayDiff = hasMergedDiff
-							? createTwoFilesPatch(path, path, originalContent, finalContent)
-							: entries.map((e) => e.diff).join("\n\n")
+						const displayDiff = displayDiffByPath.get(path) ?? ""
 						const combinedStats = entries.reduce(
 							(acc, e) => ({
 								added: acc.added + (e.diffStats?.added ?? 0),

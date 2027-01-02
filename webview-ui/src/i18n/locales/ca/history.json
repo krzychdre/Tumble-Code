@@ -77,5 +77,36 @@
 		"completed": "Completada",
 		"unfinished": "Sense acabar"
 	},
-	"tokensInOutWithSubtasks": "Tokens amb les subtasques: {{in}} d'entrada, {{out}} de sortida (només aquesta tasca: {{ownIn}} d'entrada, {{ownOut}} de sortida)"
+	"tokensInOutWithSubtasks": "Tokens amb les subtasques: {{in}} d'entrada, {{out}} de sortida (només aquesta tasca: {{ownIn}} d'entrada, {{ownOut}} de sortida)",
+	"cloud": {
+		"tabLocal": "Local",
+		"tabCloud": "Núvol",
+		"searchPlaceholder": "Cerca sessions al núvol...",
+		"refresh": "Actualitza",
+		"loading": "Carregant sessions al núvol...",
+		"notSignedIn": "Inicia la sessió a Tumble Code Cloud per explorar i cercar les teves sessions al núvol.",
+		"empty": "No s'han trobat sessions al núvol.",
+		"filterClientAll": "Tots els clients",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Tots els estats",
+		"filterStatusDone": "Fet",
+		"filterStatusUnfinished": "Inacabat",
+		"openInBrowser": "Obre al navegador",
+		"copyShareUrl": "Copia l'URL compartit",
+		"shareUrlCopied": "URL compartit copiat.",
+		"unshare": "Deixa de compartir",
+		"unshared": "Enllaç compartit revocat.",
+		"delete": "Suprimeix la còpia al núvol",
+		"deleteTitle": "Suprimeix la sessió al núvol",
+		"deleteMessage": "Segur que vols suprimir aquesta sessió i les seves subtasques del núvol? La còpia local no es veurà afectada.",
+		"previous": "Anterior",
+		"next": "Següent",
+		"pageSummary": "{{start}}–{{end}} de {{total}}",
+		"sharedBadge": "Compartit",
+		"actionFailed": "L'acció ha fallat.",
+		"dismissNotice": "Tanca la notificació",
+		"handoff": "Continua aquí (traspàs)",
+		"handoffStarted": "S’ha iniciat una nova tasca local a partir del resum de traspàs al núvol."
+	}
 }

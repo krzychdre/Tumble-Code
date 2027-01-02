@@ -4,6 +4,18 @@ import { useExtensionState, useExtensionSelector } from "@src/context/ExtensionS
 
 import HistoryView from "../HistoryView"
 
+const virtuosoPropsCalls: any[] = []
+vi.mock("react-virtuoso", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("react-virtuoso")>()
+	return {
+		...actual,
+		Virtuoso: (props: any) => {
+			virtuosoPropsCalls.push(props)
+			return <actual.Virtuoso {...props} />
+		},
+	}
+})
+
 vi.mock("@src/context/ExtensionStateContext")
 vi.mock("@src/utils/vscode")
 
@@ -67,5 +79,21 @@ describe("HistoryView", () => {
 		fireEvent.click(doneButton)
 
 		expect(onDone).toHaveBeenCalled()
+	})
+
+	it("keeps a stable Virtuoso components object and List identity across re-renders", () => {
+		virtuosoPropsCalls.length = 0
+		render(<HistoryView onDone={vi.fn()} />)
+
+		expect(virtuosoPropsCalls.length).toBeGreaterThanOrEqual(1)
+		const firstComponents = virtuosoPropsCalls[0].components
+
+		// Toggle selection mode to trigger a re-render.
+		fireEvent.click(screen.getByTestId("toggle-selection-mode-button"))
+
+		expect(virtuosoPropsCalls.length).toBeGreaterThanOrEqual(2)
+		const latestComponents = virtuosoPropsCalls.at(-1).components
+		expect(latestComponents).toBe(firstComponents)
+		expect(latestComponents.List).toBe(firstComponents.List)
 	})
 })

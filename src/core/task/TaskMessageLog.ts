@@ -1,15 +1,14 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import EventEmitter from "events"
+import * as fs from "fs/promises"
+import * as path from "path"
 import pWaitFor from "p-wait-for"
+import { safeWriteJson, writeFileAtomic } from "@tumble-code/core/fs"
 
-import {
-	type ApiMessage,
-	readApiMessages,
-	readTaskMessages,
-	saveApiMessages,
-	saveTaskMessages,
-	taskMetadata,
-} from "../task-persistence"
+import { type ApiMessage, readApiMessages, readTaskMessages, taskMetadata } from "../task-persistence"
+import { GlobalFileNames } from "../../shared/globalFileNames"
+import { getTaskDirectoryPath } from "../../utils/storage"
+import { perfCounters } from "../../utils/perfCounters"
 
 import {
 	type ClineMessage,
@@ -149,6 +148,8 @@ export class TaskMessageLog {
 	private pendingSave?: { idle: NodeJS.Timeout; maxWait: NodeJS.Timeout }
 	/** Writes run one after another, each with the list as it is when it starts. */
 	private saveChain: Promise<unknown> = Promise.resolve()
+	/** API conversation history writes run one after another so older snapshots cannot overwrite newer ones. */
+	private saveApiChain: Promise<unknown> = Promise.resolve()
 	private hasWrittenClineMessages = false
 	/** The image limits the history was last fitted to, as JSON. */
 	private historyImageLimits?: string
@@ -432,12 +433,53 @@ export class TaskMessageLog {
 	}
 
 	async saveApiConversationHistory(): Promise<boolean> {
+		const write = this.saveApiChain.then(() => this.writeApiConversationHistory())
+		this.saveApiChain = write
+		return write
+	}
+
+	/**
+	 * Serialize messages synchronously with V8's native JSON.stringify (avoiding
+	 * a full structuredClone of multi-MB histories) and write the snapshot
+	 * atomically. Falls back to streaming safeWriteJson (JsonStreamStringify)
+	 * only if JSON.stringify throws RangeError (e.g. max V8 string length).
+	 */
+	private async writeMessagesAtomically(
+		kind: "apiHistory" | "uiMessages",
+		fileName: string,
+		messages: ApiMessage[] | ClineMessage[],
+	): Promise<void> {
+		perfCounters.recordSave(kind, messages)
+		let serialized: string | undefined
+		let rangeErrorFallback = false
 		try {
-			await saveApiMessages({
-				messages: structuredClone(this.access.apiConversationHistory),
-				taskId: this.access.taskId,
-				globalStoragePath: this.access.globalStoragePath,
-			})
+			serialized = JSON.stringify(messages)
+		} catch (error) {
+			if (!(error instanceof RangeError)) {
+				throw error
+			}
+			rangeErrorFallback = true
+		}
+
+		const taskDir = await getTaskDirectoryPath(this.access.globalStoragePath, this.access.taskId)
+		const filePath = path.join(taskDir, fileName)
+
+		if (rangeErrorFallback) {
+			await safeWriteJson(filePath, structuredClone(messages))
+			return
+		}
+
+		await fs.mkdir(taskDir, { recursive: true })
+		await writeFileAtomic(filePath, serialized!)
+	}
+
+	private async writeApiConversationHistory(): Promise<boolean> {
+		try {
+			await this.writeMessagesAtomically(
+				"apiHistory",
+				GlobalFileNames.apiConversationHistory,
+				this.access.apiConversationHistory,
+			)
 			return true
 		} catch (error) {
 			logger.error("Failed to save API conversation history:", error)
@@ -553,9 +595,11 @@ export class TaskMessageLog {
 		// conversation; without it the user only ever sees the trailing
 		// resume_task ask added later by ask(), and tab-switching to chat shows
 		// an empty (or stale) message list.
-		await this.access.providerRef.deref()?.postStateToWebviewWithoutTaskHistory()
+		if (!this.access.isBackground && this.isOnScreen()) {
+			await this.access.providerRef.deref()?.postStateToWebviewWithoutTaskHistory()
+		}
 
-		await this.saveClineMessages()
+		await this.flushClineMessages()
 
 		// When overwriting messages (e.g., during task resume), repopulate the cloud sync tracking Set
 		// with timestamps from all non-partial messages to prevent re-syncing previously synced messages
@@ -720,13 +764,15 @@ export class TaskMessageLog {
 		if (this.pendingSave) {
 			clearTimeout(this.pendingSave.idle)
 			this.pendingSave.idle = setTimeout(fire, CLINE_MESSAGES_SAVE_IDLE_MS)
+			this.pendingSave.idle.unref?.()
 			return
 		}
 
-		this.pendingSave = {
-			idle: setTimeout(fire, CLINE_MESSAGES_SAVE_IDLE_MS),
-			maxWait: setTimeout(fire, CLINE_MESSAGES_SAVE_MAX_WAIT_MS),
-		}
+		const idle = setTimeout(fire, CLINE_MESSAGES_SAVE_IDLE_MS)
+		const maxWait = setTimeout(fire, CLINE_MESSAGES_SAVE_MAX_WAIT_MS)
+		idle.unref?.()
+		maxWait.unref?.()
+		this.pendingSave = { idle, maxWait }
 		historiesWithPendingSave.add(this)
 	}
 
@@ -763,11 +809,7 @@ export class TaskMessageLog {
 				}
 			}
 
-			await saveTaskMessages({
-				messages: structuredClone(this.access.clineMessages),
-				taskId: this.access.taskId,
-				globalStoragePath: this.access.globalStoragePath,
-			})
+			await this.writeMessagesAtomically("uiMessages", GlobalFileNames.uiMessages, this.access.clineMessages)
 
 			this.hasWrittenClineMessages = true
 

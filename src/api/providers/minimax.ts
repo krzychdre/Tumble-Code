@@ -1,6 +1,5 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import { CacheControlEphemeral } from "@anthropic-ai/sdk/resources"
-import OpenAI from "openai"
 
 import { providerModelDefinitions, resolveCatalogModel } from "@tumble-code/types"
 
@@ -8,6 +7,7 @@ import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 
 import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
+import { filterNonAnthropicBlocks } from "../transform/anthropic-filter"
 import { mergeEnvironmentDetailsForMiniMax } from "../transform/minimax-format"
 import { addAnthropicCacheControl, processAnthropicStream } from "../transform/anthropic-stream"
 import { getAnthropicEffort } from "../transform/reasoning"
@@ -15,43 +15,12 @@ import { getAnthropicEffort } from "../transform/reasoning"
 import { BaseProvider } from "./base-provider"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
 import { anthropicCompletionUsage } from "./utils/completion-usage"
-import { convertOpenAIToolsToAnthropic } from "../../core/prompts/tools/native-tools/converters"
+import {
+	convertOpenAIToolChoiceToAnthropic,
+	convertOpenAIToolsToAnthropic,
+} from "../../core/prompts/tools/native-tools/converters"
 import { wireCaptureFetch } from "./utils/wire-capture"
 import { xApiKeyAuth } from "./utils/x-api-key-auth"
-
-/**
- * Converts OpenAI tool_choice to Anthropic ToolChoice format
- */
-function convertOpenAIToolChoice(
-	toolChoice: OpenAI.Chat.ChatCompletionCreateParams["tool_choice"],
-): Anthropic.Messages.MessageCreateParams["tool_choice"] | undefined {
-	if (!toolChoice) {
-		return undefined
-	}
-
-	if (typeof toolChoice === "string") {
-		switch (toolChoice) {
-			case "none":
-				return undefined // Anthropic doesn't have "none", just omit tools
-			case "auto":
-				return { type: "auto" }
-			case "required":
-				return { type: "any" }
-			default:
-				return { type: "auto" }
-		}
-	}
-
-	// Handle object form { type: "function", function: { name: string } }
-	if (typeof toolChoice === "object" && "function" in toolChoice) {
-		return {
-			type: "tool",
-			name: toolChoice.function.name,
-		}
-	}
-
-	return { type: "auto" }
-}
 
 export class MiniMaxHandler extends BaseProvider implements SingleCompletionHandler {
 	private options: ApiHandlerOptions
@@ -64,13 +33,13 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		// Use Anthropic-compatible endpoint
 		// Default to international endpoint: https://api.minimax.io/anthropic
 		// China endpoint: https://api.minimaxi.com/anthropic
-		let baseURL = options.minimaxBaseUrl || "https://api.minimax.io/anthropic"
+		let baseURL = (options.minimaxBaseUrl || "https://api.minimax.io/anthropic").replace(/\/+$/, "")
 
 		// If user provided a /v1 endpoint, convert to /anthropic
 		if (baseURL.endsWith("/v1")) {
 			baseURL = baseURL.replace(/\/v1$/, "/anthropic")
 		} else if (!baseURL.endsWith("/anthropic")) {
-			baseURL = `${baseURL.replace(/\/$/, "")}/anthropic`
+			baseURL = `${baseURL}/anthropic`
 		}
 
 		this.client = new Anthropic({
@@ -97,7 +66,7 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		// into the tool_result content. This preserves reasoning continuity for
 		// thinking models by preventing user messages from interrupting the
 		// reasoning context after tool use (similar to r1-format's mergeToolResultText).
-		const processedMessages = mergeEnvironmentDetailsForMiniMax(messages)
+		const processedMessages = mergeEnvironmentDetailsForMiniMax(filterNonAnthropicBlocks(messages))
 
 		// Build the system blocks array
 		const systemBlocks: Anthropic.Messages.TextBlockParam[] = [
@@ -115,7 +84,7 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 				: processedMessages,
 			stream: true,
 			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
-			tool_choice: convertOpenAIToolChoice(metadata?.tool_choice),
+			tool_choice: convertOpenAIToolChoiceToAnthropic(metadata?.tool_choice, metadata?.parallelToolCalls),
 		}
 
 		// The task's signal: Stop closes the HTTP request.
@@ -161,13 +130,18 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const params: Anthropic.Messages.MessageCreateParamsNonStreaming = {
 			...this.modelParams(this.getModel()),
 			messages: [{ role: "user", content: prompt }],
 			stream: false,
 		}
-		const message = await this.client.messages.create(params)
+		const message = options?.signal
+			? await this.client.messages.create(params, { signal: options.signal })
+			: await this.client.messages.create(params)
 
 		const content = message.content.find(({ type }) => type === "text")
 		return {

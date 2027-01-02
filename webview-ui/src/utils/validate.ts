@@ -149,7 +149,7 @@ function validateDynamicProviderModelId(
 
 	const models = routerModels?.[modelSource.id as keyof RouterModels]
 
-	if (models && Object.keys(models).length > 1 && !Object.keys(models).includes(modelId)) {
+	if (models && Object.keys(models).length > 0 && !Object.keys(models).includes(modelId)) {
 		return i18next.t("settings:validation.modelAvailability", { modelId })
 	}
 

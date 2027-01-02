@@ -4687,17 +4687,14 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
     "complete": null,
     "completeLog": {
       "errors": [
-        "Failed to parse tool call arguments: [NativeToolCallParser] Invalid arguments for tool 'web_fetch'. Native tool calls require a valid JSON payload matching the tool schema. Received: ["https://example.com"]",
+        "Failed to parse tool call arguments: [NativeToolCallParser] Invalid arguments for tool 'web_fetch': expected a JSON object.",
         "Tool call: {
   "id": "call_web_fetch",
   "name": "web_fetch",
   "arguments": "[\\"https://example.com\\"]"
 }",
       ],
-      "warnings": [
-        "Unknown parameter '0' for tool 'web_fetch'",
-        "Valid param names:",
-      ],
+      "warnings": [],
     },
     "label": "JSON array instead of object",
     "streamed": {
@@ -10948,6 +10945,473 @@ exports[`NativeToolCallParser argument parsing (characterization) > search_files
           },
           "params": {
             "regex": "x",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+    ],
+  },
+]
+`;
+
+exports[`NativeToolCallParser argument parsing (characterization) > search_marketplace > complete parse, including weak-model inputs 1`] = `
+[
+  {
+    "errors": [],
+    "label": "full",
+    "result": {
+      "name": "search_marketplace",
+      "nativeArgs": {
+        "item_type": "skill",
+        "max_results": 5,
+        "query": "apple design",
+        "tags": [
+          "ui",
+        ],
+      },
+      "params": {
+        "item_type": "skill",
+        "max_results": "5",
+        "query": "apple design",
+        "tags": "["ui"]",
+      },
+      "partial": false,
+      "type": "tool_use",
+    },
+    "warnings": [],
+  },
+  {
+    "errors": [],
+    "label": "query only",
+    "result": {
+      "name": "search_marketplace",
+      "nativeArgs": {
+        "item_type": undefined,
+        "max_results": undefined,
+        "query": "blender",
+        "tags": undefined,
+      },
+      "params": {
+        "query": "blender",
+      },
+      "partial": false,
+      "type": "tool_use",
+    },
+    "warnings": [],
+  },
+  {
+    "errors": [
+      "Failed to parse tool call arguments: [NativeToolCallParser] Invalid arguments for tool 'search_marketplace'. Native tool calls require a valid JSON payload matching the tool schema. Received: {"item_type":"mcp"}",
+      "Tool call: {
+  "id": "call_search_marketplace",
+  "name": "search_marketplace",
+  "arguments": "{\\"item_type\\":\\"mcp\\"}"
+}",
+    ],
+    "label": "missing query",
+    "result": null,
+    "warnings": [],
+  },
+]
+`;
+
+exports[`NativeToolCallParser argument parsing (characterization) > search_marketplace > partial parse over growing chunks 1`] = `
+[
+  {
+    "finalized": {
+      "name": "search_marketplace",
+      "nativeArgs": {
+        "item_type": "skill",
+        "max_results": 5,
+        "query": "apple design",
+        "tags": [
+          "ui",
+        ],
+      },
+      "params": {
+        "item_type": "skill",
+        "max_results": "5",
+        "query": "apple design",
+        "tags": "["ui"]",
+      },
+      "partial": false,
+      "type": "tool_use",
+    },
+    "label": "full",
+    "partials": [
+      {
+        "received": "{"query":"",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"apple des",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "apple des",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "apple des",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"apple design","ite",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "apple design",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "apple design",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"apple design","item_type":"",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": "",
+            "max_results": undefined,
+            "query": "apple design",
+            "tags": undefined,
+          },
+          "params": {
+            "item_type": "",
+            "query": "apple design",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"apple design","item_type":"skill","ta",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": "skill",
+            "max_results": undefined,
+            "query": "apple design",
+            "tags": undefined,
+          },
+          "params": {
+            "item_type": "skill",
+            "query": "apple design",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"apple design","item_type":"skill","tags":["ui"",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": "skill",
+            "max_results": undefined,
+            "query": "apple design",
+            "tags": [
+              "ui",
+            ],
+          },
+          "params": {
+            "item_type": "skill",
+            "query": "apple design",
+            "tags": "["ui"]",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"apple design","item_type":"skill","tags":["ui"],"max_re",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": "skill",
+            "max_results": undefined,
+            "query": "apple design",
+            "tags": [
+              "ui",
+            ],
+          },
+          "params": {
+            "item_type": "skill",
+            "query": "apple design",
+            "tags": "["ui"]",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"apple design","item_type":"skill","tags":["ui"],"max_results":5}",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": "skill",
+            "max_results": 5,
+            "query": "apple design",
+            "tags": [
+              "ui",
+            ],
+          },
+          "params": {
+            "item_type": "skill",
+            "max_results": "5",
+            "query": "apple design",
+            "tags": "["ui"]",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+    ],
+  },
+  {
+    "finalized": {
+      "name": "search_marketplace",
+      "nativeArgs": {
+        "item_type": undefined,
+        "max_results": undefined,
+        "query": "blender",
+        "tags": undefined,
+      },
+      "params": {
+        "query": "blender",
+      },
+      "partial": false,
+      "type": "tool_use",
+    },
+    "label": "query only",
+    "partials": [
+      {
+        "received": "{"q",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"que",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query"",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"bl",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "bl",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "bl",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"blend",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "blend",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "blend",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"blender",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "blender",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "blender",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"query":"blender"}",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": {
+            "item_type": undefined,
+            "max_results": undefined,
+            "query": "blender",
+            "tags": undefined,
+          },
+          "params": {
+            "query": "blender",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+    ],
+  },
+  {
+    "finalized": null,
+    "label": "missing query",
+    "partials": [
+      {
+        "received": "{"i",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"ite",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"item_t",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"item_typ",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"item_type"",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {},
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"item_type":"m",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {
+            "item_type": "m",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"item_type":"mcp",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {
+            "item_type": "mcp",
+          },
+          "partial": true,
+          "type": "tool_use",
+        },
+      },
+      {
+        "received": "{"item_type":"mcp"}",
+        "result": {
+          "name": "search_marketplace",
+          "nativeArgs": undefined,
+          "params": {
+            "item_type": "mcp",
           },
           "partial": true,
           "type": "tool_use",

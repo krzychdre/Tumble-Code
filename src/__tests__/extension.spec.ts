@@ -77,6 +77,7 @@ vi.mock("@tumble-code/cloud", () => ({
 
 vi.mock("@tumble-code/telemetry", () => ({
 	TelemetryService: {
+		hasInstance: vi.fn().mockReturnValue(true),
 		createInstance: vi.fn().mockReturnValue({
 			register: vi.fn(),
 			setProvider: vi.fn(),
@@ -195,6 +196,8 @@ const mockInstance = vi.hoisted(() => ({
 	postMessageToWebview: vi.fn(),
 	postStateToWebview: vi.fn(),
 	postStateToWebviewWithoutClineMessages: vi.fn(),
+	onDidChangeMcpServers: vi.fn(() => ({ dispose: vi.fn() })),
+	getMcpHub: vi.fn().mockReturnValue(undefined),
 	getState: vi.fn().mockResolvedValue({}),
 	initializeCloudProfileSyncWhenReady: vi.fn().mockResolvedValue(undefined),
 	providerSettingsManager: { listProfileSettings: vi.fn().mockResolvedValue([]) },
@@ -393,13 +396,13 @@ describe("extension.ts", () => {
 		await activate(mockContext)
 		await vi.waitFor(() => expect(cloud.CloudService.createInstance).toHaveBeenCalledTimes(1))
 		const secretValues = vi.mocked(cloud.CloudService.createInstance).mock.calls[0]![1]
-		expect(secretValues()).toEqual(["free-form-key-7f3a9c"])
+		expect(secretValues()).toEqual(["free-form-key-7f3a9c", "test-session-token"])
 
 		mockInstance.providerSettingsManager.listProfileSettings.mockResolvedValue([{ apiKey: "sk-TEST-LEAK-123" }])
 		for (const [listener] of vi.mocked(mockContext.secrets.onDidChange).mock.calls) {
 			listener({ key: "roo_cline_config_api_config" })
 		}
-		await vi.waitFor(() => expect(secretValues()).toEqual(["sk-TEST-LEAK-123"]))
+		await vi.waitFor(() => expect(secretValues()).toEqual(["sk-TEST-LEAK-123", "test-session-token"]))
 	})
 
 	// `tumble auth cloud` activates with ROO_CLI_CLOUD_AUTH_ONLY=1: the cloud

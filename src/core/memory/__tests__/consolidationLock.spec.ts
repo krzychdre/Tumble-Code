@@ -55,14 +55,17 @@ describe("consolidationLock", () => {
 		it("reclaims a dead-PID lock", async () => {
 			// Write a lock held by a PID that is definitely not running.
 			await fs.mkdir(tmpDir, { recursive: true })
-			await fs.writeFile(path.join(tmpDir, ".consolidate-lock"), "999999")
+			const lockPath = path.join(tmpDir, ".consolidate-lock")
+			await fs.writeFile(lockPath, "999999")
+			const beforeInode = (await fs.stat(lockPath, { bigint: true })).ino
 			// Touch it to a fresh mtime so it's within HOLDER_STALE_MS.
 			const now = Math.floor(Date.now() / 1000)
-			await fs.utimes(path.join(tmpDir, ".consolidate-lock"), now, now)
+			await fs.utimes(lockPath, now, now)
 			const prior = await tryAcquireConsolidationLock(tmpDir)
-			// 999999 is not a live process → reclaim succeeds.
+			// 999999 is not a live process → reclaim succeeds via atomic replace.
 			expect(prior).not.toBe(null)
-			const body = await fs.readFile(path.join(tmpDir, ".consolidate-lock"), "utf8")
+			expect((await fs.stat(lockPath, { bigint: true })).ino).not.toBe(beforeInode)
+			const body = await fs.readFile(lockPath, "utf8")
 			expect(body.trim()).toBe(String(process.pid))
 		})
 
@@ -103,6 +106,14 @@ describe("consolidationLock", () => {
 			expect(body).toBe("") // PID body cleared
 			const stat = await fs.stat(lockPath)
 			expect(Math.floor(stat.mtimeMs / 1000)).toBe(priorMtime)
+		})
+		it("preserves sub-second mtime when rolling back", async () => {
+			const lockPath = path.join(tmpDir, ".consolidate-lock")
+			await fs.writeFile(lockPath, String(process.pid))
+			const priorMtimeMs = Math.floor((Date.now() - 50_000) / 1000) * 1000 + 500
+			await rollbackConsolidationLock(tmpDir, priorMtimeMs)
+			const stat = await fs.stat(lockPath)
+			expect(Math.abs(stat.mtimeMs - priorMtimeMs)).toBeLessThan(10)
 		})
 	})
 })

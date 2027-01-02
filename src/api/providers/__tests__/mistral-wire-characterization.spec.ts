@@ -316,6 +316,7 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 				name: "read_file",
 				arguments: '{"path":"a.ts"}',
 			},
+			{ type: "finish_reason", finishReason: "tool_calls" },
 			{ type: "usage", inputTokens: 100, outputTokens: 12, cacheReadTokens: 64 },
 		])
 	})
@@ -412,13 +413,16 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 		const controller = new AbortController()
 		const handler = new MistralHandler(options)
 
-		await collect(handler.createMessage("sys", history, metadata(controller.signal)))
+		const iterator = handler.createMessage("sys", history, metadata(controller.signal))[Symbol.asyncIterator]()
+		await iterator.next()
 
 		const { signal } = requests[0]
 		expect(signal).toBeInstanceOf(AbortSignal)
 		expect(signal?.aborted).toBe(false)
 		controller.abort()
 		expect(signal?.aborted).toBe(true)
+
+		await iterator.return?.(undefined)
 	})
 
 	it("rejects without a response when the task signal is already aborted", async () => {

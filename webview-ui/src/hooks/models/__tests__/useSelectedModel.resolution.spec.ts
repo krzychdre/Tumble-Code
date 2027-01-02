@@ -238,6 +238,16 @@ const cases: [string, ProviderSettings, Expected][] = [
 		{ id: "fetched/known", info: { ...fetchedInfo, contextWindow: 4096 }, isUnknownModel: false },
 	],
 	[
+		"ollama known (num_ctx below maxTokens clamps maxTokens)",
+		{ apiProvider: "ollama", ollamaModelId: "fetched/known", ollamaNumCtx: 512 },
+		{ id: "fetched/known", info: { ...fetchedInfo, contextWindow: 512, maxTokens: 512 }, isUnknownModel: false },
+	],
+	[
+		"ollama known (num_ctx above model window overrides window)",
+		{ apiProvider: "ollama", ollamaModelId: "fetched/known", ollamaNumCtx: 100_000 },
+		{ id: "fetched/known", info: { ...fetchedInfo, contextWindow: 100_000 }, isUnknownModel: false },
+	],
+	[
 		"ollama unknown",
 		{ apiProvider: "ollama", ollamaModelId: "api6" },
 		{ id: "api6", info: undefined, isUnknownModel: false },

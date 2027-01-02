@@ -49,10 +49,7 @@ export abstract class RouterProvider extends BaseProvider {
 		this.client = new OpenAI({
 			baseURL,
 			apiKey,
-			defaultHeaders: {
-				...DEFAULT_HEADERS,
-				...(options.openAiHeaders || {}),
-			},
+			defaultHeaders: DEFAULT_HEADERS,
 			timeout: this.timeoutMs,
 			fetch: wireCaptureFetch,
 		})
@@ -69,12 +66,12 @@ export abstract class RouterProvider extends BaseProvider {
 	}
 
 	override getModel(): { id: string; info: ModelInfo } {
-		const id = this.modelId ?? this.defaultModelId
+		const id = this.modelId || this.defaultModelId
 
 		// Instance models are populated by fetchModel. Before that, fall back to
 		// the global (synchronous disk/memory) cache and keep it for future calls.
 		if (!this.models[id]) {
-			const cachedModels = getModelsFromCache(this.name)
+			const cachedModels = getModelsFromCache(this.name, this.client.baseURL)
 			if (cachedModels?.[id]) {
 				this.models = cachedModels
 			}

@@ -24,7 +24,12 @@ import {
 	openAiCodexOAuthManager,
 } from "../../integrations/openai-codex/oauth"
 import { t } from "../../i18n"
-import { REFUSAL_TEXT_PREFIX, ResponsesApiCore, type ResponsesApiErrorTexts } from "./responses-api/core"
+import {
+	REFUSAL_TEXT_PREFIX,
+	ResponsesApiCore,
+	type ResponsesApiErrorTexts,
+	type ResponsesApiStreamState,
+} from "./responses-api/core"
 import {
 	buildResponsesApiRequestBody,
 	responsesApiUserAgent,
@@ -135,8 +140,10 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
+		// Clear any prior turn's metadata before async token lookup so a failed/aborted turn never leaks stale data.
+		this.core.clearResponseMetadata()
 		const model = this.getModel()
-		yield* this.handleResponsesApiMessage(model, systemPrompt, messages, metadata)
+		yield* this.handleResponsesApiMessage(model, systemPrompt, messages, metadata, true)
 	}
 
 	private async *handleResponsesApiMessage(
@@ -144,9 +151,8 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		systemPrompt: string,
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
+		recordMetadata: boolean = false,
 	): ApiStream {
-		this.core.startResponse()
-
 		// Get access token from OAuth manager
 		let accessToken = await openAiCodexOAuthManager.getAccessToken()
 		if (!accessToken) {
@@ -169,8 +175,9 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 
 		// Make the request with retry on auth failure
 		for (let attempt = 0; attempt < 2; attempt++) {
+			const state = this.core.createState()
 			try {
-				yield* this.executeRequest(requestBody, model, accessToken, metadata)
+				yield* this.executeRequest(requestBody, model, accessToken, state, metadata)
 				return
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error)
@@ -179,7 +186,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 					/unauthorized|invalid token|not authenticated|authentication|401/i.test(message)
 
 				// Only retry while nothing has come back yet (see ResponsesApiCore.sawSdkEvent).
-				if (attempt === 0 && isAuthFailure && !this.core.sawSdkEvent) {
+				if (attempt === 0 && isAuthFailure && !state.sawSdkEventInResponse) {
 					// Force refresh the token for retry
 					const refreshed = await openAiCodexOAuthManager.forceRefreshAccessToken()
 					if (!refreshed) {
@@ -192,6 +199,10 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 					continue
 				}
 				throw withPlanErrorText(error)
+			} finally {
+				if (recordMetadata) {
+					this.core.recordResponseMetadata(state)
+				}
 			}
 		}
 	}
@@ -200,6 +211,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 		requestBody: any,
 		model: OpenAiCodexModel,
 		accessToken: string,
+		state: ResponsesApiStreamState,
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const headers = { "User-Agent": responsesApiUserAgent() }
@@ -209,6 +221,7 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 			modelId: model.id,
 			info: model.info,
 			signal: metadata?.signal,
+			state,
 			openSdkStream: async (body, signal) => {
 				// Tests inject a client; otherwise one is created per request. Authorization
 				// is the SDK apiKey.
@@ -244,8 +257,25 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 	}
 
 	private getReasoningEffort(model: OpenAiCodexModel): ReasoningEffortExtended | undefined {
-		const selected = this.options.reasoningEffort ?? model.info.reasoningEffort
-		return selected && selected !== "disable" && selected !== "none" ? selected : undefined
+		const supported = model.info.supportsReasoningEffort
+		if (!supported) {
+			return undefined
+		}
+		const fallback = model.info.reasoningEffort
+		const selected = this.options.reasoningEffort ?? fallback
+		if (!selected || selected === "disable" || selected === "none") {
+			return undefined
+		}
+		if (Array.isArray(supported) && !supported.includes(selected)) {
+			const fallbackEffort = fallback as ReasoningEffortExtended | "disable" | undefined
+			return fallbackEffort &&
+				fallbackEffort !== "disable" &&
+				fallbackEffort !== "none" &&
+				supported.includes(fallbackEffort)
+				? fallbackEffort
+				: undefined
+		}
+		return selected
 	}
 
 	override getModel() {
@@ -279,13 +309,22 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 	 * request with its text chunks joined. Reusing `handleResponsesApiMessage` also reuses the
 	 * OAuth refresh-and-retry and the SDK-then-SSE fallback.
 	 */
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		try {
 			const model = this.getModel()
 			let text = ""
 			let usage: CompletionResult["usage"]
 
-			for await (const chunk of this.handleResponsesApiMessage(model, "", [{ role: "user", content: prompt }])) {
+			const metadata = options?.signal ? { taskId: "", signal: options.signal } : undefined
+			for await (const chunk of this.handleResponsesApiMessage(
+				model,
+				"",
+				[{ role: "user", content: prompt }],
+				metadata,
+			)) {
 				// Only the answer is wanted: reasoning is dropped, and so are refusals, which
 				// are streamed as text for the chat but are not an answer.
 				if (chunk.type === "text" && !chunk.text.startsWith(REFUSAL_TEXT_PREFIX)) {

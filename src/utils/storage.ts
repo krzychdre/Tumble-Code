@@ -3,6 +3,8 @@ import * as path from "path"
 import * as fs from "fs/promises"
 import { constants as fsConstants } from "fs"
 
+import { isSafeTaskId } from "@tumble-code/core"
+
 import { Package } from "../shared/package"
 import { t } from "../i18n"
 import { logger } from "./logging"
@@ -84,16 +86,7 @@ export async function getStorageBasePath(defaultPath: string): Promise<string> {
 	}
 }
 
-/**
- * Whether `taskId` can name a task's directory: letters, digits, `.`, `_`
- * and `-`, not starting with a dot, at most 128 characters. Task ids are
- * uuids (older ones timestamps); one from the webview's `newTask` message is
- * not trusted, and `../../.ssh` would otherwise put the task's files, and its
- * checkpoint git repository, wherever it points.
- */
-export function isSafeTaskId(taskId: unknown): taskId is string {
-	return typeof taskId === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(taskId)
-}
+export { isSafeTaskId }
 
 /**
  * Gets the storage directory path for a task

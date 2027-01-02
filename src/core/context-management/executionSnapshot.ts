@@ -129,11 +129,17 @@ export async function detectStaleFileChanges(
 	}
 
 	const threshold = sinceMs + STALE_MTIME_GRACE_MS
+	const resolvedCwd = path.resolve(cwd)
 
 	const results = await Promise.all(
 		subjects.map(async (subject): Promise<StaleFile | undefined> => {
+			const targetPath = path.resolve(resolvedCwd, subject)
+			const relative = path.relative(resolvedCwd, targetPath)
+			if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+				return undefined
+			}
 			try {
-				const stats = await stat(path.resolve(cwd, subject))
+				const stats = await stat(targetPath)
 				return stats.mtimeMs > threshold ? { path: subject, reason: "modified" } : undefined
 			} catch (error) {
 				const code = (error as NodeJS.ErrnoException)?.code
@@ -426,12 +432,23 @@ export function applyExecutionSnapshot(options: ApplyExecutionSnapshotOptions): 
 	}
 
 	const snapshotId = crypto.randomUUID()
-	const lastTs = messages[messages.length - 1]?.ts ?? Date.now()
+	const prevTs = boundary > 0 ? messages[boundary - 1]?.ts : undefined
+	const nextTs = messages[boundary]?.ts
+	let snapshotTs: number
+	if (prevTs !== undefined && nextTs !== undefined && prevTs < nextTs) {
+		snapshotTs = nextTs - prevTs > 1 ? prevTs + 1 : (prevTs + nextTs) / 2
+	} else if (nextTs !== undefined) {
+		snapshotTs = nextTs - 1
+	} else if (prevTs !== undefined) {
+		snapshotTs = prevTs + 1
+	} else {
+		snapshotTs = Date.now()
+	}
 
 	const snapshotMessage: ApiMessage = {
 		role: "user",
 		content: [{ type: "text", text: renderExecutionSnapshot(ledger, stale) }],
-		ts: lastTs + 1,
+		ts: snapshotTs,
 		isSummary: true,
 		condenseId: snapshotId,
 	}

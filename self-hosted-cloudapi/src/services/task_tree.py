@@ -48,7 +48,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, load_only
 
 from src.database import dialect_insert
 from src.models.relation import TaskRelation
@@ -533,6 +533,50 @@ def descendant_ids(task_ids: Iterable[str], user_id: str):
     return select(below.c.id)
 
 
+async def descendant_count(db: AsyncSession, task_id: str, user_id: str) -> int:
+    """Count every stored task of ``user_id`` beneath ``task_id`` in SQL."""
+    total = await db.scalar(
+        select(func.count()).select_from(descendant_ids([task_id], user_id).subquery())
+    )
+    return int(total or 0)
+
+
+_SUBTREE_COLUMNS = (
+    Task.id,
+    Task.parent_task_id,
+    Task.created_at,
+    Task.updated_at,
+    Task.title,
+    Task.prompt_excerpt,
+    Task.message_count,
+    Task.workspace_path,
+    Task.models,
+    Task.client_kind,
+    Task.pinned_at,
+    Task.tags,
+    Task.git_branch,
+    Task.tokens_in,
+    Task.tokens_out,
+    Task.cache_reads,
+    Task.cache_writes,
+    Task.cost,
+    Task.duration_ms,
+    Task.run_cost,
+    Task.run_tokens,
+    Task.run_duration_ms,
+    Task.q_requests,
+    Task.q_errors,
+    Task.q_retries,
+    Task.q_interventions,
+    Task.q_completion_replies,
+    Task.q_condense,
+    Task.q_tools,
+    Task.q_tool_paths,
+    Task.q_distinct_tool_paths,
+    Task.q_completed,
+)
+
+
 async def subtrees(
     db: AsyncSession,
     task_ids: Iterable[str],
@@ -553,7 +597,9 @@ async def subtrees(
     if not frontier:
         return {}
     result = await db.execute(
-        select(Task).where(Task.id.in_(descendant_ids(frontier, user_id)))
+        select(Task)
+        .options(load_only(*_SUBTREE_COLUMNS))
+        .where(Task.id.in_(descendant_ids(frontier, user_id)))
     )
     children_of: dict[str, list[Task]] = {}
     for row in result.scalars().all():

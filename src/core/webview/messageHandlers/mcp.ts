@@ -58,7 +58,7 @@ export const mcpHandlers: DomainHandlerMap<"mcp"> = {
 			logger.info(`Successfully deleted MCP server: ${message.serverName}`)
 
 			// Refresh the webview state
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			logger.error(`Failed to delete MCP server: ${errorMessage}`)

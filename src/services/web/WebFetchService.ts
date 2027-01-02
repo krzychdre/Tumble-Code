@@ -365,10 +365,13 @@ export class WebFetchService {
 	}
 
 	/**
-	 * Reads the URL through the crawl4ai server. The target passes the same
-	 * guard as a direct read; redirects are the server's job, because `/md` does
-	 * not report where the browser ended up. The server URL (usually on the LAN)
-	 * is not subject to the guard.
+	 * Reads the URL through the crawl4ai server. The initial target passes the
+	 * same guard as a direct read, but server-side redirects are followed by
+	 * `crawl4ai` itself because `/md` does not report where the browser ended up.
+	 * Operators MUST constrain server-side redirects/egress at the `crawl4ai`
+	 * proxy or network layer (e.g. firewall rules blocking loopback, RFC 1918,
+	 * and link-local/metadata ranges). The server URL (usually on the LAN) is
+	 * not subject to the guard.
 	 */
 	private async fetchWithCrawl4ai(url: string, signal: AbortSignal): Promise<WebFetchResult> {
 		await this.assertAllowedTarget(new URL(url))
@@ -429,7 +432,12 @@ export class WebFetchService {
 		return reply.markdown
 	}
 
-	/** The text of a file `/md` cannot open. A failed read still answers HTTP 200, with `success: false`. */
+	/**
+	 * The text of a file `/md` cannot open. A failed read still answers HTTP 200,
+	 * with `success: false`. Note: server-side redirects during the download are
+	 * followed by `crawl4ai` and must be constrained at the `crawl4ai` proxy or
+	 * network layer.
+	 */
 	private async readFileWithCrawl4ai(url: string, options: object, signal: AbortSignal): Promise<string> {
 		const reply = (await this.postToCrawl4ai("/crawl", { urls: [url], ...options }, url, signal)) as {
 			results?: Crawl4aiFileResult[]
@@ -604,8 +612,8 @@ export class WebFetchService {
 	 * Rejects targets on the local machine or a private network, by name and by
 	 * every address the name resolves to, and returns those vetted addresses.
 	 * Rethrows the guard's reason as a `WebFetchError` so the model gets
-	 * corrective text. A name that does not resolve gives no addresses and is
-	 * left to the request, which then fails on its own.
+	 * corrective text. Fails closed when DNS resolution fails so unverified
+	 * targets can never slip through to an unpinned request.
 	 */
 	private async assertAllowedTarget(parsed: URL): Promise<string[]> {
 		const blocked = assertPublicHttpUrl(parsed)
@@ -619,8 +627,10 @@ export class WebFetchService {
 		let addresses: string[]
 		try {
 			addresses = await this.resolveHost(parsed.hostname)
-		} catch {
-			return []
+		} catch (error) {
+			throw new WebFetchError(
+				`web_fetch could not resolve "${parsed.hostname}" (${error instanceof Error ? error.message : String(error)}); check the hostname or continue without the page contents.`,
+			)
 		}
 		for (const address of addresses) {
 			const reason = blockedAddressReason(address)

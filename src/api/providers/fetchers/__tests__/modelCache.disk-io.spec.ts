@@ -79,11 +79,9 @@ describe("modelCache disk I/O (P10)", () => {
 
 	it("reads a provider's disk cache synchronously at most once per process", async () => {
 		writeCacheFile("openrouter", MODELS)
-		const { getModelsFromCache, flushModels } = await loadModule()
+		const { getModelsFromCache } = await loadModule()
 
 		for (let i = 0; i < 20; i++) {
-			// Simulates the 5 minute memory expiry between requests.
-			await flushModels({ provider: "openrouter" }, false)
 			expect(getModelsFromCache("openrouter")).toEqual(MODELS)
 		}
 
@@ -112,7 +110,8 @@ describe("modelCache disk I/O (P10)", () => {
 		expect(syncReadCount()).toBe(0)
 	})
 
-	it("serves a freshly fetched list after memory expiry without reading the disk back", async () => {
+	it("clears the disk mirror when flushing without refresh", async () => {
+		writeCacheFile("openrouter", MODELS)
 		const { getModels, getModelsFromCache, flushModels } = await loadModule()
 		const { getOpenRouterModels } = await import("../openrouter")
 		vi.mocked(getOpenRouterModels).mockResolvedValue(MODELS as never)
@@ -123,7 +122,8 @@ describe("modelCache disk I/O (P10)", () => {
 		vi.mocked(fs.existsSync).mockClear()
 
 		expect(getModelsFromCache("openrouter")).toEqual(MODELS)
-		expect(syncReadCount()).toBe(0)
+		// existsSync + readFileSync after diskMirror was cleared.
+		expect(syncReadCount()).toBe(2)
 	})
 
 	it("picks up a cache file written by another window in the background", async () => {

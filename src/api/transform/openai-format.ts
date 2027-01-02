@@ -374,21 +374,13 @@ export function convertToOpenAiMessages(
 					})
 				})
 
-				// If tool results contain images, send as a separate user message
-				// I ran into an issue where if I gave feedback for one of many tool uses, the request would fail.
+				// If tool results contain images, prepare them as OpenAI image_url parts
+				// to send in the follow-up user message after all tool messages.
 				// "Messages following `tool_use` blocks must begin with a matching number of `tool_result` blocks."
-				// Therefore we need to send these images after the tool result messages
-				// NOTE: it's actually okay to have multiple user messages in a row, the model will treat them as a continuation of the same input (this way works better than combining them into one message, since the tool result specifically mentions (see following user message for image)
-				// UPDATE v2.0: we don't use tools anymore, but if we did it's important to note that the openrouter prompt caching mechanism requires one user message at a time, so we would need to add these images to the user content array instead.
-				// if (toolResultImages.length > 0) {
-				// 	openAiMessages.push({
-				// 		role: "user",
-				// 		content: toolResultImages.map((part) => ({
-				// 			type: "image_url",
-				// 			image_url: { url: imageSourceToUrl(part.source) },
-				// 		})),
-				// 	})
-				// }
+				const toolResultImageParts: OpenAI.Chat.ChatCompletionContentPart[] = toolResultImages.map((part) => ({
+					type: "image_url",
+					image_url: { url: imageSourceToUrl(part.source) },
+				}))
 
 				// Process non-tool messages
 				// Filter out empty text blocks to prevent "must include at least one parts field" error
@@ -407,7 +399,7 @@ export function convertToOpenAiMessages(
 						options?.mergeToolResultText && hasToolMessages && hasOnlyTextContent
 
 					if (shouldMergeIntoToolMessage) {
-						// Merge text content into the last tool message
+						// Merge text content into the last tool message before any follow-up image user message
 						const lastToolMessage = openAiMessages[
 							openAiMessages.length - 1
 						] as OpenAI.Chat.ChatCompletionToolMessageParam
@@ -417,21 +409,36 @@ export function convertToOpenAiMessages(
 								.join("\n")
 							lastToolMessage.content = `${lastToolMessage.content}\n\n${additionalText}`
 						}
+						if (toolResultImageParts.length > 0) {
+							openAiMessages.push({
+								role: "user",
+								content: toolResultImageParts,
+							})
+						}
 					} else {
-						// Standard behavior: add user message with text/image content
+						// Standard behavior: add a single user message with any tool-result images
+						// followed by non-tool text/image content
 						openAiMessages.push({
 							role: "user",
-							content: filteredNonToolMessages.map((part) => {
-								if (part.type === "image") {
-									return {
-										type: "image_url",
-										image_url: { url: imageSourceToUrl(part.source) },
+							content: [
+								...toolResultImageParts,
+								...filteredNonToolMessages.map((part) => {
+									if (part.type === "image") {
+										return {
+											type: "image_url" as const,
+											image_url: { url: imageSourceToUrl(part.source) },
+										}
 									}
-								}
-								return { type: "text", text: part.text }
-							}),
+									return { type: "text" as const, text: part.text }
+								}),
+							],
 						})
 					}
+				} else if (toolResultImageParts.length > 0) {
+					openAiMessages.push({
+						role: "user",
+						content: toolResultImageParts,
+					})
 				}
 			} else if (anthropicMessage.role === "assistant") {
 				const { nonToolMessages, toolMessages } = splitAssistantContent(anthropicMessage.content)

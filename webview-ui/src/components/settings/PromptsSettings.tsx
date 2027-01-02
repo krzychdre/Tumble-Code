@@ -4,7 +4,7 @@ import { supportPrompt, SupportPromptType } from "@shared/support-prompt"
 
 import { vscode } from "@src/utils/vscode"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import {
 	Button,
 	Select,
@@ -28,7 +28,14 @@ import { onExtensionMessage } from "@src/utils/extensionBus"
 
 const PromptsSettings = () => {
 	const { t } = useAppTranslation()
-	const { listApiConfigMeta, enhancementApiConfigId, setEnhancementApiConfigId } = useExtensionState()
+	const listApiConfigMeta = useExtensionSelector((s) => s.listApiConfigMeta)
+	const liveEnhancementApiConfigId = useExtensionSelector((s) => s.enhancementApiConfigId)
+	const setEnhancementApiConfigId = useExtensionSelector((s) => s.setEnhancementApiConfigId)
+	const [enhancementApiConfigId, setDraftEnhancementApiConfigId] = useSetting("enhancementApiConfigId")
+
+	useEffect(() => {
+		setDraftEnhancementApiConfigId(liveEnhancementApiConfigId)
+	}, [liveEnhancementApiConfigId, setDraftEnhancementApiConfigId])
 	const [customSupportPromptsSetting, setCustomSupportPrompts] = useSetting("customSupportPrompts")
 	const customSupportPrompts = customSupportPromptsSetting || {}
 	const [draftIncludeTaskHistoryInEnhance, setIncludeTaskHistoryInEnhance] = useSetting("includeTaskHistoryInEnhance")
@@ -156,6 +163,7 @@ const PromptsSettings = () => {
 										value={enhancementApiConfigId || "-"}
 										onValueChange={(value) => {
 											const newConfigId = value === "-" ? "" : value
+											setDraftEnhancementApiConfigId(newConfigId)
 											setEnhancementApiConfigId(newConfigId)
 											vscode.postMessage({
 												type: "enhancementApiConfigId",

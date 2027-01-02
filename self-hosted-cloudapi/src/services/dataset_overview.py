@@ -171,7 +171,6 @@ async def recorded_tasks(
                 LlmExchange.task_id,
                 func.max(LlmExchange.occurred_at),
                 func.count(),
-                func.max(LlmExchange.model_id),
             )
             .where(*scope)
             .group_by(LlmExchange.task_id)
@@ -181,14 +180,44 @@ async def recorded_tasks(
         )
     ).all()
     ids = [row[0] for row in rows]
-    titles = dict(
-        (
-            await db.execute(
-                select(Task.id, Task.title).where(
-                    Task.id.in_(ids), Task.user_id == user_id
+    latest_models: dict[str, Optional[str]] = {}
+    if ids:
+        ranked = (
+            select(
+                LlmExchange.task_id,
+                LlmExchange.model_id,
+                func.row_number()
+                .over(
+                    partition_by=LlmExchange.task_id,
+                    order_by=(
+                        LlmExchange.occurred_at.desc(),
+                        LlmExchange.sequence.desc(),
+                        LlmExchange.id.desc(),
+                    ),
                 )
+                .label("rn"),
+            )
+            .where(*scope, LlmExchange.task_id.in_(ids))
+            .subquery()
+        )
+        model_rows = (
+            await db.execute(
+                select(ranked.c.task_id, ranked.c.model_id).where(ranked.c.rn == 1)
             )
         ).all()
+        latest_models = {tid: mid for tid, mid in model_rows}
+    titles = (
+        dict(
+            (
+                await db.execute(
+                    select(Task.id, Task.title).where(
+                        Task.id.in_(ids), Task.user_id == user_id
+                    )
+                )
+            ).all()
+        )
+        if ids
+        else {}
     )
     return {
         "rows": [
@@ -196,10 +225,10 @@ async def recorded_tasks(
                 "task_id": task_id,
                 "last": last,
                 "exchanges": count,
-                "model": model,
+                "model": latest_models.get(task_id),
                 "title": titles.get(task_id),
             }
-            for task_id, last, count, model in rows
+            for task_id, last, count in rows
         ],
         "total": total,
         **pager,

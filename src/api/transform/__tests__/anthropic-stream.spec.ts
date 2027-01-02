@@ -97,7 +97,7 @@ describe("processAnthropicStream", () => {
 			{ type: "text", text: "y" },
 			{ type: "tool_call_partial", index: 3, id: "toolu_1", name: "read_file", arguments: undefined },
 			{ type: "tool_call_partial", index: 3, id: undefined, name: undefined, arguments: "{}" },
-			{ type: "usage", inputTokens: 0, outputTokens: 120 },
+			{ type: "usage", inputTokens: 0, outputTokens: 119 },
 			{ type: "usage", inputTokens: 0, outputTokens: 0, totalCost },
 		])
 	})
@@ -158,6 +158,38 @@ describe("processAnthropicStream", () => {
 		)
 
 		expect(chunks).toEqual([{ type: "thinking_block", block: { type: "redacted_thinking", data: "x" } }])
+	})
+
+	it("initializes missing thinking/signature, guards missing blocks, and emits incremental message_delta outputTokens", async () => {
+		const chunks = await collect(
+			processAnthropicStream(
+				events([
+					{ type: "message_start", message: { usage: { input_tokens: 10, output_tokens: 1 } } },
+					{ type: "content_block_start", index: 0, content_block: { type: "thinking" } },
+					{ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "hi" } },
+					{ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
+					// Orphan deltas without content_block_start must not throw.
+					{ type: "content_block_delta", index: 99, delta: { type: "thinking_delta", thinking: "orphan" } },
+					{ type: "content_block_delta", index: 99, delta: { type: "signature_delta", signature: "osig" } },
+					{ type: "content_block_stop", index: 0 },
+					{ type: "message_delta", delta: {}, usage: { output_tokens: 10 } },
+					{ type: "message_delta", delta: {}, usage: { output_tokens: 25 } },
+					{ type: "message_delta", delta: {}, usage: { output_tokens: 5 } },
+				]),
+				MODEL_INFO,
+			),
+		)
+
+		expect(chunks).toContainEqual({
+			type: "thinking_block",
+			block: { type: "thinking", thinking: "hi", signature: "sig" },
+		})
+
+		const outputDeltas = chunks
+			.filter((c) => c.type === "usage" && c.totalCost === undefined)
+			.map((c) => (c.type === "usage" ? c.outputTokens : 0))
+		// 1 (start) + 9 (delta to 10) + 15 (delta to 25) + 0 (ignored lower 5) = 25
+		expect(outputDeltas).toEqual([1, 9, 15, 0])
 	})
 })
 

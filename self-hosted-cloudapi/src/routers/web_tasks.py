@@ -5,6 +5,7 @@ static/render.js from the embedded ClineMessage[] JSON.
 """
 
 import logging
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -13,7 +14,10 @@ from starlette.datastructures import QueryParams
 
 from config.settings import settings
 from src.auth.web_session import cookie_should_be_secure
+from src.middleware.rate_limit import not_rate_limited
+from src.models.organization import Organization
 from src.models.task import Task, TaskShare
+from src.models.user import User
 from src.realtime.hub import registry
 from src.routers.web_page import (
     WebPage,
@@ -21,16 +25,22 @@ from src.routers.web_page import (
     render_page,
     require_web_page,
     is_phone,
+    safe_local_redirect,
 )
-from src.routers.task_images import TS_MAX, TS_MIN, image_response
+from src.routers.task_images import TS_MAX, TS_MIN, image_response, serve_task_image
 from src.services.client_kind import CLIENT_LABELS
+from src.services.problems.base import chunks
 from src.services.recall_cards import rebuild_card
+from src.services.session_knowledge import parse_tags
 from src.services.share_policy import sharing_policy
 from src.services.share_service import delete_tasks, share_task, unshare_task
-from src.services.task_access import share_expired, task_owner
-from src.services.task_images import load_task_image
+from src.services.task_access import (
+    share_expired,
+    task_view_access,
+    task_view_access_by_id,
+)
 from src.services.task_summary import derive_title
-from src.services.task_tree import ancestors, subtree_size, subtrees
+from src.services.task_tree import ancestors, descendant_ids, subtree_size, subtrees
 from src.utils.json_script import json_for_script
 from src.web.presenters.task_detail import (
     _load_task_messages,
@@ -43,7 +53,12 @@ from src.web.presenters.task_detail import (
 )
 from src.web.presenters.live_tasks import attention_items, live_states
 from src.web.presenters.new_session import startable_projects
-from src.web.presenters.task_list import ListView, list_page
+from src.web.presenters.task_list import (
+    ListView,
+    author_label,
+    list_page,
+    team_list_page,
+)
 from src.web.presenters.task_rows import _workspace_label
 
 logger = logging.getLogger(__name__)
@@ -59,6 +74,13 @@ _SHARE_ERROR_MESSAGES = {
 _SESSION_ERROR_CODES = {
     "no_project": "Choose a project before starting a session.",
     "no_prompt": "Write what the new session should do.",
+    "prompt_too_long": "The prompt is too long.",
+    "bad_mode": "Mode must be a lowercase slug (letters, digits, hyphens, underscores, max 64 chars).",
+    "bad_profile": "Profile name must be at most 128 characters with no control characters.",
+    "bad_target": "Choose a valid target client or window.",
+    "bad_image": "Attachments must be valid PNG, JPEG, WebP, or GIF images.",
+    "too_many_images": "Attach at most 4 images.",
+    "image_too_large": "Each image must be at most 2 MB base64 (6 MB total).",
     "no_window": "No VS Code window has that project open right now. Open one of its folders in VS Code and try again.",
     "not_started": "The VS Code window did not start the session in time. It may still start: refresh Tasks to check.",
 }
@@ -121,36 +143,66 @@ async def task_list(
     )
     view = ListView.parse(**{name: source.get(name) for name in _VIEW_FIELDS})
     user_id = web["user"]["user_id"]
-    snapshots = registry.live_tasks(user_id)
     session_error = _SESSION_ERROR_CODES.get(
         request.query_params.get("session_error", "")
     )
-    response = render_page(
-        request,
-        web,
-        "tasks_list_phone.html" if is_phone(request) else "tasks_list.html",
-        "tasks",
-        view=view,
-        query=view.q,
-        scope=view.scope,
-        session_error=session_error,
-        # What the empty state tells the reader to point the extension at.
-        api_url=settings.api_base_url,
-        attention=await attention_items(web["db"], user_id, snapshots),
-        startable=await startable_projects(web["db"], user_id),
-        live_config_json=json_for_script({"bridgePath": settings.bridge_path})
-        if settings.bridge_enabled
-        else None,
-        **await list_page(
-            web["db"],
-            view,
-            user_id,
-            web["user"]["email"],
-            web["zone"],
-            page,
-            live_states(snapshots),
-        ),
-    )
+    if view.scope == "team":
+        team_ctx = await team_list_page(web["db"], view, user_id, web["zone"], page)
+        if team_ctx is None:
+            return not_found_page(
+                request,
+                web["user"],
+                heading="Organization not found",
+                hint="It does not exist, or you are not one of its members.",
+                back_href="/app?scope=team",
+                back_label="Back to team sessions",
+            )
+        response = render_page(
+            request,
+            web,
+            "tasks_list_phone.html" if is_phone(request) else "tasks_list.html",
+            "tasks",
+            view=view,
+            query=view.q,
+            scope=view.scope,
+            session_error=session_error,
+            api_url=settings.api_base_url,
+            attention=[],
+            startable=[],
+            live_config_json=None,
+            **team_ctx,
+        )
+    else:
+        snapshots = registry.live_tasks(user_id)
+        response = render_page(
+            request,
+            web,
+            "tasks_list_phone.html" if is_phone(request) else "tasks_list.html",
+            "tasks",
+            view=view,
+            query=view.q,
+            scope=view.scope,
+            session_error=session_error,
+            # What the empty state tells the reader to point the extension at.
+            api_url=settings.api_base_url,
+            attention=await attention_items(web["db"], user_id, snapshots),
+            startable=await startable_projects(web["db"], user_id),
+            live_config_json=json_for_script({"bridgePath": settings.bridge_path})
+            if settings.bridge_enabled
+            else None,
+            team_mode=False,
+            org_options=[],
+            has_orgs=False,
+            **await list_page(
+                web["db"],
+                view,
+                user_id,
+                web["user"]["email"],
+                web["zone"],
+                page,
+                live_states(snapshots),
+            ),
+        )
     if explicit:
         response.set_cookie(
             key=VIEW_COOKIE,
@@ -189,13 +241,78 @@ async def task_detail(
     request: Request,
     web: WebPage = Depends(require_web_page),
 ):
-    """Read-only conversation view for a task the user owns."""
+    """Conversation view for a task the user owns, or read-only/list-only team
+    view permitted by centralized ``services/task_access.py`` policy."""
     user = web["user"]
     db = web["db"]
     result = await db.execute(select(Task).where(Task.id == task_id))
     task = result.scalar_one_or_none()
-    if task is None or task.user_id != user["user_id"]:
+    access = await task_view_access(db, task, user["user_id"])
+    if not access.allowed or task is None:
         return not_found_page(request, web["user"])
+
+    if not access.is_owner:
+        author = await db.get(User, task.user_id)
+        org = (
+            await db.get(Organization, task.organization_id)
+            if task.organization_id
+            else None
+        )
+        team_back_href = (
+            f"/app?scope=team&org={task.organization_id}"
+            if task.organization_id
+            else "/app?scope=team"
+        )
+        spend = _spend_summary(task, {})
+        if access.is_list_only:
+            # Strict list-only: NO messages, NO prompt_excerpt, NO images, NO controls.
+            return render_page(
+                request,
+                web,
+                "task_team_detail.html",
+                "",
+                task=task,
+                title=task.title or "Untitled task",
+                list_only=True,
+                org_name=org.name if org else "",
+                author_label=author_label(author, user["user_id"]),
+                workspace=None,
+                client_label=CLIENT_LABELS.get(task.client_kind),
+                models=[],
+                spend_table=spend,
+                quality=_quality_panel(task),
+                live=False,
+                can_delete=False,
+                read_measure=True,
+                back_href=team_back_href,
+                back_label="Team sessions",
+            )
+        messages = await _load_task_messages(db, task_id)
+        model_ctx = await _model_context(db, task_id, task.user_id, messages)
+        await db.commit()
+        return render_page(
+            request,
+            web,
+            "task_team_detail.html",
+            "",
+            task=task,
+            title=task.title or derive_title(messages),
+            list_only=False,
+            org_name=org.name if org else "",
+            author_label=author_label(author, user["user_id"]),
+            workspace=task.workspace_path,
+            client_label=CLIENT_LABELS.get(task.client_kind),
+            spend_table=spend,
+            quality=_quality_panel(task),
+            messages_json=await conversation_json(messages),
+            **model_ctx,
+            live=False,
+            can_delete=False,
+            read_measure=True,
+            back_href=team_back_href,
+            back_label="Team sessions",
+            image_base=f"/app/tasks/{task_id}/images",
+        )
 
     messages = await _load_task_messages(db, task_id)
     # The owner view is live: it can drive the task through the socket.io bridge
@@ -210,6 +327,12 @@ async def task_detail(
     share = await db.scalar(select(TaskShare).where(TaskShare.task_id == task_id))
     policy = await sharing_policy(db, task)
     share_error = _SHARE_ERROR_MESSAGES.get(request.query_params.get("share_error", ""))
+    knowledge_error = (
+        "Could not save knowledge changes. Check tag format (max 20 tags, 40 chars each) and note length (max 4,000 chars)."
+        if request.query_params.get("knowledge_error") == "invalid"
+        else None
+    )
+    task_tags = parse_tags(task.tags)
     live_config = {"taskId": task_id, "bridgePath": settings.bridge_path}
     if spend["subtasks"]:
         rest = spend["subtasks"]
@@ -218,6 +341,9 @@ async def task_detail(
             "tokensOut": rest.tokens_out,
             "cost": rest.cost,
         }
+    model_ctx = await _model_context(db, task_id, task.user_id, messages)
+    # Release the read-only DB transaction before worker-thread JSON serialization.
+    await db.commit()
     return render_page(
         request,
         web,
@@ -238,13 +364,28 @@ async def task_detail(
         workspace_label=_workspace_label(task.workspace_path),
         client_label=CLIENT_LABELS.get(task.client_kind),
         messages_json=await conversation_json(messages),
-        **await _model_context(db, task_id, task.user_id, messages),
+        **model_ctx,
         share_url=None,
         # The owner's view of the task's link: what it is, until when, and
         # the button that revokes it.
         owner_share=_owner_share(share),
         share_policy=policy,
         share_error=share_error,
+        knowledge_error=knowledge_error,
+        task_pinned=task.pinned_at is not None,
+        task_tags=task_tags,
+        task_note=task.note or "",
+        git_branch=task.git_branch,
+        git_commit=task.git_commit,
+        knowledge_json=json_for_script(
+            {
+                "taskId": task_id,
+                "pinned": task.pinned_at is not None,
+                "tags": task_tags,
+                "note": task.note or "",
+                "endpoint": f"/app/tasks/{task_id}/knowledge",
+            }
+        ),
         live=live,
         can_delete=True,
         delete_blocked=_delete_blocked(user["user_id"], task_id),
@@ -269,6 +410,48 @@ def _delete_blocked(user_id: str, task_id: str) -> bool:
     return task_id in registry.live_tasks(user_id)
 
 
+async def _subtree_delete_blocked(
+    db, user_id: str, task_id: str, *, include_subtasks: bool
+) -> bool:
+    """True when ``task_id`` is live, or (with ``include_subtasks``) any of its
+    descendants is live."""
+    live = registry.live_tasks(user_id)
+    if not live:
+        return False
+    if task_id in live:
+        return True
+    if not include_subtasks:
+        return False
+    result = await db.execute(descendant_ids([task_id], user_id))
+    return any(desc_id in live for (desc_id,) in result.all())
+
+
+async def _filter_unblocked_tasks(
+    db, user_id: str, task_ids: list[str], *, include_subtasks: bool
+) -> list[str]:
+    """Return the task ids that are not live (and, with ``include_subtasks``,
+    have no live descendant)."""
+    live = registry.live_tasks(user_id)
+    if not live:
+        return task_ids
+    candidates = [tid for tid in task_ids if tid not in live]
+    if not include_subtasks or not candidates:
+        return candidates
+    any_live_below = False
+    for chunk in chunks(candidates):
+        result = await db.execute(descendant_ids(chunk, user_id))
+        if any(desc_id in live for (desc_id,) in result.all()):
+            any_live_below = True
+            break
+    if not any_live_below:
+        return candidates
+    return [
+        tid
+        for tid in candidates
+        if not await _subtree_delete_blocked(db, user_id, tid, include_subtasks=True)
+    ]
+
+
 def _owner_share(share: TaskShare | None) -> dict | None:
     if share is None:
         return None
@@ -283,22 +466,35 @@ def _owner_share(share: TaskShare | None) -> dict | None:
     }
 
 
+# Exempt from the per-IP limit: a single task page can reference dozens or
+# hundreds of screenshots at once. The route requires a valid web session and
+# checks task ownership before returning any image bytes.
 @router.get("/app/tasks/{task_id}/images", response_class=Response)
+@not_rate_limited
 async def task_image(
     task_id: str,
+    request: Request,
     ts: int = Query(..., ge=TS_MIN, le=TS_MAX),
     path: str = Query(...),
     web: WebPage = Depends(require_web_page),
 ):
-    """An image a message of the user's task points to (uploaded by the client).
+    """An image a message of the task points to (uploaded by the client).
 
-    The task page's rule: the owner only; anything else is the same bare 404
-    as an image that was never uploaded.
+    Enforces ``services/task_access.py``: only the owner or a team member with
+    full read access (``READ``/``OWNER``) may fetch images. ``LIST_ONLY`` and
+    unauthorized callers receive the same bare 404 as a missing image.
     """
     db = web["db"]
-    if await task_owner(db, task_id) != web["user"]["user_id"]:
+    access = await task_view_access_by_id(db, task_id, web["user"]["user_id"])
+    if not access.can_read_body:
         return image_response(None)
-    return image_response(await load_task_image(db, task_id, ts, path))
+    return await serve_task_image(
+        db,
+        task_id,
+        ts,
+        path,
+        if_none_match=request.headers.get("if-none-match"),
+    )
 
 
 @router.post("/app/tasks/{task_id}/delete")
@@ -315,14 +511,25 @@ async def delete_task(
     the view last looked at, so the POST is idempotent and refresh-safe. A
     live task is kept and the task page shown again, which says to stop it.
     """
-    if _delete_blocked(web["user"]["user_id"], task_id):
-        return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+    db = web["db"]
+    user_id = web["user"]["user_id"]
+    task = await db.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        return RedirectResponse(url="/app", status_code=303)
     form = await request.form()
+    include_subtasks = form.get("include_subtasks") == "1"
+    if await _subtree_delete_blocked(
+        db, user_id, task.id, include_subtasks=include_subtasks
+    ):
+        return RedirectResponse(
+            url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
+            status_code=303,
+        )
     await delete_tasks(
-        web["db"],
-        [task_id],
-        web["user"]["user_id"],
-        include_subtasks=form.get("include_subtasks") == "1",
+        db,
+        [task.id],
+        user_id,
+        include_subtasks=include_subtasks,
     )
     return RedirectResponse(url="/app", status_code=303)
 
@@ -346,7 +553,7 @@ async def share_task_page(
     form = await request.form()
     requested = str(form.get("visibility") or "organization")
     visibility = "public" if requested == "public" else "organization"
-    result = await share_task(db, task_id, user_id, visibility=visibility)
+    result = await share_task(db, task.id, user_id, visibility=visibility)
     if not result.success:
         err = (result.error or "").lower()
         if "public" in err:
@@ -356,10 +563,16 @@ async def share_task_page(
         else:
             code = "failed"
         return RedirectResponse(
-            url=f"/app/tasks/{task_id}?share_error={code}", status_code=303
+            url=safe_local_redirect(
+                f"/app/tasks/{quote(task.id, safe='')}?share_error={code}"
+            ),
+            status_code=303,
         )
     await db.commit()
-    return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+    return RedirectResponse(
+        url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
+        status_code=303,
+    )
 
 
 @router.post("/app/tasks/{task_id}/unshare")
@@ -373,8 +586,16 @@ async def unshare_task_page(
     the panel's other forms it is covered by the cross-site check
     (middleware/csrf.py). Redirects back to the task page.
     """
-    await unshare_task(web["db"], task_id, web["user"]["user_id"])
-    return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+    db = web["db"]
+    user_id = web["user"]["user_id"]
+    task = await db.get(Task, task_id)
+    if task is None or task.user_id != user_id:
+        return RedirectResponse(url="/app", status_code=303)
+    await unshare_task(db, task.id, user_id)
+    return RedirectResponse(
+        url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
+        status_code=303,
+    )
 
 
 @router.post("/app/tasks/{task_id}/recall")
@@ -391,9 +612,12 @@ async def toggle_task_recall(
         return not_found_page(request, web["user"])
     task.recall_excluded = not task.recall_excluded
     await db.flush()
-    await rebuild_card(db, task_id)
+    await rebuild_card(db, task.id)
     await db.commit()
-    return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+    return RedirectResponse(
+        url=safe_local_redirect(f"/app/tasks/{quote(task.id, safe='')}"),
+        status_code=303,
+    )
 
 
 @router.post("/app/tasks/bulk-delete")
@@ -413,12 +637,11 @@ async def bulk_delete_tasks(
     """
     form = await request.form()
     user_id = web["user"]["user_id"]
-    task_ids = [
-        t
-        for t in form.getlist("task_ids")
-        if isinstance(t, str) and t and not _delete_blocked(user_id, t)
-    ]
+    raw_task_ids = [t for t in form.getlist("task_ids") if isinstance(t, str) and t]
     include_subtasks = form.get("include_subtasks") == "1"
+    task_ids = await _filter_unblocked_tasks(
+        web["db"], user_id, raw_task_ids, include_subtasks=include_subtasks
+    )
 
     deleted = 0
     if task_ids:
@@ -450,6 +673,7 @@ async def bulk_delete_tasks(
 
 _VIEW_FIELDS = (
     "scope",
+    "org",
     "group",
     "only",
     "q",
@@ -462,6 +686,8 @@ _VIEW_FIELDS = (
     "subtasks",
     "live",
     "shared",
+    "pinned",
+    "tag",
     "sort",
     "dir",
 )

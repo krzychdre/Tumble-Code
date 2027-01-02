@@ -135,7 +135,7 @@ async def test_an_exchange_is_stored_with_its_columns_and_its_blobs_apart(
 
     assert resp.json() == {"success": True, "stored": True, "recording": True}
     async with session_factory() as s:
-        row = await s.get(LlmExchange, "ex-1")
+        row = await s.get(LlmExchange, ("user_test", "ex-1"))
         blobs = {b.sha256: b.content for b in (await s.scalars(select(LlmBlob))).all()}
     assert (row.task_id, row.model_id, row.provider, row.mode, row.status) == (
         "task-1",
@@ -171,7 +171,7 @@ async def test_a_plain_json_body_is_accepted_and_a_duplicate_ignored(
     assert first.json()["stored"] is True
     assert again.json() == {"success": True, "stored": False, "recording": True}
     async with session_factory() as s:
-        row = await s.get(LlmExchange, "ex-1")
+        row = await s.get(LlmExchange, ("user_test", "ex-1"))
     assert json.loads(row.payload)["response"]["text"] == "hello"
 
 
@@ -236,7 +236,9 @@ async def test_the_static_check_runs_at_ingest(authed, db_session, session_facto
     _post(authed, "/api/llm-exchanges", body)
 
     async with session_factory() as s:
-        assert (await s.get(LlmExchange, "ex-1")).issues == "missing_parameter"
+        assert (
+            await s.get(LlmExchange, ("user_test", "ex-1"))
+        ).issues == "missing_parameter"
 
 
 async def test_an_outcome_refreshes_the_issues_and_the_usage(
@@ -272,7 +274,7 @@ async def test_an_outcome_refreshes_the_issues_and_the_usage(
     assert resp.json() == {"success": True, "stored": True, "recording": True}
     assert unknown.json()["stored"] is False
     async with session_factory() as s:
-        row = await s.get(LlmExchange, "ex-1")
+        row = await s.get(LlmExchange, ("user_test", "ex-1"))
     assert row.issues == "tool_failed"
     assert (row.input_tokens, row.output_tokens) == (11, 7)
     assert json.loads(row.outcome)["toolResults"][1] == {

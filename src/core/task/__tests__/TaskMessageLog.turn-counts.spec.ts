@@ -24,6 +24,27 @@ vi.mock("@tumble-code/cloud", () => ({
 	},
 }))
 
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@tumble-code/core/fs")>()
+	return {
+		...actual,
+		writeFileAtomic: vi.fn(async (filePath: string, data: string) => {
+			if (filePath.endsWith("ui_messages.json")) {
+				savedSnapshots.push(JSON.parse(data))
+			}
+		}),
+		safeWriteJson: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
+vi.mock("fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("fs/promises")>()
+	return {
+		...actual,
+		mkdir: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
 vi.mock("../../task-persistence", () => ({
 	saveTaskMessages: vi.fn(async ({ messages }: { messages: ClineMessage[] }) => {
 		savedSnapshots.push(messages)

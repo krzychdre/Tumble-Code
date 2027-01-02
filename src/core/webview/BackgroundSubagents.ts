@@ -63,6 +63,13 @@ export class BackgroundSubagents {
 		return entry
 	}
 
+	private pruneIfEmpty(parentTaskId: string): void {
+		const entry = this.parents.get(parentTaskId)
+		if (entry && entry.running.size === 0 && entry.unread.length === 0 && entry.listeners.size === 0) {
+			this.parents.delete(parentTaskId)
+		}
+	}
+
 	/** Record a subagent that was just requested (it may still wait for a slot). */
 	start(parentTaskId: string, subagent: { description: string; mode: string }): SubagentRef {
 		const entry = this.entry(parentTaskId)
@@ -92,6 +99,7 @@ export class BackgroundSubagents {
 		if (entry.listeners.size === 0) {
 			this.deliverIfIdle(parentTaskId)
 		}
+		this.pruneIfEmpty(parentTaskId)
 	}
 
 	/** The subagents of `parentTaskId` still running (or waiting for a slot). */
@@ -117,6 +125,7 @@ export class BackgroundSubagents {
 		}
 		const unread = entry.unread
 		entry.unread = []
+		this.pruneIfEmpty(parentTaskId)
 		return unread
 	}
 
@@ -128,7 +137,10 @@ export class BackgroundSubagents {
 	subscribe(parentTaskId: string, listener: () => void): () => void {
 		const entry = this.entry(parentTaskId)
 		entry.listeners.add(listener)
-		return () => entry.listeners.delete(listener)
+		return () => {
+			entry.listeners.delete(listener)
+			this.pruneIfEmpty(parentTaskId)
+		}
 	}
 
 	/**

@@ -114,6 +114,9 @@ export function useExtensionHost({
 	}, [])
 
 	useEffect(() => {
+		let cancelled = false
+		let detachTaskHistoryListener: (() => void) | undefined
+
 		const init = async () => {
 			try {
 				const requestedSessionId = initialSessionId?.trim()
@@ -128,19 +131,30 @@ export function useExtensionHost({
 				// applies them to the store.
 				detachTranscriptRef.current = host.client.transcript.attach(transcript)
 
-				// Only for the --session lookup below (run() resolves --continue into a session id).
-				host.on("extensionWebviewMessage", (msg) => {
+				// One-shot listener for the --session lookup below (run() resolves --continue into a session id).
+				const onTaskHistoryMessage = (msg: unknown) => {
 					const taskHistory = extractTaskHistory(msg as ExtensionMessage)
 
 					if (taskHistory) {
 						taskHistorySnapshot = taskHistory
 						hasReceivedTaskHistory = true
+						detachTaskHistoryListener?.()
 					}
-				})
+				}
+				detachTaskHistoryListener = () => {
+					host.off("extensionWebviewMessage", onTaskHistoryMessage)
+					detachTaskHistoryListener = undefined
+				}
+				if (requestedSessionId) {
+					host.on("extensionWebviewMessage", onTaskHistoryMessage)
+				}
 
 				// A URL the extension opens in the browser (the cloud sign-in
 				// page): show it, for a remote shell or a browser that did not open.
 				host.on("openExternalUrl", (url) => {
+					if (cancelled) {
+						return
+					}
 					addMessage({
 						id: randomUUID(),
 						role: "system",
@@ -149,6 +163,9 @@ export function useExtensionHost({
 				})
 
 				host.client.on("taskCompleted", async (event) => {
+					if (cancelled) {
+						return
+					}
 					setComplete(true)
 					setLoading(false)
 
@@ -165,12 +182,22 @@ export function useExtensionHost({
 				})
 
 				host.client.on("error", (err: Error) => {
+					if (cancelled) {
+						return
+					}
 					setError(err.message)
 					setLoading(false)
 				})
 
 				await host.activate()
+				if (cancelled) {
+					return
+				}
+
 				await host.startSession()
+				if (cancelled) {
+					return
+				}
 
 				// Request initial state from extension (triggers
 				// postStateToWebview which includes taskHistory).
@@ -178,10 +205,18 @@ export function useExtensionHost({
 				host.sendToExtension({ type: "requestModes" })
 
 				if (requestedSessionId) {
-					await pWaitFor(() => hasReceivedTaskHistory, {
-						interval: 25,
-						timeout: TASK_HISTORY_WAIT_TIMEOUT_MS,
-					}).catch(() => undefined)
+					try {
+						await pWaitFor(() => hasReceivedTaskHistory || cancelled, {
+							interval: 25,
+							timeout: TASK_HISTORY_WAIT_TIMEOUT_MS,
+						}).catch(() => undefined)
+					} finally {
+						detachTaskHistoryListener?.()
+					}
+
+					if (cancelled) {
+						return
+					}
 
 					if (hasReceivedTaskHistory && !taskHistorySnapshot.some((item) => item.id === requestedSessionId)) {
 						throw new Error(`Session not found in task history: ${requestedSessionId}`)
@@ -206,14 +241,18 @@ export function useExtensionHost({
 					await host.runTask(initialPrompt, taskId)
 				}
 			} catch (err) {
-				setError(err instanceof Error ? err.message : String(err))
-				setLoading(false)
+				if (!cancelled) {
+					setError(err instanceof Error ? err.message : String(err))
+					setLoading(false)
+				}
 			}
 		}
 
 		init()
 
 		return () => {
+			cancelled = true
+			detachTaskHistoryListener?.()
 			cleanup()
 		}
 	}, []) // Run once on mount

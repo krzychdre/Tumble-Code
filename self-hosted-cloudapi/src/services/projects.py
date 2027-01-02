@@ -142,10 +142,15 @@ def name_qualifier(key: str, email: str) -> str:
 def name_candidates(wanted: str, qualifier: str) -> Iterator[str]:
     """The names a new project tries in order, each cut to NAME_MAX:
     ``notes``, ``notes (alice)``, ``notes (alice, 2)``, ``notes (alice, 3)``..."""
-    yield wanted
+    yield wanted[:NAME_MAX]
     for n in count(1):
-        suffix = f" ({qualifier})" if n == 1 else f" ({qualifier}, {n})"
-        yield wanted[: NAME_MAX - len(suffix)] + suffix
+        tail = ")" if n == 1 else f", {n})"
+        # Reserve space for " (" + tail so the qualifier never pushes the suffix
+        # past NAME_MAX (which produced a negative slice on ``wanted``).
+        max_qual = max(0, NAME_MAX - 2 - len(tail))
+        suffix = f" ({n})" if max_qual == 0 else f" ({qualifier[:max_qual]}{tail}"
+        keep = max(0, NAME_MAX - len(suffix))
+        yield wanted[:keep] + suffix
 
 
 async def resolve_project(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ClipboardCopy, Timer } from "lucide-react"
 
 import { Button, StandardTooltip } from "@/components/ui"
@@ -55,24 +55,37 @@ export const FollowUpSuggest = ({
 			: DEFAULT_FOLLOWUP_TIMEOUT_MS
 	const startCountdown = isCountingDown ? Math.floor(timeoutMs / 1000) : null
 	const [countdown, setCountdown] = useState(startCountdown)
+	const onCancelAutoApprovalRef = useRef(onCancelAutoApproval)
+	useEffect(() => {
+		onCancelAutoApprovalRef.current = onCancelAutoApproval
+	}, [onCancelAutoApproval])
 
-	// The countdown starts over whenever one of its inputs changes, the same inputs that restart the
-	// interval below.
+	// The countdown starts over whenever one of its inputs changes.
 	const [countdownInputs, setCountdownInputs] = useState({
 		isCountingDown,
 		visibleSuggestions,
 		timeoutMs,
-		onCancelAutoApproval,
 	})
 	if (
 		countdownInputs.isCountingDown !== isCountingDown ||
 		countdownInputs.visibleSuggestions !== visibleSuggestions ||
-		countdownInputs.timeoutMs !== timeoutMs ||
-		countdownInputs.onCancelAutoApproval !== onCancelAutoApproval
+		countdownInputs.timeoutMs !== timeoutMs
 	) {
-		setCountdownInputs({ isCountingDown, visibleSuggestions, timeoutMs, onCancelAutoApproval })
+		setCountdownInputs({ isCountingDown, visibleSuggestions, timeoutMs })
 		setCountdown(startCountdown)
 	}
+
+	// Only notify the backend to cancel auto-approval when counting stops or the
+	// component unmounts — not when unrelated props/suggestion identities change.
+	useEffect(() => {
+		if (!isCountingDown) {
+			return
+		}
+
+		return () => {
+			onCancelAutoApprovalRef.current?.()
+		}
+	}, [isCountingDown])
 
 	useEffect(() => {
 		if (!isCountingDown) {
@@ -89,13 +102,10 @@ export const FollowUpSuggest = ({
 			})
 		}, COUNTDOWN_INTERVAL_MS)
 
-		// Clean up interval on unmount and notify parent component
-		// so it can clear any related timeouts
 		return () => {
 			clearInterval(intervalId)
-			onCancelAutoApproval?.()
 		}
-	}, [isCountingDown, visibleSuggestions, timeoutMs, onCancelAutoApproval])
+	}, [isCountingDown, visibleSuggestions, timeoutMs])
 
 	const handleSuggestionClick = useCallback(
 		(suggestion: SuggestionItem, event: React.MouseEvent) => {

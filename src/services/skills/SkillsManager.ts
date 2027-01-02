@@ -34,6 +34,10 @@ export class SkillsManager {
 	private isDisposed = false
 	/** The discovery pass currently in flight, or the last one that ran. */
 	private discoveryPromise: Promise<void> | null = null
+	/** Monotonic counter so a slower older discovery pass never overwrites newer state. */
+	private discoveryGeneration = 0
+	private discoverDebounceTimer?: NodeJS.Timeout
+	private static readonly WATCH_DEBOUNCE_MS = 300
 
 	constructor(provider: ClineProvider) {
 		this.providerRef = new WeakRef(provider)
@@ -67,7 +71,8 @@ export class SkillsManager {
 	 * - .roo/skills/[dirname] can be a symlink to a skill directory
 	 */
 	async discoverSkills(): Promise<void> {
-		const pass = this.runDiscovery()
+		const generation = ++this.discoveryGeneration
+		const pass = this.runDiscovery(generation)
 		this.discoveryPromise = pass
 		await pass
 	}
@@ -80,15 +85,20 @@ export class SkillsManager {
 	 * waited for readiness still observe a half-filled map during a rescan
 	 * triggered by create/delete/move.
 	 */
-	private async runDiscovery(): Promise<void> {
+	private async runDiscovery(generation: number): Promise<void> {
 		const discovered = new Map<string, SkillMetadata>()
 		const skillsDirs = await this.getSkillsDirectories()
+		if (this.isDisposed) {
+			return
+		}
 
 		for (const { dir, source, mode } of skillsDirs) {
 			await this.scanSkillsDirectory(discovered, dir, source, mode)
 		}
 
-		this.skills = discovered
+		if (!this.isDisposed && generation === this.discoveryGeneration) {
+			this.skills = discovered
+		}
 	}
 
 	/**
@@ -480,25 +490,18 @@ export class SkillsManager {
 			.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
 			.join(" ")
 
-		// Build frontmatter with optional modeSlugs
-		const frontmatterLines = [`name: ${name}`, `description: ${trimmedDescription}`]
+		// Build frontmatter via gray-matter so special YAML characters in description/modeSlugs
+		// are safely escaped instead of interpolated verbatim.
+		const frontmatter: Record<string, unknown> = {
+			name,
+			description: trimmedDescription,
+		}
 		if (modeSlugs && modeSlugs.length > 0) {
-			frontmatterLines.push(`modeSlugs:`)
-			for (const slug of modeSlugs) {
-				frontmatterLines.push(`  - ${slug}`)
-			}
+			frontmatter.modeSlugs = modeSlugs
 		}
 
-		const skillContent = `---
-${frontmatterLines.join("\n")}
----
-
-# ${titleName}
-
-## Instructions
-
-Add your skill instructions here.
-`
+		const body = `\n# ${titleName}\n\n## Instructions\n\nAdd your skill instructions here.\n`
+		const skillContent = matter.stringify(body, frontmatter)
 
 		// Write the SKILL.md file
 		await fs.writeFile(skillMdPath, skillContent, "utf-8")
@@ -526,8 +529,20 @@ Add your skill instructions here.
 		// Get the skill directory (parent of SKILL.md)
 		const skillDir = path.dirname(skill.path)
 
-		// Delete the entire skill directory
-		await fs.rm(skillDir, { recursive: true, force: true })
+		// Unlink symlinked skill directories instead of recursively deleting their target,
+		// and verify non-symlink directories resolve inside their parent skills folder.
+		const stats = await fs.lstat(skillDir)
+		if (stats.isSymbolicLink()) {
+			await fs.unlink(skillDir)
+		} else {
+			const parentDir = path.dirname(skillDir)
+			const [realParent, realSkillDir] = await Promise.all([fs.realpath(parentDir), fs.realpath(skillDir)])
+			const relative = path.relative(realParent, realSkillDir)
+			if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+				throw new Error(`Refusing to delete skill directory outside skills folder: ${skillDir}`)
+			}
+			await fs.rm(skillDir, { recursive: true, force: true })
+		}
 
 		// Refresh skills list
 		await this.discoverSkills()
@@ -641,9 +656,26 @@ Add your skill instructions here.
 		if (!provider?.cwd) return
 
 		// Watch the same directories discovery reads.
-		for (const { dir } of await this.getSkillsDirectories()) {
+		const dirs = await this.getSkillsDirectories()
+		if (this.isDisposed) {
+			return
+		}
+		for (const { dir } of dirs) {
 			this.watchDirectory(dir)
 		}
+	}
+
+	private scheduleDiscoverSkills(): void {
+		if (this.isDisposed) return
+		if (this.discoverDebounceTimer) {
+			clearTimeout(this.discoverDebounceTimer)
+		}
+		this.discoverDebounceTimer = setTimeout(() => {
+			this.discoverDebounceTimer = undefined
+			if (this.isDisposed) return
+			void this.discoverSkills()
+		}, SkillsManager.WATCH_DEBOUNCE_MS)
+		this.discoverDebounceTimer.unref?.()
 	}
 
 	private watchDirectory(dirPath: string): void {
@@ -653,27 +685,22 @@ Add your skill instructions here.
 
 		const pattern = new vscode.RelativePattern(dirPath, "**/SKILL.md")
 		const watcher = vscode.workspace.createFileSystemWatcher(pattern)
+		const onChange = () => this.scheduleDiscoverSkills()
 
-		watcher.onDidChange(async (uri) => {
-			if (this.isDisposed) return
-			await this.discoverSkills()
-		})
-
-		watcher.onDidCreate(async (uri) => {
-			if (this.isDisposed) return
-			await this.discoverSkills()
-		})
-
-		watcher.onDidDelete(async (uri) => {
-			if (this.isDisposed) return
-			await this.discoverSkills()
-		})
-
-		this.disposables.push(watcher)
+		this.disposables.push(
+			watcher.onDidChange(onChange),
+			watcher.onDidCreate(onChange),
+			watcher.onDidDelete(onChange),
+			watcher,
+		)
 	}
 
 	async dispose(): Promise<void> {
 		this.isDisposed = true
+		if (this.discoverDebounceTimer) {
+			clearTimeout(this.discoverDebounceTimer)
+			this.discoverDebounceTimer = undefined
+		}
 		this.disposables.forEach((d) => d.dispose())
 		this.disposables = []
 		this.skills.clear()

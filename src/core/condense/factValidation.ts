@@ -19,6 +19,7 @@
 
 import type { ContextLedger, LedgerFact, LedgerFactClass } from "../context-management/ledger/types"
 import { CRITICAL_FACT_CLASSES } from "../context-management/ledger/types"
+import { escapeSystemReminderTags } from "./escapeSystemReminder"
 
 /** Shortest token that can distinguish one fact from another; below this it is noise. */
 const MIN_TOKEN_LENGTH = 4
@@ -279,7 +280,7 @@ export function buildFactAddendum(missing: readonly FactCoverage[]): string {
 	}
 
 	const shown = missing.slice(0, MAX_ADDENDUM_FACTS)
-	const lines = shown.map(({ fact }) => `- ${FACT_LABELS[fact.class]}: ${fact.text}`)
+	const lines = shown.map(({ fact }) => `- ${FACT_LABELS[fact.class]}: ${escapeSystemReminderTags(fact.text)}`)
 
 	const overflow = missing.length - shown.length
 	if (overflow > 0) {

@@ -50,3 +50,108 @@ describe("TelemetryService provider", () => {
 		expect(client.setProvider).not.toHaveBeenCalled()
 	})
 })
+
+describe("TelemetryService lifecycle", () => {
+	afterEach(() => {
+		TelemetryService.resetInstance()
+	})
+
+	it("reports whether a singleton instance exists", () => {
+		TelemetryService.resetInstance()
+		expect(TelemetryService.hasInstance()).toBe(false)
+
+		TelemetryService.createInstance()
+		expect(TelemetryService.hasInstance()).toBe(true)
+
+		TelemetryService.resetInstance()
+		expect(TelemetryService.hasInstance()).toBe(false)
+	})
+
+	it("awaits shutdown on all registered clients", async () => {
+		let resolved = 0
+		const makeAsyncClient = (): TelemetryClient => ({
+			...makeClient(),
+			shutdown: vi.fn(
+				() =>
+					new Promise<void>((resolve) => {
+						setTimeout(() => {
+							resolved++
+							resolve()
+						}, 10)
+					}),
+			),
+		})
+
+		const first = makeAsyncClient()
+		const second = makeAsyncClient()
+		const service = new TelemetryService([first, second])
+
+		await service.shutdown()
+
+		expect(first.shutdown).toHaveBeenCalledTimes(1)
+		expect(second.shutdown).toHaveBeenCalledTimes(1)
+		expect(resolved).toBe(2)
+	})
+
+	it("resolves even when a client shutdown rejects or throws", async () => {
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+		try {
+			const failingAsync: TelemetryClient = {
+				...makeClient(),
+				shutdown: vi.fn().mockRejectedValue(new Error("async boom")),
+			}
+			const failingSync: TelemetryClient = {
+				...makeClient(),
+				shutdown: vi.fn(() => {
+					throw new Error("sync boom")
+				}),
+			}
+			const healthy: TelemetryClient = {
+				...makeClient(),
+				shutdown: vi.fn().mockResolvedValue(undefined),
+			}
+
+			const service = new TelemetryService([failingAsync, failingSync, healthy])
+			await expect(service.shutdown()).resolves.toBeUndefined()
+
+			expect(failingAsync.shutdown).toHaveBeenCalledTimes(1)
+			expect(failingSync.shutdown).toHaveBeenCalledTimes(1)
+			expect(healthy.shutdown).toHaveBeenCalledTimes(1)
+			expect(errorSpy).toHaveBeenCalledTimes(2)
+		} finally {
+			errorSpy.mockRestore()
+		}
+	})
+
+	it("isolates throwing clients in captureEvent and captureException so remaining clients still receive calls", async () => {
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+		try {
+			const throwingSync: TelemetryClient = {
+				...makeClient(),
+				capture: vi.fn(() => {
+					throw new Error("sync capture boom")
+				}),
+				captureException: vi.fn(() => {
+					throw new Error("sync exception boom")
+				}),
+			}
+			const rejectingAsync: TelemetryClient = {
+				...makeClient(),
+				capture: vi.fn().mockRejectedValue(new Error("async capture boom")),
+				captureException: vi.fn().mockRejectedValue(new Error("async exception boom")),
+			}
+			const healthy = makeClient()
+			const service = new TelemetryService([throwingSync, rejectingAsync, healthy])
+
+			expect(() => service.captureEvent("test" as never, { a: 1 })).not.toThrow()
+			expect(() => service.captureException(new Error("oops"), { b: 2 })).not.toThrow()
+			await Promise.resolve()
+
+			expect(healthy.capture).toHaveBeenCalledTimes(1)
+			expect(healthy.captureException).toHaveBeenCalledTimes(1)
+			expect(errorSpy).toHaveBeenCalled()
+		} finally {
+			errorSpy.mockRestore()
+		}
+	})
+})

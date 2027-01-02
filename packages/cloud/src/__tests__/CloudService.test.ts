@@ -7,6 +7,7 @@ import type { ClineMessage } from "@tumble-code/types"
 import { TaskNotFoundError } from "../errors.js"
 import { CloudService } from "../CloudService.js"
 import { WebAuthService } from "../WebAuthService.js"
+import { StaticTokenAuthService } from "../StaticTokenAuthService.js"
 import { CloudSettingsService } from "../CloudSettingsService.js"
 import { CloudShareService } from "../CloudShareService.js"
 import { CloudTelemetryClient as TelemetryClient } from "../TelemetryClient.js"
@@ -171,9 +172,8 @@ describe("CloudService", () => {
 	})
 
 	describe("retry queue on logout", () => {
-		it("drops queued requests on logout even when the user info never arrived", async () => {
-			// A request persisted by an earlier session, read back through the
-			// workspace state the queue is built on.
+		it("drops legacy unowned queued requests on active-session even when user info is unavailable", async () => {
+			// A request persisted by an earlier session in the legacy unowned format.
 			vi.mocked(mockContext.workspaceState.get).mockImplementation((key: string) =>
 				key === "roo.retryQueue"
 					? [
@@ -195,11 +195,12 @@ describe("CloudService", () => {
 			// Signed in, but the user info (and so the queue's user id) never resolved.
 			mockAuthService.getUserInfo.mockReturnValue(undefined)
 			authStateListener({ state: "active-session", previousState: "attempting-session" })
-			expect(mockContext.workspaceState.update).not.toHaveBeenCalled()
+			expect(mockContext.workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", { requests: [] })
 
+			vi.mocked(mockContext.workspaceState.update).mockClear()
 			authStateListener({ state: "logged-out", previousState: "active-session" })
 
-			expect(mockContext.workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", [])
+			expect(mockContext.workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", { requests: [] })
 		})
 	})
 
@@ -491,6 +492,20 @@ describe("CloudService", () => {
 			// Should NOT call off method since it's not a CloudSettingsService instance
 			expect(mockStaticSettingsService.off).not.toHaveBeenCalled()
 		})
+
+		it("should dispose StaticTokenAuthService when configured via TUMBLE_CODE_CLOUD_TOKEN", async () => {
+			CloudService.resetInstance()
+			vi.stubEnv("TUMBLE_CODE_CLOUD_TOKEN", "static-token")
+			const disposeSpy = vi.spyOn(StaticTokenAuthService.prototype, "dispose")
+			try {
+				const cloudService = await CloudService.createInstance(mockContext, () => [])
+				cloudService.dispose()
+				expect(disposeSpy).toHaveBeenCalledTimes(1)
+			} finally {
+				disposeSpy.mockRestore()
+				vi.unstubAllEnvs()
+			}
+		})
 	})
 
 	describe("settings event handling", () => {
@@ -642,6 +657,16 @@ describe("CloudService", () => {
 			// The up-front backfill still runs, but a non-404 error is not retried.
 			expect(mockTelemetryClient.backfillMessages).toHaveBeenCalledTimes(1)
 			expect(mockShareService.shareTask).toHaveBeenCalledTimes(1)
+		})
+
+		it("forwards optional workspacePath to backfillMessages", async () => {
+			const taskId = "test-task-id"
+			const clineMessages: ClineMessage[] = [{ ts: Date.now(), type: "say", say: "text", text: "Hello" }]
+			mockShareService.shareTask.mockResolvedValue({ success: true, shareUrl: "https://example.com/share/123" })
+
+			await cloudService.shareTask(taskId, "organization", clineMessages, "/other/workspace")
+
+			expect(mockTelemetryClient.backfillMessages).toHaveBeenCalledWith(clineMessages, taskId, "/other/workspace")
 		})
 
 		it("should work with default parameters", async () => {

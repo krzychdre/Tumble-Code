@@ -25,7 +25,10 @@ class Project(Base, TimestampMixin):
     # column every recall query and the uniqueness of `key` start from.
     tenant_id = Column(String, nullable=False)
     organization_id = Column(
-        String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True
+        String,
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     # Whoever's folder created the project; the owner of a personal one.
     user_id = Column(

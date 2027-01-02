@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react"
+import { useState, useMemo, useCallback } from "react"
 import { Fzf } from "fzf"
 
 import type { HistoryItem, RunningTaskStatus } from "@tumble-code/types"
@@ -142,16 +142,29 @@ export const useTaskSearch = () => {
 	const cwd = useExtensionSelector((s) => s.cwd)
 	const runningTasks = useExtensionSelector((s) => s.runningTasks) ?? NO_RUNNING_TASKS
 	const [searchQuery, setSearchQuery] = useState("")
-	const [sortOption, setSortOption] = useState<SortOption>("newest")
-	const [lastNonRelevantSort, setLastNonRelevantSort] = useState<SortOption | null>("newest")
+	const [sortOption, setSortOptionState] = useState<SortOption>("newest")
+	const [lastNonRelevantSort, setLastNonRelevantSort] = useState<SortOption | null>(null)
 	const [showAllWorkspaces, setShowAllWorkspaces] = useState(false)
+
+	const setSortOption = useCallback(
+		(next: SortOption) => {
+			setSortOptionState(next)
+			if (searchQuery) {
+				// Respect explicit user sort choices while searching instead of snapping back to mostRelevant.
+				setLastNonRelevantSort(next === "mostRelevant" ? null : next)
+			}
+		},
+		[searchQuery],
+	)
 
 	// A search sorts by relevance; clearing it restores the sort from before.
 	if (searchQuery && sortOption !== "mostRelevant" && !lastNonRelevantSort) {
 		setLastNonRelevantSort(sortOption)
-		setSortOption("mostRelevant")
-	} else if (!searchQuery && sortOption === "mostRelevant" && lastNonRelevantSort) {
-		setSortOption(lastNonRelevantSort)
+		setSortOptionState("mostRelevant")
+	} else if (!searchQuery && lastNonRelevantSort) {
+		if (sortOption === "mostRelevant") {
+			setSortOptionState(lastNonRelevantSort)
+		}
 		setLastNonRelevantSort(null)
 	}
 

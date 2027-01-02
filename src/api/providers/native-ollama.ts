@@ -15,6 +15,7 @@ import { getModelMaxOutputTokens, shouldUseReasoningEffort, type ApiHandlerOptio
 import { getErrorCode, getOllamaModelInfo, getOllamaModels, normalizeOllamaBaseUrl } from "./fetchers/ollama"
 import { getModelsFromCache } from "./fetchers/modelCache"
 import { handleProviderError } from "./utils/error-handler"
+import { createRequestAbortController } from "./utils/request-abort"
 import { getApiErrorStatus } from "../apiErrors"
 import { TagMatcher } from "../../utils/tag-matcher"
 import type { CompletionResult, SingleCompletionHandler, ApiHandlerCreateMessageMetadata } from "../index"
@@ -177,12 +178,13 @@ function abortError(): Error {
 }
 
 /**
- * Per-call AbortSignal for non-streaming one-shot requests (`completePromptWithUsage`).
- * The ollama SDK takes no signal when `stream: false`, so `createOllamaFetch` reads the
- * active call's signal from async local storage without leaking it to concurrent streams
- * and without creating a separate `Ollama` client per call.
+ * Per-call AbortSignal for requests where the ollama SDK takes no signal directly:
+ * non-streaming one-shot requests (`completePromptWithUsage`) and streaming request setup
+ * (`createMessage` prompt-eval phase). `createOllamaFetch` reads the active call's signal
+ * from async local storage without leaking it to concurrent requests and without creating
+ * a separate `Ollama` client per call.
  */
-const oneShotSignals = new AsyncLocalStorage<AbortSignal>()
+const requestSignals = new AsyncLocalStorage<AbortSignal>()
 
 /**
  * Wraps `wireCaptureFetch` to enforce `timeoutMs` via an `AbortController` timer and chain any
@@ -203,7 +205,7 @@ function createOllamaFetch(timeoutMs: number): typeof fetch {
 			controller.abort(new DOMException(`Ollama request timed out after ${timeoutMs}ms`, "TimeoutError"))
 		}, timeoutMs)
 
-		const signals = [init?.signal, oneShotSignals.getStore()].filter((s): s is AbortSignal => s != null)
+		const signals = [init?.signal, requestSignals.getStore()].filter((s): s is AbortSignal => s != null)
 		const listeners: Array<{ signal: AbortSignal; handler: () => void }> = []
 		const cleanupListeners = () => {
 			for (const { signal, handler } of listeners) {
@@ -423,16 +425,20 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				}) as const,
 		)
 
+		let streamErrorHandled = false
 		try {
+			const chatParams: ChatRequest & { stream: true } = {
+				model: modelId,
+				messages: ollamaMessages,
+				stream: true,
+				...this.requestSettings(modelId, info),
+				tools: this.convertToolsToOllama(metadata?.tools),
+			}
 			// Create the actual API request promise, tied to the task's signal (Stop)
 			const { stream, unlink } = await openAbortableStream(
-				client.chat({
-					model: modelId,
-					messages: ollamaMessages,
-					stream: true,
-					...this.requestSettings(modelId, info),
-					tools: this.convertToolsToOllama(metadata?.tools),
-				}),
+				metadata?.signal
+					? requestSignals.run(metadata.signal, () => client.chat(chatParams))
+					: client.chat(chatParams),
 				metadata?.signal,
 			)
 
@@ -511,6 +517,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 					}
 				}
 			} catch (streamError: unknown) {
+				streamErrorHandled = true
 				logger.error("Error processing Ollama stream:", streamError)
 				throw handleProviderError(streamError, "Ollama", {
 					messageTransformer: (msg) => `Ollama stream processing error: ${msg || "Unknown error"}`,
@@ -520,6 +527,9 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				unlink()
 			}
 		} catch (error: unknown) {
+			if (streamErrorHandled) {
+				throw error
+			}
 			// Enhance error reporting. The ollama package's ResponseError carries
 			// the HTTP status in `status_code`; getApiErrorStatus reads every name.
 			const statusCode = getApiErrorStatus(error)
@@ -579,7 +589,14 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			return undefined
 		}
 		if (shouldUseReasoningEffort({ model: info, settings: this.options })) {
-			return (this.options.reasoningEffort ?? info.reasoningEffort) as ChatRequest["think"]
+			const chosen = this.options.reasoningEffort
+			const validated =
+				chosen && levels.includes(chosen)
+					? chosen
+					: info.reasoningEffort && levels.includes(info.reasoningEffort)
+						? info.reasoningEffort
+						: undefined
+			return validated as ChatRequest["think"]
 		}
 
 		const off = this.options.enableReasoningEffort === false || this.options.reasoningEffort === "disable"
@@ -603,7 +620,10 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	}
 
 	override getModel(): { id: string; info: ModelInfo } {
-		const models = { ...(getModelsFromCache("ollama") ?? {}), ...this.models }
+		const models = {
+			...(getModelsFromCache("ollama", normalizeOllamaBaseUrl(this.options.ollamaBaseUrl)) ?? {}),
+			...this.models,
+		}
 		return resolveOllamaModel(this.options, models)
 	}
 
@@ -611,8 +631,11 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		const controller = new AbortController()
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
+		const { controller, cleanup } = createRequestAbortController(options?.signal)
 		this.oneShotControllers.add(controller)
 		try {
 			const client = this.ensureClient()
@@ -621,7 +644,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 				throw abortError()
 			}
 
-			const response = await oneShotSignals.run(controller.signal, () =>
+			const response = await requestSignals.run(controller.signal, () =>
 				client.chat({
 					model: modelId,
 					messages: [{ role: "user", content: prompt }],
@@ -638,6 +661,7 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 			throw handleProviderError(error, "Ollama")
 		} finally {
 			this.oneShotControllers.delete(controller)
+			cleanup()
 		}
 	}
 }

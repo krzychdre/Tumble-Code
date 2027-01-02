@@ -14,13 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.settings import settings
 from src.auth.web_session import LoginRequired, WebUser, get_web_user_optional
 from src.database import get_db
+from src.middleware.rate_limit import rate_limit
 from src.realtime.hub import registry
-from src.routers.task_images import TS_MAX, TS_MIN, image_response
+from src.routers.task_images import TS_MAX, TS_MIN, image_response, serve_task_image
 from src.routers.web_page import not_found_page
 from src.services.task_access import ShareVerdict, shared_view_access
-from src.services.task_images import load_task_image
 from src.services.task_summary import derive_title
-from src.services.task_tree import subtree_size, subtrees
+from src.services.task_tree import descendant_count
 from src.utils.json_script import json_for_script
 from src.web.presenters.task_detail import (
     _load_task_messages,
@@ -54,8 +54,7 @@ async def shared_task(
     subtask_count = 0
     delete_blocked = False
     if owner_view:
-        tree = await subtrees(db, [task_id], task.user_id)
-        subtask_count = subtree_size(tree, task_id)
+        subtask_count = await descendant_count(db, task_id, task.user_id)
         delete_blocked = task_id in registry.live_tasks(task.user_id)
 
     messages = await _load_task_messages(db, task_id)
@@ -94,9 +93,16 @@ async def shared_task(
     )
 
 
+# Generous per-IP limit so shared tasks with many images load smoothly without
+# opening an unauthenticated route to unlimited scraping or brute-force probes.
+SHARED_IMAGE_RATE_LIMIT = "600/minute"
+
+
 @router.get("/shared/{share_token}/images", response_class=Response)
+@rate_limit(SHARED_IMAGE_RATE_LIMIT)
 async def shared_task_image(
     share_token: str,
+    request: Request,
     ts: int = Query(..., ge=TS_MIN, le=TS_MAX),
     path: str = Query(...),
     user: Optional[WebUser] = Depends(get_web_user_optional),
@@ -112,4 +118,10 @@ async def shared_task_image(
         raise LoginRequired()
     if access.verdict is not ShareVerdict.ALLOWED:
         return image_response(None)
-    return image_response(await load_task_image(db, access.share.task_id, ts, path))
+    return await serve_task_image(
+        db,
+        access.share.task_id,
+        ts,
+        path,
+        if_none_match=request.headers.get("if-none-match"),
+    )

@@ -47,6 +47,11 @@ vi.mock("fs/promises", async (importOriginal) => {
 	const mockFunctions = {
 		mkdir: vi.fn().mockResolvedValue(undefined),
 		writeFile: vi.fn().mockResolvedValue(undefined),
+		open: vi.fn().mockResolvedValue({
+			sync: vi.fn().mockResolvedValue(undefined),
+			close: vi.fn().mockResolvedValue(undefined),
+		}),
+		rename: vi.fn().mockResolvedValue(undefined),
 		readFile: vi.fn().mockImplementation((filePath) => {
 			if (filePath.includes("ui_messages.json")) {
 				return Promise.resolve(JSON.stringify(mockMessages))
@@ -416,12 +421,23 @@ describe("consecutive mistakes per turn", () => {
 
 	/** The real tool; only the file system calls mocked above need an answer. */
 	async function readThisFile(task: Task) {
-		vi.mocked(fsPromises.stat).mockResolvedValueOnce({ isDirectory: () => false } as any)
+		const statMock = vi.mocked(fsPromises.stat)
+		const prevImpl = statMock.getMockImplementation()
+		statMock.mockImplementation(async (filePath: any, ...rest: any[]) => {
+			if (String(filePath) === __filename) {
+				return { isDirectory: () => false } as any
+			}
+			return prevImpl ? prevImpl(filePath, ...rest) : Promise.reject({ code: "ENOENT" })
+		})
 		vi.spyOn(task, "ask").mockResolvedValue({ response: "yesButtonClicked" })
 		vi.spyOn(task.rooIgnoreController!, "validateAccess").mockReturnValue(true)
 		vi.spyOn(task.fileContextTracker, "trackFileContext").mockResolvedValue(undefined)
 		const pushToolResult = vi.fn()
-		await readFileTool.execute({ path: __filename }, task, { pushToolResult } as any)
+		try {
+			await readFileTool.execute({ path: __filename }, task, { pushToolResult } as any)
+		} finally {
+			statMock.mockImplementation(prevImpl ?? (async () => Promise.reject({ code: "ENOENT" })))
+		}
 		expect(pushToolResult).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("1 | []"))
 	}
 
@@ -965,7 +981,7 @@ describe("abortTask and dispose", () => {
 		await task.abortTask()
 
 		expect(task.abort).toBe(true)
-		expect(error).toHaveBeenCalledWith(expect.stringContaining("Error during task"), failure)
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("Error disposing task lifecycle:"), failure)
 	})
 
 	it("dispose cancels the current HTTP request", () => {
@@ -979,16 +995,19 @@ describe("abortTask and dispose", () => {
 	})
 })
 
-it("a manual condense hands over what regular requests strip", async () => {
+it("a manual condense hands over what regular requests strip and resets microcompact state", async () => {
 	const task = newTask(makeProvider())
 	vi.spyOn(task as any, "getSystemPrompt").mockResolvedValue("system")
 	task.microcompactedIds.add("cleared-earlier")
+	task.microcompactStrippedTokens = 1234
 
 	await task.condenseContext()
 
 	expect(summarizeConversation).toHaveBeenLastCalledWith(
 		expect.objectContaining({ clearedIds: new Set(["cleared-earlier"]) }),
 	)
+	expect(task.microcompactedIds.size).toBe(0)
+	expect(task.microcompactStrippedTokens).toBe(0)
 })
 
 describe("queued messages after a condense", () => {
@@ -1065,12 +1084,21 @@ describe("pushToolResultToUserContent", () => {
 		beforeEach(async () => {
 			const actualFs = await vi.importActual<typeof import("fs/promises")>("fs/promises")
 			vi.mocked(fsPromises.writeFile).mockImplementation(actualFs.writeFile as any)
+			vi.mocked(fsPromises.open).mockImplementation(actualFs.open as any)
+			vi.mocked(fsPromises.rename).mockImplementation(actualFs.rename as any)
 		})
 
 		// Every Task in this file shares one taskId (uuid is pinned): leave no artifacts behind.
 		afterEach(() => {
 			vi.mocked(fsPromises.writeFile).mockReset()
 			vi.mocked(fsPromises.writeFile).mockResolvedValue(undefined)
+			vi.mocked(fsPromises.open).mockReset()
+			vi.mocked(fsPromises.open).mockResolvedValue({
+				sync: vi.fn().mockResolvedValue(undefined),
+				close: vi.fn().mockResolvedValue(undefined),
+			} as any)
+			vi.mocked(fsPromises.rename).mockReset()
+			vi.mocked(fsPromises.rename).mockResolvedValue(undefined)
 			fs.rmSync(artifactsDirFor("00000000-0000-7000-8000-000000000000"), { recursive: true, force: true })
 		})
 

@@ -6,8 +6,7 @@ import { loadOptionalEnvFile } from "./utils/fs"
 // Development-only .env next to the extension; production builds do not ship one.
 loadOptionalEnvFile(path.join(__dirname, "..", ".env"))
 
-import { type CloudUserInfo, type AuthState, readCliRuntimeEnv, formatLanguage } from "@tumble-code/types"
-import { CloudService } from "@tumble-code/cloud"
+import { readCliRuntimeEnv, formatLanguage } from "@tumble-code/types"
 import { TelemetryService } from "@tumble-code/telemetry"
 
 import "./utils/path" // Necessary to have access to String.prototype.toPosix.
@@ -15,31 +14,33 @@ import { initializeNetworkProxy } from "./utils/networkProxy"
 
 import { Package } from "./shared/package"
 import { syncCloudUrls, registerCloudUrlsSubscription } from "./activate/cloud-urls"
+import { bootstrapLogging } from "./activate/bootstrapLogging"
+import { bootstrapCodeIndex } from "./activate/bootstrapCodeIndex"
+import { bootstrapCloud } from "./activate/bootstrapCloud"
+import { bootstrapDevReload } from "./activate/bootstrapDevReload"
 import { ContextProxy } from "./core/config/ContextProxy"
-import { CloudSecretValues } from "./core/config/CloudSecretValues"
 import { initMemoryPaths } from "./core/memory/paths"
 import { ClineProvider } from "./core/webview/ClineProvider"
 import { panelRegistry } from "./core/webview/panelRegistry"
 import { flushPendingClineMessageSaves } from "./core/task/TaskMessageLog"
+import { terminateFitImagePool } from "./core/images/fitImagePool"
+import { terminateCountTokensPool } from "./utils/countTokens"
 import { DIFF_VIEW_URI_SCHEME } from "./integrations/editor/DiffViewProvider"
 import { Terminal } from "./integrations/terminal/Terminal"
 import { TerminalRegistry } from "./integrations/terminal/TerminalRegistry"
 import { openAiCodexOAuthManager } from "./integrations/openai-codex/oauth"
 import { McpServerManager } from "./services/mcp/McpServerManager"
-import { CodeIndexManager } from "./services/code-index/manager"
 import { startCliSettingsMirror } from "./core/config/cliSettingsMirror"
 import { SETTINGS_PATH } from "./core/config/profilesFile"
 import { disposeLanguageParsers } from "./services/tree-sitter/languageParser"
 import { registerRooDirectoryWatchers } from "./services/roo-config/watcher"
-import { configureLogger, logger, setDebugLogging } from "./utils/logging"
-import { perfCounters } from "./utils/perfCounters"
+import { logger } from "./utils/logging"
 import { initialAllowedCommands } from "./core/auto-approval/sanitizeCommandList"
 import { migrateFromRooCline } from "./utils/migrateFromRooCline"
 import { loadLearnedImageLimits } from "./core/images/imageLimits"
 import { autoImportSettings } from "./utils/autoImportSettings"
 import { API } from "./extension/api"
 import { setupRemoteControlBridge } from "./extension/bridge"
-import { startCloudInBackground } from "./extension/cloudStartup"
 import { activateCloudAuthOnly } from "./extension/cloudAuthOnly"
 
 import {
@@ -61,22 +62,14 @@ import { changeLanguage } from "./i18n"
  *  - https://github.com/microsoft/vscode-webview-ui-toolkit-samples/tree/main/frameworks/hello-world-react-cra
  */
 
-let outputChannel: vscode.OutputChannel
-let extensionContext: vscode.ExtensionContext
-let cloudService: CloudService | undefined
-
-let authStateChangedHandler: ((data: { state: AuthState; previousState: AuthState }) => Promise<void>) | undefined
-let settingsUpdatedHandler: (() => void) | undefined
-let userInfoHandler: ((data: { userInfo: CloudUserInfo }) => Promise<void>) | undefined
+let cleanupCloudHandlers: (() => void) | undefined
+let worktreeAutoOpenTimer: NodeJS.Timeout | undefined
 
 /**
  * Check if we should auto-open the Roo Code sidebar after switching to a worktree.
  * This is called during extension activation to handle the worktree auto-open flow.
  */
-async function checkWorktreeAutoOpen(
-	context: vscode.ExtensionContext,
-	outputChannel: vscode.OutputChannel,
-): Promise<void> {
+async function checkWorktreeAutoOpen(context: vscode.ExtensionContext): Promise<void> {
 	try {
 		const worktreeAutoOpenPath = context.globalState.get<string>("worktreeAutoOpenPath")
 		if (!worktreeAutoOpenPath) {
@@ -101,7 +94,11 @@ async function checkWorktreeAutoOpen(
 			logger.info(`[Worktree] Auto-opening Tumble Code sidebar for worktree: ${worktreeAutoOpenPath}`)
 
 			// Open the Tumble Code sidebar with a slight delay to ensure UI is ready
-			setTimeout(async () => {
+			if (worktreeAutoOpenTimer) {
+				clearTimeout(worktreeAutoOpenTimer)
+			}
+			worktreeAutoOpenTimer = setTimeout(async () => {
+				worktreeAutoOpenTimer = undefined
 				try {
 					await vscode.commands.executeCommand(`${Package.name}.plusButtonClicked`)
 				} catch (error) {
@@ -121,41 +118,8 @@ async function checkWorktreeAutoOpen(
 // This method is called when your extension is activated.
 // Your extension is activated the very first time the command is executed.
 export async function activate(context: vscode.ExtensionContext) {
-	extensionContext = context
-	outputChannel = vscode.window.createOutputChannel(Package.outputChannel)
-	context.subscriptions.push(outputChannel)
-	const isDebugSettingOn = () => vscode.workspace.getConfiguration(Package.name).get<boolean>("debug", false) === true
 	const cliRuntime = readCliRuntimeEnv(process.env)
-	// Before anything below can log (settings migrations run during activation).
-	configureLogger({
-		appendLine: (line) => outputChannel.appendLine(line),
-		// A development host keeps a console copy for the debugger. The CLI mutes the
-		// console except console.error, which it writes to its debug log file, so it
-		// gets errors only and its terminal UI stays clean.
-		consoleLevel:
-			context.extensionMode === vscode.ExtensionMode.Development
-				? "debug"
-				: cliRuntime.isCliRuntime || cliRuntime.codexAuthOnly || cliRuntime.cloudAuthOnly
-					? "error"
-					: undefined,
-		debug: isDebugSettingOn(),
-	})
-	logger.info(`${Package.name} extension activated - ${JSON.stringify(Package)}`)
-
-	// The debug setting turns on debug log lines and the [perf] counters.
-	const syncDebugSetting = () => {
-		const enabled = isDebugSettingOn()
-		setDebugLogging(enabled)
-		perfCounters.setEnabled(enabled)
-	}
-	syncDebugSetting()
-	context.subscriptions.push(
-		vscode.workspace.onDidChangeConfiguration((event) => {
-			if (event.affectsConfiguration(`${Package.name}.debug`)) {
-				syncDebugSetting()
-			}
-		}),
-	)
+	const outputChannel = bootstrapLogging(context, cliRuntime)
 
 	// Provider-auth commands need the bundled OAuth implementation and the same
 	// SecretStorage as normal CLI runs, but not full extension activation (cloud,
@@ -200,9 +164,6 @@ export async function activate(context: vscode.ExtensionContext) {
 	// CloudService has started, and it sends only while signed in to the cloud.
 	TelemetryService.createInstance()
 
-	// The cloud package logs through this function.
-	const cloudLogger = (...args: unknown[]) => logger.info(...args)
-
 	// Initialize i18n for internationalization support.
 	changeLanguage(context.globalState.get("language") ?? formatLanguage(vscode.env.language))
 
@@ -219,7 +180,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Initialize global state if not already set.
 	if (!context.globalState.get("allowedCommands")) {
-		context.globalState.update("allowedCommands", defaultCommands)
+		await context.globalState.update("allowedCommands", defaultCommands)
 	}
 
 	const contextProxy = await ContextProxy.getInstance(context)
@@ -244,37 +205,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		autoMemoryShareWithClaudeCode: contextProxy.getValue("autoMemoryShareWithClaudeCode"),
 	}))
 
-	// One code index manager per workspace folder, created and initialized in the background (never
-	// blocking activation). initialize() applies the enablement gates itself (feature enabled and
-	// configured, folder enabled), so this is the whole start-up path for a folder, at activation and
-	// for a folder added later. Managers created lazily elsewhere (tools, commands) are covered by
-	// disposeAll() on deactivate; a removed folder's manager (watchers included) is disposed at once.
-	const startCodeIndexForFolder = (folder: vscode.WorkspaceFolder) => {
-		const manager = CodeIndexManager.getInstance(context, folder.uri.fsPath)
-
-		void manager?.initialize(contextProxy).catch((error) => {
-			const message = error instanceof Error ? error.message : String(error)
-			logger.error(
-				`[CodeIndexManager] Error during background CodeIndexManager configuration/indexing for ${folder.uri.fsPath}: ${message}`,
-			)
-		})
-	}
-
-	for (const folder of vscode.workspace.workspaceFolders ?? []) {
-		startCodeIndexForFolder(folder)
-	}
-
-	context.subscriptions.push(
-		{ dispose: () => CodeIndexManager.disposeAll() },
-		vscode.workspace.onDidChangeWorkspaceFolders((event) => {
-			for (const folder of event.removed) {
-				CodeIndexManager.disposeInstance(folder.uri.fsPath)
-			}
-			for (const folder of event.added) {
-				startCodeIndexForFolder(folder)
-			}
-		}),
-	)
+	bootstrapCodeIndex(context, contextProxy)
 
 	// Initialize the provider *before* the cloud service.
 	const provider = new ClineProvider(context, outputChannel, "sidebar", contextProxy)
@@ -285,80 +216,9 @@ export async function activate(context: vscode.ExtensionContext) {
 	// visible one: with the sidebar and an editor tab open, the other panel kept
 	// the old value.
 	const postStateListener = () => panelRegistry.postStateToAllWebviewsWithoutClineMessages()
-
-	// Every payload for the cloud is redacted with these values (provider keys of all profiles).
-	const cloudSecretValues = new CloudSecretValues(contextProxy, provider.providerSettingsManager)
-	context.subscriptions.push(
-		cloudSecretValues,
-		context.secrets.onDidChange(() => void cloudSecretValues.refresh()),
-	)
-
-	authStateChangedHandler = async () => {
-		postStateListener()
-	}
-
-	settingsUpdatedHandler = async () => {
-		postStateListener()
-	}
-
-	userInfoHandler = async ({ userInfo }: { userInfo: CloudUserInfo }) => {
-		postStateListener()
-	}
-
-	// Start the cloud service in the background (P9). Activation used to await
-	// it here, before the webview and the commands were registered, so a slow
-	// start (the OS keyring read in the auth service) delayed every command.
-	// A broken cloud backend (bad URL, corrupted credentials, Authentik down)
-	// must NEVER take down the whole extension either: every failure below is
-	// logged and activation continues in local-only mode.
-	const cloudStart = startCloudInBackground(
-		async () => {
-			try {
-				await cloudSecretValues.refresh()
-				cloudService = await CloudService.createInstance(context, cloudSecretValues.get, cloudLogger, {
-					"auth-state-changed": authStateChangedHandler,
-					"settings-updated": settingsUpdatedHandler,
-					"user-info": userInfoHandler,
-				})
-
-				// Telemetry registration fails softly - a broken telemetry client must
-				// not disable the rest of the cloud layer (pre-existing semantics).
-				try {
-					if (cloudService.telemetryClient) {
-						TelemetryService.instance.register(cloudService.telemetryClient)
-					}
-				} catch (error) {
-					logger.error(
-						`[CloudService] Failed to register TelemetryClient: ${error instanceof Error ? error.message : String(error)}`,
-					)
-				}
-
-				// Add to subscriptions for proper cleanup on deactivate.
-				context.subscriptions.push(cloudService)
-			} catch (error) {
-				cloudService = undefined
-				logger.error(
-					`[CloudService] initialization failed - continuing in local-only mode: ${error instanceof Error ? error.message : String(error)}`,
-				)
-			}
-
-			// Trigger initial cloud profile sync now that CloudService is ready.
-			// Safe to call even when cloudService is undefined - the provider internally
-			// guards with CloudService.hasInstance().
-			try {
-				await provider.initializeCloudProfileSyncWhenReady()
-			} catch (error) {
-				logger.error(
-					`[CloudService] Failed to initialize cloud profile sync: ${error instanceof Error ? error.message : String(error)}`,
-				)
-			}
-
-			// The sidebar may have been shown while the cloud was starting, with
-			// signed-out cloud facts: push the real ones.
-			await postStateListener()
-		},
-		(message) => logger.info(message),
-	)
+	const cloud = bootstrapCloud({ context, contextProxy, provider, postStateListener })
+	cleanupCloudHandlers = cloud.cleanupHandlers
+	const { cloudStart } = cloud
 
 	// Finish initializing the provider.
 	TelemetryService.instance.setProvider(provider)
@@ -395,7 +255,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	)
 
 	// Check for worktree auto-open path (set when switching to a worktree)
-	await checkWorktreeAutoOpen(context, outputChannel)
+	await checkWorktreeAutoOpen(context)
 
 	// Auto-import configuration if specified in settings.
 	try {
@@ -450,59 +310,13 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(...registerRooDirectoryWatchers())
 
 	// Allows other extensions to activate once Roo is ready.
-	vscode.commands.executeCommand(`${Package.name}.activationCompleted`)
-
-	// Watch the core files and automatically reload the extension host.
-	if (process.env.NODE_ENV === "development") {
-		const watchPaths = [
-			{ path: context.extensionPath, pattern: "**/*.ts" },
-			{ path: path.join(context.extensionPath, "../packages/types"), pattern: "**/*.ts" },
-			{ path: path.join(context.extensionPath, "../packages/telemetry"), pattern: "**/*.ts" },
-			{ path: path.join(context.extensionPath, "node_modules/@tumble-code/cloud"), pattern: "**/*" },
-		]
-
-		logger.info(
-			`♻️♻️♻️ Core auto-reloading: Watching for changes in ${watchPaths.map(({ path }) => path).join(", ")}`,
+	void Promise.resolve(vscode.commands.executeCommand(`${Package.name}.activationCompleted`)).catch((error) => {
+		logger.debug(
+			`Failed to execute ${Package.name}.activationCompleted: ${error instanceof Error ? error.message : String(error)}`,
 		)
+	})
 
-		// Create a debounced reload function to prevent excessive reloads
-		let reloadTimeout: NodeJS.Timeout | undefined
-		const DEBOUNCE_DELAY = 1_000
-
-		const debouncedReload = (uri: vscode.Uri) => {
-			if (reloadTimeout) {
-				clearTimeout(reloadTimeout)
-			}
-
-			logger.info(`♻️ ${uri.fsPath} changed; scheduling reload...`)
-
-			reloadTimeout = setTimeout(() => {
-				logger.info(`♻️ Reloading host after debounce delay...`)
-				vscode.commands.executeCommand("workbench.action.reloadWindow")
-			}, DEBOUNCE_DELAY)
-		}
-
-		watchPaths.forEach(({ path: watchPath, pattern }) => {
-			const relPattern = new vscode.RelativePattern(vscode.Uri.file(watchPath), pattern)
-			const watcher = vscode.workspace.createFileSystemWatcher(relPattern, false, false, false)
-
-			// Listen to all change types to ensure symlinked file updates trigger reloads.
-			watcher.onDidChange(debouncedReload)
-			watcher.onDidCreate(debouncedReload)
-			watcher.onDidDelete(debouncedReload)
-
-			context.subscriptions.push(watcher)
-		})
-
-		// Clean up the timeout on deactivation
-		context.subscriptions.push({
-			dispose: () => {
-				if (reloadTimeout) {
-					clearTimeout(reloadTimeout)
-				}
-			},
-		})
-	}
+	bootstrapDevReload(context)
 
 	// Implements the `TumbleCodeAPI` interface that other extensions call. Its debug
 	// logging stays off: it used to switch on only together with the external IPC
@@ -541,30 +355,31 @@ export async function deactivate() {
 		logger.error(`Failed to write pending task messages: ${error instanceof Error ? error.message : String(error)}`)
 	}
 
-	if (cloudService && CloudService.hasInstance()) {
-		try {
-			if (authStateChangedHandler) {
-				CloudService.instance.off("auth-state-changed", authStateChangedHandler)
-			}
-
-			if (settingsUpdatedHandler) {
-				CloudService.instance.off("settings-updated", settingsUpdatedHandler)
-			}
-
-			if (userInfoHandler) {
-				CloudService.instance.off("user-info", userInfoHandler)
-			}
-
-			logger.info("CloudService event handlers cleaned up")
-		} catch (error) {
-			logger.error(
-				`Failed to clean up CloudService event handlers: ${error instanceof Error ? error.message : String(error)}`,
-			)
-		}
+	cleanupCloudHandlers?.()
+	cleanupCloudHandlers = undefined
+	if (worktreeAutoOpenTimer) {
+		clearTimeout(worktreeAutoOpenTimer)
+		worktreeAutoOpenTimer = undefined
 	}
 
 	await McpServerManager.cleanup()
-	TelemetryService.instance.shutdown()
+	try {
+		await terminateFitImagePool()
+	} catch (error) {
+		logger.error(
+			`Failed to terminate fitImage worker pool: ${error instanceof Error ? error.message : String(error)}`,
+		)
+	}
+	try {
+		await terminateCountTokensPool()
+	} catch (error) {
+		logger.error(
+			`Failed to terminate countTokens worker pool: ${error instanceof Error ? error.message : String(error)}`,
+		)
+	}
+	if (TelemetryService.hasInstance()) {
+		await TelemetryService.instance.shutdown()
+	}
 	Terminal.setTerminalProfile(undefined)
 	TerminalRegistry.cleanup()
 	// Cached tree-sitter parsers and queries live in WASM memory the GC never frees.

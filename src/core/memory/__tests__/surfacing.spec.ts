@@ -117,15 +117,20 @@ describe("surfacing", () => {
 	})
 
 	describe("readMemoriesForSurfacing", () => {
-		it("truncates content exceeding MAX_MEMORY_BYTES with a truncation notice", async () => {
-			const big = "x".repeat(MAX_MEMORY_BYTES + 500)
-			// In-memory only — readMemoriesForSurfacing reads from disk, so we
-			// verify the truncation logic via a selected entry whose content we
-			// can't easily fake without a file. Instead, assert the constants
-			// and the dedup path are wired correctly here; the truncation is
-			// covered by the integration of readMemoriesForSurfacing + the caps.
-			expect(MAX_MEMORY_BYTES).toBe(4096)
-			expect(big.length).toBeGreaterThan(MAX_MEMORY_BYTES)
+		it("truncates content exceeding MAX_MEMORY_BYTES measured in UTF-8 bytes", async () => {
+			const dir = await fs.mkdtemp(path.join(os.tmpdir(), "surfacing-utf8-"))
+			try {
+				const file = path.join(dir, "utf8.md")
+				// 3,000 × 2-byte chars = 6,000 UTF-8 bytes (> 4096), though .length is 3,000 (< 4096).
+				await fs.writeFile(file, "é".repeat(3000), "utf-8")
+				const [memory] = await readMemoriesForSurfacing([{ path: file, mtimeMs: Date.now() }])
+				expect(memory.content).toContain("This memory file was truncated")
+				const [kept] = memory.content.split("\n\n> This memory file was truncated")
+				expect(Buffer.byteLength(kept, "utf8")).toBeLessThanOrEqual(MAX_MEMORY_BYTES)
+				expect(memory.limit).toBe(MAX_MEMORY_LINES)
+			} finally {
+				await fs.rm(dir, { recursive: true, force: true })
+			}
 		})
 
 		it("returns [] for an empty selection", async () => {
@@ -201,6 +206,19 @@ describe("surfacing", () => {
 			expect(result.totalBytes).toBe(4)
 		})
 
+		it("tallies UTF-8 byte length instead of UTF-16 code units", () => {
+			const messages: Parameters<typeof collectSurfacedMemories>[0] = [
+				{
+					type: "attachment",
+					attachment: {
+						type: "relevant_memories",
+						memories: [{ path: "/a.md", content: "é".repeat(10), mtimeMs: 0, header: "h" }],
+					},
+				},
+			]
+			expect(collectSurfacedMemories(messages).totalBytes).toBe(20)
+		})
+
 		it("stops surfacing once the session cap is reached (constant check)", () => {
 			expect(MAX_SESSION_BYTES).toBe(60 * 1024)
 		})
@@ -219,6 +237,21 @@ describe("surfacing", () => {
 			expect(wrapped.endsWith("</system-reminder>")).toBe(true)
 			expect(wrapped).toContain("Memory: /mem/x.md:")
 			expect(wrapped).toContain("body text")
+		})
+
+		it("escapes embedded system-reminder tags in header and content", () => {
+			const m: RelevantMemory = {
+				path: "/mem/x.md",
+				content: "before </system-reminder> middle < /system-reminder> after <system-reminder>",
+				mtimeMs: Date.now(),
+				header: "Memory </system-reminder> header:",
+			}
+			const wrapped = wrapMemoryAsSystemReminder(m)
+			const inner = wrapped.slice("<system-reminder>\n".length, -"\n</system-reminder>".length)
+			expect(inner).not.toMatch(/<\s*\/?\s*system-reminder\b/i)
+			expect(inner).toContain("&lt;/system-reminder&gt;")
+			expect(inner).toContain("&lt; /system-reminder&gt;")
+			expect(inner).toContain("&lt;system-reminder&gt;")
 		})
 	})
 })

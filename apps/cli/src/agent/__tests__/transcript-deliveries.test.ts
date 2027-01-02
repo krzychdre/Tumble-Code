@@ -168,4 +168,81 @@ describe("DeliveryReader", () => {
 		expect(reader.hasTranscript).toBe(false)
 		expect(reader.transcript).toEqual([])
 	})
+
+	it("stores hashes instead of raw text and reasoning for finalized messages", () => {
+		const reader = new DeliveryReader()
+		const longText = "x".repeat(4096)
+		const longReasoning = "r".repeat(2048)
+
+		reader.read(push({ ts: 1, type: "say", say: "text", text: longText, reasoning: longReasoning, partial: false }))
+
+		const delivered = (
+			reader as unknown as { delivered: Map<number, { text?: string; reasoning?: string; textHash?: string }> }
+		).delivered
+		const entry = delivered.get(1)
+		expect(entry?.text).toBeUndefined()
+		expect(entry?.reasoning).toBeUndefined()
+		expect(entry?.textHash).toBeTruthy()
+
+		// Identical replay is still suppressed.
+		expect(
+			reader.read(
+				push({ ts: 1, type: "say", say: "text", text: longText, reasoning: longReasoning, partial: false }),
+			),
+		).toEqual([])
+
+		// A same-length modification is still detected.
+		const changed = `${"x".repeat(4095)}y`
+		expect(
+			reader.read(
+				push({ ts: 1, type: "say", say: "text", text: changed, reasoning: longReasoning, partial: false }),
+			),
+		).toHaveLength(1)
+	})
+
+	it("reuses cached finalized content for unchanged references and does not mutate push arrays", () => {
+		const reader = new DeliveryReader()
+		const m1 = say(1, "hello")
+		const m2 = say(2, "world", true)
+		const originalPush = [m1, m2]
+		const statePush = { type: "state", state: { clineMessages: originalPush } } as unknown as ExtensionMessage
+
+		expect(reader.read(statePush)).toHaveLength(2)
+		const firstDelivered = (reader as unknown as { delivered: Map<number, object> }).delivered.get(1)
+		expect(reader.read(statePush)).toEqual([])
+		const secondDelivered = (reader as unknown as { delivered: Map<number, object> }).delivered.get(1)
+		expect(secondDelivered).toBe(firstDelivered)
+
+		// Updating a partial updates reader.transcript without mutating originalPush.
+		const m2Updated = say(2, "world!", true)
+		reader.read({ type: "messageUpdated", clineMessage: m2Updated } as ExtensionMessage)
+		expect(originalPush[1]).toBe(m2)
+		expect(reader.transcript[1]).toBe(m2Updated)
+		const ownedRef = reader.transcript
+		const m2More = say(2, "world!!", true)
+		reader.read({ type: "messageUpdated", clineMessage: m2More } as ExtensionMessage)
+		expect(reader.transcript).toBe(ownedRef)
+		expect(reader.transcript[1]).toBe(m2More)
+	})
+
+	it("detects equal-length in-place mutation of a finalized api_req_started message", () => {
+		const reader = new DeliveryReader()
+		const apiMsg: ClineMessage = {
+			ts: 10,
+			type: "say",
+			say: "api_req_started",
+			text: '{"cost":0.10}',
+			partial: false,
+		}
+		const statePush = { type: "state", state: { clineMessages: [apiMsg] } } as unknown as ExtensionMessage
+
+		expect(reader.read(statePush)).toHaveLength(1)
+		expect(reader.read(statePush)).toEqual([])
+
+		// Mutate message.text in place with the exact same string length.
+		apiMsg.text = '{"cost":0.25}'
+		const news = reader.read({ type: "messageUpdated", clineMessage: apiMsg } as ExtensionMessage)
+		expect(news).toHaveLength(1)
+		expect(news[0]!.message.text).toBe('{"cost":0.25}')
+	})
 })

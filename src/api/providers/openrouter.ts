@@ -114,6 +114,10 @@ function extractErrorFromMetadataRaw(raw: string | undefined): string | undefine
 	}
 }
 
+function isAnthropicModelId(modelId: string): boolean {
+	return modelId.startsWith("anthropic/") || modelId.startsWith("~anthropic/")
+}
+
 export class OpenRouterHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
 	private client: OpenAI
@@ -147,11 +151,12 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 	private async loadDynamicModels(): Promise<void> {
 		try {
 			const [models, endpoints] = await Promise.all([
-				getModels({ provider: "openrouter" }),
+				getModels({ provider: "openrouter", baseUrl: this.options.openRouterBaseUrl }),
 				getModelEndpoints({
 					router: "openrouter",
 					modelId: this.options.openRouterModelId,
 					endpoint: this.options.openRouterSpecificProvider,
+					baseUrl: this.options.openRouterBaseUrl,
 				}),
 			])
 
@@ -214,8 +219,10 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 
 		const { id: modelId, maxTokens, temperature, topP, reasoning } = model
 
-		// Reset reasoning_details accumulator for this request
+		// Clear any prior turn's details so a failed/aborted turn never leaks stale metadata,
+		// and accumulate locally so overlapping calls never clobber each other.
 		this.currentReasoningDetails = []
+		let reasoningDetails: ReasoningDetail[] = []
 
 		// Convert Anthropic messages to OpenAI format.
 		// Pass normalization function for Mistral compatibility (requires 9-char alphanumeric IDs)
@@ -317,12 +324,13 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 			...(reasoning && { reasoning }),
 			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 			tool_choice: metadata?.tool_choice,
+			parallel_tool_calls: metadata?.parallelToolCalls,
 		}
 
 		// Add Anthropic beta header for fine-grained tool streaming when using Anthropic models.
 		// The task's signal: Stop closes the HTTP request.
 		const requestOptions = {
-			...(modelId.startsWith("anthropic/")
+			...(isAnthropicModelId(modelId)
 				? { headers: { "x-anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } }
 				: {}),
 			signal: metadata?.signal,
@@ -345,20 +353,22 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 			},
 			// Kept for the next request; corrupted encrypted blocks (no `data`) are dropped.
 			onReasoningDetails: (details) => {
-				this.currentReasoningDetails = consolidateReasoningDetails(details)
+				reasoningDetails = consolidateReasoningDetails(details)
 			},
 			// OpenRouter bills the request itself: its cost, not one computed from model prices.
 			mapUsage: (usage) => openAiUsageChunk(usage, { billedCost: true }),
 		})
+		this.currentReasoningDetails = reasoningDetails
 	}
 
 	public async fetchModel() {
 		const [models, endpoints] = await Promise.all([
-			getModels({ provider: "openrouter" }),
+			getModels({ provider: "openrouter", baseUrl: this.options.openRouterBaseUrl }),
 			getModelEndpoints({
 				router: "openrouter",
 				modelId: this.options.openRouterModelId,
 				endpoint: this.options.openRouterSpecificProvider,
+				baseUrl: this.options.openRouterBaseUrl,
 			}),
 		])
 
@@ -414,7 +424,10 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const { id: modelId, maxTokens, temperature, reasoning } = await this.fetchModel()
 
 		const completionParams: OpenRouterChatCompletionParams = {
@@ -436,9 +449,15 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 		}
 
 		// Add Anthropic beta header for fine-grained tool streaming when using Anthropic models
-		const requestOptions = modelId.startsWith("anthropic/")
-			? { headers: { "x-anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } }
-			: undefined
+		const requestOptions =
+			isAnthropicModelId(modelId) || options?.signal
+				? {
+						...(isAnthropicModelId(modelId)
+							? { headers: { "x-anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } }
+							: {}),
+						...(options?.signal ? { signal: options.signal } : {}),
+					}
+				: undefined
 
 		let response
 

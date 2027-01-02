@@ -276,6 +276,11 @@ describe("resolveProviderModelSourceOptions", () => {
 			}),
 		).toStrictEqual({ baseUrl: "https://b", apiKey: "k", headers: { a: "b" } })
 		expect(resolveProviderModelSourceOptions({ apiProvider: "lmstudio" })).toStrictEqual({ baseUrl: undefined })
+		expect(
+			resolveProviderModelSourceOptions({ apiProvider: "openrouter", openRouterBaseUrl: "https://or.example" }),
+		).toStrictEqual({
+			baseUrl: "https://or.example",
+		})
 		expect(resolveProviderModelSourceOptions({ apiProvider: "anthropic", apiKey: "k" })).toStrictEqual({})
 		expect(resolveProviderModelSourceOptions({})).toStrictEqual({})
 	})

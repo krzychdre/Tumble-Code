@@ -3,7 +3,7 @@
 
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.task import Task
@@ -18,8 +18,7 @@ from src.services.session_quality import (
 from src.services.task_summary import DEFAULT_TITLE
 from src.utils.clientzone import UTC
 
-# The columns quality_overview reads: the row's identity for the list, and
-# the stored counts quality_of() grades.
+# The columns quality_overview reads for the roughest runs list.
 _QUALITY_COLUMNS = (
     Task.id,
     Task.title,
@@ -47,17 +46,8 @@ async def quality_overview(
 ) -> dict:
     """How the user's runs went over the period, in aggregate.
 
-    Reads the stored per-task counts, so this is one query over `tasks` rather
-    than a walk of any conversation. Subtasks are excluded: a run and the
-    subtasks it delegated to would otherwise each be graded, counting one piece
-    of work several times.
-
-    The period bound is on ``updated_at`` (when the task was last written),
-    which is the only time the task row itself carries. ``client`` ("vscode"
-    or "cli") keeps the runs of that client only, as on the rest of the page,
-    and ``narrow`` (a condition on ``tasks``) the runs of the group the page is
-    narrowed to. With ``organization_id`` the runs are that organization's,
-    whoever ran them, instead of the user's.
+    Grades and totals are aggregated in SQL over the stored per-task counts;
+    only the top 8 roughest runs are fetched as rows.
     """
     owner = (
         Task.user_id == user_id
@@ -73,41 +63,103 @@ async def quality_overview(
     if narrow is not None:
         filters.append(narrow)
 
-    # Only what quality_of() and the "roughest" list read, not the whole row
-    # (prompt excerpt, workspace path, token totals, models...).
-    result = await db.execute(select(*_QUALITY_COLUMNS).where(*filters))
-    tasks = result.all()
-    if not tasks:
+    repeated_expr = case(
+        (
+            Task.q_tool_paths > Task.q_distinct_tool_paths,
+            Task.q_tool_paths - Task.q_distinct_tool_paths,
+        ),
+        else_=0,
+    )
+    friction_expr = (
+        func.coalesce(Task.q_errors, 0)
+        + func.coalesce(Task.q_retries, 0)
+        + func.coalesce(Task.q_interventions, 0)
+        + func.coalesce(Task.q_condense, 0)
+        + repeated_expr
+    )
+
+    agg = (
+        await db.execute(
+            select(
+                func.count(Task.id),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                Task.q_completed.is_(True) & (friction_expr == 0),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                Task.q_completed.is_(True) & (friction_expr > 0),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(case((Task.q_completed.is_(False), 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(func.sum(Task.q_interventions), 0),
+                func.coalesce(func.sum(Task.q_completion_replies), 0),
+                func.coalesce(func.sum(Task.q_errors), 0),
+                func.coalesce(func.sum(Task.q_retries), 0),
+                func.coalesce(func.sum(Task.q_condense), 0),
+                func.coalesce(func.sum(repeated_expr), 0),
+                func.coalesce(func.sum(Task.q_requests), 0),
+            ).where(*filters)
+        )
+    ).one()
+
+    total = int(agg[0] or 0)
+    if not total:
         return {"has_data": False}
 
-    grades = {GRADE_CLEAN: 0, GRADE_FRICTION: 0, GRADE_UNFINISHED: 0}
-    totals = {
-        "interventions": 0,
-        "completion_replies": 0,
-        "errors": 0,
-        "retries": 0,
-        "condense": 0,
-        "repeated_work": 0,
-        "requests": 0,
+    grades = {
+        GRADE_CLEAN: int(agg[1] or 0),
+        GRADE_FRICTION: int(agg[2] or 0),
+        GRADE_UNFINISHED: int(agg[3] or 0),
     }
-    ranked = []
-    for task in tasks:
-        q = quality_of(task)
-        grades[q.grade] += 1
-        for key in totals:
-            totals[key] += getattr(q, key)
-        if q.friction_events:
-            ranked.append(
-                {
-                    "id": task.id,
-                    "title": task.title or DEFAULT_TITLE,
-                    "friction": q.friction_events,
-                    "reasons": "; ".join(q.reasons()),
-                }
-            )
-    ranked.sort(key=lambda r: r["friction"], reverse=True)
+    totals = {
+        "interventions": int(agg[4] or 0),
+        "completion_replies": int(agg[5] or 0),
+        "errors": int(agg[6] or 0),
+        "retries": int(agg[7] or 0),
+        "condense": int(agg[8] or 0),
+        "repeated_work": int(agg[9] or 0),
+        "requests": int(agg[10] or 0),
+    }
 
-    total = len(tasks)
+    rough_rows = (
+        await db.execute(
+            select(*_QUALITY_COLUMNS)
+            .where(*filters, friction_expr > 0)
+            .order_by(friction_expr.desc(), Task.id)
+            .limit(8)
+        )
+    ).all()
+    ranked = []
+    for task in rough_rows:
+        q = quality_of(task)
+        ranked.append(
+            {
+                "id": task.id,
+                "title": task.title or DEFAULT_TITLE,
+                "friction": q.friction_events,
+                "reasons": "; ".join(q.reasons()),
+            }
+        )
+
     return {
         "has_data": True,
         "total": total,
@@ -122,5 +174,5 @@ async def quality_overview(
         ],
         "totals": totals,
         # Enough to act on, not a second full list.
-        "roughest": ranked[:8],
+        "roughest": ranked,
     }

@@ -8,7 +8,7 @@
 import { act, fireEvent, render } from "@/utils/test-utils"
 
 import ModesView from "../ModesView"
-import { ExtensionStateContext } from "@src/context/ExtensionStateContext"
+import { TestExtensionStateProvider } from "@src/context/__tests__/TestExtensionStateProvider"
 import { vscode } from "@src/utils/vscode"
 
 vi.mock("@src/utils/vscode", () => ({
@@ -33,9 +33,9 @@ const baseState = {
 }
 
 const view = (state: Record<string, unknown>) => (
-	<ExtensionStateContext.Provider value={{ ...baseState, ...state } as any}>
+	<TestExtensionStateProvider value={{ ...baseState, ...state }}>
 		<ModesView onSelectApiConfiguration={vi.fn()} />
-	</ExtensionStateContext.Provider>
+	</TestExtensionStateProvider>
 )
 
 describe("ModesView fields keep typed text across re-renders", () => {

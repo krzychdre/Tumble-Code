@@ -391,4 +391,92 @@ describe("SkillsManager changing skills", () => {
 			`See ${path.join(skillDir, "_plugin")}/shared/guide.md and ${skillDir}/local.md`,
 		)
 	})
+
+	it("safely escapes YAML metacharacters in createSkill description", async () => {
+		const maliciousDescription = "Safe desc\nmodeSlugs:\n  - architect\ninjected: true"
+		const created = await manager.createSkill("yaml-safe", "global", maliciousDescription)
+
+		const skill = manager.getSkill("yaml-safe", "global")
+		expect(skill).toBeDefined()
+		expect(skill?.description).toBe(maliciousDescription)
+		expect(skill?.modeSlugs).toBeUndefined()
+		const raw = await fs.readFile(created, "utf-8")
+		expect(raw).not.toMatch(/^injected:/m)
+	})
+
+	it("unlinks a symlinked skill without deleting its target directory", async () => {
+		const targetDir = path.join(root, "external-skill")
+		await fs.mkdir(targetDir, { recursive: true })
+		const targetSkillMd = path.join(targetDir, "SKILL.md")
+		await fs.writeFile(targetSkillMd, "---\nname: linked-skill\ndescription: external\n---\n\n# External\n")
+
+		const skillsRoot = path.join(globalRoo(), "skills")
+		await fs.mkdir(skillsRoot, { recursive: true })
+		const linkPath = path.join(skillsRoot, "linked-skill")
+		await fs.symlink(targetDir, linkPath, "dir")
+
+		await manager.discoverSkills()
+		expect(manager.getSkill("linked-skill", "global")).toBeDefined()
+
+		await manager.deleteSkill("linked-skill", "global")
+
+		expect(await exists(linkPath)).toBe(false)
+		expect(await exists(targetSkillMd)).toBe(true)
+	})
+
+	it("ignores stale discovery passes that finish after a newer pass", async () => {
+		await writeSkill(globalRoo(), "skills", "first-skill")
+		const origScan = (manager as any).scanSkillsDirectory.bind(manager)
+		let pass1Target: Map<string, unknown> | undefined
+		let releasePass1!: () => void
+		const pass1Gate = new Promise<void>((resolve) => {
+			releasePass1 = resolve
+		})
+
+		vi.spyOn(manager as any, "scanSkillsDirectory").mockImplementation(async (...args: unknown[]) => {
+			const [target, dir, source, mode] = args as [Map<string, unknown>, string, "global" | "project", string?]
+			if (!pass1Target && dir === path.join(globalRoo(), "skills")) {
+				pass1Target = target
+				// Snapshot globalRoo/skills before second-skill exists, then pause pass 1.
+				await origScan(target, dir, source, mode)
+				await pass1Gate
+				return
+			}
+			return origScan(target, dir, source, mode)
+		})
+
+		const slowPass = manager.discoverSkills()
+		await vi.waitFor(() => expect(pass1Target).toBeDefined())
+
+		await writeSkill(globalRoo(), "skills", "second-skill")
+		await manager.discoverSkills()
+		expect(manager.getSkill("second-skill", "global")).toBeDefined()
+		// Confirm pass 1's snapshot genuinely lacks second-skill before releasing it.
+		expect(Array.from(pass1Target!.values()).some((s: any) => s.name === "second-skill")).toBe(false)
+
+		releasePass1()
+		await slowPass
+		expect(manager.getSkill("second-skill", "global")).toBeDefined()
+	})
+
+	it("stops discovery without scanning when disposed during getSkillsDirectories", async () => {
+		let releaseDirs!: () => void
+		const dirsGate = new Promise<void>((resolve) => {
+			releaseDirs = resolve
+		})
+		const origGetDirs = (manager as any).getSkillsDirectories.bind(manager)
+		vi.spyOn(manager as any, "getSkillsDirectories").mockImplementation(async () => {
+			await dirsGate
+			return origGetDirs()
+		})
+		const scanSpy = vi.spyOn(manager as any, "scanSkillsDirectory")
+
+		const pass = manager.discoverSkills()
+		await manager.dispose()
+		releaseDirs()
+		await pass
+
+		expect(scanSpy).not.toHaveBeenCalled()
+		expect(manager.getAllSkills()).toEqual([])
+	})
 })

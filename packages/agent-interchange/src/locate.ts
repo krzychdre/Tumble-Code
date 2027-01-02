@@ -2,6 +2,8 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 
+import { isSafeTaskId, readRooCustomStoragePathSync } from "@tumble-code/core"
+
 /**
  * Where each agent keeps its sessions, and how a workspace path maps onto a
  * directory name in those stores.
@@ -16,6 +18,9 @@ const EXTENSION_IDS = ["qub-it.tumble-code", "rooveterinaryinc.roo-cline"]
 
 /** VS Code-family user-data directory names, relative to the platform root. */
 const VSCODE_APP_DIRS = ["Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"]
+
+/** Safe session / task / handoff identifier: rejects `.`, `..`, leading dots, slashes, and overly long strings. */
+export { isSafeTaskId as isSafeId }
 
 function homeDir(): string {
 	return process.env.HOME || process.env.USERPROFILE || os.homedir()
@@ -83,6 +88,14 @@ export function tumbleStorageRoots(): string[] {
 	if (override) {
 		roots.push(override)
 	}
+
+	const cliCustom = readRooCustomStoragePathSync(path.join(homeDir(), ".roo", "settings.json"))
+
+	if (cliCustom) {
+		roots.push(cliCustom)
+	}
+
+	roots.push(path.join(homeDir(), ".vscode-mock", "global-storage"))
 
 	for (const dir of vscodeUserDirs()) {
 		const custom = readCustomStoragePath(path.join(dir, "settings.json"))
@@ -303,20 +316,30 @@ export function samePath(a: string | undefined, b: string | undefined): boolean 
 	return canonicalPath(a) === canonicalPath(b)
 }
 
+const CANONICAL_PATH_CACHE_MAX = 1024
+const CANONICAL_PATH_CACHE_TTL_MS = 30_000
+
+const canonicalPaths = new Map<string, { value: string; expiresAt: number }>()
+
 /**
  * A path reduced to the one name the filesystem agrees on, or its resolved form
  * when there is nothing on disk to ask — a store records the workspace a session
  * ran in, which may since have been moved or deleted.
  *
- * Memoized: a listing resolves the same handful of workspaces hundreds of times,
- * and the server already pins its own workspace identity for its lifetime.
+ * Memoized with a bounded size and TTL: a listing resolves the same handful of
+ * workspaces hundreds of times, while failed `realpathSync` lookups are not
+ * cached so a transiently missing path can resolve later.
  */
 export function canonicalPath(candidate: string): string {
 	const resolved = path.resolve(candidate)
+	const now = Date.now()
 	const cached = canonicalPaths.get(resolved)
 
 	if (cached !== undefined) {
-		return cached
+		if (cached.expiresAt > now) {
+			return cached.value
+		}
+		canonicalPaths.delete(resolved)
 	}
 
 	let canonical: string
@@ -324,12 +347,17 @@ export function canonicalPath(candidate: string): string {
 	try {
 		canonical = fs.realpathSync(resolved)
 	} catch {
-		canonical = resolved
+		return resolved
 	}
 
-	canonicalPaths.set(resolved, canonical)
+	if (canonicalPaths.size >= CANONICAL_PATH_CACHE_MAX) {
+		const oldestKey = canonicalPaths.keys().next().value
+		if (oldestKey !== undefined) {
+			canonicalPaths.delete(oldestKey)
+		}
+	}
+
+	canonicalPaths.set(resolved, { value: canonical, expiresAt: now + CANONICAL_PATH_CACHE_TTL_MS })
 
 	return canonical
 }
-
-const canonicalPaths = new Map<string, string>()

@@ -48,9 +48,18 @@ describe("bedrock request builders", () => {
 			)
 		})
 
-		it("marks block content as complex and falls back for an empty conversation", () => {
-			const blocks: Anthropic.Messages.MessageParam[] = [{ role: "user", content: [{ type: "text", text: "x" }] }]
-			expect(buildConversationId(blocks)).toBe("conv_user_complex_content")
+		it("hashes block content so distinct conversations do not collide, and falls back for an empty conversation", () => {
+			const blocksA: Anthropic.Messages.MessageParam[] = [
+				{ role: "user", content: [{ type: "text", text: "alpha" }] },
+			]
+			const blocksB: Anthropic.Messages.MessageParam[] = [
+				{ role: "user", content: [{ type: "text", text: "beta" }] },
+			]
+			const idA = buildConversationId(blocksA)
+			const idB = buildConversationId(blocksB)
+			expect(idA).toMatch(/^conv_user_alpha_[a-f0-9]{12}$/)
+			expect(idB).toMatch(/^conv_user_beta_[a-f0-9]{12}$/)
+			expect(idA).not.toBe(idB)
 			expect(buildConversationId([])).toBe("default_conversation")
 		})
 	})
@@ -238,7 +247,7 @@ describe("bedrock request builders", () => {
 	})
 
 	describe("buildConverseStreamPayload", () => {
-		it("assembles the payload with thinking, betas, tools and service tier", () => {
+		it("assembles the payload with thinking, betas, omits empty toolConfig and excludes top-level anthropic_version", () => {
 			const settings: ProviderSettings = {
 				awsBedrockServiceTier: "PRIORITY",
 				modelTemperature: 0.3,
@@ -260,9 +269,9 @@ describe("bedrock request builders", () => {
 					thinking: { type: "enabled", budget_tokens: 1024 },
 					anthropic_beta: ["fine-grained-tool-streaming-2025-05-14"],
 				},
-				anthropic_version: "bedrock-2023-05-31",
-				toolConfig: { tools: [], toolChoice: { auto: {} } },
 			})
+			expect(payload).not.toHaveProperty("anthropic_version")
+			expect(payload).not.toHaveProperty("toolConfig")
 		})
 
 		it("sends Opus 4.6 adaptive thinking without temperature, and keeps temperature with thinking off", () => {

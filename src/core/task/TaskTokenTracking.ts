@@ -152,6 +152,13 @@ export class TaskTokenTracking {
 		this.debouncedEmitTokenUsage(tokenUsage, toolUsage)
 	}
 
+	/**
+	 * Cancel any pending debounced token usage emission when the task is disposed.
+	 */
+	public dispose(): void {
+		this.debouncedEmitTokenUsage.cancel()
+	}
+
 	// Getters
 
 	/**

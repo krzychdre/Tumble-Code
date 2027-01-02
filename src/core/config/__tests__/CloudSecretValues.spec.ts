@@ -82,7 +82,7 @@ describe("CloudSecretValues", () => {
 		secrets.dispose()
 	})
 
-	it("includes crawl4aiApiToken and OpenAI Codex OAuth access/refresh tokens", async () => {
+	it("includes crawl4aiApiToken and OpenAI Codex OAuth access/refresh/id tokens", async () => {
 		const manager = newManager()
 		const contextProxy = {
 			getValues: () => ({ crawl4aiApiToken: "crawl-secret-token" }),
@@ -93,6 +93,7 @@ describe("CloudSecretValues", () => {
 							tokens: {
 								access_token: "codex-access-secret",
 								refresh_token: "codex-refresh-secret",
+								id_token: "codex-id-secret",
 								expires: 9999999999999,
 							},
 						})
@@ -103,8 +104,57 @@ describe("CloudSecretValues", () => {
 		await secrets.refresh()
 
 		expect([...secrets.get()].sort()).toEqual(
-			["codex-access-secret", "codex-refresh-secret", "crawl-secret-token"].sort(),
+			["codex-access-secret", "codex-id-secret", "codex-refresh-secret", "crawl-secret-token"].sort(),
 		)
 		secrets.dispose()
+	})
+
+	it("includes MCP server env/headers and session / env cloud tokens", async () => {
+		vi.stubEnv("TUMBLE_CODE_CLOUD_TOKEN", "env-cloud-token-xyz")
+		try {
+			const manager = newManager()
+			const contextProxy = { getValues: () => ({}) } as unknown as ContextProxy
+			const secrets = new CloudSecretValues(
+				contextProxy,
+				manager,
+				() => [
+					{
+						env: {
+							GITHUB_TOKEN: "mcp-env-secret-1",
+							NODE_ENV: "production",
+							PATH: "/usr/local/bin",
+							LOG_LEVEL: "development",
+						},
+						headers: {
+							"X-Api-Key": "mcp-header-secret-2",
+							"Content-Type": "application/json",
+							Accept: "text/event-stream",
+							Authorization: "Bearer mcp-bearer-token-5",
+						},
+					},
+				],
+				() => "active-session-token-3",
+			)
+
+			await secrets.refresh()
+
+			expect([...secrets.get()].sort()).toEqual(
+				[
+					"active-session-token-3",
+					"env-cloud-token-xyz",
+					"mcp-env-secret-1",
+					"mcp-header-secret-2",
+					"Bearer mcp-bearer-token-5",
+					"mcp-bearer-token-5",
+				].sort(),
+			)
+
+			// Token rotations are picked up dynamically inside get() without another refresh().
+			vi.stubEnv("TUMBLE_CODE_CLOUD_TOKEN", "rotated-env-token-4")
+			expect(secrets.get()).toContain("rotated-env-token-4")
+			secrets.dispose()
+		} finally {
+			vi.unstubAllEnvs()
+		}
 	})
 })

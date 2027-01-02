@@ -123,6 +123,45 @@ describe("writeVscodeSection", () => {
 		expect(await fs.readFile(file, "utf-8")).toBe('{ "apiKey": sk-ant-secret }')
 	})
 
+	it.each(["[]", "null", "42", '"hello"'])(
+		"rejects non-object JSON root %s without overwriting it",
+		async (content) => {
+			await fs.writeFile(file, content)
+
+			await expect(writeVscodeSection(file, section(80))).rejects.toThrow("root must be a JSON object")
+			expect(await fs.readFile(file, "utf-8")).toBe(content)
+		},
+	)
+
+	it("skips writing when existing vscode section has identical keys in a different order", async () => {
+		await fs.writeFile(
+			file,
+			JSON.stringify({
+				vscode: { codeIndexSecrets: {}, settings: { autoCondenseContextPercent: 80 } },
+			}),
+		)
+		const { mtimeMs } = await fs.stat(file)
+		await new Promise((resolve) => setTimeout(resolve, 20))
+		await writeVscodeSection(file, section(80))
+		expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs)
+	})
+
+	it("skips writing when only undefined-valued keys or -0/+0 differ", async () => {
+		await fs.writeFile(
+			file,
+			JSON.stringify({
+				vscode: { codeIndexSecrets: {}, settings: { autoCondenseContextPercent: 0 } },
+			}),
+		)
+		const { mtimeMs } = await fs.stat(file)
+		await new Promise((resolve) => setTimeout(resolve, 20))
+		await writeVscodeSection(file, {
+			settings: { autoCondenseContextPercent: -0, customInstructions: undefined },
+			codeIndexSecrets: {},
+		})
+		expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs)
+	})
+
 	it("replaces only the vscode section and leaves an unchanged file alone", async () => {
 		await fs.writeFile(file, JSON.stringify({ provider: "openai", model: "GLM", vscode: section(1) }))
 

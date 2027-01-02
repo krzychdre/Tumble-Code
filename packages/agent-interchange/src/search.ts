@@ -57,7 +57,7 @@ export async function searchSessions(options: SearchOptions): Promise<SearchHit[
 		const snippets =
 			session.agent === "claude-code" || session.agent === "antigravity"
 				? await scanJsonl(session.path, needle, maxHits)
-				: scanTaskDir(session.path, needle, maxHits)
+				: await scanTaskDir(session.path, needle, maxHits)
 
 		if (snippets.length > 0) {
 			hits.push({ session, snippets })
@@ -116,7 +116,7 @@ async function scanJsonl(file: string, needle: string, maxHits: number): Promise
 	return snippets
 }
 
-function scanTaskDir(dir: string, needle: string, maxHits: number): string[] {
+async function scanTaskDir(dir: string, needle: string, maxHits: number): Promise<string[]> {
 	const snippets: string[] = []
 
 	for (const name of ["api_conversation_history.json", "ui_messages.json"]) {
@@ -127,15 +127,16 @@ function scanTaskDir(dir: string, needle: string, maxHits: number): string[] {
 		let raw: string
 
 		try {
-			raw = fs.readFileSync(path.join(dir, name), "utf8")
+			raw = await fs.promises.readFile(path.join(dir, name), "utf8")
 		} catch {
 			continue
 		}
 
+		const lower = raw.toLowerCase()
 		let from = 0
 
 		while (snippets.length < maxHits) {
-			const index = raw.toLowerCase().indexOf(needle, from)
+			const index = lower.indexOf(needle, from)
 
 			if (index === -1) {
 				break

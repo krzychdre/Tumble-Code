@@ -62,4 +62,19 @@ describe("LiteLLM model refresh", () => {
 		expect(await screen.findByText("401 from LiteLLM")).toBeInTheDocument()
 		expect(screen.queryByText(LOADING)).not.toBeInTheDocument()
 	})
+
+	it("stays in loading instead of flipping to success on stale cached models", async () => {
+		renderForm()
+		answerRefresh({ models: { "cached-model": { contextWindow: 1, supportsPromptCache: false } } })
+		expect(await screen.findByText("settings:providers.refreshModels.success")).toBeInTheDocument()
+
+		// Trigger a second refresh while cached models are already present.
+		fireEvent.click(screen.getByRole("button", { name: /settings:providers.refreshModels.label/ }))
+		expect(screen.getByText(LOADING)).toBeInTheDocument()
+		expect(screen.queryByText("settings:providers.refreshModels.success")).not.toBeInTheDocument()
+
+		answerRefresh({ models: { "fresh-model": { contextWindow: 2, supportsPromptCache: false } } })
+		expect(await screen.findByText("settings:providers.refreshModels.success")).toBeInTheDocument()
+		expect(screen.queryByText(LOADING)).not.toBeInTheDocument()
+	})
 })

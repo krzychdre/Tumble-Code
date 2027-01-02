@@ -31,6 +31,11 @@ export function filterNonAnthropicBlocks(
 			if (typeof message.content === "string") {
 				return message
 			}
+			// Standalone OpenAI encrypted reasoning items ({ type: "reasoning", encrypted_content })
+			// have no content array; drop them cleanly instead of throwing TypeError.
+			if (!Array.isArray(message.content)) {
+				return undefined
+			}
 
 			const filteredContent = message.content.filter((block) => {
 				const blockType = (block as { type: string }).type

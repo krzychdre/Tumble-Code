@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, AsyncIterator, Optional
@@ -42,6 +43,7 @@ from src.utils.clientzone import UTC, as_utc
 from src.services.openai_messages import convert_message, response_message
 
 FORMATS = ("turns", "trajectories")
+TARGETS = ("openai", "sft", "raw")
 
 
 @dataclass
@@ -55,6 +57,7 @@ class ExportOptions:
     # picks tasks (task_ids), not single exchanges.
     client: str = ""
     format: str = "turns"
+    target: str = "openai"
     strict: bool = False
     reasoning: bool = True
     anonymize: bool = True
@@ -76,12 +79,14 @@ class ExportOptions:
             limit = max(0, int(params.get("limit") or 0))
         except ValueError:
             limit = 0
+        target = params.get("target")
         return cls(
             period=params.get("period") if params.get("period") in PERIODS else "all",
             models=[m for m in params.getlist("model") if m],
             exclude_projects=[p for p in params.getlist("exclude_project") if p],
             client=parse_client(params.get("client")) or "",
             format=params.get("format") if params.get("format") in FORMATS else "turns",
+            target=target if target in TARGETS else "openai",
             strict=flag("strict", False),
             reasoning=flag("reasoning", True),
             anonymize=flag("anonymize", True),
@@ -150,7 +155,11 @@ class _TaskRenderer:
         self._converted: dict[int, list[dict]] = {}
         self._keys: dict[int, str] = {}
         self._tools: dict[int, Any] = {}
+        self._tool_keys: dict[int, str] = {}
         self._systems: dict[str, str] = {}
+        # Pin referenced objects for the lifetime of this renderer so Python
+        # cannot reuse id(obj) across chain resets.
+        self._pinned: list[Any] = []
 
     def text(self, value: str) -> str:
         return self.anonymizer.text(value) if self.anonymizer else value
@@ -176,6 +185,7 @@ class _TaskRenderer:
     def convert(self, message: Any) -> list[dict]:
         key = id(message)
         if key not in self._converted:
+            self._pinned.append(message)
             self._converted[key] = convert_message(
                 message,
                 reasoning=self.options.reasoning,
@@ -187,6 +197,7 @@ class _TaskRenderer:
     def message_key(self, message: Any) -> str:
         key = id(message)
         if key not in self._keys:
+            self._pinned.append(message)
             self._keys[key] = hashlib.sha256(
                 js_json(message).encode("utf-8")
             ).hexdigest()
@@ -201,6 +212,7 @@ class _TaskRenderer:
     def tools(self, exchange: Exchange) -> Any:
         key = id(exchange.tools)
         if key not in self._tools:
+            self._pinned.append(exchange.tools)
             tools = exchange.tools or []
             self._tools[key] = (
                 self.anonymizer.tools(tools) if self.anonymizer else tools
@@ -219,15 +231,58 @@ class _TaskRenderer:
         out: list[dict] = []
         for message in messages:
             for converted in self.convert(message):
-                out.append(
+                entry = (
                     {**converted, "weight": 0}
                     if converted["role"] == "assistant"
                     else converted
                 )
+                if (
+                    out
+                    and out[-1]["role"] == entry["role"]
+                    and entry["role"] == "user"
+                    and isinstance(out[-1].get("content"), str)
+                    and isinstance(entry.get("content"), str)
+                ):
+                    out[-1] = {
+                        **out[-1],
+                        "content": out[-1]["content"] + "\n\n" + entry["content"],
+                    }
+                elif (
+                    out
+                    and out[-1]["role"] == entry["role"]
+                    and entry["role"] == "assistant"
+                ):
+                    # Avoid consecutive assistant turns (assistant -> assistant).
+                    continue
+                else:
+                    out.append(entry)
         return out
 
-    def sample(self, messages: list[dict], exchange: Exchange, metadata: dict) -> dict:
-        sample: dict = {"messages": messages, "tools": self.tools(exchange)}
+    def sample(
+        self, messages: list[dict], exchange: Exchange, metadata: dict
+    ) -> Optional[dict]:
+        if not _valid_tool_pairing(messages):
+            return None
+        if self.options.target == "sft":
+            cleaned = [
+                {k: v for k, v in m.items() if k not in ("reasoning_content", "weight")}
+                for m in messages
+            ]
+            if self.options.format == "turns":
+                sample: dict = {
+                    "prompt": cleaned[:-1],
+                    "completion": cleaned[-1:],
+                    "tools": self.tools(exchange),
+                }
+            else:
+                if any(
+                    m.get("role") == "assistant" and m.get("weight") == 0
+                    for m in messages
+                ):
+                    return None
+                sample = {"messages": cleaned, "tools": self.tools(exchange)}
+        else:
+            sample = {"messages": messages, "tools": self.tools(exchange)}
         if self.options.metadata:
             sample["metadata"] = metadata
         return sample
@@ -239,12 +294,18 @@ class _TaskRenderer:
         for exchange in exchanges:
             if not self.selected(exchange):
                 continue
+            history = self.history(exchange.messages)
+            # Never emit consecutive assistant turns (assistant -> assistant).
+            if history and history[-1]["role"] == "assistant":
+                continue
             messages = [
                 self.system(exchange),
-                *self.history(exchange.messages),
+                *history,
                 {**self.answer(exchange), "weight": 1},
             ]
-            samples.append(self.sample(messages, exchange, _meta(exchange)))
+            sample = self.sample(messages, exchange, _meta(exchange))
+            if sample is not None:
+                samples.append(sample)
         return samples
 
     def trajectories(self, exchanges: list[Exchange]) -> list[dict]:
@@ -255,11 +316,21 @@ class _TaskRenderer:
                 samples.append(sample)
         return samples
 
+    def tools_key(self, exchange: Exchange) -> str:
+        key = id(exchange.tools)
+        if key not in self._tool_keys:
+            self._pinned.append(exchange.tools)
+            self._tool_keys[key] = hashlib.sha256(
+                js_json(exchange.tools or []).encode("utf-8")
+            ).hexdigest()
+        return self._tool_keys[key]
+
     def _segments(self, exchanges: list[Exchange]) -> list[list[Exchange]]:
         """Runs of completed exchanges whose requests extend the previous one's."""
         segments: list[list[Exchange]] = []
         current: list[Exchange] = []
         last_keys: list[str] = []
+        last_sig: tuple[Any, Any, Any] = (None, None, None)
         for exchange in exchanges:
             if (
                 exchange.status != "completed"
@@ -268,8 +339,10 @@ class _TaskRenderer:
             ):
                 continue
             keys = [self.message_key(m) for m in exchange.messages]
+            sig = (exchange.system, self.tools_key(exchange), exchange.mode)
             if (
                 current
+                and sig == last_sig
                 and len(keys) > len(last_keys)
                 and keys[: len(last_keys)] == last_keys
             ):
@@ -279,6 +352,7 @@ class _TaskRenderer:
                     segments.append(current)
                 current = [exchange]
             last_keys = keys
+            last_sig = sig
         if current:
             segments.append(current)
         return segments
@@ -299,22 +373,46 @@ class _TaskRenderer:
             ):
                 if self.selected(producer):
                     exact = self.answer(producer)
-                    _reuse_call_ids(exact, converted[0])
-                    messages.append({**exact, "weight": 1})
-                    trained.append(producer.id)
-                    continue
+                    if _matches_sent(exact, converted[0]):
+                        _reuse_call_ids(exact, converted[0])
+                        messages.append({**exact, "weight": 1})
+                        trained.append(producer.id)
+                        continue
             for item in converted:
-                messages.append(
-                    {**item, "weight": 0} if item["role"] == "assistant" else item
-                )
+                if (
+                    messages
+                    and messages[-1]["role"] == item["role"]
+                    and item["role"] == "user"
+                    and isinstance(messages[-1].get("content"), str)
+                    and isinstance(item.get("content"), str)
+                ):
+                    messages[-1] = {
+                        **messages[-1],
+                        "content": messages[-1]["content"] + "\n\n" + item["content"],
+                    }
+                elif (
+                    item["role"] == "assistant"
+                    and messages
+                    and messages[-1]["role"] == "assistant"
+                ):
+                    continue
+                else:
+                    messages.append(
+                        {**item, "weight": 0} if item["role"] == "assistant" else item
+                    )
         if self.selected(last):
-            messages.append({**self.answer(last), "weight": 1})
-            trained.append(last.id)
+            if not messages or messages[-1]["role"] != "assistant":
+                messages.append({**self.answer(last), "weight": 1})
+                trained.append(last.id)
         if not trained:
             return None
-        # A sample ends with an assistant message.
-        while messages and messages[-1]["role"] != "assistant":
+        # A sample ends with a trained (weight: 1) assistant message.
+        while messages and (
+            messages[-1]["role"] != "assistant" or messages[-1].get("weight") == 0
+        ):
             messages.pop()
+        if not messages:
+            return None
         return self.sample(
             messages,
             last,
@@ -325,6 +423,46 @@ class _TaskRenderer:
                 "models": sorted({e.model_id for e in segment if e.model_id}),
             },
         )
+
+
+def _matches_sent(exact: dict, sent: dict) -> bool:
+    """True when ``exact`` (producer response) matches the history turn it replaces."""
+    exact_calls = exact.get("tool_calls") or []
+    sent_calls = sent.get("tool_calls") or []
+    if len(exact_calls) != len(sent_calls):
+        return False
+    for mine, theirs in zip(exact_calls, sent_calls):
+        if (mine.get("function") or {}).get("name") != (
+            theirs.get("function") or {}
+        ).get("name"):
+            return False
+    return (exact.get("content") or "").strip() == (sent.get("content") or "").strip()
+
+
+def _valid_tool_pairing(messages: list[dict]) -> bool:
+    """Ensure every assistant ``tool_calls`` batch is followed by matching ``tool`` results."""
+    pending: list[str] = []
+    for msg in messages:
+        role = msg.get("role")
+        if pending:
+            if role != "tool":
+                return False
+            call_id = str(msg.get("tool_call_id") or "")
+            if call_id not in pending:
+                return False
+            pending.remove(call_id)
+            continue
+        if role == "tool":
+            return False
+        if role == "assistant" and msg.get("tool_calls"):
+            pending = [
+                str(c.get("id") or "") for c in msg["tool_calls"] if isinstance(c, dict)
+            ]
+    # A trailing assistant turn with tool_calls (the sample's target answer)
+    # naturally has no tool response yet.
+    if pending:
+        return bool(messages and messages[-1].get("role") == "assistant")
+    return True
 
 
 def _reuse_call_ids(exact: dict, sent: dict) -> None:
@@ -378,6 +516,26 @@ def task_samples(
     )
 
 
+def _sanitize_non_finite(value: Any) -> Any:
+    """Replace NaN/Infinity floats with ``None`` so JSONL output is strictly valid."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, list):
+        return [_sanitize_non_finite(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _sanitize_non_finite(v) for k, v in value.items()}
+    return value
+
+
+def _dump_sample(sample: dict) -> str:
+    try:
+        return json.dumps(sample, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        return json.dumps(
+            _sanitize_non_finite(sample), ensure_ascii=False, allow_nan=False
+        )
+
+
 async def export_lines(
     db: AsyncSession,
     user_id: str,
@@ -388,14 +546,18 @@ async def export_lines(
     if options.anonymize and anonymizer is None:
         anonymizer = await build_anonymizer(db, user_id)
     since = period_start(options.period, zone=options.zone)
+    ids = await task_ids(db, user_id, options)
+    await db.rollback()
     emitted = 0
-    for task_id in await task_ids(db, user_id, options):
+    for task_id in ids:
         exchanges = await load_task(db, user_id, task_id)
+        await db.rollback()
         samples = await anyio.to_thread.run_sync(
             task_samples, exchanges, options, anonymizer, since
         )
         for sample in samples:
-            yield json.dumps(sample, ensure_ascii=False) + "\n"
+            line = await anyio.to_thread.run_sync(_dump_sample, sample)
+            yield line + "\n"
             emitted += 1
             if options.limit and emitted >= options.limit:
                 return

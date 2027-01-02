@@ -20,12 +20,14 @@ from src.middleware.rate_limit import not_rate_limited
 from src.dependencies import get_current_user
 from src.schemas.telemetry import TelemetryEventRequest
 from src.services.client_kind import client_kind_from
+from src.services.session_knowledge import sanitize_git_branch, sanitize_git_commit
 from src.services.task_tree import TASK_ID_MAX
 from src.services.telemetry_service import (
     TaskNotOwnedError,
     record_event,
     backfill_messages,
 )
+from src.services.user_service import effective_org_id
 from src.realtime.hub import registry
 from src.routers.upload_gate import upload_slot
 from config.settings import settings
@@ -93,15 +95,24 @@ def _backfill_client_kind(properties) -> str | None:
 
 
 def _parse_backfill_upload(content: bytes) -> list:
-    """The uploaded ClineMessage[] (an empty list when it is not valid JSON).
+    """The uploaded ClineMessage[]; raises HTTP 400 on invalid UTF-8/JSON or non-list.
 
     Pure and CPU-bound (a real conversation runs to 10 MB), so the route runs
     it in a worker thread.
     """
     try:
-        return json.loads(content.decode())
+        parsed = json.loads(content.decode())
     except (json.JSONDecodeError, UnicodeDecodeError):
-        return []
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="file must contain valid UTF-8 JSON",
+        )
+    if not isinstance(parsed, list):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="file must contain a JSON array",
+        )
+    return parsed
 
 
 # Outside the per-IP limit: the extension sends one event per chat message,
@@ -136,16 +147,24 @@ async def record_event_endpoint(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Body is not valid JSON"
         )
     try:
-        body = TelemetryEventRequest.model_validate(data)
+        if len(raw) > LARGE_EVENT_JSON_BYTES:
+            body = await anyio.to_thread.run_sync(
+                TelemetryEventRequest.model_validate, data
+            )
+        else:
+            body = TelemetryEventRequest.model_validate(data)
     except ValidationError as exc:
         raise RequestValidationError(
             exc.errors(include_url=False, include_context=False)
         )
 
+    org_id = await effective_org_id(
+        db, current_user["user_id"], current_user.get("org_id")
+    )
     await record_event(
         db=db,
         user_id=current_user["user_id"],
-        org_id=current_user.get("org_id"),
+        org_id=org_id,
         event_type=body.type,
         properties=body.properties or {},
         client_event_id=body.client_event_id,
@@ -198,11 +217,6 @@ async def backfill_events_endpoint(
                 messages = await anyio.to_thread.run_sync(
                     _parse_backfill_upload, content
                 )
-                if not isinstance(messages, list):
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="file must contain a JSON array",
-                    )
 
             # Project/worktree root: prefer the explicit client field (works even when the
             # bridge is offline); fall back to the live registered instance for older
@@ -214,20 +228,25 @@ async def backfill_events_endpoint(
                 else None
             )
             client_kind = _backfill_client_kind(form.get("properties"))
+            git_branch = sanitize_git_branch(form.get("gitBranch"))
+            git_commit = sanitize_git_commit(form.get("gitCommit"))
         finally:
             await form.close()
     if not workspace_path:
         workspace_path = (registry.instance(user_id) or {}).get("workspacePath")
 
+    org_id = await effective_org_id(db, user_id, current_user.get("org_id"))
     try:
         await backfill_messages(
             db=db,
             task_id=task_id,
             user_id=user_id,
-            organization_id=current_user["org_id"],
+            organization_id=org_id,
             messages=messages,
             workspace_path=workspace_path,
             client_kind=client_kind,
+            git_branch=git_branch,
+            git_commit=git_commit,
         )
     except TaskNotOwnedError:
         # Same answer as /api/extension/share for a task the caller does not

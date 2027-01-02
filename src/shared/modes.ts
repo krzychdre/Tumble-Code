@@ -28,6 +28,9 @@ export function getToolsForMode(groups: readonly GroupEntry[]): string[] {
 	groups.forEach((group) => {
 		const groupName = getGroupName(group)
 		const groupConfig = TOOL_GROUPS[groupName]
+		if (!groupConfig) {
+			return
+		}
 		groupConfig.tools.forEach((tool: string) => tools.add(tool))
 	})
 

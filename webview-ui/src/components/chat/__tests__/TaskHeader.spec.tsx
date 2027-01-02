@@ -108,6 +108,20 @@ describe("TaskHeader", () => {
 			const header = screen.getByRole("button", { name: /test task/i })
 			expect(header).toHaveAttribute("aria-expanded", "false")
 			expect(header).toHaveAttribute("aria-controls")
+			// The chevron inside the button must not be a nested role="button".
+			expect(header.querySelector('[role="button"]')).toBeNull()
+		})
+
+		it("hides the context bar when the model reports no contextWindow", () => {
+			const prev = mockModelInfo
+			mockModelInfo = { contextWindow: 0, maxTokens: 0 }
+			try {
+				renderTaskHeader({ contextTokens: 100 })
+				expect(screen.queryByTestId("context-window-label")).toBeNull()
+				expect(screen.queryByText(/%$/)).toBeNull()
+			} finally {
+				mockModelInfo = prev
+			}
 		})
 
 		it("flips aria-expanded when toggled and caps the expanded details container", () => {

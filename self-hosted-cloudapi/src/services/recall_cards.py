@@ -15,6 +15,7 @@ get no card, and an old one is deleted.
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 
 import anyio
@@ -27,6 +28,7 @@ from sqlalchemy import (
     literal,
     literal_column,
     select,
+    update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +49,7 @@ CARD_KINDS = (KIND_COMPLETION, KIND_COMPLETION_REPLY)
 IDLE = timedelta(minutes=10)
 BATCH = 100
 LOOP_SECONDS = 60
+MAX_ATTEMPTS = 5
 
 BODY_MAX = 6000
 LAST_RESULT_MAX = 3000
@@ -61,8 +64,10 @@ async def mark_dirty(db: AsyncSession, task_id: str) -> None:
     insert = dialect_insert(db)
     await db.execute(
         insert(RecallDirty)
-        .values(task_id=task_id, dirty_at=now)
-        .on_conflict_do_update(index_elements=["task_id"], set_={"dirty_at": now})
+        .values(task_id=task_id, dirty_at=now, attempts=0)
+        .on_conflict_do_update(
+            index_elements=["task_id"], set_={"dirty_at": now, "attempts": 0}
+        )
     )
 
 
@@ -96,7 +101,10 @@ async def rebuild_due(db: AsyncSession) -> int:
         (
             await db.execute(
                 select(RecallDirty.task_id)
-                .where(RecallDirty.dirty_at <= cutoff)
+                .where(
+                    RecallDirty.dirty_at <= cutoff,
+                    RecallDirty.attempts < MAX_ATTEMPTS,
+                )
                 .order_by(RecallDirty.dirty_at)
                 .limit(BATCH)
             )
@@ -104,14 +112,31 @@ async def rebuild_due(db: AsyncSession) -> int:
         .scalars()
         .all()
     )
+    if not task_ids:
+        return 0
+    succeeded: list[str] = []
+    failed: list[str] = []
     for task_id in task_ids:
         try:
             async with db.begin_nested():
                 await rebuild_card(db, task_id)
+            succeeded.append(task_id)
         except Exception:  # one task's card must not stop every other's
+            failed.append(task_id)
             logger.exception("[recall] card of task %s failed", task_id)
-    await db.execute(delete(RecallDirty).where(RecallDirty.task_id.in_(task_ids)))
-    return len(task_ids)
+    if succeeded:
+        await db.execute(
+            delete(RecallDirty).where(
+                RecallDirty.task_id.in_(succeeded), RecallDirty.dirty_at <= cutoff
+            )
+        )
+    if failed:
+        await db.execute(
+            update(RecallDirty)
+            .where(RecallDirty.task_id.in_(failed))
+            .values(attempts=RecallDirty.attempts + 1)
+        )
+    return len(succeeded)
 
 
 async def rebuild_card(db: AsyncSession, task_id: str) -> None:
@@ -157,6 +182,8 @@ async def rebuild_card(db: AsyncSession, task_id: str) -> None:
 
     # Parsing every result and redacting the card is CPU work on text of any
     # size: off the event loop, which the bridge and every page share.
+    # Owner-private ``tags`` and ``note`` are intentionally excluded from shared
+    # session cards (they remain searchable in owner-only task_search_clause).
     title, sections = await anyio.to_thread.run_sync(
         _card_text,
         task.title or task.prompt_excerpt or "(untitled)",
@@ -172,7 +199,7 @@ async def rebuild_card(db: AsyncSession, task_id: str) -> None:
         "title": title,
         "body": sections.body,
         "search_vector": _search_vector(db, sections),
-        "last_ts": task.last_ts or 0,
+        "last_ts": min(task.last_ts or 0, int(time.time() * 1000)),
         "completed": task.q_completed,
         "is_subtask": task.parent_task_id is not None,
         "built_at": datetime.now(timezone.utc),
@@ -181,7 +208,10 @@ async def rebuild_card(db: AsyncSession, task_id: str) -> None:
 
 
 def _card_text(
-    raw_title: str, prompt: str, messages: list, paths: list[str]
+    raw_title: str,
+    prompt: str,
+    messages: list,
+    paths: list[str],
 ) -> tuple[str, "CardSections"]:
     """The card's redacted title and sections from its stored rows (pure)."""
     results = [_text(data) for kind, data in messages if kind == KIND_COMPLETION]
@@ -199,7 +229,7 @@ def _card_text(
 
 @dataclass(frozen=True)
 class CardSections:
-    """The card's text by weight: A title, B results, C prompt and replies, D paths."""
+    """The card's text by weight: A title, B results, C prompt/replies, D paths."""
 
     title: str
     results: str
@@ -209,17 +239,31 @@ class CardSections:
 
 
 def card_sections(
-    title: str, prompt: str, results: list[str], replies: list[str], paths: list[str]
+    title: str,
+    prompt: str,
+    results: list[str],
+    replies: list[str],
+    paths: list[str],
 ) -> CardSections:
-    """Lay the card out and cap it; secrets are redacted from every part."""
+    """Lay the card out and cap it; secrets are redacted from every part.
+
+    Owner-private metadata (``tags``, ``note``) is never placed on shared cards.
+    """
     shown_results = [r[:EARLIER_RESULT_MAX] for r in results[:-1]] + [
         r[:LAST_RESULT_MAX] for r in results[-1:]
     ]
     results_text = redact_secrets("\n\n".join(shown_results))
     asked_text = redact_secrets(
-        "\n\n".join([prompt, *(r[:REPLY_MAX] for r in replies)]).strip()
+        "\n\n".join(
+            part
+            for part in (
+                prompt,
+                *(r[:REPLY_MAX] for r in replies),
+            )
+            if part
+        ).strip()
     )
-    paths_text = "\n".join(paths)
+    paths_text = redact_secrets("\n".join(paths))
     parts = [title]
     if asked_text:
         parts.append(f"Asked:\n{asked_text}")
@@ -259,7 +303,13 @@ _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 
 def _text(message_data: str) -> str:
-    text = json.loads(message_data).get("text")
+    try:
+        parsed = json.loads(message_data)
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    text = parsed.get("text")
     return _UNSTORABLE.sub("", text) if isinstance(text, str) else ""
 
 

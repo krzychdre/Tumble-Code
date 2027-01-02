@@ -11,6 +11,7 @@ from typing import Optional
 from src.models.task import Task
 from src.services.client_kind import CLIENT_VSCODE
 from src.services.model_attribution import models_badge
+from src.services.session_knowledge import parse_tags
 from src.services.session_quality import quality_of
 from src.services.task_summary import DEFAULT_TITLE
 from src.services.task_tree import Spend, subtree_size, subtree_spend
@@ -48,7 +49,9 @@ def _quality_fields(task: Task) -> dict:
     }
 
 
-def _spend_fields(task: Task, tree: dict[str, list[Task]]) -> dict:
+def _spend_fields(
+    task: Task, tree: dict[str, list[Task]], *, hide_prompt: bool = False
+) -> dict:
     """The duration, tokens and cost cells, and the hover that explains them.
 
     A task that delegated shows what its whole run consumed: itself plus every
@@ -74,8 +77,10 @@ def _spend_fields(task: Task, tree: dict[str, list[Task]]) -> dict:
         "tokens_title": None,
         "cost_title": None,
         # The prompt the run started from, then its figures: the one thing a
-        # row 100 characters wide cannot show.
-        "hover_title": _row_tooltip(task, total if subtasks else None, subtasks),
+        # row 100 characters wide cannot show. Suppressed under list-only.
+        "hover_title": _row_tooltip(
+            task, total if subtasks else None, subtasks, hide_prompt=hide_prompt
+        ),
     }
     if subtasks:
         rest = total - own
@@ -98,7 +103,13 @@ def _spend_fields(task: Task, tree: dict[str, list[Task]]) -> dict:
 
 
 def _list_row(
-    task: Task, tree: dict[str, list[Task]], nest: bool, live: dict[str, str]
+    task: Task,
+    tree: dict[str, list[Task]],
+    nest: bool,
+    live: dict[str, str],
+    *,
+    list_only: bool = False,
+    is_owner: bool = True,
 ) -> dict:
     """View-model for one row of the task list.
 
@@ -114,27 +125,35 @@ def _list_row(
     quality = _quality_fields(task)
     rest = rest_state(quality["grade"])
     state = live.get(task.id) or rest
-    return {
+    row = {
         "id": task.id,
         "title": task.title or DEFAULT_TITLE,
         "message_count": task.message_count or 0,
         "updated_at": task.updated_at,
-        **_spend_fields(task, tree),
-        "workspace": task.workspace_path,
-        "workspace_label": _workspace_label(task.workspace_path),
+        **_spend_fields(task, tree, hide_prompt=list_only),
+        "workspace": None if list_only else task.workspace_path,
+        "workspace_label": None if list_only else _workspace_label(task.workspace_path),
         # Read straight off the row: the list must never parse an event
         # payload per task (see services/model_attribution).
         "models": models_badge(task.models),
         # "vscode" or "cli"; the row shows a badge for the CLI only. A row
         # not yet flushed has no column default applied.
         "client": task.client_kind or CLIENT_VSCODE,
+        "pinned": False if (list_only or not is_owner) else task.pinned_at is not None,
+        "tags": [] if (list_only or not is_owner) else parse_tags(task.tags),
+        "git_branch": None if list_only else task.git_branch,
         "child_count": len(kids),
         # What "include their subtasks" adds to a bulk delete: the whole
         # subtree, because that is what the delete removes, not only the
         # direct children the pill counts.
         "descendant_count": subtree_size(tree, task.id),
         "is_subtask": task.parent_task_id is not None,
-        "children": [_list_row(kid, tree, nest, live) for kid in kids] if nest else [],
+        "children": [
+            _list_row(kid, tree, nest, live, list_only=list_only, is_owner=is_owner)
+            for kid in kids
+        ]
+        if nest
+        else [],
         **quality,
         "state": state,
         # What the row falls back to once it is no longer live (tasklist.js).
@@ -142,6 +161,9 @@ def _list_row(
         # A live task's pill; a row that is not live has none.
         "live_label": LIVE_LABELS.get(state),
     }
+    if list_only:
+        row["list_only"] = True
+    return row
 
 
 # A native tooltip does not wrap, so a paragraph-long excerpt would render as
@@ -224,7 +246,11 @@ def _run_tooltip(task: Task, total: Spend, subtasks: int) -> list[str]:
 
 
 def _row_tooltip(
-    task: Task, total: Optional[Spend] = None, subtasks: int = 0
+    task: Task,
+    total: Optional[Spend] = None,
+    subtasks: int = 0,
+    *,
+    hide_prompt: bool = False,
 ) -> Optional[str]:
     """What hovering a task row says: the request, then what it cost.
 
@@ -241,9 +267,10 @@ def _row_tooltip(
     row gets no empty tooltip.
     """
     blocks = []
-    prompt = _wrap_prompt(task.prompt_excerpt)
-    if prompt:
-        blocks.append("\n".join(prompt))
+    if not hide_prompt:
+        prompt = _wrap_prompt(task.prompt_excerpt)
+        if prompt:
+            blocks.append("\n".join(prompt))
     if (task.tokens_in or 0) or (task.tokens_out or 0) or (task.cost or 0):
         own = _metrics_tooltip(task)
         blocks.append("\n".join(["This task", *own] if total else own))

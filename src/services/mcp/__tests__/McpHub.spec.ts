@@ -211,7 +211,7 @@ describe("McpHub", () => {
 		;(vscode.workspace as any).isTrusted = true
 		watchers = []
 		vi.mocked(chokidar.watch).mockImplementation((paths: any) => {
-			const watcher = { on: vi.fn().mockReturnThis(), close: vi.fn() }
+			const watcher = { on: vi.fn().mockReturnThis(), close: vi.fn().mockResolvedValue(undefined) }
 			watchers.push({ paths: ([] as string[]).concat(paths).join(","), ...watcher })
 			return watcher as any
 		})
@@ -381,6 +381,8 @@ describe("McpHub", () => {
 
 		it("disposes the hub when the last client leaves", async () => {
 			const [connection] = hub.connections
+			const listener = vi.fn()
+			hub.onDidChangeServers(listener)
 
 			await hub.unregisterClient(asProvider(editorTab))
 			expect(fakeWatchers.liveFiles()).not.toEqual([])
@@ -389,6 +391,8 @@ describe("McpHub", () => {
 			expect(fakeWatchers.liveFiles()).toEqual([])
 			expect(hub.connections).toEqual([])
 			expect(connection.transport!.close).toHaveBeenCalled()
+			expect((hub as unknown as { serverChangeListeners: Set<unknown> }).serverChangeListeners.size).toBe(0)
+			expect((hub as unknown as { clients: Set<unknown> }).clients.size).toBe(0)
 		})
 	})
 

@@ -1,7 +1,29 @@
 import { z } from "zod"
 import type { ExtensionContext } from "vscode"
 
-import { type AuthService, type ShareVisibility, type ShareResponse, shareResponseSchema } from "@tumble-code/types"
+import {
+	type AuthService,
+	type CloudTaskDeleteResponse,
+	type CloudTaskDetail,
+	type CloudTaskHandoff,
+	type CloudTaskHandoffParams,
+	type CloudTaskListParams,
+	type CloudTaskListResponse,
+	type CloudTaskMessagesParams,
+	type CloudTaskMessagesResponse,
+	type CloudTaskSubtasksResponse,
+	type ShareVisibility,
+	type ShareResponse,
+	type UnshareResponse,
+	cloudTaskDeleteResponseSchema,
+	cloudTaskDetailSchema,
+	cloudTaskHandoffSchema,
+	cloudTaskListResponseSchema,
+	cloudTaskMessagesResponseSchema,
+	cloudTaskSubtasksResponseSchema,
+	shareResponseSchema,
+	unshareResponseSchema,
+} from "@tumble-code/types"
 
 import { getTumbleCodeApiUrl } from "./config.js"
 import { getUserAgent } from "./utils.js"
@@ -91,13 +113,11 @@ export class CloudAPI {
 	private authService: AuthService
 	private context: ExtensionContext
 	private log: (...args: unknown[]) => void
-	private baseUrl: string
 
 	constructor(authService: AuthService, context: ExtensionContext, log?: (...args: unknown[]) => void) {
 		this.authService = authService
 		this.context = context
 		this.log = log || console.log
-		this.baseUrl = getTumbleCodeApiUrl()
 	}
 
 	private async request<T>(
@@ -114,7 +134,7 @@ export class CloudAPI {
 			throw new AuthenticationError()
 		}
 
-		const url = `${this.baseUrl}${endpoint}`
+		const url = `${getTumbleCodeApiUrl()}${endpoint}`
 
 		const requestHeaders = {
 			"Content-Type": "application/json",
@@ -200,6 +220,92 @@ export class CloudAPI {
 
 		this.log("[CloudAPI] Share response:", response)
 		return response
+	}
+
+	async unshareTask(taskId: string): Promise<UnshareResponse> {
+		return this.request(`/api/extension/share/${encodeURIComponent(taskId)}`, {
+			method: "DELETE",
+			parseResponse: (data) => unshareResponseSchema.parse(data),
+		})
+	}
+
+	async listCloudTasks(params: CloudTaskListParams = {}): Promise<CloudTaskListResponse> {
+		const query = new URLSearchParams()
+		if (params.q !== undefined && params.q.trim() !== "") query.set("q", params.q.trim())
+		if (params.projectId !== undefined && params.projectId.trim() !== "")
+			query.set("project_id", params.projectId.trim())
+		if (params.model !== undefined && params.model.trim() !== "") query.set("model", params.model.trim())
+		if (params.completed !== undefined) query.set("completed", String(params.completed))
+		if (params.clientKind !== undefined) query.set("client_kind", params.clientKind)
+		if (params.sort !== undefined) query.set("sort", params.sort)
+		if (params.dir !== undefined) query.set("dir", params.dir)
+		if (params.includeSubtasks !== undefined) query.set("include_subtasks", String(params.includeSubtasks))
+		if (params.limit !== undefined) query.set("limit", String(params.limit))
+		if (params.offset !== undefined) query.set("offset", String(params.offset))
+		const qs = query.toString()
+		const endpoint = qs ? `/api/tasks?${qs}` : "/api/tasks"
+		return this.request(endpoint, {
+			method: "GET",
+			parseResponse: (data) => cloudTaskListResponseSchema.parse(data),
+		})
+	}
+
+	async getCloudTask(taskId: string): Promise<CloudTaskDetail> {
+		return this.request(`/api/tasks/${encodeURIComponent(taskId)}`, {
+			method: "GET",
+			parseResponse: (data) => cloudTaskDetailSchema.parse(data),
+		})
+	}
+
+	async getCloudTaskSubtasks(taskId: string): Promise<CloudTaskSubtasksResponse> {
+		return this.request(`/api/tasks/${encodeURIComponent(taskId)}/subtasks`, {
+			method: "GET",
+			parseResponse: (data) => cloudTaskSubtasksResponseSchema.parse(data),
+		})
+	}
+
+	async getCloudTaskMessages(
+		taskId: string,
+		params: CloudTaskMessagesParams = {},
+	): Promise<CloudTaskMessagesResponse> {
+		const query = new URLSearchParams()
+		if (params.order !== undefined) query.set("order", params.order)
+		if (params.limit !== undefined) query.set("limit", String(params.limit))
+		if (params.offset !== undefined) query.set("offset", String(params.offset))
+		const qs = query.toString()
+		const endpoint = qs
+			? `/api/tasks/${encodeURIComponent(taskId)}/messages?${qs}`
+			: `/api/tasks/${encodeURIComponent(taskId)}/messages`
+		return this.request(endpoint, {
+			method: "GET",
+			parseResponse: (data) => cloudTaskMessagesResponseSchema.parse(data),
+		})
+	}
+
+	async getCloudTaskHandoff(taskId: string, params: CloudTaskHandoffParams = {}): Promise<CloudTaskHandoff> {
+		const query = new URLSearchParams()
+		if (params.includeMessages !== undefined) {
+			query.set("include_messages", String(params.includeMessages))
+		}
+		if (params.messageLimit !== undefined) {
+			query.set("message_limit", String(params.messageLimit))
+		}
+		const qs = query.toString()
+		const endpoint = qs
+			? `/api/tasks/${encodeURIComponent(taskId)}/handoff?${qs}`
+			: `/api/tasks/${encodeURIComponent(taskId)}/handoff`
+		return this.request(endpoint, {
+			method: "GET",
+			parseResponse: (data) => cloudTaskHandoffSchema.parse(data),
+		})
+	}
+
+	async deleteCloudTask(taskId: string, includeSubtasks = false): Promise<CloudTaskDeleteResponse> {
+		const qs = includeSubtasks ? "?include_subtasks=true" : ""
+		return this.request(`/api/tasks/${encodeURIComponent(taskId)}${qs}`, {
+			method: "DELETE",
+			parseResponse: (data) => cloudTaskDeleteResponseSchema.parse(data),
+		})
 	}
 
 	async bridgeConfig() {

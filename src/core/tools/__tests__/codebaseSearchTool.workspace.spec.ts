@@ -6,6 +6,7 @@
 // index and not the one CodeIndexManager.getInstance() picks from the active editor
 // when it is called without a workspace path.
 
+import * as path from "path"
 import type { Task } from "../../task/Task"
 import type { ToolCallbacks } from "../BaseTool"
 import { CodebaseSearchTool } from "../CodebaseSearchTool"
@@ -71,5 +72,28 @@ describe("CodebaseSearchTool workspace selection", () => {
 		expect(callbacks.pushToolResult).toHaveBeenCalledWith(
 			expect.stringContaining("File path: /second/src/result.ts"),
 		)
+	})
+
+	it("filters returned search hits through rooIgnoreController.validateAccess with resolved path", async () => {
+		managers["/second"].searchIndex.mockResolvedValue([
+			{
+				score: 0.95,
+				payload: { filePath: "secret.env", startLine: 1, endLine: 1, codeChunk: "API_KEY=..." },
+			},
+			{
+				score: 0.9,
+				payload: { filePath: "src/ok.ts", startLine: 1, endLine: 2, codeChunk: "ok" },
+			},
+		])
+		const validateAccess = vi.fn((p: string) => !p.endsWith(".env"))
+		;(task as any).rooIgnoreController = { validateAccess }
+
+		await new CodebaseSearchTool().execute({ query: "key" }, task, callbacks)
+
+		expect(validateAccess).toHaveBeenCalledWith(path.resolve("/second/secret.env"))
+		expect(validateAccess).toHaveBeenCalledWith(path.resolve("/second/src/ok.ts"))
+		const result = (callbacks.pushToolResult as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+		expect(result).toContain("src/ok.ts")
+		expect(result).not.toContain("secret.env")
 	})
 })

@@ -122,17 +122,38 @@ const cases: [string, ProviderSettings, { id: string; info: ModelInfo } | undefi
 		{ apiProvider: "vertex" },
 		{ id: vertexDefaultModelId, info: models(vertexModels)[vertexDefaultModelId]! },
 	],
-	// Unknown ids get a stand-in of their own family: an open model or Gemini id runs on the Gemini
-	// handler with Gemini 2.0 Flash info (it used to get Claude Sonnet 4.5 info there).
+	// Unknown ids get a stand-in of their own family without pricing fields.
 	[
 		"vertex unknown",
 		{ apiProvider: "vertex", apiModelId: "vertex-api6" },
-		{ id: "vertex-api6", info: models(vertexModels)[vertexUnknownGeminiModelStandInId]! },
+		{
+			id: "vertex-api6",
+			info: {
+				...models(vertexModels)[vertexUnknownGeminiModelStandInId]!,
+				inputPrice: undefined,
+				outputPrice: undefined,
+				cacheWritesPrice: undefined,
+				cacheReadsPrice: undefined,
+				tiers: undefined,
+				longContextPricing: undefined,
+			},
+		},
 	],
 	[
 		"vertex unknown gemini",
 		{ apiProvider: "vertex", apiModelId: "gemini-9-ultra" },
-		{ id: "gemini-9-ultra", info: models(vertexModels)[vertexUnknownGeminiModelStandInId]! },
+		{
+			id: "gemini-9-ultra",
+			info: {
+				...models(vertexModels)[vertexUnknownGeminiModelStandInId]!,
+				inputPrice: undefined,
+				outputPrice: undefined,
+				cacheWritesPrice: undefined,
+				cacheReadsPrice: undefined,
+				tiers: undefined,
+				longContextPricing: undefined,
+			},
+		},
 	],
 	// An unknown Claude id runs on the Anthropic Vertex handler with the Claude stand-in (not the Opus 5.5 default).
 	[

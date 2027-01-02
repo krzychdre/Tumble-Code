@@ -8,6 +8,7 @@ import {
 	TaskBridgeCommandName,
 	HEARTBEAT_INTERVAL_MS,
 	taskBridgeCommandSchema,
+	taskBridgeSubtaskTreeEventSchema,
 	type TaskBridgeCommand,
 	type RemoteControlStatus,
 	type ClientKind,
@@ -180,9 +181,18 @@ export class BridgeOrchestrator {
 			auth: async (cb: (data: Record<string, unknown>) => void) => {
 				try {
 					const fresh = await this.options.getBridgeConfig()
+					if (!this.started || this.socket !== socket) {
+						cb({})
+						return
+					}
+					this.userId = fresh.userId
 					cb({ token: fresh.token })
-				} catch {
-					cb({ token: config.token })
+				} catch (error) {
+					this.log(
+						"failed to refresh bridge config for reconnect:",
+						error instanceof Error ? error.message : String(error),
+					)
+					cb({})
 				}
 			},
 		})
@@ -202,6 +212,7 @@ export class BridgeOrchestrator {
 			void this.replayLiveTasks(socket)
 		})
 		socket.on("disconnect", (reason: string) => {
+			this.stopHeartbeat()
 			this.log("disconnected", reason)
 			// socket.io retries a transport drop by itself (`active` stays true);
 			// a server or client disconnect it does not.
@@ -305,10 +316,9 @@ export class BridgeOrchestrator {
 		this.rearmTimer = setTimeout(() => {
 			this.rearmTimer = null
 			if (this.started && this.socket === socket && !socket.connected) {
-				socket.connect()
-				// If this re-arm also fails, back off exponentially for the next one.
+				// If this re-arm also fails, the next `reconnect_failed` backs off exponentially.
 				this.rearmRetry++
-				this.scheduleRearm(socket, firstDelayMs)
+				socket.connect()
 			} else {
 				this.rearmRetry = 0
 			}
@@ -329,7 +339,10 @@ export class BridgeOrchestrator {
 		this.socket.emit(ExtensionSocketEvents.REGISTER, {
 			userId: this.userId,
 			workspacePath: this.options.workspacePath,
-			repositoryUrl: this.options.repositoryUrl,
+			repositoryUrl:
+				typeof this.options.repositoryUrl === "string"
+					? redactSecrets(this.options.repositoryUrl, this.options.secretValues())
+					: this.options.repositoryUrl,
 			clientKind: this.options.clientKind,
 			lastHeartbeat: Date.now(),
 		})
@@ -387,12 +400,14 @@ export class BridgeOrchestrator {
 			this.onTaskMessage(payload.taskId, payload.action ?? "", payload.message)
 		}
 		const onState: BusListener = (...args) => void this.pushInstanceState(args[0] as string)
+		const onSubtaskTree: BusListener = (...args) => this.onSubtaskTreeEvent(args[0])
 
 		this.add(TumbleCodeEventName.Message, onMessage)
 		this.add(TumbleCodeEventName.TaskModeSwitched, onState)
 		this.add(TumbleCodeEventName.TaskTokenUsageUpdated, onState)
 		this.add(TumbleCodeEventName.TaskAskResponded, onState)
 		this.add(TumbleCodeEventName.TaskInteractive, onState)
+		this.add(TaskBridgeEventName.SubtaskTree, onSubtaskTree)
 		// Terminal/idle transitions flip isRunning false; without these the cockpit
 		// would keep showing Stop after a running task finishes.
 		this.add(TumbleCodeEventName.TaskIdle, onState)
@@ -469,6 +484,17 @@ export class BridgeOrchestrator {
 			// the user-keyed registry singleton (wrong with multiple windows).
 			workspacePath: this.options.workspacePath,
 		}
+	}
+
+	private onSubtaskTreeEvent(raw: unknown) {
+		if (!this.socket || !raw || typeof raw !== "object") return
+		const candidate = { ...(raw as Record<string, unknown>), type: TaskBridgeEventName.SubtaskTree }
+		const parsed = taskBridgeSubtaskTreeEventSchema.safeParse(candidate)
+		if (!parsed.success) {
+			this.log("dropped malformed subtask_tree event", parsed.error?.message)
+			return
+		}
+		this.emitTaskEvent(parsed.data as unknown as Record<string, unknown>)
 	}
 
 	private taskEvent(event: Record<string, unknown>) {

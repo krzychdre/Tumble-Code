@@ -210,6 +210,7 @@ async function _streamDataToFile(
 	// Stream data to avoid high memory usage for large JSON objects.
 	const fileWriteStream = fsSync.createWriteStream(targetPath, {
 		encoding: "utf8",
+		flags: "wx",
 		...(mode === undefined ? {} : { mode }),
 	})
 

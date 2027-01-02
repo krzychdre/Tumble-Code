@@ -557,7 +557,8 @@ describe("native Ollama wire characterization (real ollama client, fake fetch)",
 		const { chunks, error } = await done
 		expect(chunks).toEqual([])
 		expect(error.message).toBe("Request was aborted.")
-		expect(requests[0].signal?.aborted).toBe(false)
+		// Signal now propagates directly into fetch during prompt evaluation so long evals abort immediately.
+		expect(requests[0].signal?.aborted).toBe(true)
 
 		release()
 		await vi.waitFor(() => expect(requests[0].signal?.aborted).toBe(true))

@@ -417,9 +417,9 @@ describe("Non-Destructive Sliding Window Truncation", () => {
 			expect(result.messages[1].truncationParent).toBe(result.truncationId)
 			expect(result.messages[2].truncationParent).toBe(result.truncationId)
 
-			// Marker should be at the end (index 3)
+			// Marker should be at the end (index 3), with role "assistant" since prev is user and next is absent
 			expect(result.messages[3].isTruncationMarker).toBe(true)
-			expect(result.messages[3].role).toBe("user")
+			expect(result.messages[3].role).toBe("assistant")
 		})
 
 		it("should handle empty condenseParent and truncationParent gracefully", () => {
@@ -432,6 +432,82 @@ describe("Non-Destructive Sliding Window Truncation", () => {
 
 			// Should return same messages unchanged
 			expect(cleaned).toEqual(messagesWithoutTags)
+		})
+
+		it("snaps the cut boundary so it never splits a tool_use/tool_result pair", () => {
+			const withPairs: ApiMessage[] = [
+				{ role: "user", content: "Initial", ts: 1 },
+				{ role: "user", content: "Extra", ts: 2 },
+				{
+					role: "assistant",
+					content: [{ type: "tool_use", id: "t1", name: "read_file", input: {} }],
+					ts: 3,
+				},
+				{
+					role: "user",
+					content: [{ type: "tool_result", tool_use_id: "t1", content: "ok1" }],
+					ts: 4,
+				},
+				{
+					role: "assistant",
+					content: [{ type: "tool_use", id: "t2", name: "read_file", input: {} }],
+					ts: 5,
+				},
+				{
+					role: "user",
+					content: [{ type: "tool_result", tool_use_id: "t2", content: "ok2" }],
+					ts: 6,
+				},
+				{ role: "assistant", content: "Done 1", ts: 7 },
+				{ role: "user", content: "Follow up", ts: 8 },
+				{ role: "assistant", content: "Done 2", ts: 9 },
+			]
+
+			const result = truncateConversation(withPairs, 0.5, "test-task-id")
+			const effective = getEffectiveApiHistory(result.messages)
+
+			// Every visible tool_result must still have its matching tool_use in effective history
+			const toolUseIds = new Set<string>()
+			for (const msg of effective) {
+				if (msg.role === "assistant" && Array.isArray(msg.content)) {
+					for (const b of msg.content) {
+						if (b.type === "tool_use") toolUseIds.add(b.id)
+					}
+				}
+			}
+			for (const msg of effective) {
+				if (msg.role === "user" && Array.isArray(msg.content)) {
+					for (const b of msg.content) {
+						if (b.type === "tool_result") {
+							expect(toolUseIds.has(b.tool_use_id)).toBe(true)
+						}
+					}
+				}
+			}
+			// With prev=user and next=assistant, marker stays role "user" so assistant turns are not consecutive.
+			const marker = effective.find((m) => m.isTruncationMarker)
+			expect(marker?.role).toBe("user")
+			for (let i = 1; i < effective.length; i++) {
+				expect(effective[i - 1].role === "assistant" && effective[i].role === "assistant").toBe(false)
+			}
+		})
+
+		it("uses role assistant for the marker when prev is user and next is user", () => {
+			const input: ApiMessage[] = [
+				{ role: "user", content: "Initial", ts: 1 },
+				{ role: "assistant", content: "A1", ts: 2 },
+				{ role: "user", content: "U2", ts: 3 },
+				{ role: "user", content: "U3", ts: 4 },
+				{ role: "assistant", content: "A4", ts: 5 },
+				{ role: "user", content: "U5", ts: 6 },
+			]
+
+			// frac=0.5 -> raw=floor(5*0.5)=2 -> removes A1, U2 -> prev=U0(user), next=U3(user)
+			const result = truncateConversation(input, 0.5, "test-task-id")
+			const effective = getEffectiveApiHistory(result.messages)
+			const marker = effective.find((m) => m.isTruncationMarker)
+			expect(marker?.role).toBe("assistant")
+			expect(effective.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "user"])
 		})
 	})
 })

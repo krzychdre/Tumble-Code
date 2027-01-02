@@ -57,7 +57,10 @@ def _hostname(netloc: Optional[str]) -> Optional[str]:
     """The host part of a ``Host`` header value, lowercased, without the port."""
     if not netloc:
         return None
-    return urlsplit(f"//{netloc}").hostname
+    try:
+        return urlsplit(f"//{netloc}").hostname
+    except ValueError:
+        return None
 
 
 def is_loopback_host(hostname: Optional[str]) -> bool:
@@ -83,6 +86,20 @@ def arrived_on_public_host(request_host: Optional[str]) -> bool:
     """Did this request reach us through ``WEB_PUBLIC_URL``'s host?"""
     public = public_host()
     return public is not None and _hostname(request_host) == public
+
+
+def public_base_url(request_host: Optional[str] = None) -> str:
+    """Public base URL for generated links and bridge config (no trailing slash).
+
+    Uses ``WEB_PUBLIC_URL`` when configured and either no ``request_host`` was
+    provided or the request arrived on ``WEB_PUBLIC_URL``'s host; otherwise
+    falls back to ``API_BASE_URL``.
+    """
+    if settings.web_public_url and (
+        request_host is None or arrived_on_public_host(request_host)
+    ):
+        return settings.web_public_url.rstrip("/")
+    return settings.api_base_url.rstrip("/")
 
 
 def can_sign_in_on(request_host: Optional[str]) -> bool:

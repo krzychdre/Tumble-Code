@@ -206,6 +206,7 @@ describe("Gemini handlers against the real @google/genai client (wire characteri
 				"user-agent": "<versioned>",
 				"x-goog-api-client": "<versioned>",
 				"x-goog-api-key": "test-key",
+				"x-server-timeout": "600",
 			})
 			// The task signal reaches fetch (API-5), wrapped or not.
 			expect(request.signal).toBeInstanceOf(AbortSignal)
@@ -239,6 +240,7 @@ describe("Gemini handlers against the real @google/genai client (wire characteri
 					name: undefined,
 					arguments: '{"path":"a.ts"}',
 				},
+				{ type: "finish_reason", finishReason: "STOP" },
 				{ type: "grounding", sources: [{ title: "Doc", url: "https://example.com/doc" }] },
 				{
 					type: "usage",
@@ -345,6 +347,7 @@ describe("Gemini handlers against the real @google/genai client (wire characteri
 				"content-type": "application/json",
 				"user-agent": "<versioned>",
 				"x-goog-api-client": "<versioned>",
+				"x-server-timeout": "600",
 			})
 			expect(auth).toMatchSnapshot()
 			expect(requests[0].body).toMatchSnapshot()

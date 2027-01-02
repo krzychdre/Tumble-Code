@@ -72,13 +72,19 @@ describe("Vertex unknown-id stand-ins", () => {
 	})
 
 	// A newer Claude we know nothing about must get no effort level and no thinking setting.
-	it("the Claude stand-in lists no effort levels and no thinking", () => {
+	it("the Claude stand-in lists no effort levels, no thinking, and no pricing", () => {
 		const info = vertexUnknownClaudeModelInfo
 
 		expect(info.supportsReasoningEffort).toBeUndefined()
 		expect(info.reasoningEffort).toBeUndefined()
 		expect(info.supportsReasoningBinary).toBeUndefined()
 		expect(info.thinkingOff).toBeUndefined()
+		expect(info.inputPrice).toBeUndefined()
+		expect(info.outputPrice).toBeUndefined()
+		expect(info.cacheWritesPrice).toBeUndefined()
+		expect(info.cacheReadsPrice).toBeUndefined()
+		expect(info.tiers).toBeUndefined()
+		expect(info.longContextPricing).toBeUndefined()
 	})
 
 	// Vertex serves only Gemini 3 and later, so an unknown Gemini id is a newer one: it gets no thinking budget
@@ -94,10 +100,20 @@ describe("Vertex unknown-id stand-ins", () => {
 		}
 	})
 
+	const unknownGeminiStandIn = {
+		...table[vertexUnknownGeminiModelStandInId]!,
+		inputPrice: undefined,
+		outputPrice: undefined,
+		cacheWritesPrice: undefined,
+		cacheReadsPrice: undefined,
+		tiers: undefined,
+		longContextPricing: undefined,
+	}
+
 	// Regression (defect 2): one Claude record used to stand in for unknown Gemini ids too.
 	it.each([
-		["Gemini", "gemini-9-ultra", table[vertexUnknownGeminiModelStandInId]],
-		["open model", "llama-9-maas", table[vertexUnknownGeminiModelStandInId]],
+		["Gemini", "gemini-9-ultra", unknownGeminiStandIn],
+		["open model", "llama-9-maas", unknownGeminiStandIn],
 		["Claude", "claude-next-preview", vertexUnknownClaudeModelInfo],
 	])("an unknown %s id keeps its id and gets its family's stand-in", (_, apiModelId, standIn) => {
 		expect(resolveProviderModelSelection({ apiProvider: "vertex", apiModelId })).toEqual({
@@ -108,7 +124,7 @@ describe("Vertex unknown-id stand-ins", () => {
 	})
 
 	it("the handlers' own selections use the same stand-ins", () => {
-		expect(selectVertexModel({ apiModelId: "gemini-9-ultra" }).info).toBe(table[vertexUnknownGeminiModelStandInId])
+		expect(selectVertexModel({ apiModelId: "gemini-9-ultra" }).info).toEqual(unknownGeminiStandIn)
 		expect(selectAnthropicVertexModel({ apiModelId: "claude-next-preview" }).info).toBe(
 			vertexUnknownClaudeModelInfo,
 		)

@@ -112,6 +112,7 @@ describe("filterNativeToolsForMode - slim toolset intersection", () => {
 				"search_files",
 				"list_files",
 				"codebase_search",
+				"search_marketplace",
 				// edit
 				"apply_diff",
 				"write_to_file",

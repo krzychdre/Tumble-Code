@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "crypto"
 
 import { CloudService } from "@tumble-code/cloud"
 import { getModelMaxOutputTokens } from "@tumble-code/core/browser"
+import { redactSecrets } from "@tumble-code/core/redact"
 import type {
 	ErrorReport,
 	ErrorReportCategory,
@@ -190,11 +191,26 @@ export function captureStreamedToolCall(task: object, call: ErrorReportToolCall)
 		if (!state) {
 			return
 		}
-		const index = state.toolCalls.findIndex((existing) => call.id !== undefined && existing.id === call.id)
+		const index = state.toolCalls.findIndex(
+			(existing) => call.id !== undefined && call.id !== "" && existing.id === call.id,
+		)
 		if (index >= 0) {
 			state.toolCalls[index] = call
 		} else {
 			state.toolCalls.push(call)
+		}
+	})
+}
+
+/**
+ * Releases the retained API request snapshot (which may reference base64 images)
+ * when a task completes, aborts, or goes idle.
+ */
+export function clearCapturedRequest(task: object): void {
+	guard("clearCapturedRequest", () => {
+		const state = states.get(task)
+		if (state) {
+			state.request = undefined
 		}
 	})
 }
@@ -349,7 +365,7 @@ function mergeToolCalls(
 	const merged = [...(base ?? [])]
 	for (const call of extra) {
 		const known = merged.some((existing) =>
-			call.id !== undefined ? existing.id === call.id : existing.name === call.name,
+			call.id !== undefined && call.id !== "" ? existing.id === call.id : existing.name === call.name,
 		)
 		if (!known) {
 			merged.push(call)
@@ -366,6 +382,19 @@ function dropEmpty<T extends object>(value: T | undefined): T | undefined {
 	return entries.length > 0 ? (Object.fromEntries(entries) as T) : undefined
 }
 
+function captureIdentity(): string | undefined {
+	try {
+		const info = CloudService.instance.getUserInfo?.()
+		const orgId = CloudService.instance.authService?.getStoredOrganizationId?.() ?? info?.organizationId ?? ""
+		if (!info && !orgId) {
+			return undefined
+		}
+		return JSON.stringify([info?.id ?? "", orgId])
+	} catch {
+		return undefined
+	}
+}
+
 /**
  * Take the snapshot synchronously, then finish (mode, scrubbing, cap) and send in the
  * background. Never throws, never awaited by the caller.
@@ -379,9 +408,14 @@ function dispatch(task: ErrorReportTask, state: CaptureState, fields: ReportFiel
 
 	const occurredAt = Date.now()
 	const base = snapshot(task, state)
+	const initialIdentity = captureIdentity()
 
 	void (async () => {
 		const mode = await task.getTaskMode().catch(() => undefined)
+		if (!isErrorReportingActive() || captureIdentity() !== initialIdentity) {
+			// Signed out or switched account/org while awaiting getTaskMode: drop the report.
+			return
+		}
 		const report = finalizeErrorReport(
 			Object.fromEntries(
 				Object.entries({
@@ -400,8 +434,8 @@ function dispatch(task: ErrorReportTask, state: CaptureState, fields: ReportFiel
 			) as ErrorReport,
 			CloudService.instance.secretValues(),
 		)
-		if (!isErrorReportingActive()) {
-			// Signed out between the failure and now: send nothing.
+		if (!isErrorReportingActive() || captureIdentity() !== initialIdentity) {
+			// Signed out or switched account/org between the failure and now: send nothing.
 			return
 		}
 		await CloudService.instance.sendErrorReport(report)
@@ -439,9 +473,16 @@ export function reportApiError(task: ErrorReportTask, error: unknown, retryAttem
 			errorMessage: message || undefined,
 			httpStatus,
 			retryAttempt,
-			response: { errorBody: apiErrorBody(error) },
+			response: { errorBody: apiErrorBody(error, currentSecretValues()) },
 		})
 	})
+}
+
+function currentSecretValues(): readonly string[] {
+	if (!CloudService.hasInstance()) {
+		return []
+	}
+	return typeof CloudService.instance.secretValues === "function" ? CloudService.instance.secretValues() : []
 }
 
 /** The model answered with nothing usable: no text and no tool call, or text but no tool call twice. */
@@ -607,7 +648,13 @@ export function finishToolCallProbe(task: ErrorReportTask, probe: ToolCallProbe 
 			state.probe = undefined
 		}
 		// A cancel is nobody's failure, and an aborted call has no outcome to record.
-		if (!state || task.abort || !isErrorReportingActive()) {
+		if (task.abort) {
+			if (state) {
+				state.request = undefined
+			}
+			return
+		}
+		if (!state || !isErrorReportingActive()) {
 			return
 		}
 		const outcome = (status: LlmToolOutcome["status"], note?: string) =>
@@ -615,7 +662,9 @@ export function finishToolCallProbe(task: ErrorReportTask, probe: ToolCallProbe 
 				...(probe.toolCallId ? { toolCallId: probe.toolCallId } : {}),
 				toolName: probe.toolName,
 				status,
-				...(note ? { note: truncateText(note, TOOL_OUTCOME_NOTE_CHARS) } : {}),
+				...(note
+					? { note: truncateText(redactSecrets(note, currentSecretValues()), TOOL_OUTCOME_NOTE_CHARS) }
+					: {}),
 			})
 		// A user's rejection is not a failure of the model or of the tool.
 		if (task.didRejectTool) {

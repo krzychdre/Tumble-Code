@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from src.models.user import User, Session, ClientToken, Ticket
@@ -41,7 +41,10 @@ async def get_or_create_user(db: AsyncSession, userinfo: dict) -> User:
     Without ``given_name``/``family_name`` the names come from ``name``: its
     first word, and its last word when there are two or more.
     """
-    authentik_id = userinfo.get("sub", "")
+    raw_sub = userinfo.get("sub")
+    if not isinstance(raw_sub, str) or not raw_sub.strip():
+        raise ValueError("Missing or empty Authentik subject (sub)")
+    authentik_id = raw_sub.strip()
     email = userinfo.get("email", "")
     name = userinfo.get("name", "")
     first_name = userinfo.get("given_name", name.split(" ")[0] if name else "")
@@ -146,19 +149,26 @@ async def validate_ticket(
     One conditional UPDATE, so of two concurrent redemptions only one finds
     the ticket unused.
     """
+    now = datetime.now(timezone.utc)
     session_id = await db.scalar(
         update(Ticket)
         .where(
             Ticket.code == code,
             Ticket.used.is_(False),
-            Ticket.expires_at > datetime.now(timezone.utc),
+            Ticket.expires_at > now,
         )
         .values(used=True)
         .returning(Ticket.session_id)
     )
     if session_id is None:
         return None
-    return await db.scalar(select(Session).where(Session.id == session_id))
+    return await db.scalar(
+        select(Session).where(
+            Session.id == session_id,
+            Session.is_active.is_(True),
+            or_(Session.expires_at.is_(None), Session.expires_at > now),
+        )
+    )
 
 
 async def validate_client_token(
@@ -167,25 +177,27 @@ async def validate_client_token(
 ) -> Optional[Session]:
     """Validate a client token and return the associated session.
 
-    Client tokens expire after ``client_token_idle_days`` without use (DEF-S11).
-    Each use moves the expiry forward. A token issued before expiry existed
-    (``expires_at`` NULL) is still accepted and gets its first expiry here, so
-    nobody is signed out by the upgrade.
+    Single JOIN query across ``client_tokens`` and ``sessions``.
     """
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
-
-    result = await db.execute(
-        select(ClientToken).where(ClientToken.token_hash == token_hash)
-    )
-    client_token = result.scalar_one_or_none()
-
-    if client_token is None:
-        return None
-
     now = datetime.now(timezone.utc)
-    if client_token.expires_at is not None and _as_utc(client_token.expires_at) <= now:
+
+    row = (
+        await db.execute(
+            select(ClientToken, Session)
+            .join(Session, Session.id == ClientToken.session_id)
+            .where(
+                ClientToken.token_hash == token_hash,
+                or_(ClientToken.expires_at.is_(None), ClientToken.expires_at > now),
+                Session.is_active.is_(True),
+                or_(Session.expires_at.is_(None), Session.expires_at > now),
+            )
+        )
+    ).one_or_none()
+    if row is None:
         return None
 
+    client_token, session = row
     new_expiry = _client_token_expiry(now)
     if new_expiry is not None and (
         client_token.expires_at is None
@@ -194,12 +206,7 @@ async def validate_client_token(
         client_token.expires_at = new_expiry
         await db.flush()
 
-    result = await db.execute(
-        select(Session).where(
-            Session.id == client_token.session_id, Session.is_active.is_(True)
-        )
-    )
-    return result.scalar_one_or_none()
+    return session
 
 
 async def store_oauth_state(

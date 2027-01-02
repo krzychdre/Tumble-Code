@@ -14,6 +14,7 @@ import {
 	getCommitInfo,
 	getWorkingState,
 	getGitRepositoryInfo,
+	getCurrentGitBranchAndCommit,
 	sanitizeGitUrl,
 	extractRepositoryName,
 	getWorkspaceGitInfo,
@@ -211,6 +212,22 @@ describe("getGitRepositoryInfo", () => {
 		expect(await getGitRepositoryInfo(workspace)).toEqual({})
 	})
 
+	it("ignores symlinked or oversized .git pointer files", async () => {
+		const outside = path.join(workspace, "outside-gitdir")
+		await fs.writeFile(outside, "gitdir: /nonexistent")
+		try {
+			await fs.symlink(outside, path.join(workspace, ".git"))
+			expect(await getGitRepositoryInfo(workspace)).toEqual({})
+			await fs.unlink(path.join(workspace, ".git"))
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code
+			if (code !== "EPERM" && code !== "ENOTSUP") throw error
+		}
+
+		await fs.writeFile(path.join(workspace, ".git"), `gitdir: ${"a".repeat(5000)}`)
+		expect(await getGitRepositoryInfo(workspace)).toEqual({})
+	})
+
 	it.each([
 		[
 			"the remote URL, without credentials and as HTTPS, and the configured branch",
@@ -286,6 +303,133 @@ describe("getGitRepositoryInfo", () => {
 	})
 })
 
+describe("getCurrentGitBranchAndCommit", () => {
+	let workspace: string
+	const SHA_A = "0123456789abcdef0123456789abcdef01234567"
+	const SHA_B = "fedcba9876543210fedcba9876543210fedcba98"
+
+	beforeEach(async () => {
+		workspace = await fs.mkdtemp(path.join(os.tmpdir(), "git-head-spec-"))
+	})
+
+	afterEach(async () => {
+		await fs.rm(workspace, { recursive: true, force: true })
+	})
+
+	it("returns empty object when .git is missing", async () => {
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+	})
+
+	it("reads branch and loose ref commit (including slashes in branch name)", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads", "feat"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "config"), '[branch "develop"]\n\tremote = origin\n')
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/feat/knowledge\n")
+		await fs.writeFile(path.join(workspace, ".git", "refs", "heads", "feat", "knowledge"), `${SHA_A}\n`)
+
+		// Must read HEAD strictly, NOT .git/config's [branch "develop"].
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({
+			gitBranch: "feat/knowledge",
+			gitCommit: SHA_A,
+		})
+	})
+
+	it("returns gitCommit only for detached HEAD", async () => {
+		await fs.mkdir(path.join(workspace, ".git"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${SHA_B.toUpperCase()}\n`)
+
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({
+			gitCommit: SHA_B,
+		})
+	})
+
+	it("resolves refs from packed-refs when loose ref is absent", async () => {
+		await fs.mkdir(path.join(workspace, ".git"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.writeFile(
+			path.join(workspace, ".git", "packed-refs"),
+			`# pack-refs with: peeled fully-peeled sorted\n${SHA_A} refs/heads/main\n^${SHA_B}\n`,
+		)
+
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({
+			gitBranch: "main",
+			gitCommit: SHA_A,
+		})
+	})
+
+	it("reads a linked worktree .git gitdir file and resolves packed-refs from commondir", async () => {
+		const mainGit = path.join(workspace, "main", ".git")
+		const wtGit = path.join(mainGit, "worktrees", "wt1")
+		const wtDir = path.join(workspace, "wt1")
+		await fs.mkdir(wtGit, { recursive: true })
+		await fs.mkdir(wtDir, { recursive: true })
+		await fs.writeFile(path.join(wtDir, ".git"), `gitdir: ${wtGit}\n`)
+		await fs.writeFile(path.join(wtGit, "commondir"), "../..\n")
+		await fs.writeFile(path.join(wtGit, "HEAD"), "ref: refs/heads/topic\n")
+		await fs.writeFile(path.join(mainGit, "packed-refs"), `${SHA_B} refs/heads/topic\n`)
+
+		expect(await getCurrentGitBranchAndCommit(wtDir)).toEqual({
+			gitBranch: "topic",
+			gitCommit: SHA_B,
+		})
+	})
+
+	it("rejects malformed HEAD and traversal refs safely", async () => {
+		await fs.mkdir(path.join(workspace, ".git"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/../../etc/passwd\n")
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "not-a-valid-head\n")
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		// Non-40/64 hex length rejected.
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${"a".repeat(42)}\n`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		// Control character in ref name rejected.
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/bad\x00branch\n")
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+	})
+
+	it("rejects symlinked HEAD and symlinked loose ref files", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads"), { recursive: true })
+		const outside = path.join(workspace, "secret-sha")
+		await fs.writeFile(outside, `${SHA_A}\n`)
+
+		try {
+			await fs.symlink(outside, path.join(workspace, ".git", "HEAD"))
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code
+			if (code === "EPERM" || code === "ENOTSUP") {
+				return
+			}
+			throw error
+		}
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.unlink(path.join(workspace, ".git", "HEAD"))
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.symlink(outside, path.join(workspace, ".git", "refs", "heads", "main"))
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
+	})
+
+	it("rejects oversized HEAD, loose ref, and packed-refs files", async () => {
+		await fs.mkdir(path.join(workspace, ".git", "refs", "heads"), { recursive: true })
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), `${SHA_A}${" ".repeat(5000)}`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
+
+		await fs.writeFile(path.join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n")
+		await fs.writeFile(path.join(workspace, ".git", "refs", "heads", "main"), `${SHA_A}${" ".repeat(5000)}`)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
+
+		await fs.unlink(path.join(workspace, ".git", "refs", "heads", "main"))
+		await fs.writeFile(
+			path.join(workspace, ".git", "packed-refs"),
+			`${SHA_B} refs/heads/main\n${"# comment\n".repeat(250_000)}`,
+		)
+		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({ gitBranch: "main" })
+	})
+})
+
 describe("git URLs", () => {
 	const HTTPS = "https://github.com/krzychdre/Tumble-Code.git"
 
@@ -302,9 +446,15 @@ describe("git URLs", () => {
 	it.each([
 		["https://username:password@github.com/krzychdre/Tumble-Code.git", HTTPS],
 		[`https://oauth2:ghp_${"a".repeat(36)}@github.com/krzychdre/Tumble-Code.git`, HTTPS],
+		["HTTPS://user:secret@github.com/krzychdre/Tumble-Code.git", HTTPS],
 		["git@github.com:krzychdre/Tumble-Code.git", "git@github.com:krzychdre/Tumble-Code.git"],
-		["ssh://git@github.com/krzychdre/Tumble-Code.git", "ssh://git@github.com/krzychdre/Tumble-Code.git"],
-		[`http://ci:${"ab12".repeat(10)}@host/repo.git`, "http://ci@host/repo.git"],
+		["ssh://git@github.com/krzychdre/Tumble-Code.git", "ssh://github.com/krzychdre/Tumble-Code.git"],
+		["SSH://user:pass@github.com/krzychdre/Tumble-Code.git", "ssh://github.com/krzychdre/Tumble-Code.git"],
+		[`http://ci:${"ab12".repeat(10)}@host/repo.git`, "http://host/repo.git"],
+		[
+			"https://github.com/org/repo.git?token=abc&private_token=def&access_token=ghi&api_key=jkl&key=mno&password=pqr&keep=1",
+			"https://github.com/org/repo.git?keep=1",
+		],
 		["not-a-valid-url", "not-a-valid-url"],
 	])("sanitizeGitUrl(%j) is %j", (url, expected) => {
 		expect(sanitizeGitUrl(url)).toBe(expected)

@@ -479,6 +479,7 @@ describe("VsCodeLmHandler", () => {
 			const model = handler.getModel()
 			expect(model.id).toBe("test-vendor/test-family")
 			expect(model.info).toBeDefined()
+			expect(model.info.supportsImages).toBe(false)
 		})
 
 		it("should return basic model info when client exists", async () => {

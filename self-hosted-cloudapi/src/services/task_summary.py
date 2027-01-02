@@ -154,29 +154,182 @@ def is_opening_prompt(msg: object) -> bool:
 
 # Markdown a title shows as plain text. A title is one line, so only inline
 # markup and the line's own block prefix (heading, quote, list item) occur.
-_MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
-_MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_MD_PAIRED_RE = re.compile(r"(\*\*|__|~~)(.+?)\1")
-_MD_STAR_RE = re.compile(r"(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])")
-_MD_UNDERSCORE_RE = re.compile(r"(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)")
-_MD_PREFIX_RE = re.compile(r"^(?:\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+))+")
-_SPACE_RUN_RE = re.compile(r"\s+")
-# Markup never lengthens a line, so a title is read from at most this much of
-# it; the lazy patterns above then stay cheap on a pasted 40 KB line.
+# Scanned linearly without backtracking regexes so hostile lines stay O(n).
+_PAIRED_MARKERS = ("**", "__", "~~")
 _TITLE_SCAN = TITLE_MAX * 4
+
+
+def _is_word_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _strip_md_prefix(text: str) -> str:
+    """Drop leading Markdown block prefixes (heading, quote, list marker)."""
+    n = len(text)
+    pos = 0
+    while pos < n:
+        i = pos
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        ch = text[i]
+        matched = False
+        if ch == "#":
+            j = i
+            while j < n and text[j] == "#":
+                j += 1
+            if 1 <= j - i <= 6 and j < n and text[j].isspace():
+                while j < n and text[j].isspace():
+                    j += 1
+                pos = j
+                matched = True
+        elif ch == ">":
+            j = i + 1
+            while j < n and text[j].isspace():
+                j += 1
+            pos = j
+            matched = True
+        elif ch in "-*+" and i + 1 < n and text[i + 1].isspace():
+            j = i + 1
+            while j < n and text[j].isspace():
+                j += 1
+            pos = j
+            matched = True
+        elif ch.isdecimal():
+            j = i
+            while j < n and text[j].isdecimal():
+                j += 1
+            if j + 1 < n and text[j] in ".)" and text[j + 1].isspace():
+                j += 1
+                while j < n and text[j].isspace():
+                    j += 1
+                pos = j
+                matched = True
+        if not matched:
+            break
+    return text[pos:]
+
+
+def _strip_md_links(text: str, *, images: bool) -> str:
+    """Replace ``![alt](url)`` or ``[label](url)`` with its label in O(n)."""
+    opener = "![" if images else "["
+    opener_len = len(opener)
+    n = len(text)
+    out: list[str] = []
+    pos = 0
+    while pos < n:
+        open_idx = text.find(opener, pos)
+        if open_idx == -1:
+            out.append(text[pos:])
+            break
+        label_start = open_idx + opener_len
+        label_end = text.find("]", label_start)
+        if label_end == -1:
+            out.append(text[pos:])
+            break
+        if label_end + 1 < n and text[label_end + 1] == "(":
+            url_end = text.find(")", label_end + 2)
+            if url_end == -1:
+                out.append(text[pos:])
+                break
+            out.append(text[pos:open_idx])
+            out.append(text[label_start:label_end])
+            pos = url_end + 1
+        else:
+            out.append(text[pos : label_end + 1])
+            pos = label_end + 1
+    return "".join(out)
+
+
+def _strip_md_paired(text: str) -> str:
+    """Unwrap paired ``**...**``, ``__...__``, and ``~~...~~`` in O(n)."""
+    last_marker = {m: text.rfind(m) for m in _PAIRED_MARKERS}
+    if all(idx == -1 for idx in last_marker.values()):
+        return text
+    n = len(text)
+    out: list[str] = []
+    start = 0
+    i = 0
+    while i + 1 < n:
+        ch = text[i]
+        if ch in "*_~" and text[i + 1] == ch:
+            marker = ch + ch
+            if last_marker[marker] >= i + 3:
+                close = text.find(marker, i + 3)
+                out.append(text[start:i])
+                out.append(text[i + 2 : close])
+                i = close + 2
+                start = i
+                continue
+            i += 2
+            continue
+        i += 1
+    out.append(text[start:])
+    return "".join(out)
+
+
+def _strip_md_emphasis(text: str, marker: str, *, forbid_same_neighbor: bool) -> str:
+    """Unwrap single-marker emphasis (``*em*`` or ``_em_``) in O(n)."""
+    if marker not in text:
+        return text
+    n = len(text)
+
+    def _boundary_blocked(idx: int) -> bool:
+        if idx < 0 or idx >= n:
+            return False
+        ch = text[idx]
+        return _is_word_char(ch) or (forbid_same_neighbor and ch == marker)
+
+    closes = [
+        j
+        for j in range(1, n)
+        if text[j] == marker
+        and not text[j - 1].isspace()
+        and not _boundary_blocked(j + 1)
+    ]
+    if not closes:
+        return text
+
+    out: list[str] = []
+    start = 0
+    i = 0
+    close_pos = 0
+    num_closes = len(closes)
+    while i < n:
+        if (
+            text[i] == marker
+            and i + 1 < n
+            and not text[i + 1].isspace()
+            and not _boundary_blocked(i - 1)
+        ):
+            while close_pos < num_closes and closes[close_pos] < i + 2:
+                close_pos += 1
+            if close_pos >= num_closes:
+                break
+            close = closes[close_pos]
+            out.append(text[start:i])
+            out.append(text[i + 1 : close])
+            i = close + 1
+            start = i
+            close_pos += 1
+            continue
+        i += 1
+    out.append(text[start:])
+    return "".join(out)
 
 
 def plain_title(line: str) -> str:
     """One line of Markdown as the plain text it reads as."""
     text = line[:_TITLE_SCAN]
-    text = _MD_PREFIX_RE.sub("", text)
-    text = _MD_IMAGE_RE.sub(r"\1", text)
-    text = _MD_LINK_RE.sub(r"\1", text)
+    text = _strip_md_prefix(text)
+    text = _strip_md_links(text, images=True)
+    text = _strip_md_links(text, images=False)
     text = text.replace("`", "")
-    text = _MD_PAIRED_RE.sub(r"\2", text)
-    text = _MD_STAR_RE.sub(r"\1", text)
-    text = _MD_UNDERSCORE_RE.sub(r"\1", text)
-    return _SPACE_RUN_RE.sub(" ", text).strip()
+    text = _strip_md_paired(text)
+    text = _strip_md_emphasis(text, "*", forbid_same_neighbor=True)
+    text = _strip_md_emphasis(text, "_", forbid_same_neighbor=False)
+    return " ".join(text.split())
 
 
 def derive_title(messages: Iterable[dict]) -> str:
@@ -404,7 +557,8 @@ async def refresh_task_summary(
     await refresh_run_totals(db, [task_id])
 
     # Which model answered is the one thing the messages cannot say, so it is
-    # rolled up from the task's completion telemetry instead. Done here as well
-    # as at ingest because the two arrive in either order — a task is often
-    # shared long after the events that describe it landed.
-    await refresh_task_models(db, task_id)
+    # rolled up from the task's completion telemetry instead. Only run when
+    # models is still NULL; once set, note_completion_model keeps it fresh.
+    current_models = await db.scalar(select(Task.models).where(Task.id == task_id))
+    if current_models is None:
+        await refresh_task_models(db, task_id)

@@ -83,29 +83,33 @@ export function fuzzySearch(lines: string[], searchChunk: string, startIndex: nu
 }
 
 /**
- * Returns every start index in `lines` where `searchChunk` matches with similarity 1, that is
- * exactly after normalizeString. Used to scan the whole file when the :start_line: hint is wrong,
- * so it skips fuzzySearch's Levenshtein work. normalizeString maps characters one by one and
- * collapses all whitespace, so normalizing each line once and joining the non-empty ones with a
- * space gives the same string as normalizing the joined chunk.
+ * Returns every start index in `lines` where `searchChunk` matches line-for-line after
+ * `normalizeString`, preserving empty lines so `"foo\nbar\n"` cannot falsely match `"foo\n\nbar"`.
+ * Used to scan the whole file when the :start_line: hint is wrong, skipping fuzzySearch's
+ * Levenshtein work.
  */
 export function findExactMatches(lines: string[], searchChunk: string): number[] {
-	const target = normalizeString(searchChunk)
-	const searchLen = searchChunk.split(/\r?\n/).length
+	const targetLines = searchChunk.split(/\r?\n/).map((line) => normalizeString(line))
+	const searchLen = targetLines.length
 	const matches: number[] = []
-	if (target === "") {
+	if (searchLen === 0 || targetLines.every((line) => line === "")) {
 		return matches
 	}
 
 	const normalizedLines = lines.map((line) => normalizeString(line))
-	for (let i = 0; i + searchLen <= lines.length; i++) {
-		const window = normalizedLines.slice(i, i + searchLen).filter((line) => line !== "")
-		// Cheap reject before joining: the first non-empty line must open the target.
-		const first = window[0] ?? ""
-		if (!target.startsWith(first) || (target.length > first.length && target[first.length] !== " ")) {
+	const firstTarget = targetLines[0]
+	for (let i = 0; i + searchLen <= normalizedLines.length; i++) {
+		if (normalizedLines[i] !== firstTarget) {
 			continue
 		}
-		if (window.join(" ") === target) {
+		let allMatch = true
+		for (let j = 1; j < searchLen; j++) {
+			if (normalizedLines[i + j] !== targetLines[j]) {
+				allMatch = false
+				break
+			}
+		}
+		if (allMatch) {
 			matches.push(i)
 		}
 	}
@@ -146,28 +150,93 @@ export function ambiguousFragmentError(text: string, offsets: number[]): string 
 	)
 }
 
+const INDENT_TAB_WIDTH = 4
+
+function indentVisualWidth(indent: string): number {
+	let width = 0
+	for (const ch of indent) {
+		width += ch === "\t" ? INDENT_TAB_WIDTH : 1
+	}
+	return width
+}
+
+function dedentByWidth(indent: string, removeWidth: number): string {
+	let remaining = removeWidth
+	let index = indent.length
+	while (index > 0 && remaining > 0) {
+		const charWidth = indent[index - 1] === "\t" ? INDENT_TAB_WIDTH : 1
+		if (charWidth > remaining) {
+			break
+		}
+		remaining -= charWidth
+		index--
+	}
+	return indent.slice(0, index)
+}
+
+function formatIndentDelta(matchedIndent: string, deltaWidth: number): string {
+	if (deltaWidth === 0) {
+		return matchedIndent
+	}
+	if (deltaWidth < 0) {
+		return dedentByWidth(matchedIndent, -deltaWidth)
+	}
+	if (matchedIndent.includes("\t") && !matchedIndent.includes(" ") && deltaWidth % INDENT_TAB_WIDTH === 0) {
+		return matchedIndent + "\t".repeat(deltaWidth / INDENT_TAB_WIDTH)
+	}
+	return matchedIndent + " ".repeat(deltaWidth)
+}
+
 /**
  * Reindents replacement lines relative to the indentation delta between the first matched line
- * and the first search line, preserving tabs/spaces from the matched original content.
+ * and the first search line, preserving blank lines, intentional trailing whitespace, and
+ * handling tab vs space indentation safely.
  */
 export function reindentReplacement(matchedLines: string[], searchLines: string[], replaceLines: string[]): string[] {
 	const matchedIndent = matchedLines[0]?.match(/^[\t ]*/)?.[0] ?? ""
 	const searchBaseIndent = searchLines[0]?.match(/^[\t ]*/)?.[0] ?? ""
-	const searchBaseLevel = searchBaseIndent.length
+	const matchedUsesTabsOnly = matchedIndent.includes("\t") && !matchedIndent.includes(" ")
+	const matchedUsesSpacesOnly = matchedIndent.includes(" ") && !matchedIndent.includes("\t")
 
 	return replaceLines.map((line) => {
-		// Get the current line's indentation relative to the search content
+		// Preserve blank lines without filling them with indentation whitespace.
+		if (line.length === 0 || line.trim().length === 0) {
+			return ""
+		}
+
+		// Preserve intentional trailing whitespace by slicing off only the leading indent.
 		const currentIndent = line.match(/^[\t ]*/)?.[0] ?? ""
-		const relativeLevel = currentIndent.length - searchBaseLevel
+		const body = line.slice(currentIndent.length)
 
-		// If relative level is negative, remove indentation from matched indent
-		// If positive, add to matched indent
-		const finalIndent =
-			relativeLevel < 0
-				? matchedIndent.slice(0, Math.max(0, matchedIndent.length + relativeLevel))
-				: matchedIndent + currentIndent.slice(searchBaseLevel)
+		if (matchedIndent === searchBaseIndent) {
+			return line
+		}
 
-		return finalIndent + line.trim()
+		let finalIndent: string
+		if (currentIndent.startsWith(searchBaseIndent)) {
+			const extra = currentIndent.slice(searchBaseIndent.length)
+			if (matchedUsesTabsOnly && extra.includes(" ") && !extra.includes("\t")) {
+				finalIndent = formatIndentDelta(matchedIndent, extra.length)
+			} else if (matchedUsesSpacesOnly && extra.includes("\t") && !extra.includes(" ")) {
+				finalIndent = matchedIndent + " ".repeat(extra.length * INDENT_TAB_WIDTH)
+			} else {
+				finalIndent = matchedIndent + extra
+			}
+		} else if (searchBaseIndent.startsWith(currentIndent)) {
+			const removedSuffix = searchBaseIndent.slice(currentIndent.length)
+			if (matchedIndent.endsWith(removedSuffix)) {
+				finalIndent = matchedIndent.slice(0, matchedIndent.length - removedSuffix.length)
+			} else {
+				finalIndent = dedentByWidth(matchedIndent, indentVisualWidth(removedSuffix))
+			}
+		} else {
+			// Mixed tabs vs spaces between searchBaseIndent and currentIndent:
+			// compute visual width delta relative to matchedIndent.
+			const deltaWidth = indentVisualWidth(currentIndent) - indentVisualWidth(searchBaseIndent)
+			finalIndent = formatIndentDelta(matchedIndent, deltaWidth)
+		}
+
+		return finalIndent + body
 	})
 }
 
@@ -197,7 +266,7 @@ export function formatNoMatchError({
 	wholeFileMatches,
 }: NoMatchErrorParams): string {
 	const originalContentSection =
-		startLine !== undefined && endLine !== undefined
+		startLine > 0 && endLine >= startLine
 			? `\n\nOriginal Content:\n${addLineNumbers(
 					resultLines
 						.slice(

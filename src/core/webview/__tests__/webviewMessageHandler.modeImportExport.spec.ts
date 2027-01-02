@@ -58,7 +58,7 @@ function createProvider(globalState: Record<string, unknown> = {}) {
 			getCustomModes: vi.fn().mockResolvedValue([{ slug: "imported" }]),
 		},
 		postMessageToWebview: vi.fn(),
-		postStateToWebview: vi.fn().mockResolvedValue(undefined),
+		postStateToWebviewWithoutClineMessages: vi.fn().mockResolvedValue(undefined),
 	}
 }
 
@@ -210,7 +210,7 @@ describe("webviewMessageHandler: importMode", () => {
 		expect(fs.readFile).toHaveBeenCalledWith("/in/mode.yaml", "utf-8")
 		expect(provider.customModesManager.importModeWithRules).toHaveBeenCalledWith("slug: imported\n", "project")
 		expect(provider.state.customModes).toEqual([{ slug: "imported" }])
-		expect(provider.postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(provider.postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 		expect(provider.postMessageToWebview).toHaveBeenCalledWith({
 			type: "importModeResult",
 			success: true,
@@ -237,7 +237,7 @@ describe("webviewMessageHandler: importMode", () => {
 
 		await send(provider, { type: "importMode" })
 
-		expect(provider.postStateToWebview).not.toHaveBeenCalled()
+		expect(provider.postStateToWebviewWithoutClineMessages).not.toHaveBeenCalled()
 		expect(provider.postMessageToWebview).toHaveBeenCalledWith({
 			type: "importModeResult",
 			success: false,

@@ -44,7 +44,28 @@ export class PlanReviewPanel {
 	private static contentPanel: PanelEntry | null = null
 	/** Per-file markdown as of the last closed review — the baseline the next
 	 * review round diffs against so the user sees what the model changed. */
+	private static readonly MAX_LAST_REVIEWED_ENTRIES = 20
 	private static lastReviewedContent = new Map<string, string>()
+
+	private static getLastReviewedContent(filePath: string): string | undefined {
+		const content = this.lastReviewedContent.get(filePath)
+		if (content !== undefined) {
+			// Refresh insertion order for LRU eviction.
+			this.lastReviewedContent.delete(filePath)
+			this.lastReviewedContent.set(filePath, content)
+		}
+		return content
+	}
+
+	private static setLastReviewedContent(filePath: string, content: string): void {
+		this.lastReviewedContent.delete(filePath)
+		this.lastReviewedContent.set(filePath, content)
+		while (this.lastReviewedContent.size > this.MAX_LAST_REVIEWED_ENTRIES) {
+			const oldestKey = this.lastReviewedContent.keys().next().value
+			if (oldestKey === undefined) break
+			this.lastReviewedContent.delete(oldestKey)
+		}
+	}
 
 	/** The plan review panel's differences from the other webviews; see {@link getProductionHtml}. */
 	private static htmlOptions(webview: vscode.Webview, extensionUri: vscode.Uri): WebviewHtmlOptions {
@@ -121,7 +142,7 @@ export class PlanReviewPanel {
 							filePath: target.filePath,
 							markdown,
 							baselineMarkdown: target.filePath
-								? this.lastReviewedContent.get(target.filePath)
+								? this.getLastReviewedContent(target.filePath)
 								: undefined,
 							language: this.getLanguage(),
 						},
@@ -246,7 +267,7 @@ export class PlanReviewPanel {
 			// The content the user last saw becomes the baseline the next
 			// review round diffs against.
 			if (entry.currentMarkdown !== undefined) {
-				this.lastReviewedContent.set(entry.filePath, entry.currentMarkdown)
+				this.setLastReviewedContent(entry.filePath, entry.currentMarkdown)
 			}
 			unregisterPlanReviewFile(entry.filePath)
 			this.panels.delete(entry.filePath)
@@ -264,7 +285,7 @@ export class PlanReviewPanel {
 	 */
 	static seedBaseline(fsPath: string, preWriteContent: string | undefined): void {
 		if (preWriteContent && !this.lastReviewedContent.has(fsPath)) {
-			this.lastReviewedContent.set(fsPath, preWriteContent)
+			this.setLastReviewedContent(fsPath, preWriteContent)
 		}
 	}
 
@@ -302,7 +323,7 @@ export class PlanReviewPanel {
 					planReview: {
 						filePath: target.filePath,
 						markdown,
-						baselineMarkdown: this.lastReviewedContent.get(target.filePath),
+						baselineMarkdown: this.getLastReviewedContent(target.filePath),
 						language: this.getLanguage(),
 					},
 				})

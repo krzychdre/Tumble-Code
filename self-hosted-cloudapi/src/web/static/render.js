@@ -259,8 +259,20 @@
 	// otherwise learn who reads the page). A local one gets a src built from
 	// encoded parts, and its path is kept in data-local-path for the
 	// placeholder below.
+	const SAFE_IMAGE_BASE_RE = /^\/(?:app\/tasks|shared)\/([A-Za-z0-9._~%-]+)\/images$/
+
+	function safeImageBase(base) {
+		const s = String(base || "")
+		const m = SAFE_IMAGE_BASE_RE.exec(s)
+		if (!m) return null
+		const id = m[1].toLowerCase()
+		if (id === "." || id === ".." || id === "%2e" || id === "%2e%2e" || id === ".%2e" || id === "%2e.") return null
+		return s
+	}
+
 	function bodyImages(html, base, ts) {
 		if (!html || html.indexOf("<img") === -1) return html
+		const safeBase = safeImageBase(base)
 		const t = document.createElement("template")
 		t.innerHTML = html
 		let changed = false
@@ -274,18 +286,20 @@
 				changed = true
 				return
 			}
-			if (!base || ts == null) return
+			if (!safeBase || ts == null) return
 			const path = localImagePath(src)
 			if (path == null) return
 			img.setAttribute(
 				"src",
-				base + "?ts=" + encodeURIComponent(String(ts)) + "&path=" + encodeURIComponent(path),
+				safeBase + "?ts=" + encodeURIComponent(String(ts)) + "&path=" + encodeURIComponent(path),
 			)
 			img.setAttribute("data-local-path", path)
+			img.setAttribute("loading", "lazy")
+			img.setAttribute("decoding", "async")
 			img.classList.add("local-img")
 			changed = true
 		})
-		return changed ? t.innerHTML : html
+		return changed ? DOMPurify.sanitize(t.innerHTML) : html
 	}
 
 	// A local image that does not load: the upload may still be on its way (a
@@ -1385,9 +1399,7 @@
 			btn.hidden = false
 			btn.addEventListener("click", function () {
 				const text =
-					ext === "md"
-						? convo.toMarkdown(title.trim())
-						: JSON.stringify(convo.toMessages(), null, 2) + "\n"
+					ext === "md" ? convo.toMarkdown(title.trim()) : JSON.stringify(convo.toMessages(), null, 2) + "\n"
 				download(fileName(title, ext), text, ext === "md" ? "text/markdown" : "application/json")
 			})
 		})

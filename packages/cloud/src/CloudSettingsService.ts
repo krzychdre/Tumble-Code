@@ -23,6 +23,7 @@ import { getTumbleCodeApiUrl } from "./config.js"
 import { RefreshTimer } from "./RefreshTimer.js"
 
 const ORGANIZATION_SETTINGS_CACHE_KEY = "organization-settings"
+const ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY = "organization-settings-org-id"
 const USER_SETTINGS_CACHE_KEY = "user-settings"
 
 const parseExtensionSettingsResponse = (data: unknown) => {
@@ -54,7 +55,9 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	private context: ExtensionContext
 	private authService: AuthService
 	private settings: OrganizationSettings | undefined = undefined
+	private settingsOrganizationId: string | null = null
 	private userSettings: UserSettingsData | undefined = undefined
+	private fetchGeneration = 0
 	private timer: RefreshTimer
 	private authStateListener?: (data: { state: AuthState; previousState: AuthState }) => void
 	private log: (...args: unknown[]) => void
@@ -87,11 +90,14 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 		this.authStateListener = async (data: { state: AuthState; previousState: AuthState }) => {
 			try {
 				if (data.state === "active-session") {
+					this.fetchGeneration++
 					this.timer.start()
 				} else if (data.state === "logged-out") {
+					this.fetchGeneration++
 					this.timer.stop()
 					await this.removeSettings()
 				} else if (data.previousState === "active-session") {
+					this.fetchGeneration++
 					this.timer.stop()
 				}
 			} catch (error) {
@@ -111,6 +117,9 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 		if (!token) {
 			return false
 		}
+
+		const generation = ++this.fetchGeneration
+		const currentOrgId = this.authService.getStoredOrganizationId() ?? null
 
 		try {
 			const response = await fetch(`${getTumbleCodeApiUrl()}/api/extension-settings`, {
@@ -133,14 +142,28 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 				return false
 			}
 
+			// Ignore stale responses invalidated by a newer fetch, auth transition,
+			// logout (including on a personal account), or org switch (including A -> B -> A).
+			const activeOrgId = this.authService.getStoredOrganizationId() ?? null
+			if (
+				generation !== this.fetchGeneration ||
+				activeOrgId !== currentOrgId ||
+				this.authService.getState() === "logged-out"
+			) {
+				return false
+			}
+
 			const { organization: newOrgSettings, user: newUserSettings } = result.data
+
+			const orgIdChanged = this.settingsOrganizationId !== currentOrgId
 
 			let orgChanged = false
 			let userChanged = false
 
-			// Check for organization settings changes
-			if (!this.settings || this.settings.version !== newOrgSettings.version) {
+			// Check for organization settings changes (including switching orgs with the same version)
+			if (!this.settings || orgIdChanged || this.settings.version !== newOrgSettings.version) {
 				this.settings = newOrgSettings
+				this.settingsOrganizationId = currentOrgId
 				orgChanged = true
 			}
 
@@ -167,6 +190,7 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 		// Store settings in separate globalState values
 		if (this.settings) {
 			await this.context.globalState.update(ORGANIZATION_SETTINGS_CACHE_KEY, this.settings)
+			await this.context.globalState.update(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY, this.settingsOrganizationId)
 		}
 
 		if (this.userSettings) {
@@ -175,8 +199,22 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	}
 
 	private loadCachedSettings(): void {
-		// Load settings from separate globalState values
-		this.settings = this.context.globalState.get<OrganizationSettings>(ORGANIZATION_SETTINGS_CACHE_KEY)
+		// Load settings from separate globalState values.
+		// Require an explicit cached org-id (including `null` for personal accounts)
+		// so legacy cached org settings without an owner never leak into a personal
+		// account on upgrade.
+		const cachedOrg = this.context.globalState.get<OrganizationSettings>(ORGANIZATION_SETTINGS_CACHE_KEY)
+		const rawCachedOrgId = this.context.globalState.get<string | null>(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY)
+		const currentOrgId = this.authService.getStoredOrganizationId() ?? null
+
+		if (cachedOrg && rawCachedOrgId !== undefined && rawCachedOrgId === currentOrgId) {
+			this.settings = cachedOrg
+			this.settingsOrganizationId = rawCachedOrgId
+		} else {
+			this.settings = undefined
+			this.settingsOrganizationId = null
+		}
+
 		this.userSettings = this.context.globalState.get<UserSettingsData>(USER_SETTINGS_CACHE_KEY)
 	}
 
@@ -281,15 +319,19 @@ export class CloudSettingsService extends EventEmitter<SettingsServiceEvents> im
 	}
 
 	private async removeSettings(): Promise<void> {
+		this.fetchGeneration++
 		this.settings = undefined
+		this.settingsOrganizationId = null
 		this.userSettings = undefined
 
-		// Clear both cache keys
+		// Clear cache keys
 		await this.context.globalState.update(ORGANIZATION_SETTINGS_CACHE_KEY, undefined)
+		await this.context.globalState.update(ORGANIZATION_SETTINGS_ORG_ID_CACHE_KEY, undefined)
 		await this.context.globalState.update(USER_SETTINGS_CACHE_KEY, undefined)
 	}
 
 	public dispose(): void {
+		this.fetchGeneration++
 		if (this.authStateListener) {
 			this.authService.off("auth-state-changed", this.authStateListener)
 			this.authStateListener = undefined

@@ -123,18 +123,18 @@ describe("isFallbackTriggerError", () => {
 		expect(isFallbackTriggerError(Object.assign(new Error("denied"), { $metadata: { httpStatusCode: 403 } }))).toBe(
 			true,
 		)
-		expect(isFallbackTriggerError(Object.assign(new Error("missing"), { status_code: 404 }))).toBe(false)
+		expect(isFallbackTriggerError(Object.assign(new Error("missing"), { status_code: 404 }))).toBe(true)
 	})
 
-	it("returns false for abort / generic / null / 404", () => {
+	it("returns false for abort / generic / null", () => {
 		const abortErr: any = new Error("aborted")
 		abortErr.name = "AbortError"
 		expect(isFallbackTriggerError(abortErr)).toBe(false)
 		expect(isFallbackTriggerError(new Error("boom"))).toBe(false)
 		expect(isFallbackTriggerError(null)).toBe(false)
 		expect(isFallbackTriggerError(undefined)).toBe(false)
-		// 404 without a matching message regex is NOT a trigger.
-		expect(isFallbackTriggerError(Object.assign(new Error("not found"), { status: 404 }))).toBe(false)
+		// 404 is now a fallback trigger (configured background model/endpoint missing).
+		expect(isFallbackTriggerError(Object.assign(new Error("not found"), { status: 404 }))).toBe(true)
 	})
 })
 
@@ -156,6 +156,17 @@ describe("BackgroundModelHandler", () => {
 			const wrapper = new BackgroundModelHandler({ fallback: fb })
 			await expect(wrapper.countTokens([{ type: "text", text: "hi" }])).resolves.toBe(7)
 			expect(fb.countTokensCalls).toBe(1)
+		})
+
+		it("dispose forwards to both background and fallback handlers", () => {
+			const bgDispose = vi.fn()
+			const fbDispose = vi.fn()
+			const bg = Object.assign(mockHandler({ id: "bg" }), { dispose: bgDispose })
+			const fb = Object.assign(mockHandler({ id: "fb" }), { dispose: fbDispose })
+			const wrapper = new BackgroundModelHandler({ background: bg, fallback: fb })
+			wrapper.dispose?.()
+			expect(bgDispose).toHaveBeenCalledTimes(1)
+			expect(fbDispose).toHaveBeenCalledTimes(1)
 		})
 
 		it("getModel returns fallback's model", () => {

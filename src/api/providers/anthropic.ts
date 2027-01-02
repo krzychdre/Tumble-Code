@@ -155,16 +155,22 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const modelParams = this.modelParams(this.getModel())
 
 		let message
 		try {
-			message = await this.client.messages.create({
+			const params = {
 				...modelParams,
 				messages: [{ role: "user", content: prompt }],
 				stream: false,
-			} as Anthropic.Messages.MessageCreateParamsNonStreaming)
+			} as Anthropic.Messages.MessageCreateParamsNonStreaming
+			message = options?.signal
+				? await this.client.messages.create(params, { signal: options.signal })
+				: await this.client.messages.create(params)
 		} catch (error) {
 			TelemetryService.instance.captureException(
 				new ApiProviderError(

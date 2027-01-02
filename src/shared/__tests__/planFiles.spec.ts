@@ -132,4 +132,12 @@ describe("isPlanFilePath", () => {
 			expect(isPlanFilePath("src/plan.md", undefined)).toBe(false)
 		})
 	})
+
+	describe("dot segment normalization", () => {
+		it("normalizes . and .. segments inside cwd", () => {
+			expect(isPlanFilePath("/project/src/../plan.md", "/project")).toBe(true)
+			expect(isPlanFilePath("/project/./plan.md", "/project")).toBe(true)
+			expect(isPlanFilePath("/project/plans/../README.md", "/project")).toBe(false)
+		})
+	})
 })

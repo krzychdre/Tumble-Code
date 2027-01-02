@@ -281,39 +281,35 @@ describe("createMessage", () => {
 		])
 	})
 
-	it.each([
-		"MALFORMED_FUNCTION_CALL",
-		"SAFETY",
-		"RECITATION",
-		"PROHIBITED_CONTENT",
-		"BLOCKLIST",
-		"SPII",
-	])("throws when stream emits no text or tool calls and finishes with %s", async (finishReason) => {
-		const { handler, models } = handlerFor()
-		models.generateContentStream.mockResolvedValue(
-			(async function* () {
-				yield {
-					candidates: [{ content: { parts: [{ text: "hmm", thought: true }] }, finishReason }],
-				}
-			})(),
-		)
+	it.each(["MALFORMED_FUNCTION_CALL", "SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"])(
+		"throws when stream emits no text or tool calls and finishes with %s",
+		async (finishReason) => {
+			const { handler, models } = handlerFor()
+			models.generateContentStream.mockResolvedValue(
+				(async function* () {
+					yield {
+						candidates: [{ content: { parts: [{ text: "hmm", thought: true }] }, finishReason }],
+					}
+				})(),
+			)
 
-		await expect(async () => {
-			for await (const _chunk of handler.createMessage("s", [])) {
-				// drain
-			}
-		}).rejects.toThrow(
-			t("common:errors.gemini.generate_stream", {
-				error: `Stream finished without output (finishReason: ${finishReason})`,
-			}),
-		)
-		expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
-			message: `Stream finished without output (finishReason: ${finishReason})`,
-			provider: "Gemini",
-			modelId: geminiDefaultModelId,
-			operation: "createMessage",
-		})
-	})
+			await expect(async () => {
+				for await (const _chunk of handler.createMessage("s", [])) {
+					// drain
+				}
+			}).rejects.toThrow(
+				t("common:errors.gemini.generate_stream", {
+					error: `Stream finished without output (finishReason: ${finishReason})`,
+				}),
+			)
+			expect(mocks.captureException.mock.calls[0][0]).toMatchObject({
+				message: `Stream finished without output (finishReason: ${finishReason})`,
+				provider: "Gemini",
+				modelId: geminiDefaultModelId,
+				operation: "createMessage",
+			})
+		},
+	)
 
 	it("does not throw when stream emits text before an abnormal finishReason", async () => {
 		const { handler, models } = handlerFor()
@@ -329,7 +325,10 @@ describe("createMessage", () => {
 		for await (const chunk of handler.createMessage("s", [])) {
 			chunks.push(chunk)
 		}
-		expect(chunks).toEqual([{ type: "text", text: "partial" }])
+		expect(chunks).toEqual([
+			{ type: "text", text: "partial" },
+			{ type: "finish_reason", finishReason: "SAFETY" },
+		])
 	})
 })
 
@@ -437,7 +436,7 @@ describe("completePrompt", () => {
 		})
 	})
 
-	it("keeps thinking off when reasoning is low but thinking is disabled", async () => {
+	it("applies low thinking level even when thinkingConfig is undefined", async () => {
 		const { handler, models } = handlerFor({
 			apiModelId: "gemini-3.1-pro-preview",
 			reasoningEffort: "disable",
@@ -446,6 +445,8 @@ describe("completePrompt", () => {
 
 		await handler.completePromptWithUsage("p", { reasoning: "low" })
 
-		expect(models.generateContent.mock.calls[0][0].config.thinkingConfig).toBeUndefined()
+		expect(models.generateContent.mock.calls[0][0].config.thinkingConfig).toEqual({
+			thinkingLevel: "low",
+		})
 	})
 })

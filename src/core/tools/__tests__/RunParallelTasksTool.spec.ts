@@ -40,7 +40,8 @@ const {
 	mockUnlockWorktree: vi.fn().mockResolvedValue(true),
 	mockListWorktrees: vi.fn().mockResolvedValue([]),
 }))
-vi.mock("@tumble-code/core", () => ({
+vi.mock("@tumble-code/core", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tumble-code/core")>()),
 	worktreeService: {
 		checkGitRepo: mockCheckGitRepo,
 		createWorktree: mockCreateWorktree,

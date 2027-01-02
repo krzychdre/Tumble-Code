@@ -265,6 +265,46 @@ describe("ExtensionHost", () => {
 				await host.dispose()
 			}
 		})
+
+		it("rolls back console, module hook, globals, env, and ephemeral storage when activate throws", async () => {
+			const originalLog = console.log
+			const prevRuntimeEnv = process.env.ROO_CLI_RUNTIME
+			const failingDir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-host-fail-"))
+			fs.writeFileSync(
+				path.join(failingDir, "extension.js"),
+				'exports.activate = async () => { throw new Error("boom activate") }\n',
+			)
+			const rmMock = vi.spyOn(fs.promises, "rm").mockResolvedValue(undefined)
+			const shim = await import("@tumble-code/vscode-shim")
+			vi.mocked(shim.createVSCodeAPI).mockReturnValue({ context: {} } as never)
+
+			const host = createTestHost({ extensionPath: failingDir, ephemeral: true })
+
+			try {
+				await expect(host.activate()).rejects.toThrow("Failed to activate extension: boom activate")
+
+				expect(console.log).toBe(originalLog)
+				expect(clearCliRuntimeGlobals).toHaveBeenCalled()
+				expect(process.env.ROO_CLI_RUNTIME).toBe(prevRuntimeEnv)
+				expect(rmMock).toHaveBeenCalledWith("/tmp/roo-cli-test-ephemeral", { recursive: true, force: true })
+				expect(getPrivate(getPrivate(host, "vscodeModuleHook"), "restoreFn")).toBeNull()
+			} finally {
+				rmMock.mockRestore()
+				fs.rmSync(failingDir, { recursive: true, force: true })
+			}
+		})
+
+		it("makes dispose idempotent across concurrent and repeated calls", async () => {
+			const deactivate = vi.fn(async () => {})
+			const host = createTestHost()
+			setPrivate(host, "extensionModule", { activate: async () => {}, deactivate })
+
+			await Promise.all([host.dispose(), host.dispose()])
+			await host.dispose()
+
+			expect(deactivate).toHaveBeenCalledTimes(1)
+			expect(clearCliRuntimeGlobals).toHaveBeenCalledTimes(1)
+		})
 	})
 
 	describe("constructor", () => {
@@ -323,8 +363,8 @@ describe("ExtensionHost", () => {
 			const tuiHost = createTestHost({ disableOutput: true, disableAskDispatcher: true })
 			expect(getPrivate(getPrivate(tuiHost, "askDispatcher"), "disabled")).toBe(true)
 
-			callPrivate(jsonHost, "restoreConsole")
-			callPrivate(tuiHost, "restoreConsole")
+			callPrivate(getPrivate(jsonHost, "consoleSuppressor"), "restore")
+			callPrivate(getPrivate(tuiHost, "consoleSuppressor"), "restore")
 		})
 
 		it("should mark process as CLI runtime", () => {
@@ -479,8 +519,9 @@ describe("ExtensionHost", () => {
 			await expect(host.switchProfile("code", "local")).rejects.toThrow("lock failed")
 		})
 
-		it("rejects a profile the CLI cannot run before anything changes", async () => {
-			// An OpenAI-compatible profile never takes the user's OpenAI key: its server may be anyone's.
+		it("allows a keyless openai-compatible profile without leaking OPENAI_API_KEY", async () => {
+			// Local OpenAI-compatible servers (vLLM, llama.cpp, etc.) may run without a key,
+			// and the profile must never inherit the user's OPENAI_API_KEY from the environment.
 			vi.stubEnv("OPENAI_API_KEY", "sk-real-openai")
 			vi.mocked(loadSettings).mockResolvedValue({
 				profiles: {
@@ -490,8 +531,25 @@ describe("ExtensionHost", () => {
 			})
 			const { host, sent } = startedHost()
 
+			await expect(host.switchProfile("code", "keyless")).resolves.toEqual({
+				profile: { name: "keyless", settings: { apiProvider: "openai", openAiModelId: "m" } },
+				saved: true,
+			})
+			expect(sent).toEqual([{ type: "cliSwitchProfile", text: "keyless" }])
+		})
+
+		it("rejects a profile the CLI cannot run before anything changes", async () => {
+			vi.stubEnv("ANTHROPIC_API_KEY", "")
+			vi.mocked(loadSettings).mockResolvedValue({
+				profiles: {
+					current: "main",
+					list: { main: {}, keyless: { apiProvider: "anthropic" } },
+				},
+			})
+			const { host, sent } = startedHost()
+
 			await expect(host.switchProfile("code", "keyless")).rejects.toThrow(
-				`Profile "keyless" has no API key for openai. Set openAiApiKey in the profile in ${getSettingsPath()}.`,
+				`Profile "keyless" has no API key for anthropic. Set apiKey in the profile in ${getSettingsPath()}`,
 			)
 			expect(sent).toEqual([])
 		})
@@ -745,7 +803,7 @@ describe("ExtensionHost", () => {
 	})
 
 	describe("quiet mode", () => {
-		describe("setupQuietMode", () => {
+		describe("enable", () => {
 			it("should suppress console when the host is created", () => {
 				// Capture the real console.log before any host is created
 				const originalLog = console.log
@@ -756,7 +814,7 @@ describe("ExtensionHost", () => {
 				expect(console.log).not.toBe(originalLog)
 
 				// Restore for other tests
-				callPrivate(host, "restoreConsole")
+				callPrivate(getPrivate(host, "consoleSuppressor"), "restore")
 				expect(console.log).toBe(originalLog)
 			})
 
@@ -772,34 +830,34 @@ describe("ExtensionHost", () => {
 				// The redirect must not throw, including on Error arguments.
 				expect(() => console.error("API error:", new Error("boom"))).not.toThrow()
 
-				callPrivate(host, "restoreConsole")
+				callPrivate(getPrivate(host, "consoleSuppressor"), "restore")
 				expect(console.error).toBe(originalError)
 			})
 		})
 
-		describe("restoreConsole", () => {
+		describe("restore", () => {
 			it("should restore original console methods when suppressed", () => {
 				// Capture the real console.log before any host is created
 				const originalLog = console.log
 
 				const host = createTestHost()
 
-				callPrivate(host, "restoreConsole")
+				callPrivate(getPrivate(host, "consoleSuppressor"), "restore")
 
 				expect(console.log).toBe(originalLog)
 			})
 
-			it("should detach the warning listener on restoreConsole and dispose", async () => {
+			it("should detach the warning listener on restore and dispose", async () => {
 				const initialCount = process.listenerCount("warning")
 
 				const host = createTestHost()
 				expect(process.listenerCount("warning")).toBe(initialCount + 1)
 
-				callPrivate(host, "restoreConsole")
+				callPrivate(getPrivate(host, "consoleSuppressor"), "restore")
 				expect(process.listenerCount("warning")).toBe(initialCount)
 
 				// Calling dispose() after re-enabling quiet mode must also detach.
-				callPrivate(host, "setupQuietMode")
+				callPrivate(getPrivate(host, "consoleSuppressor"), "enable")
 				expect(process.listenerCount("warning")).toBe(initialCount + 1)
 
 				await host.dispose()
@@ -808,10 +866,10 @@ describe("ExtensionHost", () => {
 
 			it("should handle case where console was not suppressed", () => {
 				const host = createTestHost()
-				callPrivate(host, "restoreConsole")
+				callPrivate(getPrivate(host, "consoleSuppressor"), "restore")
 
 				expect(() => {
-					callPrivate(host, "restoreConsole")
+					callPrivate(getPrivate(host, "consoleSuppressor"), "restore")
 				}).not.toThrow()
 			})
 		})
@@ -893,8 +951,8 @@ describe("ExtensionHost", () => {
 			expect(process.env[CLI_RUNTIME_ENV.runtime]).toBe("1")
 		})
 
-		it("should call restoreConsole", async () => {
-			const restoreConsoleSpy = spyOnPrivate(host, "restoreConsole")
+		it("should restore console via consoleSuppressor", async () => {
+			const restoreConsoleSpy = spyOnPrivate(getPrivate(host, "consoleSuppressor"), "restore")
 
 			await host.dispose()
 
@@ -1135,6 +1193,40 @@ describe("ExtensionHost", () => {
 
 			await expect(taskPromise).rejects.toThrow("ask handler exploded")
 		}, 5000)
+	})
+
+	describe("taskStartError handling", () => {
+		it("rejects runTask when the extension emits taskStartError", async () => {
+			const host = createTestHost()
+			host.markWebviewReady()
+			host.on("webviewMessage", (msg: WebviewMessage) => {
+				if (msg.type === "newTask") {
+					host.emit("extensionWebviewMessage", {
+						type: "taskStartError",
+						text: msg.taskId,
+						error: "invalid task configuration",
+					} as ExtensionMessage)
+				}
+			})
+
+			await expect(host.runTask("test prompt", "t-1")).rejects.toThrow("invalid task configuration")
+		})
+
+		it("rejects resumeTask when the extension emits taskStartError", async () => {
+			const host = createTestHost()
+			host.markWebviewReady()
+			host.on("webviewMessage", (msg: WebviewMessage) => {
+				if (msg.type === "showTaskWithId") {
+					host.emit("extensionWebviewMessage", {
+						type: "taskStartError",
+						text: msg.text,
+						error: "Task not found",
+					} as ExtensionMessage)
+				}
+			})
+
+			await expect(host.resumeTask("missing-id")).rejects.toThrow("Task not found")
+		})
 	})
 
 	// --exit-on-error reads the client's delivery stream (D11 step 3): a

@@ -41,6 +41,12 @@ export interface RetryQueueConfig {
 	/** Cap for the per-request backoff delay. */
 	retryDelayMaxMs: number
 	maxQueueSize: number // FIFO eviction when full
+	/** Maximum total serialized bytes kept in the queue (default: 1 MiB). */
+	maxTotalBytes?: number
+	/** Maximum serialized body size of a single queued item (default: 256 KiB). */
+	maxItemBodyBytes?: number
+	/** Debounce delay in ms for persisting queue changes on enqueue (default: 250). */
+	persistDebounceMs?: number
 	persistQueue: boolean
 	networkCheckInterval: number // milliseconds
 	requestTimeout: number // milliseconds for request timeout

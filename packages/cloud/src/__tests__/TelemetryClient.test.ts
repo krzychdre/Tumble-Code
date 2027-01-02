@@ -32,7 +32,9 @@ describe("CloudTelemetryClient", () => {
 	let provider: TelemetryPropertiesProvider
 
 	const makeClient = (providerOverride: Partial<TelemetryPropertiesProvider> | null = {}) => {
-		const client = new TelemetryClient(authService, settingsService, () => [])
+		const client = new TelemetryClient(authService, settingsService, () => [], undefined, {
+			sleep: async () => {},
+		})
 		if (providerOverride) {
 			provider = {
 				getTelemetryProperties: vi.fn().mockResolvedValue(PROVIDER_PROPERTIES),
@@ -314,6 +316,26 @@ describe("CloudTelemetryClient", () => {
 			expect(sentForm().has("workspacePath")).toBe(false)
 		})
 
+		it("forwards optional gitBranch and gitCommit and ignores git lookup errors", async () => {
+			await makeClient({
+				getTelemetryGitContext: vi.fn().mockResolvedValue({
+					gitBranch: "feat/session-knowledge",
+					gitCommit: "0123456789abcdef0123456789abcdef01234567",
+				}),
+			}).backfillMessages(MESSAGES, "t1")
+
+			const form = sentForm()
+			expect(form.get("gitBranch")).toBe("feat/session-knowledge")
+			expect(form.get("gitCommit")).toBe("0123456789abcdef0123456789abcdef01234567")
+
+			mockFetch.mockClear()
+			await makeClient({
+				getTelemetryGitContext: vi.fn().mockRejectedValue(new Error("git failed")),
+			}).backfillMessages(MESSAGES, "t2")
+			expect(sentForm().has("gitBranch")).toBe(false)
+			expect(sentForm().has("gitCommit")).toBe(false)
+		})
+
 		it.each([
 			["signed out", () => authService.isAuthenticated.mockReturnValue(false)],
 			["without a session token", () => authService.getSessionToken.mockReturnValue(null)],
@@ -326,19 +348,48 @@ describe("CloudTelemetryClient", () => {
 			expect(mockFetch).not.toHaveBeenCalled()
 		})
 
-		it("logs a refused backfill and swallows a network error", async () => {
+		it("logs a refused backfill without retrying 404, and retries transient failures before giving up", async () => {
 			const client = makeClient()
 
 			mockFetch.mockResolvedValueOnce({ ok: false, status: 404, statusText: "Not Found" })
 			await client.backfillMessages(MESSAGES, "t1")
+			expect(mockFetch).toHaveBeenCalledTimes(1)
 			expect(console.error).toHaveBeenCalledWith(
 				"[TelemetryClient#backfillMessages] POST events/backfill -> 404 Not Found",
 			)
 
-			mockFetch.mockRejectedValueOnce(new Error("Network error"))
+			mockFetch.mockClear()
+			mockFetch
+				.mockResolvedValueOnce({ ok: false, status: 429, statusText: "Too Many Requests" })
+				.mockResolvedValueOnce({ ok: false, status: 503, statusText: "Service Unavailable" })
+				.mockResolvedValueOnce({ ok: true, status: 200, statusText: "OK" })
+			await client.backfillMessages(MESSAGES, "t1")
+			expect(mockFetch).toHaveBeenCalledTimes(3)
+
+			mockFetch.mockClear()
+			mockFetch.mockRejectedValue(new Error("Network error"))
 			await expect(client.backfillMessages(MESSAGES, "t1")).resolves.toBeUndefined()
+			expect(mockFetch).toHaveBeenCalledTimes(3)
 			expect(console.error).toHaveBeenCalledWith(
 				"[TelemetryClient#backfillMessages] Error uploading messages: Error: Network error",
+			)
+		})
+
+		it("aborts backfillMessages retry when the account or organization changes mid-backoff", async () => {
+			authService.getUserInfo = vi.fn().mockReturnValue({ id: "user-1", organizationId: "org-a" })
+			authService.getStoredOrganizationId = vi.fn().mockReturnValue("org-a")
+			const client = new TelemetryClient(authService, settingsService, () => [], undefined, {
+				sleep: async () => {
+					authService.getStoredOrganizationId.mockReturnValue("org-b")
+				},
+			})
+			mockFetch.mockResolvedValueOnce({ ok: false, status: 503, statusText: "Service Unavailable" })
+
+			await client.backfillMessages(MESSAGES, "t1")
+
+			expect(mockFetch).toHaveBeenCalledTimes(1)
+			expect(console.error).toHaveBeenCalledWith(
+				"[TelemetryClient#backfillMessages] Aborting retry: account or org changed.",
 			)
 		})
 	})

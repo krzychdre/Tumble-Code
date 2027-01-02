@@ -2,13 +2,14 @@
 
 import hashlib
 import json
+import logging
 from typing import Optional
 
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.settings import settings as app_settings
-from src.models.settings import UserSettings
+from src.models.settings import OrganizationSettings, UserSettings
 from src.services.user_service import (
     get_or_create_org_settings,
     get_or_create_user_settings,
@@ -23,6 +24,15 @@ from src.schemas.settings import (
     UserSettingsConfig,
     ExtensionSettingsResponse,
 )
+
+logger = logging.getLogger(__name__)
+
+MIN_SHARE_EXPIRATION_DAYS = 1
+MAX_SHARE_EXPIRATION_DAYS = 3650
+
+
+class OrgSettingsVersionConflict(Exception):
+    """Raised when an org settings CAS update sees a stale version."""
 
 
 def _content_version(payload: dict) -> int:
@@ -147,12 +157,13 @@ async def update_user_settings(
     """
     user_settings = await get_or_create_user_settings(db, user_id)
 
-    new_version = user_settings.version + 1
     stmt = (
         update(UserSettings)
         .where(UserSettings.user_id == user_id)
-        .values(settings=json.dumps(settings.model_dump(by_alias=False)))
-        .values(version=new_version)
+        .values(
+            settings=json.dumps(settings.model_dump(by_alias=False)),
+            version=UserSettings.version + 1,
+        )
     )
     if version is not None:
         # The CAS guard: only advance the row when it is still at the version
@@ -181,3 +192,91 @@ async def update_user_settings(
         settings=settings,
         version=row,
     )
+
+
+def clamp_share_expiration_days(days: int) -> int:
+    """Clamp share link lifetime to a positive bounded number of days."""
+    return max(MIN_SHARE_EXPIRATION_DAYS, min(int(days), MAX_SHARE_EXPIRATION_DAYS))
+
+
+async def update_organization_settings(
+    db: AsyncSession,
+    org_id: str,
+    actor_user_id: str,
+    *,
+    allow_members_view_all_tasks: bool,
+    workspace_task_visibility: str,
+    record_task_messages: bool,
+    enable_task_sharing: bool,
+    allow_public_task_sharing: bool,
+    task_share_expiration_days: int,
+    expected_version: Optional[int] = None,
+) -> OrganizationSettings:
+    """Update allow-listed organization settings with atomic CAS version bump.
+
+    Mirrors ``update_user_settings``: ``UPDATE ... WHERE version = :expected
+    RETURNING version``. Raises ``OrgSettingsVersionConflict`` when another
+    admin updated the row first. Emits a structured audit log entry on success.
+    """
+    from src.services.task_access import WORKSPACE_VISIBILITY_MODES
+
+    if workspace_task_visibility not in WORKSPACE_VISIBILITY_MODES:
+        raise ValueError("Invalid workspace_task_visibility value")
+
+    clamped_days = clamp_share_expiration_days(task_share_expiration_days)
+    org_settings = await get_or_create_org_settings(db, org_id)
+
+    before = {
+        "allow_members_view_all_tasks": bool(
+            org_settings.allow_members_view_all_tasks is not False
+        ),
+        "workspace_task_visibility": org_settings.workspace_task_visibility or "all",
+        "record_task_messages": bool(org_settings.record_task_messages is not False),
+        "enable_task_sharing": bool(org_settings.enable_task_sharing is not False),
+        "allow_public_task_sharing": bool(
+            org_settings.allow_public_task_sharing is not False
+        ),
+        "task_share_expiration_days": org_settings.task_share_expiration_days,
+    }
+    after = {
+        "allow_members_view_all_tasks": bool(allow_members_view_all_tasks),
+        "workspace_task_visibility": workspace_task_visibility,
+        "record_task_messages": bool(record_task_messages),
+        "enable_task_sharing": bool(enable_task_sharing),
+        "allow_public_task_sharing": bool(allow_public_task_sharing),
+        "task_share_expiration_days": clamped_days,
+    }
+    changed_fields = sorted(k for k in after if before[k] != after[k])
+
+    stmt = (
+        update(OrganizationSettings)
+        .where(OrganizationSettings.organization_id == org_id)
+        .values(**after, version=OrganizationSettings.version + 1)
+    )
+    if expected_version is not None:
+        stmt = stmt.where(OrganizationSettings.version == expected_version)
+
+    result = await db.execute(stmt.returning(OrganizationSettings.version))
+    new_version = result.scalar_one_or_none()
+    if new_version is None:
+        raise OrgSettingsVersionConflict(org_id)
+
+    await db.flush()
+    db.expire(org_settings)
+
+    logger.info(
+        "event=%s org_id=%s actor_user_id=%s changed_fields=%s new_version=%s",
+        "org_settings_updated",
+        org_id,
+        actor_user_id,
+        ",".join(changed_fields),
+        new_version,
+        extra={
+            "event": "org_settings_updated",
+            "org_id": org_id,
+            "actor_user_id": actor_user_id,
+            "changed_fields": changed_fields,
+            "new_version": new_version,
+        },
+    )
+    return org_settings

@@ -25,8 +25,13 @@ from src.services.recall_search import (
     read,
     search,
 )
+from src.services.user_service import effective_org_id
 
 router = APIRouter(prefix="/api/recall", tags=["recall"])
+
+
+WORKSPACE_PATH_MAX = 1024
+REPOSITORY_URL_MAX = 1024
 
 
 class Folder:
@@ -34,18 +39,29 @@ class Folder:
 
     def __init__(
         self,
-        workspace_path: str = Query(..., alias="workspacePath", min_length=1),
-        repository_url: str = Query("", alias="repositoryUrl"),
+        workspace_path: str = Query(
+            ..., alias="workspacePath", min_length=1, max_length=WORKSPACE_PATH_MAX
+        ),
+        repository_url: str = Query(
+            "", alias="repositoryUrl", max_length=REPOSITORY_URL_MAX
+        ),
     ):
         self.workspace_path = workspace_path
         self.repository_url = repository_url
 
 
 async def _project(db: AsyncSession, current_user: dict, folder: Folder) -> Project:
+    claimed_org = current_user.get("org_id")
+    org_id = await effective_org_id(db, current_user["user_id"], claimed_org)
+    if claimed_org and org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Organization membership is no longer active.",
+        )
     return await resolve_project(
         db,
         current_user["user_id"],
-        current_user["org_id"],
+        org_id,
         folder.workspace_path,
         folder.repository_url,
     )

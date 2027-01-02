@@ -69,5 +69,36 @@
 		"completed": "Voltooid",
 		"unfinished": "Niet voltooid"
 	},
-	"tokensInOutWithSubtasks": "Tokens met subtaken: {{in}} invoer, {{out}} uitvoer (alleen deze taak: {{ownIn}} invoer, {{ownOut}} uitvoer)"
+	"tokensInOutWithSubtasks": "Tokens met subtaken: {{in}} invoer, {{out}} uitvoer (alleen deze taak: {{ownIn}} invoer, {{ownOut}} uitvoer)",
+	"cloud": {
+		"tabLocal": "Lokaal",
+		"tabCloud": "Cloud",
+		"searchPlaceholder": "Cloudsessies zoeken...",
+		"refresh": "Vernieuwen",
+		"loading": "Cloudsessies laden...",
+		"notSignedIn": "Meld je aan bij Tumble Code Cloud om je cloudsessies te bekijken en doorzoeken.",
+		"empty": "Geen cloudsessies gevonden.",
+		"filterClientAll": "Alle clients",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Alle statussen",
+		"filterStatusDone": "Voltooid",
+		"filterStatusUnfinished": "Onvoltooid",
+		"openInBrowser": "Openen in browser",
+		"copyShareUrl": "Deel-URL kopiëren",
+		"shareUrlCopied": "Deel-URL gekopieerd.",
+		"unshare": "Delen stoppen",
+		"unshared": "Deellink ingetrokken.",
+		"delete": "Cloudkopie verwijderen",
+		"deleteTitle": "Cloudsessie verwijderen",
+		"deleteMessage": "Weet je zeker dat je deze sessie en de subtaken uit de cloud wilt verwijderen? Je lokale kopie blijft behouden.",
+		"previous": "Vorige",
+		"next": "Volgende",
+		"pageSummary": "{{start}}–{{end}} van {{total}}",
+		"sharedBadge": "Gedeeld",
+		"actionFailed": "Actie mislukt.",
+		"dismissNotice": "Melding sluiten",
+		"handoff": "Hier doorgaan (overdracht)",
+		"handoffStarted": "Een nieuwe lokale taak is gestart vanuit de cloud-overdrachtssamenvatting."
+	}
 }

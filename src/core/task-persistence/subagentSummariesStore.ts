@@ -3,7 +3,8 @@ import * as fs from "fs/promises"
 
 import type { ClineMessage, SubagentSummary } from "@tumble-code/types"
 
-import { safeWriteJson } from "@tumble-code/core/fs"
+import { isSafeTaskId } from "@tumble-code/core"
+import { withLockedJsonTransaction } from "@tumble-code/core/fs"
 import { getStorageBasePath, getTaskDirectoryPath } from "../../utils/storage"
 import { fileExistsAtPath } from "../../utils/fs"
 
@@ -38,49 +39,21 @@ export async function getSubagentSummariesFilePath(globalStoragePath: string, pa
 }
 
 /**
- * Atomically merge the terminal summaries of a parent's latest parallel
- * fan-out into its sidecar. A summary replaces the saved one with the same
- * task id; the rows of the parent's earlier fan-outs stay, so the sidecar
- * holds every subagent of the task. Queued placeholders (a subtask cancelled
- * before its task existed) have no task of their own and are not saved.
- *
- * Failures are caught by the caller (the tool logs a warning and continues);
- * this helper throws on I/O errors so the caller can decide policy.
+ * Resolve the read path for a parent task's subagent summaries sidecar without
+ * creating the task directory.
  */
-export async function mergeSubagentSummaries(
-	globalStoragePath: string,
-	parentTaskId: string,
-	summaries: SubagentSummary[],
-): Promise<void> {
-	const filePath = await getSubagentSummariesFilePath(globalStoragePath, parentTaskId)
-	const merged = new Map<string, SubagentSummary>()
-	for (const summary of [...(await loadSubagentSummaries(globalStoragePath, parentTaskId)), ...summaries]) {
-		if (!summary.taskId.startsWith("queued:")) {
-			merged.set(summary.taskId, summary)
-		}
+async function resolveSubagentSummariesReadPath(globalStoragePath: string, parentTaskId: string): Promise<string> {
+	if (!globalStoragePath) {
+		throw new Error("resolveSubagentSummariesReadPath: globalStoragePath is required")
 	}
-	await safeWriteJson(filePath, [...merged.values()])
+	if (!isSafeTaskId(parentTaskId)) {
+		throw new Error(`Invalid task id: ${JSON.stringify(String(parentTaskId).slice(0, 80))}`)
+	}
+	const basePath = await getStorageBasePath(globalStoragePath)
+	return path.join(basePath, "tasks", parentTaskId, SUBAGENTS_SIDECAR_FILENAME)
 }
 
-/**
- * Load the persisted subagent summaries for a parent task. Returns an empty
- * array when the sidecar is absent (pre-fix history item or never-fanned-out
- * task) or cannot be parsed (corrupt file — graceful degradation, never
- * throws). The caller MUST NOT treat a missing/corrupt sidecar as a corrupt
- * task.
- */
-export async function loadSubagentSummaries(
-	globalStoragePath: string,
-	parentTaskId: string,
-): Promise<SubagentSummary[]> {
-	let filePath: string
-	try {
-		filePath = await getSubagentSummariesFilePath(globalStoragePath, parentTaskId)
-	} catch {
-		// Storage base path unavailable (e.g. VS Code config unreadable in
-		// tests) — treat as "no sidecar".
-		return []
-	}
+async function readSubagentSummariesFile(filePath: string): Promise<SubagentSummary[]> {
 	if (!(await fileExistsAtPath(filePath))) {
 		return []
 	}
@@ -107,6 +80,56 @@ export async function loadSubagentSummaries(
 }
 
 /**
+ * Atomically merge the terminal summaries of a parent's latest parallel
+ * fan-out into its sidecar. A summary replaces the saved one with the same
+ * task id; the rows of the parent's earlier fan-outs stay, so the sidecar
+ * holds every subagent of the task. Queued placeholders (a subtask cancelled
+ * before its task existed) have no task of their own and are not saved.
+ *
+ * Failures are caught by the caller (the tool logs a warning and continues);
+ * this helper throws on I/O errors so the caller can decide policy.
+ */
+export async function mergeSubagentSummaries(
+	globalStoragePath: string,
+	parentTaskId: string,
+	summaries: SubagentSummary[],
+): Promise<void> {
+	const filePath = await getSubagentSummariesFilePath(globalStoragePath, parentTaskId)
+	await withLockedJsonTransaction(filePath, filePath, async (writeJson) => {
+		const existing = await readSubagentSummariesFile(filePath)
+		const merged = new Map<string, SubagentSummary>()
+		for (const summary of [...existing, ...summaries]) {
+			if (!summary.taskId.startsWith("queued:")) {
+				merged.set(summary.taskId, summary)
+			}
+		}
+		await writeJson([...merged.values()])
+	})
+}
+
+/**
+ * Load the persisted subagent summaries for a parent task. Returns an empty
+ * array when the sidecar is absent (pre-fix history item or never-fanned-out
+ * task) or cannot be parsed (corrupt file — graceful degradation, never
+ * throws). The caller MUST NOT treat a missing/corrupt sidecar as a corrupt
+ * task.
+ */
+export async function loadSubagentSummaries(
+	globalStoragePath: string,
+	parentTaskId: string,
+): Promise<SubagentSummary[]> {
+	let filePath: string
+	try {
+		filePath = await resolveSubagentSummariesReadPath(globalStoragePath, parentTaskId)
+	} catch {
+		// Storage base path unavailable (e.g. VS Code config unreadable in
+		// tests) — treat as "no sidecar".
+		return []
+	}
+	return readSubagentSummariesFile(filePath)
+}
+
+/**
  * Directory inside the parent task's directory where older fan-outs kept one
  * message transcript per subagent (`<parentTaskId>/subagents/<childTaskId>.json`),
  * back when a completed subagent's own task directory was deleted. Only read
@@ -119,7 +142,7 @@ export const SUBAGENT_TRANSCRIPTS_DIRNAME = "subagents"
  * path separator, no "..", no leading dot.
  */
 export function isSafeSubagentTaskId(taskId: string): boolean {
-	return !!taskId && path.basename(taskId) === taskId && !taskId.startsWith(".")
+	return isSafeTaskId(taskId)
 }
 
 async function getSubagentTranscriptPath(

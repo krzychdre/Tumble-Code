@@ -10,8 +10,10 @@ export function checkExistKey(config: ProviderSettings | undefined) {
 		return true
 	}
 
+	const isConfigured = (value: unknown) => value !== undefined && value !== ""
+
 	// Check all secret keys from the centralized SECRET_STATE_KEYS array.
-	const hasSecretKey = SECRET_STATE_KEYS.some((key) => config[key as keyof ProviderSettings] !== undefined)
+	const hasSecretKey = SECRET_STATE_KEYS.some((key) => isConfigured(config[key as keyof ProviderSettings]))
 
 	// Check additional non-secret configuration properties
 	const hasOtherConfig = [
@@ -20,7 +22,7 @@ export function checkExistKey(config: ProviderSettings | undefined) {
 		config.ollamaModelId,
 		config.lmStudioModelId,
 		config.vsCodeLmModelSelector,
-	].some((value) => value !== undefined)
+	].some(isConfigured)
 
 	return hasSecretKey || hasOtherConfig
 }

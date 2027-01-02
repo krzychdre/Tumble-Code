@@ -33,6 +33,8 @@
  * message happened to end its history.
  */
 
+import { createHash } from "crypto"
+
 import type { ClineMessage, ExtensionMessage } from "@tumble-code/types"
 
 /** One message as the extension delivered it. */
@@ -76,26 +78,82 @@ export function deliveriesOf(message: ExtensionMessage): Delivery[] {
  * What a delivery can change in place, as consumers read it: the text (a
  * stream growing, a price in api_req_started), the partial flag, the
  * reasoning, and a condensing cost (not in the text).
+ *
+ * Active partials retain raw strings to avoid re-hashing growing chunks on
+ * every update; finalized messages retain only lengths and SHA-256 digests so
+ * long sessions do not pin full message bodies in this map (PERF-W12).
  */
 interface DeliveredContent {
-	text: string | undefined
 	partial: boolean
-	reasoning: string | undefined
 	condenseCost: number | undefined
+	text?: string
+	reasoning?: string
+	textLength?: number
+	textHash?: string
+	reasoningLength?: number
+	reasoningHash?: string
 }
 
+function hashString(value: string): string {
+	return createHash("sha256").update(value).digest("base64url")
+}
+
+interface CachedFinalizedContent {
+	content: DeliveredContent
+	text: string | undefined
+	reasoning: string | undefined
+}
+
+const finalizedContentCache = new WeakMap<ClineMessage, CachedFinalizedContent>()
+
 function contentOf(message: ClineMessage): DeliveredContent {
-	return {
-		text: message.text,
-		partial: message.partial === true,
-		reasoning: message.reasoning,
-		condenseCost: message.contextCondense?.cost,
+	const partial = message.partial === true
+	const condenseCost = message.contextCondense?.cost
+	if (partial) {
+		return {
+			partial: true,
+			text: message.text,
+			reasoning: message.reasoning,
+			condenseCost,
+		}
 	}
+	const cached = finalizedContentCache.get(message)
+	if (
+		cached &&
+		cached.content.condenseCost === condenseCost &&
+		cached.text === message.text &&
+		cached.reasoning === message.reasoning
+	) {
+		return cached.content
+	}
+	const computed: DeliveredContent = {
+		partial: false,
+		textLength: message.text?.length,
+		textHash: message.text !== undefined ? hashString(message.text) : undefined,
+		reasoningLength: message.reasoning?.length,
+		reasoningHash: message.reasoning !== undefined ? hashString(message.reasoning) : undefined,
+		condenseCost,
+	}
+	finalizedContentCache.set(message, {
+		content: computed,
+		text: message.text,
+		reasoning: message.reasoning,
+	})
+	return computed
 }
 
 function sameContent(a: DeliveredContent, b: DeliveredContent): boolean {
+	if (a.partial !== b.partial || a.condenseCost !== b.condenseCost) {
+		return false
+	}
+	if (a.partial) {
+		return a.text === b.text && a.reasoning === b.reasoning
+	}
 	return (
-		a.text === b.text && a.partial === b.partial && a.reasoning === b.reasoning && a.condenseCost === b.condenseCost
+		a.textLength === b.textLength &&
+		a.reasoningLength === b.reasoningLength &&
+		a.textHash === b.textHash &&
+		a.reasoningHash === b.reasoningHash
 	)
 }
 
@@ -107,22 +165,17 @@ function isResumeAsk(message: ClineMessage): boolean {
 	)
 }
 
-/** The transcript with one updated message: replaced in place by ts, or appended if it is new. */
-function withUpdate(transcript: ClineMessage[], message: ClineMessage): ClineMessage[] {
-	const index = transcript.findIndex((m) => m.ts === message.ts)
-	return index === -1 ? [...transcript, message] : transcript.map((m, i) => (i === index ? message : m))
-}
-
 export class DeliveryReader {
 	/** What each ts of the current transcript looked like when it was last delivered. */
 	private delivered = new Map<number, DeliveredContent>()
 	private historyReplay = false
 	/**
-	 * The current transcript: the last push's array, a messageUpdated
-	 * replacing its message in place (by ts) or appending a ts it does not
-	 * have. Undefined until the first push or update.
+	 * The current transcript: copied once on first in-place update so we never
+	 * mutate a caller's state-push array, then updated in O(1) via `indexByTs`.
 	 */
 	private current: ClineMessage[] | undefined
+	private currentOwned = false
+	private indexByTs = new Map<number, number>()
 
 	/** The current transcript (empty before anything arrived). */
 	get transcript(): ClineMessage[] {
@@ -147,6 +200,28 @@ export class DeliveryReader {
 		this.delivered = new Map()
 		this.historyReplay = false
 		this.current = undefined
+		this.currentOwned = false
+		this.indexByTs = new Map()
+	}
+
+	private applyUpdate(message: ClineMessage): void {
+		if (!this.current) {
+			this.current = [message]
+			this.currentOwned = true
+			this.indexByTs = new Map([[message.ts, 0]])
+			return
+		}
+		if (!this.currentOwned) {
+			this.current = this.current.slice()
+			this.currentOwned = true
+		}
+		const existingIndex = this.indexByTs.get(message.ts)
+		if (existingIndex !== undefined) {
+			this.current[existingIndex] = message
+		} else {
+			this.indexByTs.set(message.ts, this.current.length)
+			this.current.push(message)
+		}
 	}
 
 	/** The news in one extension message, in order. */
@@ -163,13 +238,18 @@ export class DeliveryReader {
 
 		const previous = this.delivered
 		const next = isPush ? new Map<number, DeliveredContent>() : previous
+		const nextIndex = isPush ? new Map<number, number>() : undefined
 		const history = this.historyReplay
 		const news: MessageDelivery[] = []
 
-		for (const delivery of deliveries) {
+		for (let i = 0; i < deliveries.length; i++) {
+			const delivery = deliveries[i]!
 			const content = contentOf(delivery.message)
 			const before = previous.get(delivery.message.ts)
 			next.set(delivery.message.ts, content)
+			if (nextIndex && !nextIndex.has(delivery.message.ts)) {
+				nextIndex.set(delivery.message.ts, i)
+			}
 
 			if (before && sameContent(before, content)) {
 				continue
@@ -179,9 +259,13 @@ export class DeliveryReader {
 		}
 
 		this.delivered = next
-		this.current = isPush
-			? (message.state?.clineMessages ?? [])
-			: withUpdate(this.transcript, deliveries[0]!.message)
+		if (isPush) {
+			this.current = message.state?.clineMessages ?? []
+			this.currentOwned = false
+			this.indexByTs = nextIndex!
+		} else {
+			this.applyUpdate(deliveries[0]!.message)
+		}
 
 		// The resumed task asks its resume ask once its history is loaded; the
 		// push that ends with it closes the history (the ask included: it only

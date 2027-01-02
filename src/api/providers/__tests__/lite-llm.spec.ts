@@ -167,6 +167,29 @@ describe("createMessage request", () => {
 		])
 	})
 
+	it("skips cache_control on trailing non-text blocks", async () => {
+		const ephemeral = { type: "ephemeral" }
+		const { body } = await requestOf({ litellmUsePromptCache: true }, [
+			{
+				role: "user",
+				content: [
+					{ type: "text", text: "inspect this" },
+					{ type: "image", source: { type: "base64", media_type: "image/png", data: "abc" } },
+				],
+			},
+		])
+		expect(body.messages).toEqual([
+			{ role: "system", content: [{ type: "text", text: "System", cache_control: ephemeral }] },
+			{
+				role: "user",
+				content: [
+					{ type: "text", text: "inspect this" },
+					{ type: "image_url", image_url: { url: "data:image/png;base64,abc" } },
+				],
+			},
+		])
+	})
+
 	// LiteLLM renames max_tokens for OpenAI reasoning models by the deployment's model, which we do not see.
 	it("sends the limit as max_tokens on both request kinds, also for GPT-5", async () => {
 		const { body } = await requestOf({ litellmModelId: "gpt-5.5" })

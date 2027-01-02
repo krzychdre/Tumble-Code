@@ -85,6 +85,49 @@ describe("convertToBedrockConverseMessages", () => {
 		])
 	})
 
+	it("maps image blocks inside tool_result array content to Bedrock image blocks", () => {
+		const rawBytes = new Uint8Array([10, 20, 30])
+		expect(
+			convertBlocks("user", [
+				{
+					type: "tool_result",
+					tool_use_id: longId,
+					content: [
+						{ type: "text", text: "screenshot:" },
+						{ type: "image", source: { type: "base64", data: "SGVsbG8=", media_type: "image/png" } },
+						{ type: "image", source: { type: "base64", data: rawBytes, media_type: "image/webp" } },
+					],
+				},
+			]),
+		).toEqual([
+			{
+				toolResult: {
+					toolUseId: sanitizeOpenAiCallId(longId),
+					content: [
+						{ text: "screenshot:" },
+						{ image: { format: "png", source: { bytes: new TextEncoder().encode("Hello") } } },
+						{ image: { format: "webp", source: { bytes: rawBytes } } },
+					],
+					status: "success",
+				},
+			},
+		])
+	})
+
+	it("rejects unsupported image formats inside tool_result array content", () => {
+		expect(() =>
+			convertBlocks("user", [
+				{
+					type: "tool_result",
+					tool_use_id: "tool_1",
+					content: [
+						{ type: "image", source: { type: "base64", data: "SGVsbG8=", media_type: "image/tiff" } },
+					],
+				},
+			]),
+		).toThrow("Unsupported image format: tiff")
+	})
+
 	it("passes preserved reasoning text back as a reasoning content block", () => {
 		expect(
 			convertBlocks("assistant", [

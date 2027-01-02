@@ -29,12 +29,20 @@ from src.models.recall import RecallLog, SessionCard
 from src.models.task import TaskMessage
 from src.models.user import User
 from src.services.anonymizer import redact_secrets
+from src.services.organizations import membership_of
 from src.services.recall_text import SIMPLE, query_words, tsquery, words
 from src.services.session_quality import (
     KIND_COMPLETION,
     KIND_COMPLETION_REPLY,
     KIND_INTERVENTION,
 )
+from src.services.task_access import (
+    TeamTaskVerdict,
+    org_feed_verdict,
+    org_settings_for,
+    task_view_access_by_id,
+)
+from src.services.task_summary import strip_task_wrappers
 
 QUERY_MAX = 200
 LIMIT_MAX = 10
@@ -54,22 +62,47 @@ class BadQuery(Exception):
     pass
 
 
-def visible(user_id: str, project: Project, wide: bool):
+async def _org_team_verdict(
+    db: AsyncSession, user_id: str, project: Project
+) -> TeamTaskVerdict | None:
+    """Resolve the organization feed verdict for ``project``; ``None`` for personal."""
+    if project.organization_id is None:
+        return None
+    membership = await membership_of(db, project.organization_id, user_id)
+    if membership is None:
+        return TeamTaskVerdict.NONE
+    org_settings = await org_settings_for(db, project.organization_id)
+    return org_feed_verdict(membership.role, org_settings)
+
+
+def visible(
+    user_id: str,
+    project: Project,
+    wide: bool,
+    *,
+    team_verdict: TeamTaskVerdict | None = None,
+):
     """The cards ``user_id`` working in ``project`` may see. ``wide`` asks for
     other projects too, which only an ``organization`` project gets.
+
+    When ``team_verdict`` is provided (always done by ``search`` and ``read``
+    for org projects), anything other than ``TeamTaskVerdict.READ`` restricts
+    results strictly to ``SessionCard.author_id == user_id``.
 
     The projects are named by a subquery, not a join: joined, the planner
     drives the search from the projects table into the word index even for
     one project, and a common word then reads most of the tenant."""
     tenant = SessionCard.tenant_id == project.tenant_id
+    owner_only = team_verdict is not None and team_verdict is not TeamTaskVerdict.READ
     if wide and project.recall_scope == SCOPE_ORGANIZATION:
         shared = select(Project.id).where(
             Project.tenant_id == project.tenant_id,
             Project.recall_scope == SCOPE_ORGANIZATION,
         )
-        return and_(tenant, SessionCard.project_id.in_(shared))
+        clause = and_(tenant, SessionCard.project_id.in_(shared))
+        return and_(clause, SessionCard.author_id == user_id) if owner_only else clause
     same = and_(tenant, SessionCard.project_id == project.id)
-    if project.recall_scope == SCOPE_OWNER:
+    if project.recall_scope == SCOPE_OWNER or owner_only:
         return and_(same, SessionCard.author_id == user_id)
     return same
 
@@ -117,17 +150,23 @@ async def search(
     limit: int,
     exclude_task_id: str | None,
 ) -> SearchResult:
+    if not query or not query.strip():
+        raise BadQuery()
     expression = tsquery(query)
     if not expression:
         raise BadQuery()
     started = time.monotonic()
     ts_query = func.to_tsquery(SIMPLE, expression)
     now_ms = int(time.time() * 1000)
+    clamped_last_ts = case(
+        (SessionCard.last_ts > now_ms, now_ms), else_=SessionCard.last_ts
+    )
     score = (
         func.ts_rank(SessionCard.search_vector, ts_query)
-        * func.power(0.5, (now_ms - SessionCard.last_ts) / HALF_LIFE_MS)
+        * func.power(0.5, (now_ms - clamped_last_ts) / HALF_LIFE_MS)
         * case((SessionCard.is_subtask, SUBTASK_WEIGHT), else_=1.0)
     )
+    team_verdict = await _org_team_verdict(db, user_id, project)
     # Two steps: the most recent matching cards, then the best of those. A
     # common word matches most of a tenant; ranking every match would read
     # them all, while the newest CANDIDATES come straight off the recency
@@ -135,7 +174,7 @@ async def search(
     candidates = (
         select(SessionCard.task_id)
         .where(
-            visible(user_id, project, wide),
+            visible(user_id, project, wide, team_verdict=team_verdict),
             SessionCard.search_vector.op("@@")(ts_query),
         )
         .order_by(SessionCard.last_ts.desc())
@@ -160,7 +199,7 @@ async def search(
             await db.execute(statement_timeout(STATEMENT_TIMEOUT_MS))
             rows = (await db.execute(statement)).all()
     except DBAPIError as error:
-        if "statement timeout" not in str(error.orig):
+        if not _is_statement_timeout(error):
             raise
         await _log(db, user_id, project, "search", query, 0, started)
         return SearchResult([], too_broad=True)
@@ -200,13 +239,14 @@ async def read(
 ) -> Page | None:
     """One page of a session the reader may see; None when it is not one."""
     started = time.monotonic()
+    team_verdict = await _org_team_verdict(db, user_id, project)
     row = (
         await db.execute(
             select(SessionCard, Project.name, User)
             .join(Project, Project.id == SessionCard.project_id)
             .join(User, User.id == SessionCard.author_id, isouter=True)
             .where(
-                visible(user_id, project, wide=True),
+                visible(user_id, project, wide=True, team_verdict=team_verdict),
                 SessionCard.task_id == session_id,
             )
         )
@@ -214,6 +254,10 @@ async def read(
     if row is None:
         return None
     card, name, author = row
+    if card.author_id != user_id:
+        access = await task_view_access_by_id(db, card.task_id, user_id)
+        if not access.can_read_body:
+            return None
     full = card.body if part == "summary" else await _conversation(db, session_id)
     page = full[offset : offset + PAGE_CHARS]
     end = offset + len(page)
@@ -243,13 +287,17 @@ _SPEAKERS = {
 
 async def _conversation(db: AsyncSession, task_id: str) -> str:
     """The user's messages and the completion results in order, no tool output."""
-    first = await db.scalar(
-        select(TaskMessage.message_data)
-        .where(TaskMessage.task_id == task_id)
-        .order_by(TaskMessage.message_ts)
-        .limit(1)
-    )
-    rows = await db.execute(
+    first_row = (
+        await db.execute(
+            select(TaskMessage.id, TaskMessage.message_data)
+            .where(TaskMessage.task_id == task_id)
+            .order_by(TaskMessage.message_ts)
+            .limit(1)
+        )
+    ).first()
+    first_id = first_row.id if first_row else None
+    first_data = first_row.message_data if first_row else None
+    rows_query = (
         select(TaskMessage.q_kind, TaskMessage.message_data)
         .where(
             TaskMessage.task_id == task_id,
@@ -257,13 +305,20 @@ async def _conversation(db: AsyncSession, task_id: str) -> str:
         )
         .order_by(TaskMessage.message_ts)
     )
+    if first_id is not None:
+        rows_query = rows_query.where(TaskMessage.id != first_id)
+    rows = await db.execute(rows_query)
     # A whole conversation: parsed and redacted off the event loop.
-    return await anyio.to_thread.run_sync(_redacted_conversation, first, rows.all())
+    return await anyio.to_thread.run_sync(
+        _redacted_conversation, first_data, rows.all()
+    )
 
 
 def _redacted_conversation(first, rows) -> str:
-    turns = [f"User: {_text(first)}"] if first else []
-    turns += [f"{_SPEAKERS[kind]}: {_text(data)}" for kind, data in rows]
+    turns = [f"User: {strip_task_wrappers(_text(first))}"] if first else []
+    turns += [
+        f"{_SPEAKERS[kind]}: {strip_task_wrappers(_text(data))}" for kind, data in rows
+    ]
     return redact_secrets("\n\n".join(turns))
 
 
@@ -324,13 +379,22 @@ def iso(ts_ms: int) -> str:
     )
 
 
+def _is_statement_timeout(error: DBAPIError) -> bool:
+    orig = error.orig
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate is not None:
+        return sqlstate == "57014"
+    return "statement timeout" in str(orig)
+
+
 async def _log(db, user_id, project, kind, query, hits, started) -> None:
+    safe_query = redact_secrets(query) if query is not None else None
     db.add(
         RecallLog(
             user_id=user_id,
             project_id=project.id,
             kind=kind,
-            query=query,
+            query=safe_query,
             hits=hits,
             took_ms=int((time.monotonic() - started) * 1000),
             created_at=datetime.now(timezone.utc),

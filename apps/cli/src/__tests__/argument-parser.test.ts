@@ -310,7 +310,7 @@ describe("CLI argument parser (commander characterization)", () => {
 	it("defaults the list format to json", async () => {
 		await parse(["list", "sessions"])
 
-		expect(mocks.listSessions).toHaveBeenCalledWith({ format: "json", debug: false })
+		expect(mocks.listSessions).toHaveBeenCalledWith({ cloud: false, format: "json", debug: false })
 	})
 
 	it("routes nested codex auth subcommands", async () => {
@@ -332,19 +332,22 @@ describe("CLI argument parser (commander characterization)", () => {
 		expect(mocks.getCloudAuthStatus).toHaveBeenCalledTimes(1)
 	})
 
-	// The old cloud sign-in and the always-empty model list were removed: their
-	// names now fail like any unknown subcommand.
+	// The old cloud sign-in and the always-empty model list were removed: auth
+	// rejects unknown subcommands, and list (which accepts --cloud directly)
+	// rejects unexpected positional arguments.
 	it("rejects the removed auth login/logout/status and list models", async () => {
 		for (const args of [
 			["auth", "login"],
 			["auth", "logout"],
 			["auth", "status"],
-			["list", "models"],
 		]) {
 			const result = await parse(args)
 			expect(result.exitCode).toBe(1)
 			expect(result.stderr).toContain(`unknown command '${args[1]}'`)
 		}
+		const listModels = await parse(["list", "models"])
+		expect(listModels.exitCode).toBe(1)
+		expect(listModels.stderr).toContain("models")
 	})
 
 	// Keys come from the environment or the settings file only: a key in argv

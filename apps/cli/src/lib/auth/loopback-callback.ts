@@ -13,9 +13,19 @@
  * `waitForPastedCallback` reads it. `parseCloudCallbackUrl` accepts both.
  */
 
+import { timingSafeEqual } from "crypto"
 import http from "http"
 import type { AddressInfo } from "net"
 import readline from "readline"
+
+function statesEqual(a: string, b: string): boolean {
+	const bufA = Buffer.from(a, "utf8")
+	const bufB = Buffer.from(b, "utf8")
+	if (bufA.length !== bufB.length) {
+		return false
+	}
+	return timingSafeEqual(bufA, bufB)
+}
 
 /** The path the cloud appends to the auth redirect (unchanged from the editor flow). */
 export const CLOUD_CALLBACK_PATH = "/auth/clerk/callback"
@@ -142,6 +152,11 @@ export async function startLoopbackListener({
 	callback.catch(() => {})
 
 	const server = http.createServer((request, response) => {
+		if (request.headers.host !== `127.0.0.1:${port}`) {
+			send(response, 400, "Bad request", "This address only receives the Tumble Code sign-in.")
+			return
+		}
+
 		// The request target is raw bytes off the socket: a local process can
 		// send "//[" and make URL throw, which would end the whole process.
 		let url: URL
@@ -176,7 +191,7 @@ export async function startLoopbackListener({
 
 		// Until the sign-in URL exists nothing can be accepted: a callback that
 		// arrives first was not sent by the sign-in this terminal started.
-		if (expectedState === undefined || parsed.state !== expectedState) {
+		if (expectedState === undefined || !statesEqual(parsed.state, expectedState)) {
 			send(
 				response,
 				400,
@@ -189,6 +204,7 @@ export async function startLoopbackListener({
 		received = true
 		pendingResponse = response
 		replyTimer = setTimeout(() => finishReply(200, ...RECEIVED_PAGE), replyTimeoutMs)
+		replyTimer.unref()
 
 		resolveCallback({
 			...parsed,
@@ -229,6 +245,9 @@ export async function startLoopbackListener({
 		finishReply(200, ...RECEIVED_PAGE)
 		server.close()
 		server.closeIdleConnections()
+		const forceCloseTimer = setTimeout(() => server.closeAllConnections?.(), 250)
+		forceCloseTimer.unref()
+		server.once("close", () => clearTimeout(forceCloseTimer))
 	}
 
 	const fail = (error: Error) => {
@@ -268,10 +287,13 @@ export async function startLoopbackListener({
 export function waitForPastedCallback({
 	input,
 	signal,
+	expectedState,
 	onInvalidLine,
 }: {
 	input: NodeJS.ReadableStream
 	signal?: AbortSignal
+	/** When set, reject pasted callback URLs with a different state and keep waiting. */
+	expectedState?: string
 	onInvalidLine?: (line: string) => void
 }): Promise<CloudCallback> {
 	return new Promise((resolve, reject) => {
@@ -292,7 +314,7 @@ export function waitForPastedCallback({
 		lines.on("line", (line) => {
 			const parsed = parseCloudCallbackUrl(line)
 
-			if (parsed) {
+			if (parsed && (expectedState === undefined || statesEqual(parsed.state, expectedState))) {
 				finish()
 				resolve(parsed)
 			} else if (line.trim()) {

@@ -81,9 +81,12 @@ describe("skills section ordering", () => {
 
 		expect(reversed).toStrictEqual(forward)
 
-		// Not vacuous: the section really lists all three skills, sorted by name.
-		expect(forward.indexOf("alpha-skill")).toBeLessThan(forward.indexOf("beta-skill"))
-		expect(forward.indexOf("beta-skill")).toBeLessThan(forward.indexOf("gamma-skill"))
+		// Not vacuous: the section really lists all three skills, sorted by source
+		// (project before global), then name — so beta-skill (project) precedes
+		// alpha-skill and gamma-skill (global).
+		expect(forward.indexOf("beta-skill")).toBeGreaterThanOrEqual(0)
+		expect(forward.indexOf("beta-skill")).toBeLessThan(forward.indexOf("alpha-skill"))
+		expect(forward.indexOf("alpha-skill")).toBeLessThan(forward.indexOf("gamma-skill"))
 	})
 })
 

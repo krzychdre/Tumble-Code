@@ -85,7 +85,7 @@ describe("consolidateApiRequests", () => {
 		expect(consolidateApiRequests(messages)).toEqual(expected)
 	})
 
-	it.each(["{broken", "null", "", undefined, "42"])(
+	it.each(["{broken", "null", "", undefined, "42", "[1,2]", '"str"', "true"])(
 		"merges an unreadable or non-object payload (%j) as empty, on either side, without logging",
 		(raw) => {
 			const error = vi.spyOn(console, "error").mockImplementation(() => {})

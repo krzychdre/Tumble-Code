@@ -264,11 +264,11 @@ export function withCompactIncludedTools(
 }
 
 /**
- * Cache for renamed tool definitions.
- * Maps "canonicalName:aliasName" to the pre-built tool definition.
- * This avoids creating new objects via spread operators on every assistant message.
+ * Cache for renamed tool definitions, keyed by the source tool object reference
+ * and then alias name so updated tool definitions never serve stale cached schemas
+ * and unused tool objects can be garbage collected.
  */
-const RENAMED_TOOL_CACHE: Map<string, OpenAI.Chat.ChatCompletionTool> = new Map()
+const RENAMED_TOOL_CACHE = new WeakMap<object, Map<string, OpenAI.Chat.ChatCompletionTool>>()
 
 /**
  * Gets or creates a renamed tool definition with the alias name.
@@ -286,9 +286,13 @@ function getOrCreateRenamedTool(
 		return tool
 	}
 
-	const cacheKey = `${tool.function.name}:${aliasName}`
-	let renamedTool = RENAMED_TOOL_CACHE.get(cacheKey)
+	let byAlias = RENAMED_TOOL_CACHE.get(tool)
+	if (!byAlias) {
+		byAlias = new Map()
+		RENAMED_TOOL_CACHE.set(tool, byAlias)
+	}
 
+	let renamedTool = byAlias.get(aliasName)
 	if (!renamedTool) {
 		renamedTool = {
 			...tool,
@@ -297,7 +301,7 @@ function getOrCreateRenamedTool(
 				name: aliasName,
 			},
 		}
-		RENAMED_TOOL_CACHE.set(cacheKey, renamedTool)
+		byAlias.set(aliasName, renamedTool)
 	}
 
 	return renamedTool

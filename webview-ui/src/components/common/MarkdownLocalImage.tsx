@@ -1,4 +1,5 @@
 import React, { useContext, useEffect, useState, useSyncExternalStore } from "react"
+import { LRUCache } from "lru-cache"
 
 import { ExtensionStoreContext } from "@src/context/extensionContexts"
 import { request } from "@src/utils/extensionBus"
@@ -13,7 +14,7 @@ type CacheEntry = {
 
 const CACHE_TTL_MS = 2_000
 const REQUEST_TIMEOUT_MS = 10_000
-const localImageCache = new Map<string, CacheEntry>()
+const localImageCache = new LRUCache<string, CacheEntry>({ max: 200, ttl: CACHE_TTL_MS })
 
 const noopSubscribe = () => () => {}
 const getUndefinedCwd = (): string | undefined => undefined

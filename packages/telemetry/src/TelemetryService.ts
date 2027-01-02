@@ -58,7 +58,18 @@ export class TelemetryService {
 			return
 		}
 
-		this.clients.forEach((client) => client.capture({ event: eventName, properties }))
+		this.clients.forEach((client) => {
+			try {
+				const result = client.capture({ event: eventName, properties })
+				if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+					Promise.resolve(result).catch((error) => {
+						console.error("[TelemetryService] Client capture failed:", error)
+					})
+				}
+			} catch (error) {
+				console.error("[TelemetryService] Client capture failed:", error)
+			}
+		})
 	}
 
 	/**
@@ -85,7 +96,18 @@ export class TelemetryService {
 			return
 		}
 
-		this.clients.forEach((client) => client.captureException(error, additionalProperties))
+		this.clients.forEach((client) => {
+			try {
+				const result = client.captureException(error, additionalProperties)
+				if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+					Promise.resolve(result).catch((err) => {
+						console.error("[TelemetryService] Client captureException failed:", err)
+					})
+				}
+			} catch (err) {
+				console.error("[TelemetryService] Client captureException failed:", err)
+			}
+		})
 	}
 
 	/**
@@ -101,7 +123,16 @@ export class TelemetryService {
 			return
 		}
 
-		this.clients.forEach((client) => client.shutdown())
+		const results = await Promise.allSettled(
+			this.clients.map(async (client) => {
+				await client.shutdown()
+			}),
+		)
+		for (const result of results) {
+			if (result.status === "rejected") {
+				console.error("[TelemetryService] Client shutdown failed:", result.reason)
+			}
+		}
 	}
 
 	private static _instance: TelemetryService | null = null

@@ -68,6 +68,7 @@ export class McpHub {
 	}
 	// Every provider (sidebar, editor tabs) using the hub; the hub is disposed when the last one leaves.
 	private readonly clients = new Set<McpHubProvider>()
+	private readonly serverChangeListeners = new Set<() => void>()
 	private initializationPromise: Promise<void>
 	private readonly configStore: McpConfigStore
 	private readonly configWatcher: McpConfigWatcher
@@ -445,10 +446,27 @@ export class McpHub {
 		}
 	}
 
+	public onDidChangeServers(listener: () => void): { dispose(): void } {
+		this.serverChangeListeners.add(listener)
+		return {
+			dispose: () => {
+				this.serverChangeListeners.delete(listener)
+			},
+		}
+	}
+
 	private async notifyWebviewOfServerChanges(): Promise<void> {
 		// A disposed hub (and the transports it closed) pushes nothing more.
 		if (this.isDisposed) {
 			return
+		}
+
+		for (const listener of this.serverChangeListeners) {
+			try {
+				listener()
+			} catch (error) {
+				logger.error("[McpHub] Error in server change listener:", error)
+			}
 		}
 
 		// Server order as written in the settings files
@@ -779,5 +797,7 @@ export class McpHub {
 		// Closes the server file watchers and every connection; a connect still
 		// in flight leaves nothing behind.
 		await this.connectionManager.dispose()
+		this.serverChangeListeners.clear()
+		this.clients.clear()
 	}
 }

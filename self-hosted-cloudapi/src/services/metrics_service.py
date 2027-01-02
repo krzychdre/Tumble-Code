@@ -35,11 +35,14 @@ from sqlalchemy import (
     TypeDecorator,
     and_,
     distinct,
+    exists,
     func,
+    or_,
     select,
     type_coerce,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from src.models.event import QUARTER_SECONDS, UsageRollup, quarter_of
 from src.models.project import Project
@@ -173,12 +176,15 @@ def _completions(
             .where(UsageRollup.user_id == user_id)
         )
     else:
-        # Only the task owner's events count: anyone else's naming the task id
-        # is not the organization's.
+        # Use UsageRollup.organization_id (snapshotted at ingest) so deleted or
+        # swept tasks do not erase org spend; fall back to Task.organization_id
+        # for legacy rows with NULL organization_id. Exclude spoofed events
+        # that name another user's existing task.
+        other_owner_task = aliased(Task, name="other_owner_task")
         stmt = (
             select()
             .select_from(UsageRollup)
-            .join(
+            .outerjoin(
                 Task,
                 and_(
                     Task.id == UsageRollup.task_id,
@@ -186,7 +192,16 @@ def _completions(
                 ),
             )
             .join(User, User.id == UsageRollup.user_id)
-            .where(Task.organization_id == organization_id)
+            .where(
+                func.coalesce(UsageRollup.organization_id, Task.organization_id)
+                == organization_id,
+                or_(
+                    Task.id.is_not(None),
+                    ~exists(
+                        select(1).where(other_owner_task.id == UsageRollup.task_id)
+                    ),
+                ),
+            )
         )
     stmt = stmt.outerjoin(
         Project, and_(Project.id == Task.project_id, visible_to(user_id))

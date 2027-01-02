@@ -222,9 +222,10 @@ export async function loginToCloud(dependencies: CloudAuthDependencies = {}): Pr
 							waitForPastedCallback({
 								input,
 								signal: AbortSignal.any([signal, stopPasting.signal]),
+								expectedState: state,
 								onInvalidLine: () =>
 									writeError(
-										`That is not the sign-in address; it contains ${CLOUD_CALLBACK_PATH}?code=...&state=...\n`,
+										`That is not a valid sign-in address for this session; it contains ${CLOUD_CALLBACK_PATH}?code=...&state=...\n`,
 									),
 							}),
 						)

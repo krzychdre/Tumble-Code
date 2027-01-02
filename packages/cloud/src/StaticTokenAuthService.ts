@@ -4,6 +4,9 @@ import { jwtDecode } from "jwt-decode"
 
 import type { JWTPayload, CloudUserInfo, AuthService, AuthServiceEvents, AuthState } from "@tumble-code/types"
 
+/** Maximum signed 32-bit integer delay accepted by Node/browser `setTimeout`. */
+const MAX_TIMEOUT_MS = 2_147_483_647
+
 export class StaticTokenAuthService extends EventEmitter<AuthServiceEvents> implements AuthService {
 	private state: AuthState = "active-session"
 	private token: string
@@ -156,9 +159,18 @@ export class StaticTokenAuthService extends EventEmitter<AuthServiceEvents> impl
 			return
 		}
 
+		// Chunk delays to 2^31 - 1 ms so long-lived tokens (> 24.85 days) do not
+		// overflow Node's 32-bit signed setTimeout delay and expire immediately.
+		const chunkMs = Math.min(delayMs, MAX_TIMEOUT_MS)
 		this.expiryTimer = setTimeout(() => {
-			this.transitionToInactiveSession()
-		}, delayMs)
+			this.expiryTimer = null
+			if (this.exp !== null && Date.now() >= this.exp * 1000) {
+				this.transitionToInactiveSession()
+			} else {
+				this.scheduleExpiryTimer()
+			}
+		}, chunkMs)
+		this.expiryTimer.unref?.()
 	}
 
 	private clearExpiryTimer(): void {

@@ -140,12 +140,27 @@ export function vertexModelFamily(settings: ModelSelectionSettings): VertexModel
 	return id.startsWith("claude") ? "claude" : id.startsWith("gemini") ? "gemini" : "open"
 }
 
+/** Copy `info` without pricing fields so unknown-model stand-ins never bill at another model's rates. */
+function withoutPricing(info: ModelInfo): ModelInfo {
+	return {
+		...info,
+		inputPrice: undefined,
+		outputPrice: undefined,
+		cacheWritesPrice: undefined,
+		cacheReadsPrice: undefined,
+		tiers: undefined,
+		longContextPricing: undefined,
+	}
+}
+
+const vertexUnknownGeminiModelInfo: ModelInfo = withoutPricing(vertexModels[vertexUnknownGeminiModelStandInId])
+
 /** The info an unknown id is sized with: that of a model that runs on the same handler. */
 const vertexUnknownModelInfo: Record<VertexModelFamily, ModelInfo> = {
 	claude: vertexUnknownClaudeModelInfo,
-	gemini: vertexModels[vertexUnknownGeminiModelStandInId],
+	gemini: vertexUnknownGeminiModelInfo,
 	// Open models run on the Gemini handler, so they get its conservative stand-in.
-	open: vertexModels[vertexUnknownGeminiModelStandInId],
+	open: vertexUnknownGeminiModelInfo,
 }
 
 /** The Vertex model list with the unknown-id stand-in of the profile's model family. */

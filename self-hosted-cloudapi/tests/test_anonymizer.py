@@ -220,7 +220,7 @@ _OLD_PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
 )
 _OLD_ENV_LINE_RE = re.compile(
-    r"""(?m)^(\s*(?:export\s+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)"""
+    r"""(?m)^(\s*(?:export\s+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|_KEY\b|CREDENTIALS?)"""
     r"""[A-Z0-9_]*\s*=\s*)(["']?)([^\s"'#()\[\]{}$]+)(\2)(?=\s|$)"""
 )
 
@@ -260,11 +260,14 @@ _ENV_CORPUS = [
 
 @pytest.mark.parametrize("text", _KEY_CORPUS)
 def test_private_keys_are_found_exactly_as_before(text):
-    from src.services.anonymizer import _replace_private_keys
+    from src.services.anonymizer import _PRIVATE_KEY_BEGIN_RE, _replace_private_keys
 
-    assert _replace_private_keys(text, lambda key: f"<{len(key)}>") == (
-        _OLD_PRIVATE_KEY_RE.sub(lambda m: f"<{len(m.group(0))}>", text)
-    )
+    expected = _OLD_PRIVATE_KEY_RE.sub(lambda m: f"<{len(m.group(0))}>", text)
+    # R5-B #3: unclosed BEGIN ... PRIVATE KEY blocks are now redacted to EOF.
+    unclosed = _PRIVATE_KEY_BEGIN_RE.search(expected)
+    if unclosed is not None:
+        expected = f"{expected[: unclosed.start()]}<{len(expected) - unclosed.start()}>"
+    assert _replace_private_keys(text, lambda key: f"<{len(key)}>") == expected
 
 
 @pytest.mark.parametrize("text", _ENV_CORPUS)

@@ -211,7 +211,10 @@ async def dataset_export(
     return StreamingResponse(
         export_lines(web["db"], web["user"]["user_id"], options),
         media_type="application/x-ndjson; charset=utf-8",
-        headers={"Content-Disposition": attachment(name)},
+        headers={
+            "Content-Disposition": attachment(name),
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -225,15 +228,17 @@ async def dataset_audit(
     user_id = web["user"]["user_id"]
     options = ExportOptions.from_query(request.query_params)
     options.zone = web["zone"]
-    options.anonymize = True
     anonymizer = await build_anonymizer(db, user_id)
     since = period_start(options.period, zone=options.zone)
     samples = 0
     tasks = 0
     ids = await task_ids(db, user_id, options)
+    await db.rollback()
     truncated = len(ids) > AUDIT_TASK_LIMIT
-    for task_id in ids[:AUDIT_TASK_LIMIT]:
+    selected_ids = ids[:AUDIT_TASK_LIMIT]
+    for task_id in selected_ids:
         exchanges = await load_task(db, user_id, task_id)
+        await db.rollback()
         found = await anyio.to_thread.run_sync(
             task_samples, exchanges, options, anonymizer, since
         )
@@ -320,6 +325,7 @@ async def dataset_task_report(
     exchanges = await load_task(
         web["db"], web["user"]["user_id"], task_id, verify_wire=True
     )
+    await web["db"].rollback()
     if not exchanges:
         return not_found_page(
             request,
@@ -329,14 +335,17 @@ async def dataset_task_report(
             back_href="/app/dataset/tasks",
             back_label="Back to the recorded tasks",
         )
-    lines = await anyio.to_thread.run_sync(
-        lambda: "".join(_report_line(e) + "\n" for e in exchanges)
-    )
+
+    async def _stream_report():
+        for exchange in exchanges:
+            yield await anyio.to_thread.run_sync(_report_line, exchange) + "\n"
+
     return StreamingResponse(
-        iter([lines]),
+        _stream_report(),
         media_type="application/x-ndjson; charset=utf-8",
         headers={
-            "Content-Disposition": attachment(f"tumble-exchanges-{task_id[:40]}.jsonl")
+            "Content-Disposition": attachment(f"tumble-exchanges-{task_id[:40]}.jsonl"),
+            "X-Content-Type-Options": "nosniff",
         },
     )
 

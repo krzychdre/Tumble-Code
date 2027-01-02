@@ -99,7 +99,7 @@ function stringifyBody(value: unknown): string | undefined {
  * Anthropic SDKs), `body`, `responseBody` (AI SDK), `response.data` (axios). Never the
  * headers.
  */
-export function apiErrorBody(error: unknown): string | undefined {
+export function apiErrorBody(error: unknown, secretValues: readonly string[] = []): string | undefined {
 	if (!error || typeof error !== "object") {
 		return undefined
 	}
@@ -116,7 +116,7 @@ export function apiErrorBody(error: unknown): string | undefined {
 		stringifyBody(e.responseBody) ??
 		stringifyBody(e.response?.data) ??
 		(e.cause && typeof e.cause === "object" ? stringifyBody((e.cause as { message?: unknown }).message) : undefined)
-	return body ? truncateText(body, ERROR_REPORT_MAX_TEXT_CHARS) : undefined
+	return body ? truncateText(redactSecrets(body, secretValues), ERROR_REPORT_MAX_TEXT_CHARS) : undefined
 }
 
 /** A conversation message as the API saw it: a role and a string or block content. */

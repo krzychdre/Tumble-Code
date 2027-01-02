@@ -38,7 +38,7 @@ export const customModesHandlers: DomainHandlerMap<"customModes"> = {
 				const customModes = await provider.customModesManager.getCustomModes()
 				await updateGlobalState("customModes", customModes)
 				await updateGlobalState("mode", message.modeConfig.slug)
-				await provider.postStateToWebview()
+				await provider.postStateToWebviewWithoutClineMessages()
 
 				// Track telemetry for custom mode creation or update
 				if (TelemetryService.hasInstance()) {
@@ -235,7 +235,7 @@ export const customModesHandlers: DomainHandlerMap<"customModes"> = {
 					// Update state after importing
 					const customModes = await provider.customModesManager.getCustomModes()
 					await updateGlobalState("customModes", customModes)
-					await provider.postStateToWebview()
+					await provider.postStateToWebviewWithoutClineMessages()
 
 					// Send success message to webview, include the imported slug so UI can switch
 					provider.postMessageToWebview({

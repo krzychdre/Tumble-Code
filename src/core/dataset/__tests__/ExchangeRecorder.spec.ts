@@ -159,15 +159,17 @@ describe("gate", () => {
 		expect(cloud.sendLlmExchange).not.toHaveBeenCalled()
 	})
 
-	it("switch not read yet: captures, asks the cloud, and drops the exchange when it says off", async () => {
+	it("switch not read yet: skips capturing, warms the switch, and sends nothing", async () => {
 		record(undefined)
 		cloud.resolveExchangeRecording.mockResolvedValue(false)
 		const task = makeTask()
+		const build = vi.fn(() => request([USER_1]))
 
-		turn(task, [USER_1], "call_1")
+		expect(beginExchange(task, 0, build)).toBeUndefined()
 		await vi.waitFor(() => expect(cloud.resolveExchangeRecording).toHaveBeenCalled())
 		await settle()
 
+		expect(build).not.toHaveBeenCalled()
 		expect(cloud.sendLlmExchange).not.toHaveBeenCalled()
 	})
 
@@ -473,6 +475,19 @@ describe("answer, failure and outcome", () => {
 		expect(cloud.sendLlmExchangeOutcome).not.toHaveBeenCalled()
 	})
 
+	it("skips sending outcome when toolResults is empty and there is no usage", async () => {
+		record(true)
+		const task = makeTask()
+
+		beginExchange(task, 0, () => request([USER_1]))
+		completeExchange(task)
+		await sentExchanges(1)
+		finishExchangeTurn(task)
+		await settle()
+
+		expect(cloud.sendLlmExchangeOutcome).not.toHaveBeenCalled()
+	})
+
 	it("a task going away sends an unfinished exchange as aborted", async () => {
 		record(true)
 		const task = makeTask()
@@ -482,5 +497,85 @@ describe("answer, failure and outcome", () => {
 		const [exchange] = await sentExchanges(1)
 
 		expect(exchange!.status).toBe("aborted")
+	})
+
+	it("starts a fresh full snapshot when the organization switches mid-session", async () => {
+		record(true)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-1" })
+		const task = makeTask()
+
+		turn(task, [USER_1], "call_1")
+		await sentExchanges(1)
+
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-2" })
+		turn(task, [USER_1, ASSISTANT_1], "call_2")
+		const [, second] = await sentExchanges(2)
+
+		expect(second!.baseId).toBeUndefined()
+		expect(second!.request.messages.keep).toBe(0)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a" })
+	})
+
+	it("aborts a queued delivery if the account or org changes before sending", async () => {
+		record(true)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-1" })
+		let resolveRecording!: (enabled: boolean) => void
+		cloud.resolveExchangeRecording.mockImplementationOnce(
+			() => new Promise<boolean>((resolve) => (resolveRecording = resolve)),
+		)
+		const task = makeTask()
+
+		beginExchange(task, 0, () => request([USER_1]))
+		completeExchange(task)
+		await vi.waitFor(() => expect(resolveRecording).toBeDefined())
+
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-2" })
+		resolveRecording(true)
+		await settle()
+
+		expect(cloud.sendLlmExchange).not.toHaveBeenCalled()
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a" })
+	})
+
+	it("does not write org-1's chain onto org-2 when an in-flight upload resolves after switching org", async () => {
+		record(true)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-1" })
+		let resolveSend!: (ok: boolean) => void
+		cloud.sendLlmExchange.mockImplementationOnce(() => new Promise<boolean>((resolve) => (resolveSend = resolve)))
+		const task = makeTask()
+
+		turn(task, [USER_1], "call_1")
+		await vi.waitFor(() => expect(resolveSend).toBeDefined())
+
+		// Switch to org-2 while org-1's upload is still in flight, then let org-1 succeed.
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-2" })
+		resolveSend(true)
+		await settle()
+
+		// Next turn on org-2 must start a fresh full snapshot with no baseId from org-1.
+		turn(task, [USER_1, ASSISTANT_1], "call_2")
+		const [, second] = await sentExchanges(2)
+		expect(second!.baseId).toBeUndefined()
+		expect(second!.request.messages.keep).toBe(0)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a" })
+	})
+
+	it("aborts a queued outcome upload when the account or org changes before it runs", async () => {
+		record(true)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-1" })
+		let resolveSend!: (ok: boolean) => void
+		cloud.sendLlmExchange.mockImplementationOnce(() => new Promise<boolean>((resolve) => (resolveSend = resolve)))
+		const task = makeTask()
+
+		turn(task, [USER_1], "call_1")
+		finishExchangeTurn(task)
+		await vi.waitFor(() => expect(resolveSend).toBeDefined())
+
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-2" })
+		resolveSend(true)
+		await settle()
+
+		expect(cloud.sendLlmExchangeOutcome).not.toHaveBeenCalled()
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a" })
 	})
 })

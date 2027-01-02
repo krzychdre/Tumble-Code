@@ -28,23 +28,44 @@ export interface MemoryHeader {
 
 const MAX_MEMORY_FILES = 200
 const FRONTMATTER_MAX_LINES = 30
+const FRONTMATTER_MAX_BYTES = 16 * 1024
 
 /**
- * Read the first `maxLines` lines of a file (UTF-8) plus its mtime.
- *
- * A simple `readFile` + slice is fine for memory files (they're small). The
- * upstream `readFileInRange` streaming path only matters for multi-GB files,
- * which memory topic files never are.
+ * Read the first `maxLines` lines of a file (UTF-8, capped at
+ * `FRONTMATTER_MAX_BYTES`) plus its mtime.
  */
 async function readHeadAndMtime(
 	filePath: string,
 	maxLines: number,
 	signal?: AbortSignal,
 ): Promise<{ content: string; mtimeMs: number }> {
-	const [data, stat] = await Promise.all([fs.readFile(filePath, { encoding: "utf-8", signal }), fs.stat(filePath)])
-	const lines = data.split("\n", maxLines)
-	const content = lines.length > maxLines ? lines.slice(0, maxLines).join("\n") : data
-	return { content, mtimeMs: stat.mtimeMs }
+	signal?.throwIfAborted()
+	const handle = await fs.open(filePath, "r")
+	try {
+		const stat = await handle.stat()
+		if (stat.isDirectory()) {
+			const err = new Error(
+				`EISDIR: illegal operation on a directory, read '${filePath}'`,
+			) as NodeJS.ErrnoException
+			err.code = "EISDIR"
+			throw err
+		}
+		const sizeToRead = Math.min(stat.size, FRONTMATTER_MAX_BYTES)
+		const buffer = Buffer.allocUnsafe(sizeToRead)
+		let bytesRead = 0
+		while (bytesRead < sizeToRead) {
+			signal?.throwIfAborted()
+			const { bytesRead: chunk } = await handle.read(buffer, bytesRead, sizeToRead - bytesRead, bytesRead)
+			if (chunk === 0) break
+			bytesRead += chunk
+		}
+		const data = buffer.subarray(0, bytesRead).toString("utf-8")
+		const lines = data.split("\n", maxLines + 1)
+		const content = lines.length > maxLines ? lines.slice(0, maxLines).join("\n") : data
+		return { content, mtimeMs: stat.mtimeMs }
+	} finally {
+		await handle.close()
+	}
 }
 
 /** Whether `e` is the error code of a file system call. */
@@ -81,8 +102,8 @@ export async function scanAllMemoryFiles(memoryDir: string, signal?: AbortSignal
 			try {
 				read = await readHeadAndMtime(filePath, FRONTMATTER_MAX_LINES, signal)
 			} catch (e) {
-				// Archived since the listing, or a directory named `*.md`: not a note.
-				if (hasCode(e, "ENOENT", "EISDIR")) return undefined
+				// Archived since the listing, a directory named `*.md`, or a symlink loop: not a note.
+				if (hasCode(e, "ENOENT", "EISDIR", "ELOOP")) return undefined
 				throw e
 			}
 			const { data } = parseFrontmatter(read.content, filePath)

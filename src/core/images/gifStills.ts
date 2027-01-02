@@ -71,17 +71,48 @@ function gifStills(reader: GifReader): Uint8Array[] | undefined {
 	if (frameCount === 0) {
 		return undefined
 	}
-	const areas = Array.from({ length: frameCount }, (_, i) => reader.frameInfo(i).width * reader.frameInfo(i).height)
+	const frameInfos = Array.from({ length: frameCount }, (_, i) => reader.frameInfo(i))
+	const areas = frameInfos.map((frame) => frame.width * frame.height)
 	if (Math.max(width * height, areas[0]) > MAX_GIF_PICTURE_PIXELS) {
 		return undefined
 	}
 	const drawn = areas.reduce((sum, area) => sum + area, 0)
 	const last = drawn > MAX_GIF_DRAWN_PIXELS ? 0 : frameCount - 1
+	// Validate bounds only for frames we actually decode, so a huge later frame that exceeds
+	// MAX_GIF_DRAWN_PIXELS still falls back to returning frame 0 instead of refusing the GIF.
+	for (let i = 0; i <= last; i++) {
+		const frame = frameInfos[i]
+		if (
+			frame.x < 0 ||
+			frame.y < 0 ||
+			frame.width < 0 ||
+			frame.height < 0 ||
+			frame.x + frame.width > width ||
+			frame.y + frame.height > height
+		) {
+			return undefined
+		}
+	}
 	const canvas = new Uint8Array(width * height * 4)
+	// Reuse a single scratch buffer sized to the largest disposal=3 dirty rect instead of
+	// copying the entire canvas on every frame.
+	let maxRestoreBytes = 0
+	for (let i = 0; i <= last; i++) {
+		if (frameInfos[i].disposal === 3) {
+			maxRestoreBytes = Math.max(maxRestoreBytes, areas[i] * 4)
+		}
+	}
+	const restoreBuffer = maxRestoreBytes > 0 ? new Uint8Array(maxRestoreBytes) : undefined
 	const frames: Uint8Array[] = []
 	for (let i = 0; i <= last; i++) {
-		const frame = reader.frameInfo(i)
-		const before = frame.disposal === 3 ? canvas.slice() : undefined
+		const frame = frameInfos[i]
+		const rowBytes = frame.width * 4
+		if (frame.disposal === 3 && restoreBuffer && rowBytes > 0) {
+			for (let row = 0; row < frame.height; row++) {
+				const srcStart = ((frame.y + row) * width + frame.x) * 4
+				restoreBuffer.set(canvas.subarray(srcStart, srcStart + rowBytes), row * rowBytes)
+			}
+		}
 		reader.decodeAndBlitFrameRGBA(i, canvas)
 		if (i === 0 || i === last) {
 			frames.push(encodePng({ width, height, data: canvas, channels: 4 }))
@@ -91,8 +122,12 @@ function gifStills(reader: GifReader): Uint8Array[] | undefined {
 			for (let y = frame.y; y < frame.y + frame.height; y++) {
 				canvas.fill(0, (y * width + frame.x) * 4, (y * width + frame.x + frame.width) * 4)
 			}
-		} else if (before) {
-			canvas.set(before)
+		} else if (frame.disposal === 3 && restoreBuffer && rowBytes > 0) {
+			for (let row = 0; row < frame.height; row++) {
+				const dstStart = ((frame.y + row) * width + frame.x) * 4
+				const srcStart = row * rowBytes
+				canvas.set(restoreBuffer.subarray(srcStart, srcStart + rowBytes), dstStart)
+			}
 		}
 	}
 	return frames

@@ -25,6 +25,19 @@ describe("modelEndpointCache", () => {
 					supportsReasoningEffort: ["medium", "high"],
 					requiredReasoningEffort: true,
 					reasoningEffort: "medium",
+					preserveReasoning: true,
+					thinkingBlocks: "preserved",
+					longContextPricing: {
+						thresholdTokens: 200_000,
+						inputPriceMultiplier: 2,
+						outputPriceMultiplier: 1.5,
+						appliesToServiceTiers: ["default", "priority"],
+					},
+					maxImageSide: 2576,
+					maxImagePixels: 2_000_000,
+					maxImageTokens: 4784,
+					imagePatchSize: 28,
+					maxImagesPerRequest: 20,
 					supportedParameters: ["max_tokens", "temperature", "reasoning"] as any,
 					inputPrice: 3,
 					outputPrice: 15,
@@ -66,11 +79,29 @@ describe("modelEndpointCache", () => {
 				supportsReasoningEffort: ["medium", "high"],
 				requiredReasoningEffort: true,
 				reasoningEffort: "medium",
+				preserveReasoning: true,
+				thinkingBlocks: "preserved",
+				longContextPricing: {
+					thresholdTokens: 200_000,
+					inputPriceMultiplier: 2,
+					outputPriceMultiplier: 1.5,
+					appliesToServiceTiers: ["default", "priority"],
+				},
+				maxImageSide: 2576,
+				maxImagePixels: 2_000_000,
+				maxImageTokens: 4784,
+				imagePatchSize: 28,
+				maxImagesPerRequest: 20,
 			})
 			expect(result.anthropic.supportedParameters).toEqual(["max_tokens", "temperature", "reasoning"])
 
 			expect(result["amazon-bedrock"].supportsReasoningEffort).toEqual(["medium", "high"])
+			expect(result["amazon-bedrock"].preserveReasoning).toBe(true)
+			expect(result["amazon-bedrock"].thinkingBlocks).toBe("preserved")
 			expect(result["amazon-bedrock"].supportedParameters).toEqual(["max_tokens", "temperature", "reasoning"])
+			// Verify nested longContextPricing and its appliesToServiceTiers are cloned independently
+			result.anthropic.longContextPricing?.appliesToServiceTiers?.push("flex")
+			expect(result["amazon-bedrock"].longContextPricing?.appliesToServiceTiers).toEqual(["default", "priority"])
 		})
 
 		it("should create independent array copies to avoid shared references", async () => {

@@ -14,13 +14,18 @@ import {
 	Server,
 } from "lucide-react"
 
-import type { CloudUserInfo, CloudOrganizationMembership, ExtensionMessage, RemoteControlStatus } from "@tumble-code/types"
+import type {
+	CloudUserInfo,
+	CloudOrganizationMembership,
+	ExtensionMessage,
+	RemoteControlStatus,
+} from "@tumble-code/types"
 
 import { Input, Spinner, StandardTooltip } from "@src/components/ui"
 import { Button } from "@/components/ui/button"
 import { ToggleSwitch } from "@/components/ui/toggle-switch"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { useCopyToClipboard } from "@src/utils/clipboard"
 import { onExtensionMessage } from "@src/utils/extensionBus"
 import { vscode } from "@src/utils/vscode"
@@ -66,7 +71,9 @@ export const CloudView = ({
 	onDone = () => {},
 }: CloudViewProps) => {
 	const { t } = useAppTranslation()
-	const { taskSyncEnabled, setTaskSyncEnabled, remoteControlStatus = "off" } = useExtensionState()
+	const taskSyncEnabled = useExtensionSelector((s) => s.taskSyncEnabled)
+	const setTaskSyncEnabled = useExtensionSelector((s) => s.setTaskSyncEnabled)
+	const remoteControlStatus = useExtensionSelector((s) => s.remoteControlStatus) ?? "off"
 	const { copyWithFeedback, showCopyFeedback } = useCopyToClipboard()
 	const manualUrlInputRef = useRef<HTMLInputElement | null>(null)
 	// Manual URL entry and auth recovery state.
@@ -266,13 +273,19 @@ export const CloudView = ({
 						<div className="flex flex-col gap-2 p-3 bg-surface border border-frame rounded-control">
 							<div className="flex items-center justify-between gap-2 text-sm">
 								<span className="flex items-center gap-2 font-medium text-vscode-foreground">
-									<Activity className="size-3.5 text-vscode-descriptionForeground" aria-hidden="true" />
+									<Activity
+										className="size-3.5 text-vscode-descriptionForeground"
+										aria-hidden="true"
+									/>
 									{t("cloud:remoteControl")}
 								</span>
 								<span className="flex items-center gap-1.5 text-xs text-vscode-descriptionForeground">
 									<span
 										aria-hidden="true"
-										className={cn("size-2 shrink-0 rounded-control", remoteControlDotClass(remoteControlStatus))}
+										className={cn(
+											"size-2 shrink-0 rounded-control",
+											remoteControlDotClass(remoteControlStatus),
+										)}
 									/>
 									{t(`cloud:remoteControlStatus.${remoteControlStatus}`)}
 								</span>
@@ -308,7 +321,10 @@ export const CloudView = ({
 						</div>
 
 						<div className="flex items-start gap-1.5 text-vscode-descriptionForeground text-xs px-0.5">
-							<Info className="size-3.5 shrink-0 mt-0.5 text-vscode-descriptionForeground" aria-hidden="true" />
+							<Info
+								className="size-3.5 shrink-0 mt-0.5 text-vscode-descriptionForeground"
+								aria-hidden="true"
+							/>
 							<span>{t("cloud:usageMetricsAlwaysReported")}</span>
 						</div>
 
@@ -410,10 +426,7 @@ export const CloudView = ({
 									</p>
 								)}
 								<div className="flex items-center gap-2">
-									<Button
-										variant="primary"
-										size="sm"
-										onClick={() => submitManualUrl(manualUrl)}>
+									<Button variant="primary" size="sm" onClick={() => submitManualUrl(manualUrl)}>
 										{t("cloud:manualConnect")}
 									</Button>
 									<span className="text-xs text-vscode-descriptionForeground">
@@ -447,14 +460,19 @@ export const CloudView = ({
 											{cloudApiUrl}
 										</button>
 									</div>
-									<StandardTooltip content={showCopyFeedback ? t("cloud:copiedUrl") : t("cloud:copyUrl")}>
+									<StandardTooltip
+										content={showCopyFeedback ? t("cloud:copiedUrl") : t("cloud:copyUrl")}>
 										<Button
 											variant="ghost"
 											size="icon"
 											className="size-6 shrink-0"
 											aria-label={t("cloud:copyUrl")}
 											onClick={() => cloudApiUrl && copyWithFeedback(cloudApiUrl)}>
-											{showCopyFeedback ? <Check className="size-3" /> : <Copy className="size-3" />}
+											{showCopyFeedback ? (
+												<Check className="size-3" />
+											) : (
+												<Copy className="size-3" />
+											)}
 										</Button>
 									</StandardTooltip>
 								</div>

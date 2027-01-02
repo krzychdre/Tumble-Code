@@ -26,7 +26,7 @@ import { validateApiConfigurationExcludingModelErrors, getModelValidationError }
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { useProviderModels } from "@src/hooks/models/useProviderModels"
 import { useSelectedModel } from "@src/hooks/models/useSelectedModel"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { filterProviders, filterModels } from "./utils/organizationFilters"
 import { SearchableSelect, Collapsible, CollapsibleTrigger, CollapsibleContent } from "@src/components/ui"
 
@@ -66,7 +66,8 @@ const ApiOptions = ({
 	setErrorMessage,
 }: ApiOptionsProps) => {
 	const { t } = useAppTranslation()
-	const { organizationAllowList, openAiCodexIsAuthenticated } = useExtensionState()
+	const organizationAllowList = useExtensionSelector((s) => s.organizationAllowList)
+	const openAiCodexIsAuthenticated = useExtensionSelector((s) => s.openAiCodexIsAuthenticated)
 
 	const [isAdvancedSettingsOpen, setIsAdvancedSettingsOpen] = useState(false)
 
@@ -124,9 +125,14 @@ const ApiOptions = ({
 		250,
 		[
 			selectedProvider,
+			apiConfiguration.openRouterBaseUrl,
 			apiConfiguration.openAiBaseUrl,
 			apiConfiguration.openAiApiKey,
+			apiConfiguration.openAiHeaders,
+			apiConfiguration.deepSeekBaseUrl,
+			apiConfiguration.deepSeekApiKey,
 			apiConfiguration.ollamaBaseUrl,
+			apiConfiguration.ollamaApiKey,
 			apiConfiguration.lmStudioBaseUrl,
 			apiConfiguration.litellmBaseUrl,
 			apiConfiguration.litellmApiKey,
@@ -277,7 +283,9 @@ const ApiOptions = ({
 					data-testid="unavailable-provider-message">
 					{selectedProviderClassification === "retired"
 						? t("settings:providers.retiredProviderMessage")
-						: `Provider “${apiConfiguration.apiProvider}” is not supported by this version. Its saved settings were preserved; select a supported provider to continue.`}
+						: t("settings:providers.unsupportedProviderMessage", {
+								provider: apiConfiguration.apiProvider,
+							})}
 				</div>
 			) : (
 				<>

@@ -358,8 +358,14 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 		taskId: string,
 		visibility: ShareVisibility = "organization",
 		clineMessages?: ClineMessage[],
+		workspacePath?: string,
 	) {
 		this.ensureInitialized()
+
+		const backfill = () =>
+			workspacePath !== undefined
+				? this.telemetryClient!.backfillMessages(clineMessages!, taskId, workspacePath)
+				: this.telemetryClient!.backfillMessages(clineMessages!, taskId)
 
 		// The extension is the source of truth for its own task. The server copy may
 		// be absent (the task ran while the backend was unreachable) or partial (the
@@ -370,7 +376,7 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 		// backfillMessages replaces the task's stored rows, so this is safe to run on
 		// every share.
 		if (clineMessages?.length) {
-			await this.telemetryClient!.backfillMessages(clineMessages, taskId)
+			await backfill()
 		}
 
 		try {
@@ -379,7 +385,7 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 			if (error instanceof TaskNotFoundError && clineMessages?.length) {
 				// The up-front backfill is best-effort (it swallows network errors), so
 				// a TaskNotFoundError here means it silently no-op'd — retry once.
-				await this.telemetryClient!.backfillMessages(clineMessages, taskId)
+				await backfill()
 				return await this.shareService!.shareTask(taskId, visibility)
 			}
 
@@ -403,7 +409,7 @@ export class CloudService extends EventEmitter<CloudServiceEvents> implements Di
 		if (this.authService) {
 			this.authService.off("auth-state-changed", this.authStateListener)
 			this.authService.off("user-info", this.authUserInfoListener)
-			if (this.authService instanceof WebAuthService) {
+			if (this.authService instanceof WebAuthService || this.authService instanceof StaticTokenAuthService) {
 				this.authService.dispose()
 			}
 		}

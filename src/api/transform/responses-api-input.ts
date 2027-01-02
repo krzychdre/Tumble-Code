@@ -84,12 +84,21 @@ export function convertToResponsesApiInput(messages: Anthropic.Messages.MessageP
 		} else {
 			// User messages
 			const contentParts: any[] = []
+			const pendingToolResultImages: any[] = []
 			for (const part of message.content) {
 				switch (part.type) {
 					case "text":
+						if (pendingToolResultImages.length > 0) {
+							contentParts.push(...pendingToolResultImages)
+							pendingToolResultImages.length = 0
+						}
 						contentParts.push({ type: "input_text", text: part.text })
 						break
 					case "image":
+						if (pendingToolResultImages.length > 0) {
+							contentParts.push(...pendingToolResultImages)
+							pendingToolResultImages.length = 0
+						}
 						contentParts.push({
 							type: "input_image",
 							detail: "auto",
@@ -102,16 +111,25 @@ export function convertToResponsesApiInput(messages: Anthropic.Messages.MessageP
 							input.push({ role: "user", content: [...contentParts] })
 							contentParts.length = 0
 						}
-						// Convert tool result content
+						// Convert tool result content; keep images for the follow-up user message
 						let output: string
 						if (typeof part.content === "string") {
 							output = part.content || "(empty)"
 						} else if (Array.isArray(part.content)) {
-							output =
-								part.content
-									.filter((c): c is Anthropic.TextBlockParam => c.type === "text")
-									.map((c) => c.text)
-									.join("\n") || "(empty)"
+							const textParts: string[] = []
+							for (const c of part.content) {
+								if (c.type === "text") {
+									textParts.push(c.text)
+								} else if (c.type === "image") {
+									pendingToolResultImages.push({
+										type: "input_image",
+										detail: "auto",
+										image_url: imageSourceToUrl(c.source),
+									})
+									textParts.push("(see following user message for image)")
+								}
+							}
+							output = textParts.join("\n") || "(empty)"
 						} else {
 							output = "(empty)"
 						}
@@ -123,6 +141,9 @@ export function convertToResponsesApiInput(messages: Anthropic.Messages.MessageP
 						break
 					}
 				}
+			}
+			if (pendingToolResultImages.length > 0) {
+				contentParts.push(...pendingToolResultImages)
 			}
 			// Flush remaining user content
 			if (contentParts.length > 0) {

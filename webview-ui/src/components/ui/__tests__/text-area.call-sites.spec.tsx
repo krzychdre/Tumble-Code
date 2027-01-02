@@ -21,7 +21,7 @@ import ModesView from "@src/components/modes/ModesView"
 import { CreateModeDialog } from "@src/components/modes/CreateModeDialog"
 import PromptsSettings from "@src/components/settings/PromptsSettings"
 import { renderWithSettingsDraft } from "@src/components/settings/__tests__/settingsDraftTestUtils"
-import { ExtensionStateContext } from "@src/context/ExtensionStateContext"
+import { TestExtensionStateProvider } from "@src/context/__tests__/TestExtensionStateProvider"
 import { vscode } from "@src/utils/vscode"
 
 vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage: vi.fn() } }))
@@ -52,7 +52,7 @@ const baseState = {
 }
 
 const withState = (ui: React.ReactElement, state: Record<string, unknown> = {}) => (
-	<ExtensionStateContext.Provider value={{ ...baseState, ...state } as any}>{ui}</ExtensionStateContext.Provider>
+	<TestExtensionStateProvider value={{ ...baseState, ...state }}>{ui}</TestExtensionStateProvider>
 )
 
 /** The native text area of a call site: in the toolkit host's shadow root, or the element itself. */

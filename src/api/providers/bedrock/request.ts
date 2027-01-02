@@ -4,6 +4,7 @@
  * of the payload (messages with prompt-cache points, thinking config, inference config, betas,
  * tools, service tier) can be tested on its own.
  */
+import * as crypto from "node:crypto"
 import type {
 	ContentBlock,
 	Message,
@@ -59,7 +60,6 @@ interface BedrockPayload {
 	messages: Message[]
 	system?: SystemContentBlock[]
 	inferenceConfig: BedrockInferenceConfig
-	anthropic_version?: string
 	additionalModelRequestFields?: BedrockAdditionalModelFields
 	toolConfig?: ToolConfiguration
 }
@@ -112,11 +112,23 @@ export function inferenceModelId(
 
 /** Key under which the prompt-cache point placements of a conversation are remembered. */
 export function buildConversationId(messages: Anthropic.Messages.MessageParam[]): string {
-	return messages.length > 0
-		? `conv_${messages[0].role}_${
-				typeof messages[0].content === "string" ? messages[0].content.substring(0, 20) : "complex_content"
-			}`
-		: "default_conversation"
+	if (messages.length === 0) {
+		return "default_conversation"
+	}
+	const first = messages[0]
+	if (typeof first.content === "string") {
+		return `conv_${first.role}_${first.content.substring(0, 20)}`
+	}
+	let firstText: string | undefined
+	for (const block of first.content) {
+		if (block.type === "text" && typeof block.text === "string") {
+			firstText = block.text
+			break
+		}
+	}
+	const digest = crypto.createHash("sha256").update(JSON.stringify(first.content)).digest("hex").slice(0, 12)
+	const snippet = firstText !== undefined ? firstText.substring(0, 20) : "blocks"
+	return `conv_${first.role}_${snippet}_${digest}`
 }
 
 /** Bedrock model entries carry `cachableFields`, which the shared ModelInfo schema does not declare. */
@@ -284,13 +296,12 @@ export function buildReasoning(
 	return LEVEL_REQUESTS[field](level)
 }
 
-/** The additionalModelRequestFields entry, plus the top-level anthropic_version that thinking needs. */
+/** The additionalModelRequestFields entry for Converse. */
 export function additionalFieldsPayload(
 	fields: BedrockAdditionalModelFields | undefined,
-): Pick<BedrockPayload, "additionalModelRequestFields" | "anthropic_version"> {
+): Pick<BedrockPayload, "additionalModelRequestFields"> {
 	return {
 		...(fields && { additionalModelRequestFields: fields }),
-		...(fields?.thinking && { anthropic_version: "bedrock-2023-05-31" }),
 	}
 }
 
@@ -379,7 +390,7 @@ export function buildConverseStreamPayload(options: {
 	settings: ProviderSettings
 	reasoning: BedrockReasoning
 	formatted: { system: SystemContentBlock[]; messages: Message[] }
-	toolConfig: ToolConfiguration
+	toolConfig?: ToolConfiguration
 }): BedrockPayloadWithServiceTier {
 	const { model, baseModelId, settings, reasoning, formatted, toolConfig } = options
 
@@ -404,7 +415,7 @@ export function buildConverseStreamPayload(options: {
 		...additionalFieldsPayload(
 			anthropicBetas.length > 0 ? { ...reasoning.fields, anthropic_beta: anthropicBetas } : reasoning.fields,
 		),
-		toolConfig,
+		...(toolConfig?.tools && toolConfig.tools.length > 0 ? { toolConfig } : {}),
 		...(serviceTier && { serviceTier: { type: SERVICE_TIER_TYPES[serviceTier] } }),
 	}
 }

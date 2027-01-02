@@ -25,7 +25,12 @@ vi.mock("@modelcontextprotocol/sdk/client/streamableHttp.js", () => ({ Streamabl
 vi.mock("@modelcontextprotocol/sdk/client/index.js", () => ({ Client: vi.fn() }))
 
 vi.mock("chokidar", () => ({
-	default: { watch: vi.fn().mockReturnValue({ on: vi.fn().mockReturnThis(), close: vi.fn() }) },
+	default: {
+		watch: vi.fn().mockReturnValue({
+			on: vi.fn().mockReturnThis(),
+			close: vi.fn().mockResolvedValue(undefined),
+		}),
+	},
 }))
 
 const fakeTransport = () => ({
@@ -336,32 +341,67 @@ describe("McpConnectionManager", () => {
 	})
 
 	it("restarts a stdio server when a watched path or its build/index.js changes", async () => {
-		const chokidar = (await import("chokidar")).default
-		await manager.connectToServer(
-			"t",
-			{ ...configs.stdio, args: ["build/index.js"], watchPaths: ["/w"] } as McpServerConfig,
-			"global",
-		)
-		expect(vi.mocked(chokidar.watch).mock.calls.map(([paths]) => paths)).toEqual([["/w"], "build/index.js"])
-		const restart = vi.spyOn(manager, "restartConnection").mockRejectedValue(new Error("busy"))
+		vi.useFakeTimers()
+		try {
+			const chokidar = (await import("chokidar")).default
+			await manager.connectToServer(
+				"t",
+				{ ...configs.stdio, args: ["build/index.js"], watchPaths: ["/w"] } as McpServerConfig,
+				"global",
+			)
+			expect(vi.mocked(chokidar.watch).mock.calls.map(([paths]) => paths)).toEqual([["/w"], "build/index.js"])
+			for (const [, opts] of vi.mocked(chokidar.watch).mock.calls) {
+				expect(opts).toMatchObject({ ignoreInitial: true, awaitWriteFinish: true })
+			}
+			const restart = vi.spyOn(manager, "restartConnection").mockRejectedValue(new Error("busy"))
 
-		const watcher = vi.mocked(chokidar.watch).mock.results[0].value
-		for (const [, onChange] of watcher.on.mock.calls) {
-			await onChange("/w/changed.js")
+			const watcher = vi.mocked(chokidar.watch).mock.results[0].value
+			const events = watcher.on.mock.calls.map(([event]: [string]) => event)
+			expect(events).toContain("error")
+
+			const errorHandler = watcher.on.mock.calls.find(([event]: [string]) => event === "error")![1]
+			errorHandler(new Error("watch EACCES"))
+			expect(logger.error).toHaveBeenCalledWith("File watcher error for server t:", expect.any(Error))
+
+			const changeHandlers = watcher.on.mock.calls
+				.filter(([event]: [string]) => event === "change")
+				.map(([, fn]: [string, (p: string) => void]) => fn)
+			for (const onChange of changeHandlers) {
+				onChange("/w/changed.js")
+			}
+
+			// Debounced: rapid changes collapse into a single restart after 300ms.
+			expect(restart).not.toHaveBeenCalled()
+			await vi.advanceTimersByTimeAsync(300)
+
+			expect(restart.mock.calls).toEqual([["t", "global"]])
+			expect(logger.error).toHaveBeenCalledWith(
+				"Failed to restart server t after change in build/index.js:",
+				expect.any(Error),
+			)
+		} finally {
+			vi.useRealTimers()
 		}
+	})
 
-		expect(restart.mock.calls).toEqual([
-			["t", "global"],
-			["t", "global"],
-		])
-		expect(logger.error).toHaveBeenCalledWith(
-			"Failed to restart server t after change in /w/changed.js:",
-			expect.any(Error),
-		)
-		expect(logger.error).toHaveBeenCalledWith(
-			"Failed to restart server t after change in build/index.js:",
-			expect.any(Error),
-		)
+	it("deleteConnection closes client even when transport.close rejects, and catches watcher.close rejections", async () => {
+		const chokidar = (await import("chokidar")).default
+		const rejectingWatcher = {
+			on: vi.fn().mockReturnThis(),
+			close: vi.fn().mockRejectedValue(new Error("close boom")),
+		}
+		vi.mocked(chokidar.watch).mockReturnValueOnce(rejectingWatcher as any)
+
+		await manager.connectToServer("t", { ...configs.stdio, watchPaths: ["/w"] } as McpServerConfig, "global")
+		const connection = manager.connections[0]
+		transport.close.mockRejectedValueOnce(new Error("transport close failed"))
+
+		await manager.deleteConnection("t", "global")
+		await Promise.resolve()
+
+		expect((connection.client as any).close).toHaveBeenCalled()
+		expect(logger.error).toHaveBeenCalledWith("Failed to close transport for t:", expect.any(Error))
+		expect(logger.error).toHaveBeenCalledWith("Failed to close file watcher for t:", expect.any(Error))
 	})
 
 	describe("server lookup", () => {
@@ -417,5 +457,14 @@ describe("McpConnectionManager", () => {
 		await expect(run(manager)).rejects.toThrow()
 
 		expect(manager.isConnecting).toBe(false)
+	})
+
+	it("clears sanitizedNameRegistry on dispose", async () => {
+		await manager.connectToServer("my-server", configs.stdio, "global")
+		const registry = (manager as unknown as { sanitizedNameRegistry: Map<string, string> }).sanitizedNameRegistry
+		expect(registry.size).toBeGreaterThan(0)
+
+		await manager.dispose()
+		expect(registry.size).toBe(0)
 	})
 })

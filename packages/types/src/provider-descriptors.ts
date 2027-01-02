@@ -323,7 +323,11 @@ const apiKey = (labelKey: string, getKeyLabelKey: string, getKeyUrl: ProviderGet
 const zaiChinaLines = zaiApiLineSchema.options.filter(isZaiChinaLine)
 
 export const PROVIDER_DESCRIPTORS = {
-	openrouter: { form: custom, modelPicker: "in-form" },
+	openrouter: {
+		form: custom,
+		modelPicker: "in-form",
+		modelSourceOptions: { baseUrl: "openRouterBaseUrl" },
+	},
 	litellm: {
 		form: custom,
 		modelPicker: "in-form",

@@ -2,10 +2,14 @@ import fs from "fs/promises"
 import os from "os"
 import path from "path"
 
+import * as coreFs from "@tumble-code/core/fs"
+
 import {
 	ARCHIVE_DIR_NAME,
 	archiveMemory,
+	copyToArchive,
 	memoryFileName,
+	rewriteMemoryBody,
 	saveMemoryDraft,
 	slugifyMemoryName,
 	syncMemoryIndex,
@@ -104,6 +108,95 @@ describe("memoryFiles", () => {
 		expect(index.trimEnd().split("\n").sort()).toEqual(
 			drafts.map((d) => `- [${d.name}](project_${d.name}.md) - About ${d.name}`).sort(),
 		)
+	})
+
+	it("syncMemoryIndex does not double-count changes when the locked transaction retries", async () => {
+		await write("feedback_a.md", "Rule A", "a")
+		await fs.writeFile(path.join(memDir, "MEMORY.md"), "- [Gone](feedback_gone.md) - removed\n")
+		const txSpy = vi.spyOn(coreFs, "withLockedJsonTransaction").mockImplementationOnce(async (_l, _f, fn) => {
+			const writeJson: coreFs.LockedJsonWriter = async () => {}
+			await fn(writeJson).catch(() => {})
+			return fn(writeJson)
+		})
+		const writeSpy = vi.spyOn(coreFs, "writeFileAtomic").mockRejectedValueOnce(new Error("transient write failure"))
+		try {
+			const changes = await syncMemoryIndex(memDir, await scanMemoryFiles(memDir))
+			expect(changes).toBe(2)
+		} finally {
+			writeSpy.mockRestore()
+			txSpy.mockRestore()
+		}
+	})
+
+	it("rewriteMemoryBody replaces the file atomically", async () => {
+		await write("feedback_a.md", "Rule A", "old body")
+		const [header] = await scanMemoryFiles(memDir)
+		const beforeInode = (await fs.stat(header.filePath, { bigint: true })).ino
+		await rewriteMemoryBody(header, "new body", "Updated rule")
+		const afterInode = (await fs.stat(header.filePath, { bigint: true })).ino
+		expect(afterInode).not.toBe(beforeInode)
+		const content = await fs.readFile(header.filePath, "utf-8")
+		expect(content).toContain("description: Updated rule")
+		expect(content).toContain("new body")
+	})
+
+	it("archiveMemory and copyToArchive do not overwrite colliding names in the same millisecond", async () => {
+		const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+		try {
+			const sub1 = path.join(memDir, "sub1")
+			const sub2 = path.join(memDir, "sub2")
+			await fs.mkdir(sub1, { recursive: true })
+			await fs.mkdir(sub2, { recursive: true })
+			const f1 = path.join(sub1, "note.md")
+			const f2 = path.join(sub2, "note.md")
+			await fs.writeFile(f1, "first content")
+			await fs.writeFile(f2, "second content")
+
+			await copyToArchive(memDir, f1)
+			await copyToArchive(memDir, f2)
+			const headers = await scanMemoryFiles(memDir)
+			await Promise.all(headers.map((h) => archiveMemory(memDir, h)))
+
+			const archiveDir = path.join(memDir, ARCHIVE_DIR_NAME)
+			const archived = await fs.readdir(archiveDir)
+			expect(archived).toHaveLength(4)
+			const contents = await Promise.all(
+				archived.map((name) => fs.readFile(path.join(archiveDir, name), "utf-8")),
+			)
+			expect(contents.filter((c) => c === "first content")).toHaveLength(2)
+			expect(contents.filter((c) => c === "second content")).toHaveLength(2)
+		} finally {
+			nowSpy.mockRestore()
+		}
+	})
+
+	it("archiveMemory and copyToArchive fail with a clear error when collision attempts are exhausted", async () => {
+		const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+		const eexist = () => Object.assign(new Error("EEXIST"), { code: "EEXIST" })
+		const exdev = () => Object.assign(new Error("EXDEV"), { code: "EXDEV" })
+		const copySpy = vi.spyOn(fs, "copyFile").mockRejectedValue(eexist())
+		const linkSpy = vi.spyOn(fs, "link").mockRejectedValue(eexist())
+		const accessSpy = vi.spyOn(fs, "access").mockResolvedValue(undefined)
+		try {
+			await write("feedback_a.md", "Rule A", "body")
+			const [header] = await scanMemoryFiles(memDir)
+			const baseTarget = path.join(memDir, ARCHIVE_DIR_NAME, "1700000000000_feedback_a.md")
+
+			await expect(copyToArchive(memDir, header.filePath)).rejects.toThrow(baseTarget)
+			expect(copySpy).toHaveBeenCalledTimes(1000)
+
+			await expect(archiveMemory(memDir, header)).rejects.toThrow(baseTarget)
+			expect(linkSpy).toHaveBeenCalledTimes(1000)
+
+			linkSpy.mockRejectedValueOnce(exdev())
+			await expect(archiveMemory(memDir, header)).rejects.toThrow(baseTarget)
+			expect(accessSpy).toHaveBeenCalledTimes(1000)
+		} finally {
+			accessSpy.mockRestore()
+			linkSpy.mockRestore()
+			copySpy.mockRestore()
+			nowSpy.mockRestore()
+		}
 	})
 
 	it("archived memories disappear from the scan but stay on disk", async () => {

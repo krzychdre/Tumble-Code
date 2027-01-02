@@ -35,7 +35,7 @@ import { vscode } from "@src/utils/vscode"
 import { lazyTab } from "@src/utils/lazyTab"
 import { cn } from "@src/lib/utils"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import {
 	Button,
 	Spinner,
@@ -49,7 +49,7 @@ import {
 import { Tab, TabContent, TabHeader, TabList, TabTitle, TabTrigger } from "../common/Tab"
 import StorageErrorBanner from "../common/StorageErrorBanner"
 import { DiscardChangesDialog } from "../common/DiscardChangesDialog"
-import { buildUpdatedSettings } from "./schema"
+import { BUFFERED_KEYS, type CachedSettings, buildUpdatedSettings, pickCachedSettings } from "./schema"
 import { useCachedSettings } from "./useCachedSettings"
 import { SettingsDraftProvider } from "./SettingsDraftContext"
 import { SectionHeader } from "./SectionHeader"
@@ -153,6 +153,15 @@ const sections: { id: SectionName; icon: LucideIcon }[] = [
 const asSectionName = (name: string | undefined): SectionName | undefined =>
 	sectionNames.find((section) => section === name)
 
+const isEqualCachedSettings = (a: CachedSettings, b: CachedSettings): boolean => {
+	for (const key of BUFFERED_KEYS) {
+		if (!Object.is(a[key], b[key])) {
+			return false
+		}
+	}
+	return true
+}
+
 /**
  * §2.10: marks unsaved edits on the Save button and on each tab that has
  * them. A small square (square corners, §1) in the text colour, decorative:
@@ -174,8 +183,13 @@ type SettingsViewProps = {
 const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, targetSection }, ref) => {
 	const { t } = useAppTranslation()
 
-	const extensionState = useExtensionState()
-	const { currentApiConfigName, listApiConfigMeta, uriScheme, settingsImportedAt } = extensionState
+	const currentApiConfigName = useExtensionSelector((s) => s.currentApiConfigName)
+	const listApiConfigMeta = useExtensionSelector((s) => s.listApiConfigMeta)
+	const uriScheme = useExtensionSelector((s) => s.uriScheme)
+	const settingsImportedAt = useExtensionSelector((s) => s.settingsImportedAt)
+	const storageErrorMessage = useExtensionSelector((s) => s.storageErrorMessage)
+	const liveEnhancementApiConfigId = useExtensionSelector((s) => s.enhancementApiConfigId)
+	const extensionState = useExtensionSelector(pickCachedSettings, isEqualCachedSettings)
 
 	const [isDiscardDialogShow, setDiscardDialogShow] = useState(false)
 	const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined)
@@ -187,8 +201,28 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	const contentRef = useRef<HTMLDivElement | null>(null)
 
 	const prevApiConfigName = useRef(currentApiConfigName)
+	// Tracks which profile name the draft buffer actually belongs to so an external
+	// profile switch while dirty cannot cause Save to overwrite the newly active profile.
+	const draftConfigNameRef = useRef(currentApiConfigName)
 	const pendingRenameRef = useRef<{ oldName: string; newName: string } | null>(null)
+	const pendingRenameTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	const confirmDialogHandler = useRef<(() => void) | undefined>(undefined)
+
+	const clearPendingRename = useCallback(() => {
+		pendingRenameRef.current = null
+		if (pendingRenameTimerRef.current !== undefined) {
+			clearTimeout(pendingRenameTimerRef.current)
+			pendingRenameTimerRef.current = undefined
+		}
+	}, [])
+
+	useEffect(() => clearPendingRename, [clearPendingRename])
+
+	useEffect(() => {
+		if (storageErrorMessage) {
+			clearPendingRename()
+		}
+	}, [storageErrorMessage, clearPendingRename])
 
 	const {
 		store: draftStore,
@@ -203,6 +237,12 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 	const apiConfiguration = useMemo(() => settings.apiConfiguration ?? {}, [settings.apiConfiguration])
 
+	// Keep buffered-immediate `enhancementApiConfigId` synced with external host
+	// updates while Settings stays open (safe: `isImmediateSetting` keeps Save clean).
+	useEffect(() => {
+		draftStore.setField("enhancementApiConfigId", liveEnhancementApiConfigId)
+	}, [draftStore, liveEnhancementApiConfigId])
+
 	useEffect(() => {
 		// Update only when currentApiConfigName is changed.
 		// Expected to be triggered by loadApiConfiguration/upsertApiConfiguration.
@@ -211,19 +251,24 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		}
 
 		const pendingRename = pendingRenameRef.current
-		pendingRenameRef.current = null
+		clearPendingRename()
 		if (
 			pendingRename &&
 			prevApiConfigName.current === pendingRename.oldName &&
 			currentApiConfigName === pendingRename.newName
 		) {
 			prevApiConfigName.current = currentApiConfigName
+			draftConfigNameRef.current = currentApiConfigName
 			return
 		}
 
+		const wasClean = !draftStore.isDirty()
 		mergeFromState(extensionState)
+		if (wasClean) {
+			draftConfigNameRef.current = currentApiConfigName
+		}
 		prevApiConfigName.current = currentApiConfigName
-	}, [currentApiConfigName, extensionState, mergeFromState])
+	}, [currentApiConfigName, extensionState, mergeFromState, clearPendingRename, draftStore])
 
 	// Bust the cache when settings are imported, once per import. The host
 	// clears settingsImportedAt with `undefined` right after the import push,
@@ -236,9 +281,13 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	useEffect(() => {
 		if (settingsImportedAt && settingsImportedAt !== handledImportRef.current) {
 			handledImportRef.current = settingsImportedAt
+			const wasClean = !draftStore.isDirty()
 			mergeFromState(extensionState)
+			if (wasClean) {
+				draftConfigNameRef.current = currentApiConfigName
+			}
 		}
-	}, [settingsImportedAt, extensionState, mergeFromState])
+	}, [settingsImportedAt, extensionState, mergeFromState, draftStore, currentApiConfigName])
 
 	const isSettingValid = !errorMessage
 
@@ -248,7 +297,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 			// These have more complex logic so they aren't (yet) handled
 			// by the `updateSettings` message.
-			vscode.postMessage({ type: "upsertApiConfiguration", text: currentApiConfigName, apiConfiguration })
+			vscode.postMessage({ type: "upsertApiConfiguration", text: draftConfigNameRef.current, apiConfiguration })
 			vscode.postMessage({ type: "debugSetting", bool: settings.debug })
 
 			setChangeDetected(false)
@@ -271,25 +320,29 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 	const onConfirmDialogResult = useCallback(
 		(confirm: boolean) => {
+			const handler = confirmDialogHandler.current
+			confirmDialogHandler.current = undefined
 			if (confirm) {
 				// Discard changes: revert the buffer to the live state and clear the flag
 				resetToState(extensionState)
-				confirmDialogHandler.current?.() // Execute the pending action (e.g., tab switch)
+				draftConfigNameRef.current = currentApiConfigName
+				handler?.() // Execute the pending action (e.g., tab switch)
 			}
 			// If confirm is false (Cancel), do nothing, dialog closes automatically
 		},
-		[extensionState, resetToState], // Depend on extensionState to get the latest original state
+		[extensionState, resetToState, currentApiConfigName], // Depend on extensionState to get the latest original state
 	)
 
 	// Handle tab changes with unsaved changes check
 	const handleTabChange = useCallback(
 		(newTab: SectionName) => {
+			clearPendingRename()
 			if (contentRef.current) {
 				scrollPositions.current[activeTab] = contentRef.current.scrollTop
 			}
 			setActiveTab(newTab)
 		},
-		[activeTab],
+		[activeTab, clearPendingRename],
 	)
 
 	useLayoutEffect(() => {
@@ -389,15 +442,48 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		return Array.from(merged.values())
 	}, [staticIndex, runtimeIndex])
 
+	const searchNavTimersRef = useRef<{
+		rafId?: number
+		focusTimerId?: ReturnType<typeof setTimeout>
+		highlightTimerId?: ReturnType<typeof setTimeout>
+		highlightedElement?: HTMLElement
+	}>({})
+
+	const clearSearchNavTimers = useCallback(() => {
+		const timers = searchNavTimersRef.current
+		if (timers.rafId !== undefined) {
+			cancelAnimationFrame(timers.rafId)
+			timers.rafId = undefined
+		}
+		if (timers.focusTimerId !== undefined) {
+			clearTimeout(timers.focusTimerId)
+			timers.focusTimerId = undefined
+		}
+		if (timers.highlightTimerId !== undefined) {
+			clearTimeout(timers.highlightTimerId)
+			timers.highlightTimerId = undefined
+		}
+		if (timers.highlightedElement) {
+			timers.highlightedElement.classList.remove("settings-highlight")
+			timers.highlightedElement = undefined
+		}
+	}, [])
+
+	useEffect(() => clearSearchNavTimers, [clearSearchNavTimers])
+
 	// Handle search navigation - switch to the correct tab, scroll to, and focus the element
 	const handleSearchNavigate = useCallback(
 		(section: SectionName, settingId: string) => {
+			clearSearchNavTimers()
+
 			// Switch to the correct tab
 			handleTabChange(section)
 
 			// Wait for the tab to render, then find element by settingId and scroll/focus it
-			requestAnimationFrame(() => {
-				setTimeout(() => {
+			searchNavTimersRef.current.rafId = requestAnimationFrame(() => {
+				searchNavTimersRef.current.rafId = undefined
+				searchNavTimersRef.current.focusTimerId = setTimeout(() => {
+					searchNavTimersRef.current.focusTimerId = undefined
 					const element = document.querySelector<HTMLElement>(`[data-setting-id="${settingId}"]`)
 					if (element) {
 						element.scrollIntoView({ behavior: "smooth", block: "center" })
@@ -413,14 +499,19 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 						// Add highlight animation
 						element.classList.add("settings-highlight")
-						setTimeout(() => {
+						searchNavTimersRef.current.highlightedElement = element
+						searchNavTimersRef.current.highlightTimerId = setTimeout(() => {
+							searchNavTimersRef.current.highlightTimerId = undefined
 							element.classList.remove("settings-highlight")
+							if (searchNavTimersRef.current.highlightedElement === element) {
+								searchNavTimersRef.current.highlightedElement = undefined
+							}
 						}, 1500)
 					}
 				}, 100) // Small delay to ensure tab content is rendered
 			})
 		},
-		[handleTabChange],
+		[handleTabChange, clearSearchNavTimers],
 	)
 
 	return (
@@ -562,7 +653,12 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 													}
 												}}
 												onRenameConfig={(oldName: string, newName: string) => {
+													clearPendingRename()
 													pendingRenameRef.current = { oldName, newName }
+													pendingRenameTimerRef.current = setTimeout(() => {
+														pendingRenameTimerRef.current = undefined
+														pendingRenameRef.current = null
+													}, 5000)
 													vscode.postMessage({
 														type: "renameApiConfiguration",
 														values: { oldName, newName },
@@ -573,7 +669,8 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 														vscode.postMessage({
 															type: "upsertApiConfiguration",
 															text: configName,
-															apiConfiguration,
+															apiConfiguration:
+																draftStore.getState().apiConfiguration ?? {},
 														}),
 													)
 												}

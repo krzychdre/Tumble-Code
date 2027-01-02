@@ -308,6 +308,35 @@ describe("DirectoryScanner", () => {
 			expect(mockCacheManager.deleteHash).toHaveBeenCalledWith("old/file.js")
 		})
 
+		it("should delete stale points and update hash when a modified file becomes empty or whitespace-only", async () => {
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([["test/emptied.js", "test/whitespace.js"], false])
+			;(mockCacheManager.getHash as any).mockReturnValue("previous-hash")
+			;(mockCodeParser.parseFile as any).mockImplementation(async (filePath: string) =>
+				filePath.endsWith("emptied.js")
+					? []
+					: [
+							{
+								file_path: filePath,
+								content: "   \n\t  ",
+								start_line: 1,
+								end_line: 1,
+								identifier: "empty",
+								type: "block",
+								fileHash: "h",
+								segmentHash: "s",
+							},
+						],
+			)
+
+			await scanner.scanDirectory("/test")
+
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).toHaveBeenCalledWith(["test/emptied.js"])
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).toHaveBeenCalledWith(["test/whitespace.js"])
+			expect(mockCacheManager.updateHash).toHaveBeenCalledWith("test/emptied.js", expect.any(String))
+			expect(mockCacheManager.updateHash).toHaveBeenCalledWith("test/whitespace.js", expect.any(String))
+		})
+
 		it("should filter out files in hidden directories", async () => {
 			const { listFiles } = await import("../../../glob/list-files")
 			// Mock listFiles to return files including some in hidden directories
@@ -706,6 +735,34 @@ describe("DirectoryScanner", () => {
 				.mocked(TelemetryService.instance.captureEvent)
 				.mock.calls.filter(([, props]) => (props as any)?.circuitBreakerOpen === true)
 			expect(circuitBreakerEvents).toHaveLength(0)
+		})
+
+		it("deletes old points for a modified file ONCE before its first batch is upserted", async () => {
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([["test/modified.js"], false])
+			mockCacheManager.getHash.mockReturnValue("old-hash")
+			;(mockCodeParser.parseFile as any).mockResolvedValue(makeBlocks("test/modified.js", 5))
+			mockEmbedder.createEmbeddings.mockImplementation(async (texts: string[]) => ({
+				embeddings: texts.map(() => [0.1, 0.2]),
+			}))
+
+			const multiBatchScanner = new DirectoryScanner(
+				mockEmbedder,
+				mockVectorStore,
+				mockCodeParser,
+				mockCacheManager,
+				mockIgnoreInstance,
+				2,
+			)
+
+			await multiBatchScanner.scanDirectory("/test")
+
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).toHaveBeenCalledTimes(1)
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).toHaveBeenCalledWith(["test/modified.js"])
+			expect(mockVectorStore.upsertPoints).toHaveBeenCalledTimes(3)
+			expect(mockVectorStore.deletePointsByMultipleFilePaths.mock.invocationCallOrder[0]).toBeLessThan(
+				mockVectorStore.upsertPoints.mock.invocationCallOrder[0],
+			)
 		})
 	})
 })

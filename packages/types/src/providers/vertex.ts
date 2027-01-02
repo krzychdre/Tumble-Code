@@ -9,10 +9,10 @@ export type VertexModelId = keyof typeof vertexModels
 export const vertexDefaultModelId: VertexModelId = "claude-opus-5-5"
 
 // Info stand-ins for a model id that is not in the table, one per handler (see `vertexModelFamily`).
-// An unknown Claude id gets Claude Haiku 5.5's limits and prices without its effort and thinking
-// fields, which a Claude we know nothing about may reject. An unknown Gemini (or open) id gets Gemini
-// 3.1 Pro's info: Vertex serves no Gemini older than 3 any more, and its default thinking level `high`
-// is one every Gemini 3 model accepts.
+// An unknown Claude id gets Claude Haiku 5.5's limits without its effort, thinking or pricing fields,
+// which a Claude we know nothing about may reject or bill differently. An unknown Gemini (or open) id
+// gets Gemini 3.1 Pro's limits without its pricing fields: Vertex serves no Gemini older than 3 any
+// more, and its default thinking level `high` is one every Gemini 3 model accepts.
 export const vertexUnknownClaudeModelInfo: ModelInfo = withoutTemperature(
 	withoutFields(
 		claudeModels["haiku-5-5"],
@@ -22,6 +22,11 @@ export const vertexUnknownClaudeModelInfo: ModelInfo = withoutTemperature(
 		"thinkingOff",
 		"thinkingBlocks",
 		"description",
+		"inputPrice",
+		"outputPrice",
+		"cacheWritesPrice",
+		"cacheReadsPrice",
+		"longContextPricing",
 	),
 )
 export const vertexUnknownGeminiModelStandInId: VertexModelId = "gemini-3.1-pro-preview"

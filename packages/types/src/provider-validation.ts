@@ -1,6 +1,7 @@
 import type { providerCredentialFields } from "./provider-config/index.js"
 import { providerModelDefinitions } from "./provider-models.js"
 import type { ProviderName, ProviderSettings } from "./provider-settings.js"
+import { QWEN_CODE_CHINA_BASE_URL, QWEN_CODE_INTERNATIONAL_BASE_URL } from "./providers/qwen-code.js"
 
 /**
  * The settings field that holds a provider's API key, or null when the
@@ -88,7 +89,7 @@ export const providerValidationRegistry = {
 	},
 	openai: {
 		kind: "required-fields",
-		fields: ["openAiBaseUrl", "openAiApiKey", "openAiModelId"],
+		fields: ["openAiBaseUrl", "openAiModelId"],
 		message: "settings:validation.openAi",
 	},
 	"fake-ai": noValidation,
@@ -161,14 +162,61 @@ export function sameKeyDestination(a: ProviderSettings, b: ProviderSettings): bo
 	return a.apiProvider === b.apiProvider && (!field || (a[field] || undefined) === (b[field] || undefined))
 }
 
+const OFFICIAL_REGIONAL_BASE_URLS: Partial<Record<ProviderName, readonly string[]>> = {
+	moonshot: ["https://api.moonshot.ai/v1", "https://api.moonshot.cn/v1"],
+	minimax: ["https://api.minimax.io/v1", "https://api.minimaxi.com/v1"],
+	"qwen-code": [QWEN_CODE_INTERNATIONAL_BASE_URL, QWEN_CODE_CHINA_BASE_URL],
+}
+
+const LOOPBACK_BASE_URL_PROVIDERS = new Set<ProviderName>(["litellm", "ollama"])
+
+function isLoopbackUrl(raw: string): boolean {
+	try {
+		const parsed = new URL(raw)
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return false
+		}
+		const host = parsed.hostname.toLowerCase()
+		return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1"
+	} catch {
+		return false
+	}
+}
+
 /**
  * The environment variable `settings` may take its API key from: none when
- * the profile names its own server, which the variable's key was not issued for.
+ * the profile names its own custom remote server override, which the
+ * variable's key was not issued for. Official regional endpoints
+ * (`moonshot`, `minimax`, `qwen-code`) and loopback URLs for `litellm`/`ollama`
+ * still resolve their environment variable.
  */
 export function apiKeyEnvVarFor(settings: ProviderSettings): string | undefined {
 	const provider = settings.apiProvider as ProviderName | undefined
-	const baseUrlField = provider ? providerBaseUrlFields[provider] : undefined
-	return provider && !(baseUrlField && settings[baseUrlField]) ? providerApiKeyEnvVars[provider] : undefined
+	if (!provider) {
+		return undefined
+	}
+	const envVar = providerApiKeyEnvVars[provider]
+	if (!envVar) {
+		return undefined
+	}
+	const baseUrlField = providerBaseUrlFields[provider]
+	const baseUrl = baseUrlField ? settings[baseUrlField] : undefined
+	if (typeof baseUrl === "string" && baseUrl.trim().length > 0) {
+		const trimmed = baseUrl.trim()
+		if (LOOPBACK_BASE_URL_PROVIDERS.has(provider)) {
+			return isLoopbackUrl(trimmed) ? envVar : undefined
+		}
+		const officialUrls = OFFICIAL_REGIONAL_BASE_URLS[provider]
+		let end = trimmed.length
+		while (end > 0 && trimmed[end - 1] === "/") {
+			end--
+		}
+		const normalized = trimmed.slice(0, end)
+		if (!officialUrls?.includes(normalized)) {
+			return undefined
+		}
+	}
+	return envVar
 }
 
 /** `settings` with its empty API key field filled from its environment variable (`apiKeyEnvVarFor`), when that is set. */

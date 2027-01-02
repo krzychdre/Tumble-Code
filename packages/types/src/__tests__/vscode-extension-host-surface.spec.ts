@@ -123,6 +123,8 @@ type ExpectedExtensionMessageField =
 	| "copyProgressBytesCopied"
 	| "copyProgressTotalBytes"
 	| "copyProgressItemName"
+	| "cloudTasks"
+	| "cloudTaskActionResult"
 	| "path"
 
 type ExpectedWebviewMessageField =
@@ -200,6 +202,9 @@ type ExpectedWebviewMessageField =
 	| "worktreeForce"
 	| "worktreeNewWindow"
 	| "worktreeIncludeContent"
+	| "cloudTaskQuery"
+	| "includeSubtasks"
+	| "shareUrl"
 	| "planReview"
 
 /**

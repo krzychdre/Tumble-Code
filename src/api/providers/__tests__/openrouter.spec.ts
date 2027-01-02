@@ -895,5 +895,37 @@ describe("OpenRouterHandler", () => {
 			expect(error.message).toBe("OpenRouter API Error server_error: Something broke")
 			expect(error.status).toBeUndefined()
 		})
+
+		it("clears previous turn reasoning details when the next turn fails", async () => {
+			const handler = new OpenRouterHandler(mockOptions)
+			const mockCreate = vitest
+				.fn()
+				.mockResolvedValueOnce({
+					async *[Symbol.asyncIterator]() {
+						yield {
+							choices: [
+								{
+									delta: {
+										content: "ok",
+										reasoning_details: [
+											{ type: "reasoning.text", text: "turn 1 thought", index: 0 },
+										],
+									},
+								},
+							],
+						}
+					},
+				})
+				.mockRejectedValueOnce(new Error("boom"))
+			;(OpenAI as any).prototype.chat = { completions: { create: mockCreate } } as any
+
+			for await (const _chunk of handler.createMessage("sys", [])) {
+				// drain turn 1
+			}
+			expect(handler.getReasoningDetails()).toHaveLength(1)
+
+			await expect(handler.createMessage("sys", []).next()).rejects.toThrow("boom")
+			expect(handler.getReasoningDetails()).toBeUndefined()
+		})
 	})
 })

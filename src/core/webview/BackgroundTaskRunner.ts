@@ -124,6 +124,9 @@ function logAbortFailure(error: unknown): void {
 	logger.debug(`[BackgroundTaskRunner] abortTask failed: ${String(error)}`)
 }
 
+/** Cap completed `subagentParents` entries so telemetry still resolves recent children without unbounded growth. */
+const MAX_RETAINED_SUBAGENT_PARENTS = 500
+
 export class BackgroundTaskRunner {
 	// Headless background tasks (parallel subagents). Keyed by
 	// taskId; entries are removed on completion/abort.
@@ -296,6 +299,35 @@ export class BackgroundTaskRunner {
 	}
 
 	/**
+	 * Aborts all live background tasks (e.g. during provider disposal).
+	 */
+	public async abortAll(): Promise<void> {
+		const tasks = [...this.backgroundTasks.values()]
+		this.backgroundTasks.clear()
+		await Promise.allSettled(tasks.map((task) => task.abortTask().catch(logAbortFailure)))
+	}
+
+	/** Aborts all live background tasks and clears retained parent lookups. */
+	public async dispose(): Promise<void> {
+		await this.abortAll()
+		this.subagentParents.clear()
+	}
+
+	private pruneCompletedSubagentParents(): void {
+		if (this.subagentParents.size <= MAX_RETAINED_SUBAGENT_PARENTS) {
+			return
+		}
+		for (const id of this.subagentParents.keys()) {
+			if (this.subagentParents.size <= MAX_RETAINED_SUBAGENT_PARENTS) {
+				break
+			}
+			if (!this.backgroundTasks.has(id)) {
+				this.subagentParents.delete(id)
+			}
+		}
+	}
+
+	/**
 	 * Adjust a memory-activity counter and push the change to the webview.
 	 * `active: true` opens an activity window, `false` closes it. Counters,
 	 * not booleans: recall prefetches and background writers can overlap.
@@ -351,6 +383,7 @@ export class BackgroundTaskRunner {
 					// Non-fatal: no written-path reporting for this run.
 				}
 				this.backgroundTasks.delete(task.taskId)
+				this.pruneCompletedSubagentParents()
 				// Dispose a completed background task (aborted ones are already torn
 				// down). `isBackground` makes this abort skip the memory writers.
 				// The abort saves the messages, which writes the final history item

@@ -492,7 +492,9 @@ describe("importExport", () => {
 			const result = await importSettings(managers())
 
 			expect(result).toEqual({ success: false, error: "User cancelled file selection" })
-			expect(vscode.Uri.file).toHaveBeenCalledWith(path.join("/mock/home", "Downloads", "roo-code-settings.json"))
+			expect(vscode.Uri.file).toHaveBeenCalledWith(
+				path.join("/mock/home", "Downloads", "tumble-code-settings.json"),
+			)
 			expect(specFiles.readFile).not.toHaveBeenCalled()
 		})
 
@@ -511,7 +513,7 @@ describe("importExport", () => {
 	})
 
 	describe("exportSettings", () => {
-		const target = "/mock/path/roo-code-settings.json"
+		const target = "/mock/path/tumble-code-settings.json"
 
 		beforeEach(() => {
 			vi.mocked(vscode.window.showSaveDialog).mockResolvedValue({ fsPath: target } as vscode.Uri)
@@ -537,8 +539,9 @@ describe("importExport", () => {
 			await exportSettings(managers())
 
 			expect(specFiles.mkdir).toHaveBeenCalledWith("/mock/path", { recursive: true })
-			const [writtenPath, written] = vi.mocked(safeWriteJson).mock.calls[0] as [string, any]
+			const [writtenPath, written, options] = vi.mocked(safeWriteJson).mock.calls[0] as [string, any, any]
 			expect(writtenPath).toBe(target)
+			expect(options).toEqual({ mode: 0o600 })
 			expect(written.providerProfiles).toEqual(await providerSettingsManager.export())
 			expect(written.globalSettings).toEqual({ mode: "code", allowedMaxRequests: null })
 			expect(JSON.stringify(written)).not.toContain("source-openai-key")

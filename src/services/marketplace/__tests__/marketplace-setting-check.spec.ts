@@ -6,6 +6,7 @@ import { webviewMessageHandler } from "../../../core/webview/webviewMessageHandl
 const mockProvider = {
 	getState: vi.fn(),
 	postStateToWebview: vi.fn(),
+	postStateToWebviewWithoutClineMessages: vi.fn(),
 	postMessageToWebview: vi.fn(),
 } as any
 
@@ -34,7 +35,7 @@ describe("Marketplace General Availability", () => {
 			search: "",
 			tags: [],
 		})
-		expect(mockProvider.postStateToWebview).toHaveBeenCalled()
+		expect(mockProvider.postStateToWebviewWithoutClineMessages).toHaveBeenCalled()
 	})
 
 	it("should allow marketplace installation (marketplace is generally available)", async () => {

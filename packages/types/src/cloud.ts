@@ -210,6 +210,227 @@ export const shareResponseSchema = z.object({
 
 export type ShareResponse = z.infer<typeof shareResponseSchema>
 
+export const unshareResponseSchema = z.object({
+	success: z.boolean(),
+	revoked: z.boolean(),
+})
+
+export type UnshareResponse = z.infer<typeof unshareResponseSchema>
+
+/**
+ * Cloud Sessions API Schemas (/api/tasks)
+ *
+ * All optional fields use `.optional()` (NOT `.nullable()`), matching the
+ * backend's `response_model_exclude_none=True` contract.
+ */
+
+export const cloudTaskShareStatusSchema = z.object({
+	shareUrl: z.string().optional(),
+	visibility: z.string(),
+	expiresAt: z.string().optional(),
+	expired: z.boolean(),
+})
+
+export const cloudTaskQualitySchema = z.object({
+	grade: z.string(),
+	gradeLabel: z.string(),
+	requests: z.number(),
+	errors: z.number(),
+	retries: z.number(),
+	interventions: z.number(),
+	completionReplies: z.number(),
+	condense: z.number(),
+	tools: z.number(),
+	toolPaths: z.number(),
+	distinctToolPaths: z.number(),
+	repeatedWork: z.number(),
+	completed: z.boolean(),
+})
+
+export const cloudTaskSummarySchema = z.object({
+	id: z.string(),
+	title: z.string(),
+	promptExcerpt: z.string().optional(),
+	projectId: z.string().optional(),
+	projectName: z.string().optional(),
+	workspacePath: z.string().optional(),
+	clientKind: z.string(),
+	models: z.string().optional(),
+	primaryModel: z.string().optional(),
+	parentTaskId: z.string().optional(),
+	messageCount: z.number(),
+	tokensIn: z.number(),
+	tokensOut: z.number(),
+	cacheReads: z.number(),
+	cacheWrites: z.number(),
+	cost: z.number(),
+	durationMs: z.number(),
+	runCost: z.number(),
+	runTokens: z.number(),
+	runDurationMs: z.number(),
+	grade: z.string(),
+	gradeLabel: z.string(),
+	completed: z.boolean(),
+	isShared: z.boolean(),
+	shareUrl: z.string().optional(),
+	shareVisibility: z.string().optional(),
+	createdAt: z.string(),
+	updatedAt: z.string(),
+	firstTs: z.number().optional(),
+	lastTs: z.number().optional(),
+})
+
+export type CloudTaskSummary = z.infer<typeof cloudTaskSummarySchema>
+
+export const cloudTaskListResponseSchema = z.object({
+	tasks: z.array(cloudTaskSummarySchema),
+	total: z.number(),
+	limit: z.number(),
+	offset: z.number(),
+	hasMore: z.boolean(),
+})
+
+export type CloudTaskListResponse = z.infer<typeof cloudTaskListResponseSchema>
+
+export const cloudTaskDetailSchema = cloudTaskSummarySchema.extend({
+	quality: cloudTaskQualitySchema,
+	share: cloudTaskShareStatusSchema.optional(),
+	subtaskCount: z.number(),
+	isLive: z.boolean(),
+})
+
+export type CloudTaskDetail = z.infer<typeof cloudTaskDetailSchema>
+
+export interface CloudTaskSubtask {
+	id: string
+	parentTaskId?: string
+	title: string
+	messageCount: number
+	cost: number
+	tokensIn: number
+	tokensOut: number
+	durationMs: number
+	runCost: number
+	runTokens: number
+	runDurationMs: number
+	grade: string
+	gradeLabel: string
+	completed: boolean
+	createdAt: string
+	updatedAt: string
+	children: CloudTaskSubtask[]
+}
+
+export const cloudTaskSubtaskSchema: z.ZodType<CloudTaskSubtask> = z.lazy(() =>
+	z.object({
+		id: z.string(),
+		parentTaskId: z.string().optional(),
+		title: z.string(),
+		messageCount: z.number(),
+		cost: z.number(),
+		tokensIn: z.number(),
+		tokensOut: z.number(),
+		durationMs: z.number(),
+		runCost: z.number(),
+		runTokens: z.number(),
+		runDurationMs: z.number(),
+		grade: z.string(),
+		gradeLabel: z.string(),
+		completed: z.boolean(),
+		createdAt: z.string(),
+		updatedAt: z.string(),
+		children: z.array(cloudTaskSubtaskSchema),
+	}),
+)
+
+export const cloudTaskSubtasksResponseSchema = z.object({
+	taskId: z.string(),
+	total: z.number(),
+	subtasks: z.array(cloudTaskSubtaskSchema),
+})
+
+export type CloudTaskSubtasksResponse = z.infer<typeof cloudTaskSubtasksResponseSchema>
+
+export const cloudTaskMessageItemSchema = z.object({
+	id: z.string(),
+	messageTs: z.number().optional(),
+	isPartial: z.boolean(),
+	qKind: z.string().optional(),
+	toolPath: z.string().optional(),
+	tokensIn: z.number(),
+	tokensOut: z.number(),
+	cost: z.number(),
+	durationMs: z.number(),
+	data: z.unknown(),
+})
+
+export const cloudTaskMessagesResponseSchema = z.object({
+	taskId: z.string(),
+	total: z.number(),
+	limit: z.number(),
+	offset: z.number(),
+	order: z.enum(["asc", "desc"]),
+	hasMore: z.boolean(),
+	messages: z.array(cloudTaskMessageItemSchema),
+})
+
+export type CloudTaskMessagesResponse = z.infer<typeof cloudTaskMessagesResponseSchema>
+
+export const cloudTaskDeleteResponseSchema = z.object({
+	success: z.boolean(),
+	deleted: z.number(),
+})
+
+export type CloudTaskDeleteResponse = z.infer<typeof cloudTaskDeleteResponseSchema>
+
+export interface CloudTaskListParams {
+	q?: string
+	projectId?: string
+	model?: string
+	completed?: boolean
+	clientKind?: "vscode" | "cli"
+	sort?: "updated" | "created" | "cost" | "tokens" | "messages" | "duration"
+	dir?: "asc" | "desc"
+	includeSubtasks?: boolean
+	limit?: number
+	offset?: number
+}
+
+export interface CloudTaskMessagesParams {
+	order?: "asc" | "desc"
+	limit?: number
+	offset?: number
+}
+
+export const cloudTaskHandoffMessageSchema = z.object({
+	role: z.enum(["user", "assistant"]),
+	text: z.string(),
+	ts: z.number().optional(),
+})
+
+export const cloudTaskHandoffSchema = z.object({
+	taskId: z.string(),
+	title: z.string(),
+	status: z.enum(["open", "done"]),
+	createdAt: z.string(),
+	updatedAt: z.string(),
+	gitBranch: z.string().optional(),
+	gitCommit: z.string().optional(),
+	workspacePath: z.string().optional(),
+	tags: z.array(z.string()).optional(),
+	note: z.string().optional(),
+	handoffMarkdown: z.string(),
+	truncated: z.boolean(),
+	messages: z.array(cloudTaskHandoffMessageSchema).optional(),
+})
+
+export type CloudTaskHandoff = z.infer<typeof cloudTaskHandoffSchema>
+
+export interface CloudTaskHandoffParams {
+	includeMessages?: boolean
+	messageLimit?: number
+}
+
 /**
  * Cloud sign-in options and the loopback redirect (RFC 8252)
  */
@@ -399,7 +620,125 @@ export enum TaskBridgeEventName {
 	TaskModeSwitched = TumbleCodeEventName.TaskModeSwitched,
 	TaskInteractive = TumbleCodeEventName.TaskInteractive,
 	InstanceState = "instanceState",
+	SubtaskTree = "subtask_tree",
 }
+
+/**
+ * Remote-control start_task validation limits (shared across web, bridge, and host).
+ */
+
+const BRIDGE_MODE_SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const BRIDGE_PROFILE_NAME_MAX_LENGTH = 128
+// eslint-disable-next-line no-control-regex
+const BRIDGE_CONTROL_CHARS_REGEX = /[\x00-\x1f\x7f]/
+const BRIDGE_START_IMAGES_MAX = 4
+const BRIDGE_START_IMAGE_MAX_BASE64_BYTES = 2 * 1024 * 1024
+const BRIDGE_START_IMAGES_TOTAL_MAX_BASE64_BYTES = 6 * 1024 * 1024
+const BRIDGE_IMAGE_DATA_URL_REGEX = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/
+
+const bridgeTargetClientSchema = z.enum(["vscode", "cli"])
+
+const bridgeStartImageSchema = z
+	.string()
+	.min(1)
+	.refine((value) => {
+		const match = BRIDGE_IMAGE_DATA_URL_REGEX.exec(value)
+		if (!match) return false
+		const b64 = match[2]
+		if (!b64) return false
+		return b64.length > 0 && b64.length % 4 === 0 && b64.length <= BRIDGE_START_IMAGE_MAX_BASE64_BYTES
+	}, "Invalid or oversized image attachment (allowed: png, jpeg, webp, gif; max 2 MB base64)")
+
+const bridgeStartImagesSchema = z
+	.array(bridgeStartImageSchema)
+	.max(BRIDGE_START_IMAGES_MAX)
+	.refine((images) => {
+		let total = 0
+		for (const img of images) {
+			const comma = img.indexOf(",")
+			if (comma === -1) return false
+			total += img.length - comma - 1
+			if (total > BRIDGE_START_IMAGES_TOTAL_MAX_BASE64_BYTES) return false
+		}
+		return true
+	}, "Total image attachments exceed 6 MB base64 limit")
+
+export const bridgeStartTaskPayloadSchema = z.object({
+	text: z.string(),
+	mode: z.string().regex(BRIDGE_MODE_SLUG_REGEX).optional(),
+	profileName: z
+		.string()
+		.min(1)
+		.max(BRIDGE_PROFILE_NAME_MAX_LENGTH)
+		.refine((v) => v.trim().length > 0 && !BRIDGE_CONTROL_CHARS_REGEX.test(v), {
+			message: "profileName must be non-blank and contain no control characters",
+		})
+		.optional(),
+	images: bridgeStartImagesSchema.optional(),
+	targetClient: bridgeTargetClientSchema.optional(),
+})
+
+interface TaskBridgeSubtaskNode {
+	id: string
+	title: string
+	hoverTitle?: string
+	messageCount: number
+	tokens?: string
+	tokensIn?: number
+	tokensOut?: number
+	cost?: string
+	costValue?: number
+	duration?: string
+	durationTitle?: string
+	tokensTitle?: string
+	costTitle?: string
+	rollup?: boolean
+	grade: string
+	gradeLabel: string
+	gradeTitle?: string
+	liveState?: string
+	liveLabel?: string
+	children: TaskBridgeSubtaskNode[]
+}
+
+const taskBridgeSubtaskNodeSchema: z.ZodType<TaskBridgeSubtaskNode> = z.lazy(() =>
+	z.object({
+		id: z.string(),
+		title: z.string(),
+		hoverTitle: z.string().optional(),
+		messageCount: z.number(),
+		tokens: z.string().optional(),
+		tokensIn: z.number().optional(),
+		tokensOut: z.number().optional(),
+		cost: z.string().optional(),
+		costValue: z.number().optional(),
+		duration: z.string().optional(),
+		durationTitle: z.string().optional(),
+		tokensTitle: z.string().optional(),
+		costTitle: z.string().optional(),
+		rollup: z.boolean().optional(),
+		grade: z.string(),
+		gradeLabel: z.string(),
+		gradeTitle: z.string().optional(),
+		liveState: z.string().optional(),
+		liveLabel: z.string().optional(),
+		children: z.array(taskBridgeSubtaskNodeSchema),
+	}),
+)
+
+export const taskBridgeSubtaskTreeEventSchema = z.object({
+	type: z.literal(TaskBridgeEventName.SubtaskTree),
+	taskId: z.string(),
+	subtaskCount: z.number().int().nonnegative(),
+	subtasks: z.array(taskBridgeSubtaskNodeSchema),
+	totals: z
+		.object({
+			tokensIn: z.number(),
+			tokensOut: z.number(),
+			cost: z.number(),
+		})
+		.optional(),
+})
 
 /**
  * TaskBridgeCommand
@@ -465,7 +804,7 @@ export const taskBridgeCommandSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal(TaskBridgeCommandName.StartTask),
 		taskId: z.string(),
-		payload: z.object({ text: z.string() }),
+		payload: bridgeStartTaskPayloadSchema,
 		timestamp: z.number(),
 	}),
 ])

@@ -75,6 +75,8 @@ class SessionCard(Base):
         # across the tenant's shared projects, and within one project.
         Index("ix_session_cards_recent", "tenant_id", "last_ts"),
         Index("ix_session_cards_project_recent", "project_id", "last_ts"),
+        # Owner-scoped free-text search in task_search_clause.
+        Index("ix_session_cards_author_id", "author_id"),
     )
 
 
@@ -93,6 +95,7 @@ class RecallDirty(Base):
 
     task_id = Column(String, primary_key=True)
     dirty_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class RecallLog(Base):

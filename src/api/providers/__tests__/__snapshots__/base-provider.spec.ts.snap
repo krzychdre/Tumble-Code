@@ -734,6 +734,46 @@ exports[`BaseProvider > does not mutate its input (DEF-C10) > sends the native t
       },
       "strict": true
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_marketplace",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "item_type": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "mcp",
+              "mode",
+              "all"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_results": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query",
+          "item_type",
+          "tags",
+          "max_results"
+        ],
+        "additionalProperties": false
+      },
+      "strict": true
+    }
   }
 ]"
 `;

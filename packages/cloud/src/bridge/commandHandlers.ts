@@ -1,6 +1,11 @@
-import { TaskBridgeCommandName, type TaskBridgeCommand, type AutoApprovalSettings } from "@tumble-code/types"
+import {
+	TaskBridgeCommandName,
+	bridgeStartTaskPayloadSchema,
+	type TaskBridgeCommand,
+	type AutoApprovalSettings,
+} from "@tumble-code/types"
 
-import type { BridgeProvider } from "./types.js"
+import type { BridgeProvider, StartTaskOptions } from "./types.js"
 
 /**
  * The auto-approval keys the web cockpit can steer. Each maps 1:1 to a
@@ -88,7 +93,21 @@ export async function dispatchBridgeCommand(command: TaskBridgeCommand, provider
 			return
 		}
 		case TaskBridgeCommandName.StartTask: {
-			await provider.startTask(command.taskId, command.payload.text)
+			const parsed = bridgeStartTaskPayloadSchema.safeParse(command.payload)
+			if (!parsed.success) {
+				throw new Error(`Invalid start_task payload: ${parsed.error.message}`)
+			}
+			const { text, mode, profileName, images, targetClient } = parsed.data
+			const options: StartTaskOptions = {}
+			if (mode !== undefined) options.mode = mode
+			if (profileName !== undefined) options.profileName = profileName
+			if (images !== undefined) options.images = images
+			if (targetClient !== undefined) options.targetClient = targetClient
+			if (Object.keys(options).length > 0) {
+				await provider.startTask(command.taskId, text, options)
+			} else {
+				await provider.startTask(command.taskId, text)
+			}
 			return
 		}
 	}

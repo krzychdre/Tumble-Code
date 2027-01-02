@@ -70,7 +70,7 @@ export const settingsHandlers: DomainHandlerMap<"settings"> = {
 				await provider.contextProxy.setValue(key as keyof TumbleCodeSettings, newValue)
 			}
 
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 		}
 	},
 
@@ -87,7 +87,7 @@ export const settingsHandlers: DomainHandlerMap<"settings"> = {
 			if (result) {
 				await updateGlobalState(settingKey, result.basename)
 				await updateGlobalState(originalKey, result.originalName)
-				await provider.postStateToWebview()
+				await provider.postStateToWebviewWithoutClineMessages()
 			}
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err)
@@ -109,7 +109,7 @@ export const settingsHandlers: DomainHandlerMap<"settings"> = {
 		}
 		await updateGlobalState(settingKey, undefined)
 		await updateGlobalState(originalKey, undefined)
-		await provider.postStateToWebview()
+		await provider.postStateToWebviewWithoutClineMessages()
 	},
 
 	importSettings: async (ctx) => {
@@ -210,7 +210,7 @@ export const settingsHandlers: DomainHandlerMap<"settings"> = {
 	autoApprovalEnabled: async (ctx, message) => {
 		const { provider, updateGlobalState } = ctx
 		await updateGlobalState("autoApprovalEnabled", message.bool ?? false)
-		await provider.postStateToWebview()
+		await provider.postStateToWebviewWithoutClineMessages()
 	},
 
 	debugSetting: async (ctx, message) => {
@@ -218,7 +218,7 @@ export const settingsHandlers: DomainHandlerMap<"settings"> = {
 		await vscode.workspace
 			.getConfiguration(Package.name)
 			.update("debug", message.bool ?? false, vscode.ConfigurationTarget.Global)
-		await provider.postStateToWebview()
+		await provider.postStateToWebviewWithoutClineMessages()
 	},
 
 	// An editor tab's webview asks after a click in it. Focus that tab, not

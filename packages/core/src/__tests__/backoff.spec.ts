@@ -60,6 +60,16 @@ describe("backoffDelayMsNoJitter (exact ladder)", () => {
 		expect(backoffDelayMsNoJitter(20, { baseMs: 5_000, capMs: 300_000 })).toBe(300_000)
 	})
 
+	it("never produces NaN for zero/negative bounds or huge attempts", () => {
+		expect(backoffDelayMs(10_000, { baseMs: 0, capMs: 60_000, random: () => 0.5 })).toBe(0)
+		expect(backoffDelayMs(10_000, { baseMs: 1_000, capMs: 0, random: () => 0.5 })).toBe(0)
+		expect(backoffDelayMs(10_000, { baseMs: 1_000, capMs: 5_000, random: () => 1 })).toBe(5_000)
+		expect(backoffDelayMsNoJitter(10_000, { baseMs: 0, capMs: 60_000 })).toBe(0)
+		expect(backoffDelayMsNoJitter(10_000, { baseMs: 1_000, capMs: 0 })).toBe(0)
+		expect(backoffDelayMsNoJitter(10_000, { baseMs: 1_000, capMs: 5_000 })).toBe(5_000)
+		expect(backoffDelayMsNoJitter(0, { baseMs: -10, capMs: 5_000 })).toBe(0)
+	})
+
 	it("is deterministic: no random source involved", () => {
 		expect(backoffDelayMsNoJitter(2, { baseMs: 1_000, capMs: 10_000 })).toBe(4_000)
 	})
@@ -119,6 +129,21 @@ describe("countdown", () => {
 			}),
 		).rejects.toThrow("Countdown aborted")
 		expect(onTick).not.toHaveBeenCalled()
+	})
+
+	it("rejects after sleeping on the final tick if aborted during the last sleep", async () => {
+		let aborted = false
+		const error = new Error("late abort")
+		await expect(
+			countdown(1, {
+				onTick: () => {},
+				isAborted: () => aborted,
+				abortError: error,
+				sleep: async () => {
+					aborted = true
+				},
+			}),
+		).rejects.toBe(error)
 	})
 
 	it("uses the default setTimeout sleep with the step duration (fake timers)", async () => {

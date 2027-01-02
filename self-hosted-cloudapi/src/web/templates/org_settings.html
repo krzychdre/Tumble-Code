@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}{{ organization.name }} settings · Tumble Code{% endblock %}
+{% import "_breadcrumbs.html" as crumbs %}
+{% block content %}
+<div class="detail-header">
+  {{ crumbs.breadcrumbs([
+    {"href": "/app/settings", "label": "Settings"},
+    {"href": "/app/organizations", "label": "Organizations"},
+    {"href": "/app/organizations/" ~ organization.id, "label": organization.name},
+  ], "Settings") }}
+  <h1 class="page-title">{{ organization.name }} settings</h1>
+  <p class="settings-meta">Policy version {{ org_settings.version }}</p>
+</div>
+
+{% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+{% if saved %}<div class="notice notice-success" role="status">Organization settings saved.</div>{% endif %}
+{% if not server_sharing_enabled %}
+<div class="notice notice-warn">Task sharing is disabled at the server level (<code>ENABLE_TASK_SHARING=false</code>). Organization settings below cannot override this server policy.</div>
+{% elif not server_public_sharing_enabled %}
+<div class="notice notice-warn">Public task sharing is disabled at the server level (<code>ALLOW_PUBLIC_TASK_SHARING=false</code>). Organization settings below cannot override this server policy.</div>
+{% endif %}
+
+<section class="panel settings-panel" aria-labelledby="org-policy-heading">
+  <h2 class="chart-title" id="org-policy-heading">Visibility &amp; sharing policy</h2>
+  <p class="settings-lead">
+    These settings control how teammates in <strong>{{ organization.name }}</strong> view sessions and share links.
+    Live remote control always remains strictly owner-only.
+  </p>
+
+  <form method="post" action="/app/organizations/{{ organization.id }}/settings" class="settings-form">
+    <input type="hidden" name="expected_version" value="{{ org_settings.version }}">
+
+    <label class="switch-row">
+      <input type="checkbox" name="allow_members_view_all_tasks" value="1"{{ ' checked' if org_settings.allow_members_view_all_tasks }}>
+      <span><b>Allow members to view all organization tasks</b><span class="switch-hint">When off, non-owner members cannot browse teammates' sessions under "All" or "List only" visibility.</span></span>
+    </label>
+
+    <label class="field">
+      <span class="field-label">Workspace task visibility</span>
+      <span class="field-input">
+        <select name="workspace_task_visibility">
+          {% for value, label in visibility_modes.items() %}
+          <option value="{{ value }}"{{ ' selected' if value == org_settings.workspace_task_visibility }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </span>
+    </label>
+    <p class="field-hint">
+      "List only" shows summary rows without conversation bodies, prompt excerpts, or images.
+      "Full lockdown" restricts every session to its creator and blocks even organization admins.
+      Any restricted visibility mode (or turning off member viewing) also closes pre-existing public share links for non-owners.
+    </p>
+
+    <hr class="settings-rule">
+
+    <label class="switch-row">
+      <input type="checkbox" name="record_task_messages" value="1"{{ ' checked' if org_settings.record_task_messages }}>
+      <span><b>Record task messages</b><span class="switch-hint">Advertise message recording policy to connected clients in this organization.</span></span>
+    </label>
+
+    <label class="switch-row">
+      <input type="checkbox" name="enable_task_sharing" value="1"{{ ' checked' if org_settings.enable_task_sharing }}>
+      <span><b>Enable task sharing</b><span class="switch-hint">Allow members to create share links for organization sessions{% if not server_sharing_enabled %} (currently blocked by server policy){% endif %}.</span></span>
+    </label>
+
+    <label class="switch-row">
+      <input type="checkbox" name="allow_public_task_sharing" value="1"{{ ' checked' if org_settings.allow_public_task_sharing }}>
+      <span><b>Allow public task sharing</b><span class="switch-hint">Allow share links accessible without signing in{% if not server_public_sharing_enabled %} (currently blocked by server policy){% endif %}.</span></span>
+    </label>
+
+    <label class="field field-inline">
+      <span class="field-label">Share link expiration</span>
+      <span class="field-input">
+        <input type="number" name="task_share_expiration_days" min="{{ min_expiration_days }}" max="{{ max_expiration_days }}"
+               value="{{ org_settings.task_share_expiration_days }}" required>
+        <span class="field-unit">days</span>
+      </span>
+    </label>
+    <p class="field-hint">Values are clamped between {{ min_expiration_days }} and {{ max_expiration_days }} days.</p>
+
+    <div class="settings-actions">
+      <button class="btn" type="submit">Save settings</button>
+      <a class="btn ghost" href="/app/organizations/{{ organization.id }}">Back to members</a>
+    </div>
+  </form>
+</section>
+
+{% include "_budgets.html" %}
+
+<section class="panel settings-panel" aria-labelledby="org-members-note">
+  <h2 class="chart-title" id="org-members-note">Membership and roles</h2>
+  <p class="settings-lead">
+    Organization membership and roles are <strong>Authentik-synced (read-only)</strong>.
+    Add, remove, or promote members in <a href="{{ authentik_groups_url }}">Authentik's groups</a>.
+  </p>
+</section>
+{% endblock %}

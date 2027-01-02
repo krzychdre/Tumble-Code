@@ -32,6 +32,20 @@ function getPool(useWorker: boolean): workerpool.Pool | null {
 }
 
 /**
+ * Terminates the shared countTokens worker pool (if active) and clears the
+ * module reference so the extension shuts down cleanly without orphaned workers.
+ */
+export async function terminateCountTokensPool(): Promise<void> {
+	const activePool = pool
+	pool = null
+	if (activePool) {
+		await activePool.terminate(true).catch((error) => {
+			logger.error("Failed to terminate countTokens worker pool:", error)
+		})
+	}
+}
+
+/**
  * Runs one worker method and falls back to the inline tokenizer when the pool
  * is unavailable or the call fails. A full queue is transient: count this call
  * inline and keep the pool for the next ones. Anything else (the worker crashed
@@ -54,7 +68,10 @@ async function runCount<T>(
 		return await run(activePool)
 	} catch (error) {
 		if (!isQueueFullError(error)) {
-			pool = null
+			if (pool === activePool) {
+				pool = null
+				void activePool.terminate(true).catch(() => {})
+			}
 			logger.error(error)
 		}
 

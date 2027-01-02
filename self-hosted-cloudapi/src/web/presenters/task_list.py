@@ -29,15 +29,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from src.models.project import Project
+from src.models.recall import SessionCard
 from src.models.task import Task, TaskShare
+from src.models.user import User
 from src.services.client_kind import CLIENT_LABELS, parse_client
 from src.services.model_attribution import split_models_label
 from src.services.projects import visible_to
+from src.services.recall_text import SIMPLE, tsquery
+from src.services.session_knowledge import sanitize_tag_filter
 from src.services.session_quality import (
     GRADE_CLEAN,
     GRADE_FRICTION,
     GRADE_LABELS,
     GRADE_UNFINISHED,
+)
+from src.services.task_access import (
+    TeamTaskVerdict,
+    team_memberships_with_settings,
 )
 from src.services.task_tree import subtrees
 from src.utils.clientzone import UTC, day_start_utc, local_day, today
@@ -67,6 +75,8 @@ _FILTER_FIELDS = (
     "subtasks",
     "live",
     "shared",
+    "pinned",
+    "tag",
 )
 
 _MAX_TEXT = 200
@@ -141,6 +151,8 @@ class ListView:
     q: str = ""
     # A project id.
     project: str = ""
+    # An organization id (used with scope="team").
+    org: str = ""
     model: str = ""
     # "vscode" or "cli" (services/client_kind), "" for both.
     client: str = ""
@@ -150,6 +162,8 @@ class ListView:
     subtasks: bool = False
     live: bool = False
     shared: bool = False
+    pinned: bool = False
+    tag: str = ""
     sort: str = DEFAULT_SORT
     dir: str = DEFAULT_DIR
 
@@ -162,6 +176,7 @@ class ListView:
         only: Optional[str] = None,
         q: Optional[str] = None,
         project: Optional[str] = None,
+        org: Optional[str] = None,
         model: Optional[str] = None,
         client: Optional[str] = None,
         grade: Optional[str] = None,
@@ -170,6 +185,8 @@ class ListView:
         subtasks: Optional[str] = None,
         live: Optional[str] = None,
         shared: Optional[str] = None,
+        pinned: Optional[str] = None,
+        tag: Optional[str] = None,
         sort: Optional[str] = None,
         dir: Optional[str] = None,
     ) -> "ListView":
@@ -179,12 +196,14 @@ class ListView:
         not on a 422 in place of the page.
         """
         group = group if group in (*GROUPINGS, NO_GROUP) else DEFAULT_GROUP
+        parsed_scope = scope if scope in ("roots", "all", "team") else "roots"
         return cls(
-            scope=scope if scope in ("roots", "all") else "roots",
-            group=group,
-            only=(only or "") if group != NO_GROUP else "",
+            scope=parsed_scope,
+            group=NO_GROUP if parsed_scope == "team" else group,
+            only=(only or "") if group != NO_GROUP and parsed_scope != "team" else "",
             q=_text(q),
             project=_text(project),
+            org=_text(org) if parsed_scope == "team" else "",
             model=_text(model),
             client=parse_client(client) or "",
             grade=grade if grade in GRADES else "",
@@ -193,6 +212,8 @@ class ListView:
             subtasks=subtasks == "1",
             live=live == "1",
             shared=shared == "1",
+            pinned=pinned == "1",
+            tag=sanitize_tag_filter(tag),
             sort=sort if sort in SORT_KEYS else DEFAULT_SORT,
             dir=dir if dir in DIRECTIONS else DEFAULT_DIR,
         )
@@ -202,7 +223,9 @@ class ListView:
     def params(self, page: Optional[int] = None) -> list[tuple[str, str]]:
         """The non-default parameters, in a fixed order. Scope always leads."""
         out: list[tuple[str, str]] = [("scope", self.scope)]
-        if self.group != DEFAULT_GROUP:
+        if self.org and self.scope == "team":
+            out.append(("org", self.org))
+        if self.scope != "team" and self.group != DEFAULT_GROUP:
             out.append(("group", self.group))
         if self.only:
             out.append(("only", self.only))
@@ -256,7 +279,9 @@ class ListView:
 
     def scope_url(self, scope: str) -> str:
         """The same view (search, filters, sort) over the other scope."""
-        return replace(self, scope=scope).url()
+        if scope == "team":
+            return replace(self, scope="team", group=NO_GROUP, only="").url()
+        return replace(self, scope=scope, org="").url()
 
     def group_url(self, group: str) -> str:
         """The same view grouped another way; a narrowed group does not carry over."""
@@ -306,6 +331,8 @@ class ListView:
             subtasks=False,
             live=False,
             shared=False,
+            pinned=False,
+            tag="",
         ).url()
 
     def chips(self, only_label: str = "", project_label: str = "") -> list[dict]:
@@ -323,6 +350,8 @@ class ListView:
             "subtasks": ("Has subtasks", ""),
             "live": ("Live", ""),
             "shared": ("Shared", ""),
+            "pinned": ("Pinned", ""),
+            "tag": ("Tag", self.tag),
         }
         empty = {
             "q": "",
@@ -335,6 +364,8 @@ class ListView:
             "subtasks": False,
             "live": False,
             "shared": False,
+            "pinned": False,
+            "tag": "",
         }
         chips = []
         if self.only:
@@ -365,24 +396,13 @@ class ListView:
         user_id: str,
         zone: ZoneInfo = UTC,
         live_ids: Optional[set[str]] = None,
+        *,
+        dialect_name: Optional[str] = None,
     ) -> list:
         """WHERE clauses for this view, the user's own tasks only."""
         out = [Task.user_id == user_id]
         if self.q:
-            # autoescape: "%" and "_" typed into the box mean those characters,
-            # not LIKE wildcards (SQLAlchemy escapes them, and its escape char).
-            out.append(
-                or_(
-                    Task.title.icontains(self.q, autoescape=True),
-                    Task.workspace_path.icontains(self.q, autoescape=True),
-                    Task.project_id.in_(
-                        select(Project.id).where(
-                            visible_to(user_id),
-                            Project.name.icontains(self.q, autoescape=True),
-                        )
-                    ),
-                )
-            )
+            out.append(task_search_clause(user_id, self.q, dialect_name))
         if self.scope == "roots":
             out.append(Task.parent_task_id.is_(None))
         if self.only:
@@ -415,6 +435,10 @@ class ListView:
             out.append(Task.id.in_(list(live_ids)) if live_ids else false())
         if self.shared:
             out.append(exists().where(TaskShare.task_id == Task.id))
+        if self.pinned:
+            out.append(Task.pinned_at.is_not(None))
+        if self.tag:
+            out.append(Task.tags.contains(f'"{self.tag}"', autoescape=True))
         return out
 
     def order_by(self) -> list:
@@ -437,6 +461,62 @@ class ListView:
         primary = key.desc() if self.dir == "desc" else key.asc()
         # Ties keep the newest first, then a fixed order, so paging is stable.
         return [primary, Task.updated_at.desc(), Task.id]
+
+
+def task_search_clause(
+    user_id: str,
+    query: str,
+    dialect_name: Optional[str] = None,
+):
+    """Free-text search predicate scoped to ``user_id``'s tasks.
+
+    Matches task metadata (title, prompt excerpt, workspace path, visible
+    project name) plus ``session_cards`` via Postgres FTS (when on PostgreSQL
+    and ``tsquery`` produces tokens) or safe escaped LIKE fallback on SQLite.
+    """
+    # autoescape: "%" and "_" typed into the box mean those characters,
+    # not LIKE wildcards (SQLAlchemy escapes them, and its escape char).
+    clauses = [
+        Task.title.icontains(query, autoescape=True),
+        Task.prompt_excerpt.icontains(query, autoescape=True),
+        Task.workspace_path.icontains(query, autoescape=True),
+        # Owner-private metadata stays searchable here (strictly owner-scoped)
+        # instead of being baked into shared SessionCard rows.
+        Task.tags.icontains(query, autoescape=True),
+        Task.note.icontains(query, autoescape=True),
+        Task.project_id.in_(
+            select(Project.id).where(
+                visible_to(user_id),
+                Project.name.icontains(query, autoescape=True),
+            )
+        ),
+    ]
+    if dialect_name == "postgresql":
+        expression = tsquery(query)
+        if expression:
+            clauses.append(
+                Task.id.in_(
+                    select(SessionCard.task_id).where(
+                        SessionCard.author_id == user_id,
+                        SessionCard.search_vector.op("@@")(
+                            func.to_tsquery(SIMPLE, expression)
+                        ),
+                    )
+                )
+            )
+    else:
+        clauses.append(
+            Task.id.in_(
+                select(SessionCard.task_id).where(
+                    SessionCard.author_id == user_id,
+                    or_(
+                        SessionCard.title.icontains(query, autoescape=True),
+                        SessionCard.body.icontains(query, autoescape=True),
+                    ),
+                )
+            )
+        )
+    return or_(*clauses)
 
 
 def _grade_condition(grade: str):
@@ -478,7 +558,10 @@ async def list_page(
     on the nearest one. ``live`` maps the reader's running or waiting tasks to
     that state.
     """
-    filters = view.conditions(user_id, zone, live_ids=set(live.keys()))
+    dialect_name = db.bind.dialect.name if db.bind is not None else None
+    filters = view.conditions(
+        user_id, zone, live_ids=set(live.keys()), dialect_name=dialect_name
+    )
     projects = await _reader_projects(db, user_id)
     project_names = {p.id: p.name for p in projects}
     names = {"project": project_names}.get(view.group, {})
@@ -769,3 +852,172 @@ async def _filter_suggestions(
         "project_options": project_options,
         "model_options": [(m, m) for m in sorted(models, key=str.lower)],
     }
+
+
+def author_label(user: Optional[User], viewer_id: str) -> str:
+    """Display label for a task author inside team/project views."""
+    if user is None:
+        return "Unknown"
+    if user.id == viewer_id:
+        return "You"
+    full = " ".join(
+        part.strip()
+        for part in (user.first_name or "", user.last_name or "")
+        if part and part.strip()
+    )
+    return full or user.email or "Member"
+
+
+async def team_list_page(
+    db: AsyncSession,
+    view: ListView,
+    user_id: str,
+    zone: ZoneInfo,
+    page: int,
+) -> Optional[dict]:
+    """Build template context for ``/app?scope=team``.
+
+    Always re-verifies active organization memberships from the DB and enforces
+    each organization's ``OrganizationSettings`` policy. Returns ``None`` when
+    ``view.org`` names an organization the reader does not belong to (caller
+    answers uniform 404).
+    """
+    memberships = await team_memberships_with_settings(db, user_id)
+    by_org = {m.organization.id: m for m in memberships}
+    if view.org and view.org not in by_org:
+        return None
+
+    selected = [by_org[view.org]] if view.org else memberships
+    org_options = [(m.organization.id, m.organization.name) for m in memberships]
+
+    # Build strict tenant-isolated WHERE clause across selected active memberships.
+    org_clauses = []
+    verdict_by_org: dict[str, TeamTaskVerdict] = {}
+    org_names: dict[str, str] = {}
+    for entry in selected:
+        oid = entry.organization.id
+        verdict_by_org[oid] = entry.team_verdict
+        org_names[oid] = entry.organization.name
+        if entry.team_verdict in (TeamTaskVerdict.READ, TeamTaskVerdict.LIST_ONLY):
+            org_clauses.append(Task.organization_id == oid)
+        else:
+            # Creator-only / full-lockdown / allow_members=False: only viewer's own.
+            org_clauses.append(
+                and_(Task.organization_id == oid, Task.user_id == user_id)
+            )
+
+    all_total = await _count(db, Task.user_id == user_id)
+    shared = dict(
+        all_total=all_total,
+        only_label="",
+        project_label=view.project,
+        project_options=[],
+        model_options=[],
+        org_options=org_options,
+        has_orgs=bool(memberships),
+        team_mode=True,
+    )
+    if not org_clauses:
+        return dict(
+            shared,
+            tasks=[],
+            days=[],
+            groups=[],
+            tree_view=False,
+            **paginate(0, page, PAGE_SIZE),
+            total=0,
+        )
+
+    filters = [or_(*org_clauses)]
+    if view.q:
+        filters.append(
+            or_(
+                Task.title.icontains(view.q, autoescape=True),
+                Task.project_id.in_(
+                    select(Project.id).where(
+                        visible_to(user_id),
+                        Project.name.icontains(view.q, autoescape=True),
+                    )
+                ),
+            )
+        )
+    if view.project:
+        filters.append(Task.project_id == view.project)
+    if view.model:
+        filters.append(Task.models.icontains(view.model, autoescape=True))
+    if view.client:
+        filters.append(Task.client_kind == view.client)
+    if view.grade:
+        filters.append(_grade_condition(view.grade))
+    if view.since:
+        filters.append(Task.updated_at >= day_start_utc(view.since, zone))
+    if view.until:
+        filters.append(
+            Task.updated_at < day_start_utc(view.until + timedelta(days=1), zone)
+        )
+
+    # Filter options scoped strictly to visible team tasks.
+    team_projects = list(
+        (
+            await db.scalars(
+                select(Project)
+                .where(
+                    visible_to(user_id),
+                    Project.organization_id.in_(list(org_names)),
+                )
+                .order_by(func.lower(Project.name), Project.id)
+            )
+        ).all()
+    )
+    project_names = {p.id: p.name for p in team_projects}
+    shared["project_label"] = project_names.get(view.project, view.project)
+    shared["project_options"] = [(p.id, p.name) for p in team_projects]
+
+    model_values = await db.scalars(
+        select(Task.models).where(*filters, Task.models.is_not(None)).distinct()
+    )
+    models = {m for value in model_values.all() for m in split_models_label(value)}
+    if view.model:
+        models.add(view.model)
+    shared["model_options"] = [(m, m) for m in sorted(models, key=str.lower)]
+
+    total = await _count(db, *filters)
+    pager = paginate(total, page, PAGE_SIZE)
+
+    rows_db = (
+        await db.execute(
+            select(Task, User)
+            .join(User, User.id == Task.user_id, isouter=True)
+            .where(*filters)
+            .order_by(*view.order_by())
+            .limit(PAGE_SIZE)
+            .offset(pager["offset"])
+        )
+    ).all()
+
+    rows = []
+    for task, author in rows_db:
+        is_owner = task.user_id == user_id
+        verdict = (
+            TeamTaskVerdict.OWNER
+            if is_owner
+            else verdict_by_org.get(task.organization_id, TeamTaskVerdict.NONE)
+        )
+        list_only = verdict is TeamTaskVerdict.LIST_ONLY
+        row = _list_row(task, {}, False, {}, list_only=list_only, is_owner=is_owner)
+        row["author"] = author_label(author, user_id)
+        row["org_name"] = org_names.get(task.organization_id, "")
+        row["is_owner"] = is_owner
+        rows.append(row)
+
+    return dict(
+        shared,
+        tasks=rows,
+        days=await _days(db, view, filters, rows, zone)
+        if view.sort == "updated"
+        else [],
+        groups=[],
+        tree_view=False,
+        **pager,
+        total=total,
+    )

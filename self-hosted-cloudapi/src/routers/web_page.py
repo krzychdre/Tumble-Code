@@ -11,6 +11,7 @@ foreign were deliberately indistinguishable before, and must stay so.
 """
 
 from typing import Optional, TypedDict
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, Request
@@ -21,6 +22,7 @@ from config.settings import settings
 from src.auth.web_session import WebUser, require_web_user
 from src.database import get_db
 from src.realtime.hub import registry
+from src.services.budgets import alert_banners_for_user
 from src.services.client_kind import CLIENT_LABELS
 from src.utils.clientzone import client_zone
 from src.web.templating import templates
@@ -33,6 +35,22 @@ class WebPage(TypedDict):
     user: WebUser
     db: AsyncSession
     zone: ZoneInfo
+    budget_alerts: list
+
+
+_NO_ALERT_BANNER_SUFFIXES = (
+    "/images",
+    "/attention",
+    ".md",
+    ".jsonl",
+)
+
+
+def _wants_budget_alerts(request: Request) -> bool:
+    """Budget alert banners only render inside full HTML pages (base.html)."""
+    if request.method != "GET":
+        return False
+    return not request.url.path.endswith(_NO_ALERT_BANNER_SUFFIXES)
 
 
 async def require_web_page(
@@ -46,13 +64,31 @@ async def require_web_page(
     overriding either of those in tests signs a reader in here too, exactly as
     before.
     """
-    return WebPage(user=user, db=db, zone=client_zone(request))
+    zone = client_zone(request)
+    budget_alerts = (
+        await alert_banners_for_user(db, user["user_id"], zone=zone)
+        if _wants_budget_alerts(request)
+        else []
+    )
+    return WebPage(user=user, db=db, zone=zone, budget_alerts=budget_alerts)
 
 
 def is_phone(request: Request) -> bool:
     """A phone browser: "Mobi" is in the user agent of every phone browser and
     of no tablet or desktop one."""
     return "Mobi" in request.headers.get("user-agent", "")
+
+
+def safe_local_redirect(path: str, fallback: str = "/app") -> str:
+    """Ensure a redirect target stays strictly same-origin and relative."""
+    if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+        return fallback
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        return fallback
+    parts = urlsplit(path)
+    if parts.scheme or parts.netloc:
+        return fallback
+    return path
 
 
 def _bridge_summary(user_id: str) -> dict:
@@ -102,6 +138,7 @@ def render_page(
             "nav_active": nav_active,
             "page_zone": page["zone"].key,
             "phone": is_phone(request),
+            "budget_alerts": page.get("budget_alerts", ()),
             **_bridge_summary(page["user"]["user_id"]),
             **context,
         },

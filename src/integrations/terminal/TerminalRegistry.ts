@@ -292,6 +292,8 @@ export class TerminalRegistry {
 		ShellIntegrationManager.clear()
 		this.disposables.forEach((disposable) => disposable.dispose())
 		this.disposables = []
+		this.terminals = []
+		this.isInitialized = false
 	}
 
 	/**

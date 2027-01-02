@@ -402,6 +402,11 @@ export interface TelemetryPropertiesProvider {
 	 * a workspace.
 	 */
 	getTelemetryWorkspacePath?(): string | undefined
+	/**
+	 * Opportunistic git branch and commit SHA of the active workspace folder,
+	 * sent with backfill uploads when available. Optional.
+	 */
+	getTelemetryGitContext?(): Promise<{ gitBranch?: string; gitCommit?: string }>
 }
 
 /**

@@ -69,5 +69,36 @@
 		"completed": "पूर्ण",
 		"unfinished": "अपूर्ण"
 	},
-	"tokensInOutWithSubtasks": "उप-कार्यों सहित टोकन: {{in}} इनपुट, {{out}} आउटपुट (केवल यह कार्य: {{ownIn}} इनपुट, {{ownOut}} आउटपुट)"
+	"tokensInOutWithSubtasks": "उप-कार्यों सहित टोकन: {{in}} इनपुट, {{out}} आउटपुट (केवल यह कार्य: {{ownIn}} इनपुट, {{ownOut}} आउटपुट)",
+	"cloud": {
+		"tabLocal": "लोकल",
+		"tabCloud": "क्लाउड",
+		"searchPlaceholder": "क्लाउड सत्र खोजें...",
+		"refresh": "रिफ्रेश करें",
+		"loading": "क्लाउड सत्र लोड हो रहे हैं...",
+		"notSignedIn": "अपने क्लाउड सत्र देखने और खोजने के लिए Tumble Code Cloud में साइन इन करें।",
+		"empty": "कोई क्लाउड सत्र नहीं मिला।",
+		"filterClientAll": "सभी क्लाइंट",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "सभी स्थितियाँ",
+		"filterStatusDone": "पूर्ण",
+		"filterStatusUnfinished": "अधूरा",
+		"openInBrowser": "ब्राउज़र में खोलें",
+		"copyShareUrl": "शेयर URL कॉपी करें",
+		"shareUrlCopied": "शेयर URL कॉपी हो गया।",
+		"unshare": "शेयर करना बंद करें",
+		"unshared": "शेयर लिंक रद्द कर दिया गया।",
+		"delete": "क्लाउड कॉपी हटाएं",
+		"deleteTitle": "क्लाउड सत्र हटाएं",
+		"deleteMessage": "क्या आप वाकई इस सत्र और इसके उपकार्यों को क्लाउड से हटाना चाहते हैं? आपकी लोकल कॉपी प्रभावित नहीं होगी।",
+		"previous": "पिछला",
+		"next": "अगला",
+		"pageSummary": "{{total}} में से {{start}}–{{end}}",
+		"sharedBadge": "साझा",
+		"actionFailed": "कार्रवाई विफल रही।",
+		"dismissNotice": "सूचना बंद करें",
+		"handoff": "यहाँ जारी रखें (हैंडऑफ़)",
+		"handoffStarted": "क्लाउड हैंडऑफ़ ब्रीफ़िंग से एक नया स्थानीय कार्य शुरू किया गया।"
+	}
 }

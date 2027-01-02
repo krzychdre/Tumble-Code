@@ -8,7 +8,6 @@
  * 4. Wiring up managers for output, prompting, and ask handling
  */
 
-import { createRequire } from "module"
 import path from "path"
 import { fileURLToPath } from "url"
 import fs from "fs"
@@ -66,6 +65,8 @@ import { OutputManager } from "./output-manager.js"
 import { TranscriptPrinter } from "./transcript-printer.js"
 import { PromptManager } from "./prompt-manager.js"
 import { AskDispatcher } from "./ask-dispatcher.js"
+import { ConsoleSuppressor } from "./console-suppressor.js"
+import { VscodeModuleHook } from "./vscode-module-hook.js"
 
 // Pre-configured logger for CLI message activity debugging.
 const cliLogger = new DebugLogger("CLI")
@@ -203,27 +204,33 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	private messageListener: ((message: ExtensionMessage) => void) | null = null
 	private initialSettings: TumbleCodeSettings
 
-	// Console suppression.
-	private originalConsole: {
-		log: typeof console.log
-		warn: typeof console.warn
-		error: typeof console.error
-		debug: typeof console.debug
-		info: typeof console.info
-	} | null = null
-
-	private originalProcessEmitWarning: typeof process.emitWarning | null = null
-	private warningListener: (() => void) | null = null
+	// Console suppression and `require("vscode")` hook.
+	// Route console.error to the file-based debug log instead of the terminal:
+	// extension code logs raw stacks via console.error (e.g. handleProviderError),
+	// and in the TUI ink's patchConsole prints those straight into the transcript.
+	private readonly consoleSuppressor = new ConsoleSuppressor((...args: unknown[]) => {
+		cliLogger.error(
+			"console.error",
+			args.map((arg) => (arg instanceof Error ? (arg.stack ?? String(arg)) : arg)),
+		)
+	})
+	private readonly vscodeModuleHook = new VscodeModuleHook()
 
 	// Ephemeral storage.
 	private ephemeralStorageDir: string | null = null
 
-	// Undoes the `vscode` module hook installed by activate().
-	private restoreModuleResolution: (() => void) | null = null
-
 	// Environment variables this host sets for the extension, with the values
 	// they had before, restored on dispose.
 	private previousEnv = new Map<string, string | undefined>()
+
+	// Idempotent disposal guard: concurrent and repeated dispose() calls share one pass.
+	private disposePromise: Promise<void> | null = null
+
+	// Whether this host enabled file-based debug logging (restored on dispose).
+	private enabledDebugLog = false
+
+	// Serializes cliSessionStart / cliSwitchProfile calls so replies never cross.
+	private providerOpChain: Promise<void> = Promise.resolve()
 
 	// MCP server failures already printed (see takeNewMcpFailures).
 	private reportedMcpFailures = new Set<string>()
@@ -271,7 +278,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	constructor(options: ExtensionHostOptions) {
 		super()
 
-		this.options = options
+		this.options = { ...options }
 		// Mark this process as CLI runtime so extension code can apply
 		// CLI-specific behavior without affecting VS Code desktop usage.
 		this.setProcessEnv(CLI_RUNTIME_ENV.runtime, "1")
@@ -288,11 +295,12 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		// Enable file-based debug logging only when --debug is passed.
 		if (options.debug) {
 			setDebugLogEnabled(true)
+			this.enabledDebugLog = true
 		}
 
 		// Set up quiet mode early, before any extension code runs.
 		// This suppresses console output from the extension during load.
-		this.setupQuietMode()
+		this.consoleSuppressor.enable()
 
 		// Initialize client - single source of truth for agent state (including mode).
 		this.client = new ExtensionClient({
@@ -312,8 +320,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 
 		// Initialize prompt manager with console mode callbacks.
 		this.promptManager = new PromptManager({
-			onBeforePrompt: () => this.restoreConsole(),
-			onAfterPrompt: () => this.setupQuietMode(),
+			onBeforePrompt: () => this.consoleSuppressor.restore(),
+			onAfterPrompt: () => this.consoleSuppressor.enable(),
 		})
 
 		// Initialize ask dispatcher.
@@ -390,69 +398,6 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	// Logging + Console Suppression
 	// ==========================================================================
 
-	private setupQuietMode(): void {
-		// Skip if already set up
-		if (this.originalConsole) {
-			return
-		}
-
-		// Suppress node warnings.
-		this.originalProcessEmitWarning = process.emitWarning
-		process.emitWarning = () => {}
-		this.warningListener = () => {}
-		process.on("warning", this.warningListener)
-
-		// Suppress console output.
-		this.originalConsole = {
-			log: console.log,
-			warn: console.warn,
-			error: console.error,
-			debug: console.debug,
-			info: console.info,
-		}
-
-		console.log = () => {}
-		console.warn = () => {}
-		console.debug = () => {}
-		console.info = () => {}
-		// Route console.error to the file-based debug log instead of the
-		// terminal. Extension code logs raw stacks via console.error (e.g.
-		// provider API errors in handleProviderError); in the TUI ink's
-		// patchConsole prints those straight into the transcript. The
-		// user-facing surfacing already happens through the task loop's
-		// ask/error UI — the dump is diagnostics, so it belongs in
-		// ~/.roo/cli-debug.log (written when --debug is passed).
-		console.error = (...args: unknown[]) => {
-			cliLogger.error(
-				"console.error",
-				args.map((arg) => (arg instanceof Error ? (arg.stack ?? String(arg)) : arg)),
-			)
-		}
-	}
-
-	private restoreConsole(): void {
-		if (!this.originalConsole) {
-			return
-		}
-
-		console.log = this.originalConsole.log
-		console.warn = this.originalConsole.warn
-		console.error = this.originalConsole.error
-		console.debug = this.originalConsole.debug
-		console.info = this.originalConsole.info
-		this.originalConsole = null
-
-		if (this.warningListener) {
-			process.off("warning", this.warningListener)
-			this.warningListener = null
-		}
-
-		if (this.originalProcessEmitWarning) {
-			process.emitWarning = this.originalProcessEmitWarning
-			this.originalProcessEmitWarning = null
-		}
-	}
-
 	private logMessageDebug(msg: ClineMessage, type: "new" | "updated"): void {
 		if (msg.partial) {
 			if (!this.loggedFirstPartial.has(msg.ts)) {
@@ -473,103 +418,81 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		const bundlePath = path.join(this.options.extensionPath, "extension.js")
 
 		if (!fs.existsSync(bundlePath)) {
-			this.restoreConsole()
+			await this.dispose()
 			throw new Error(`Extension bundle not found at: ${bundlePath}`)
 		}
 
-		// The integration suite's scripted model (see fake-ai-module.ts), the
-		// session's override in place of whatever the flags and the profiles say.
-		const fakeAiSettings = await loadFakeAiProviderSettings()
-
-		if (fakeAiSettings) {
-			this.options.providerOverride = fakeAiSettings
-		}
-
-		let storageDir: string | undefined
-
-		if (this.options.ephemeral) {
-			this.ephemeralStorageDir = await createEphemeralStorageDir()
-			storageDir = this.ephemeralStorageDir
-		}
-
-		// The extension takes ripgrep from ROO_RIPGREP_PATH first: the
-		// @vscode/ripgrep platform package is not under the CLI root with pnpm.
-		const ripgrepPath = await resolveRipgrepPath()
-
-		if (ripgrepPath) {
-			this.setProcessEnv(CLI_RUNTIME_ENV.ripgrepPath, ripgrepPath)
-		}
-
-		// Create VSCode API mock.
-		this.vscode = createVSCodeAPI(this.options.extensionPath, this.options.workspacePath, undefined, {
-			appRoot: CLI_PACKAGE_ROOT,
-			storageDir,
-			openExternal: (url) => this.openExternalUrl(url),
-		})
-		setCliRuntimeGlobals({ vscode: this.vscode, extensionHost: this })
-
-		// Before activate(): markWebviewReady's settings arrive too late for the
-		// cloud URL (the extension syncs it once and gets no change event).
-		if (this.options.cloudApiUrl) {
-			setRuntimeConfig("tumble-code", "cloudApiUrl", this.options.cloudApiUrl)
-		}
-
-		// Set up module resolution.
-		const require = createRequire(import.meta.url)
-		const Module = require("module")
-		const originalResolve = Module._resolveFilename
-
-		Module._resolveFilename = function (request: string, parent: unknown, isMain: boolean, options: unknown) {
-			if (request === "vscode") return "vscode-mock"
-			return originalResolve.call(this, request, parent, isMain, options)
-		}
-
-		require.cache["vscode-mock"] = {
-			id: "vscode-mock",
-			filename: "vscode-mock",
-			loaded: true,
-			exports: this.vscode,
-			children: [],
-			paths: [],
-			path: "",
-			isPreloading: false,
-			parent: null,
-			require: require,
-		} as unknown as NodeJS.Module
-
-		// The hook stays until dispose: the extension also requires "vscode"
-		// lazily after activation (the cloud package's importVscode, on
-		// sign-in), and Node's resolve cache does not remember a module that
-		// was only ever served from require.cache.
-		this.restoreModuleResolution = () => {
-			Module._resolveFilename = originalResolve
-		}
-
 		try {
-			this.extensionModule = require(bundlePath) as ExtensionModule
+			// The integration suite's scripted model (see fake-ai-module.ts), the
+			// session's override in place of whatever the flags and the profiles say.
+			const fakeAiSettings = await loadFakeAiProviderSettings()
+
+			if (fakeAiSettings) {
+				this.options.providerOverride = fakeAiSettings
+			}
+
+			let storageDir: string | undefined
+
+			if (this.options.ephemeral) {
+				this.ephemeralStorageDir = await createEphemeralStorageDir()
+				storageDir = this.ephemeralStorageDir
+			}
+
+			// The extension takes ripgrep from ROO_RIPGREP_PATH first: the
+			// @vscode/ripgrep platform package is not under the CLI root with pnpm.
+			const ripgrepPath = await resolveRipgrepPath()
+
+			if (ripgrepPath) {
+				this.setProcessEnv(CLI_RUNTIME_ENV.ripgrepPath, ripgrepPath)
+			}
+
+			// Create VSCode API mock.
+			this.vscode = createVSCodeAPI(this.options.extensionPath, this.options.workspacePath, undefined, {
+				appRoot: CLI_PACKAGE_ROOT,
+				storageDir,
+				openExternal: (url) => this.openExternalUrl(url),
+			})
+			setCliRuntimeGlobals({ vscode: this.vscode, extensionHost: this })
+
+			// Before activate(): markWebviewReady's settings arrive too late for the
+			// cloud URL (the extension syncs it once and gets no change event).
+			if (this.options.cloudApiUrl) {
+				setRuntimeConfig("tumble-code", "cloudApiUrl", this.options.cloudApiUrl)
+			}
+
+			// Install the `require("vscode")` hook until dispose().
+			this.vscodeModuleHook.install(this.vscode)
+
+			try {
+				this.extensionModule = this.vscodeModuleHook.requireModule<ExtensionModule>(bundlePath)
+			} catch (error) {
+				this.vscodeModuleHook.restore()
+
+				throw new Error(
+					`Failed to load extension bundle: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			}
+
+			try {
+				await this.extensionModule.activate(this.vscode.context)
+			} catch (error) {
+				throw new Error(
+					`Failed to activate extension: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			}
+
+			// Set up message listener - forward all messages to client.
+			this.messageListener = (message: ExtensionMessage) => {
+				this.reportMcpFailures(message)
+				this.client.handleMessage(message)
+			}
+			this.on("extensionWebviewMessage", this.messageListener)
+
+			await pWaitFor(() => this.isReady, { interval: 100, timeout: 10_000 })
 		} catch (error) {
-			this.restoreModuleResolution()
-			this.restoreModuleResolution = null
-
-			throw new Error(
-				`Failed to load extension bundle: ${error instanceof Error ? error.message : String(error)}`,
-			)
+			await this.dispose()
+			throw error
 		}
-
-		try {
-			await this.extensionModule.activate(this.vscode.context)
-		} catch (error) {
-			throw new Error(`Failed to activate extension: ${error instanceof Error ? error.message : String(error)}`)
-		}
-
-		// Set up message listener - forward all messages to client.
-		this.messageListener = (message: ExtensionMessage) => {
-			this.reportMcpFailures(message)
-			this.client.handleMessage(message)
-		}
-		this.on("extensionWebviewMessage", this.messageListener)
-
-		await pWaitFor(() => this.isReady, { interval: 100, timeout: 10_000 })
 	}
 
 	/**
@@ -647,25 +570,17 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	}
 
 	/** Sends `message` and waits until the extension has set the session's provider. Rejects with its error. */
-	private async sendAndAwaitProvider(message: WebviewMessage): Promise<void> {
-		let reply: { error: string | undefined } | undefined
-		const listener = (message: ExtensionMessage) => {
-			if (message.type === "cliSessionStarted") {
-				reply = { error: message.text }
-			}
-		}
+	private sendAndAwaitProvider(message: WebviewMessage): Promise<void> {
+		return this.runSerializedProviderOp(() => this.awaitProviderMessage(message))
+	}
 
-		this.on("extensionWebviewMessage", listener)
-		try {
-			this.sendToExtension(message)
-			await pWaitFor(() => reply !== undefined, { interval: 25, timeout: SESSION_START_TIMEOUT_MS })
-		} finally {
-			this.off("extensionWebviewMessage", listener)
-		}
-
-		if (reply!.error) {
-			throw new Error(reply!.error)
-		}
+	private runSerializedProviderOp<T>(operation: () => Promise<T>): Promise<T> {
+		const result = this.providerOpChain.then(operation, operation)
+		this.providerOpChain = result.then(
+			() => undefined,
+			() => undefined,
+		)
+		return result
 	}
 
 	/**
@@ -676,24 +591,68 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	 * the CLI cannot run is rejected before anything changes.
 	 */
 	public async switchProfile(mode: string, name: string): Promise<ProfileSwitch> {
-		const profile = readProfiles((await loadSettings()).profiles).list.find((entry) => entry.name === name)
-		if (!profile) {
-			throw new Error(`no profile named "${name}" in ${getSettingsPath()}`)
+		return this.runSerializedProviderOp(async () => {
+			const profile = readProfiles((await loadSettings()).profiles).list.find((entry) => entry.name === name)
+			if (!profile) {
+				throw new Error(`no profile named "${name}" in ${getSettingsPath()}`)
+			}
+
+			const problem = findProfileProblem(profile.settings, `Profile "${name}"`)
+			if (problem) {
+				throw new Error(problem.join(" "))
+			}
+
+			if (this.options.providerOverride) {
+				const previousOverride = this.options.providerOverride
+				this.options.providerOverride = profile.settings
+				try {
+					await this.awaitProviderMessage({
+						type: "cliSessionStart",
+						text: mode,
+						apiConfiguration: profile.settings,
+					})
+				} catch (error) {
+					this.options.providerOverride = previousOverride
+					throw error
+				}
+				return { profile, saved: false }
+			}
+
+			await this.awaitProviderMessage({ type: "cliSwitchProfile", text: name })
+			return { profile, saved: true }
+		})
+	}
+
+	private async awaitProviderMessage(message: WebviewMessage): Promise<void> {
+		let reply: { error: string | undefined } | undefined
+		let clientError: Error | undefined
+		const listener = (incoming: ExtensionMessage) => {
+			if (incoming.type === "cliSessionStarted") {
+				reply = { error: incoming.text }
+			}
+		}
+		const offError = this.client.on("error", (error) => {
+			clientError = error
+		})
+
+		this.on("extensionWebviewMessage", listener)
+		try {
+			this.sendToExtension(message)
+			await pWaitFor(() => reply !== undefined || clientError !== undefined, {
+				interval: 25,
+				timeout: SESSION_START_TIMEOUT_MS,
+			})
+		} finally {
+			this.off("extensionWebviewMessage", listener)
+			offError()
 		}
 
-		const problem = findProfileProblem(profile.settings, `Profile "${name}"`)
-		if (problem) {
-			throw new Error(problem.join(" "))
+		if (clientError) {
+			throw clientError
 		}
-
-		if (this.options.providerOverride) {
-			this.options.providerOverride = profile.settings
-			await this.sendSessionStart(mode, profile.settings)
-			return { profile, saved: false }
+		if (reply!.error) {
+			throw new Error(reply!.error)
 		}
-
-		await this.sendAndAwaitProvider({ type: "cliSwitchProfile", text: name })
-		return { profile, saved: true }
 	}
 
 	public isInInitialSetup(): boolean {
@@ -728,9 +687,17 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 				reject(error)
 			}
 
+			const startErrorHandler = (message: ExtensionMessage) => {
+				if (message.type === "taskStartError") {
+					cleanup()
+					reject(new Error(message.error || "Failed to start task"))
+				}
+			}
+
 			const cleanup = () => {
 				this.client.off("taskCompleted", completeHandler)
 				this.client.off("error", errorHandler)
+				this.off("extensionWebviewMessage", startErrorHandler)
 
 				if (deliveryHandler) {
 					this.client.off("delivery", deliveryHandler)
@@ -788,28 +755,47 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 
 			this.client.once("taskCompleted", completeHandler)
 			this.client.once("error", errorHandler)
+			this.on("extensionWebviewMessage", startErrorHandler)
 		})
 	}
 
 	public async runTask(prompt: string, taskId?: string): Promise<void> {
+		if (!this.isReady) {
+			throw new Error("You cannot send messages to the extension before it is ready")
+		}
+		const completion = this.waitForTaskCompletion()
 		this.sendToExtension({ type: "newTask", text: prompt, taskId })
-		return this.waitForTaskCompletion()
+		return completion
 	}
 
 	public async resumeTask(taskId: string): Promise<void> {
+		if (!this.isReady) {
+			throw new Error("You cannot send messages to the extension before it is ready")
+		}
 		// Print mode and the JSON output show what the task does from here on,
 		// not its history.
 		this.printer?.beginHistoryReplay()
 		this.client.beginHistoryReplay()
+		const completion = this.waitForTaskCompletion()
 		this.sendToExtension({ type: "showTaskWithId", text: taskId })
-		return this.waitForTaskCompletion()
+		return completion
 	}
 
 	// ==========================================================================
 	// Cleanup
 	// ==========================================================================
 
-	async dispose(): Promise<void> {
+	dispose(): Promise<void> {
+		if (!this.disposePromise) {
+			this.disposePromise = this.performDispose()
+		}
+
+		return this.disposePromise
+	}
+
+	private async performDispose(): Promise<void> {
+		this.isReady = false
+
 		// Clear managers.
 		this.askDispatcher.clear()
 
@@ -831,8 +817,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			}
 		}
 
-		this.restoreModuleResolution?.()
-		this.restoreModuleResolution = null
+		this.vscodeModuleHook.restore()
 
 		// Clear references.
 		this.vscode = null
@@ -842,7 +827,13 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		clearCliRuntimeGlobals()
 
 		// Restore console.
-		this.restoreConsole()
+		this.consoleSuppressor.restore()
+
+		// Restore debug logging flag if this host enabled it.
+		if (this.enabledDebugLog) {
+			setDebugLogEnabled(false)
+			this.enabledDebugLog = false
+		}
 
 		// Clean up ephemeral storage.
 		if (this.ephemeralStorageDir) {

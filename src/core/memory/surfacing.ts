@@ -17,8 +17,10 @@
 
 import fs from "fs/promises"
 
+import { escapeSystemReminderTags } from "../condense/escapeSystemReminder"
 import { parseFrontmatter } from "./frontmatter"
 import { memoryAge, memoryAgeDays, memoryFreshnessText } from "./memoryAge"
+import { truncateUtf8AtLine } from "./memoryPrompt"
 import { findTimeBoundClauses } from "./timeBoundClaims"
 
 /** Per-file line cap when surfacing. */
@@ -116,10 +118,9 @@ export async function readMemoriesForSurfacing(
 				let body = truncatedByLines ? lines.slice(0, MAX_MEMORY_LINES).join("\n") : content
 				let limit: number | undefined
 				if (truncatedByLines) limit = MAX_MEMORY_LINES
-				const truncatedByBytes = body.length > MAX_MEMORY_BYTES
+				const truncatedByBytes = Buffer.byteLength(body, "utf8") > MAX_MEMORY_BYTES
 				if (truncatedByBytes) {
-					const cutAt = body.lastIndexOf("\n", MAX_MEMORY_BYTES)
-					body = body.slice(0, cutAt > 0 ? cutAt : MAX_MEMORY_BYTES)
+					body = truncateUtf8AtLine(body, MAX_MEMORY_BYTES)
 					limit = limit ?? MAX_MEMORY_LINES
 				}
 				const truncated = truncatedByLines || truncatedByBytes
@@ -164,7 +165,7 @@ export function collectSurfacedMemories(
 		if (m.type === "attachment" && m.attachment?.type === "relevant_memories") {
 			for (const mem of m.attachment.memories ?? []) {
 				paths.add(mem.path)
-				totalBytes += mem.content.length
+				totalBytes += Buffer.byteLength(mem.content, "utf8")
 			}
 		}
 	}
@@ -199,5 +200,5 @@ export function filterDuplicateMemoryAttachments(
  * injected context rather than a user instruction.
  */
 export function wrapMemoryAsSystemReminder(memory: RelevantMemory): string {
-	return `<system-reminder>\n${memory.header}\n\n${memory.content}\n</system-reminder>`
+	return `<system-reminder>\n${escapeSystemReminderTags(memory.header)}\n\n${escapeSystemReminderTags(memory.content)}\n</system-reminder>`
 }

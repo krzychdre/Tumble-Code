@@ -1,8 +1,12 @@
 import * as fs from "node:fs"
+import * as path from "node:path"
 
-import { claudeSlug } from "../locate.js"
-import { listClaudeSessions, readClaudeSession } from "../readers/claude-code.js"
-import { listTumbleSessions, readTumbleSession } from "../readers/tumble-code.js"
+import { canonicalPath, claudeSlug, tumbleStorageRoots } from "../locate.js"
+import { findAntigravityTranscriptFile } from "../readers/antigravity.js"
+import { findClaudeSessionFile, listClaudeSessions, readClaudeSession } from "../readers/claude-code.js"
+import { findTumbleTaskDir, listTumbleSessions, readTumbleSession } from "../readers/tumble-code.js"
+import { readHandoff, updateHandoff } from "../handoffs.js"
+import { searchSessions } from "../search.js"
 import { listSessions, readSession } from "../index.js"
 import { isolateHome, makeTempDir, writeClaudeSession, writeTumbleTask } from "./fixtures.js"
 
@@ -182,6 +186,124 @@ describe("Tumble Code reader", () => {
 		const session = await readTumbleSession("t4")
 
 		expect(session!.messages[1]!.blocks[0]).toEqual({ type: "thinking", text: "planning" })
+	})
+
+	it("rejects traversal and leading-dot ids across readers and handoffs", async () => {
+		for (const badId of [".", "..", ".hidden", "../escape", "a/b"]) {
+			expect(findTumbleTaskDir(badId, [storageDir])).toBeUndefined()
+			expect(findClaudeSessionFile(badId)).toBeUndefined()
+			expect(findAntigravityTranscriptFile(badId, { antigravityDir: storageDir })).toBeUndefined()
+			expect(readHandoff(badId)).toBeUndefined()
+			await expect(updateHandoff(badId, { status: "done" })).resolves.toBeUndefined()
+		}
+	})
+
+	it("handles non-array corrupt api_conversation_history.json without throwing", async () => {
+		const dir = writeTumbleTask(storageDir, { id: "t-corrupt" })
+		fs.writeFileSync(path.join(dir, "api_conversation_history.json"), JSON.stringify({ corrupt: true }), "utf8")
+
+		const session = await readTumbleSession("t-corrupt")
+
+		expect(session).toBeDefined()
+		expect(session!.messages).toEqual([])
+		expect(session!.messageCount).toBe(0)
+	})
+
+	it("filters out truncation markers and entries hidden by present condense/truncation parents", async () => {
+		writeTumbleTask(storageDir, {
+			id: "t-condensed",
+			apiMessages: [
+				{ role: "user", ts: 1, content: "hidden by summary", condenseParent: "c-1" },
+				{ role: "user", ts: 2, content: "kept orphan condense", condenseParent: "c-missing" },
+				{ role: "assistant", ts: 3, content: "summary", isSummary: true, condenseId: "c-1" },
+				{ role: "user", ts: 4, content: "hidden by truncation", truncationParent: "tr-1" },
+				{ role: "user", ts: 5, content: "kept orphan truncation", truncationParent: "tr-missing" },
+				{ role: "assistant", ts: 6, content: "marker", isTruncationMarker: true, truncationId: "tr-1" },
+				{ role: "assistant", ts: 7, content: "latest reply" },
+			],
+		})
+
+		const session = await readTumbleSession("t-condensed")
+		const texts = session!.messages.map((m) => (m.blocks[0] as { text: string }).text)
+
+		expect(texts).toEqual(["kept orphan condense", "summary", "kept orphan truncation", "latest reply"])
+	})
+
+	it("excludes isSubagent tasks from listTumbleSessions and merges parallelChildIds into childIds", () => {
+		const parentDir = writeTumbleTask(storageDir, { id: "parent-1", workspace: "/tmp/proj", task: "Parent" })
+		const parentHistoryPath = path.join(parentDir, "history_item.json")
+		const parentHistory = JSON.parse(fs.readFileSync(parentHistoryPath, "utf8"))
+		fs.writeFileSync(
+			parentHistoryPath,
+			JSON.stringify({ ...parentHistory, childIds: ["fg-1"], parallelChildIds: ["bg-1", "fg-1"] }),
+			"utf8",
+		)
+
+		const subDir = writeTumbleTask(storageDir, { id: "bg-1", workspace: "/tmp/proj", task: "Background subagent" })
+		const subHistoryPath = path.join(subDir, "history_item.json")
+		const subHistory = JSON.parse(fs.readFileSync(subHistoryPath, "utf8"))
+		fs.writeFileSync(subHistoryPath, JSON.stringify({ ...subHistory, isSubagent: true, parentTaskId: "parent-1" }))
+
+		const listed = listTumbleSessions({ cwd: "/tmp/proj" })
+
+		expect(listed.map((s) => s.id)).toEqual(["parent-1"])
+		expect(listed[0]!.childIds).toEqual(["fg-1", "bg-1"])
+	})
+
+	it("discovers ~/.vscode-mock/global-storage and ~/.roo/settings.json customStoragePath", () => {
+		const home = process.env.HOME!
+		const cliDefault = path.join(home, ".vscode-mock", "global-storage")
+		const customCli = makeTempDir("cli-custom-storage")
+		const rooDir = path.join(home, ".roo")
+		fs.mkdirSync(cliDefault, { recursive: true })
+		fs.mkdirSync(rooDir, { recursive: true })
+		fs.writeFileSync(
+			path.join(rooDir, "settings.json"),
+			JSON.stringify({ vscode: { settings: { customStoragePath: customCli } } }),
+			"utf8",
+		)
+
+		try {
+			const roots = tumbleStorageRoots()
+			expect(roots).toContain(cliDefault)
+			expect(roots).toContain(customCli)
+		} finally {
+			fs.rmSync(customCli, { recursive: true, force: true })
+		}
+	})
+
+	it("does not cache failed realpathSync lookups in canonicalPath", () => {
+		const root = makeTempDir("canonical-miss")
+		const target = path.join(root, "real")
+		const link = path.join(root, "link")
+
+		try {
+			expect(canonicalPath(link)).toBe(path.resolve(link))
+
+			fs.mkdirSync(target, { recursive: true })
+			fs.symlinkSync(target, link, "dir")
+
+			expect(canonicalPath(link)).toBe(fs.realpathSync(target))
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true })
+		}
+	})
+
+	it("searches tumble task directories asynchronously and finds multiple matches", async () => {
+		writeTumbleTask(storageDir, {
+			id: "t-search",
+			workspace: "/tmp/proj",
+			task: "Search test",
+			apiMessages: [
+				{ role: "user", ts: 1, content: "First ALPHA_TOKEN occurrence and second alpha_token occurrence" },
+			],
+		})
+
+		const hits = await searchSessions({ query: "alpha_token", agent: "tumble-code", cwd: "/tmp/proj" })
+
+		expect(hits).toHaveLength(1)
+		expect(hits[0]!.session.id).toBe("t-search")
+		expect(hits[0]!.snippets).toHaveLength(2)
 	})
 })
 

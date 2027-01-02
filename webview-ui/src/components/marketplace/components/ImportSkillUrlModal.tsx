@@ -27,6 +27,7 @@ export const ImportSkillUrlModal: React.FC<ImportSkillUrlModalProps> = ({ isOpen
 	const { t } = useAppTranslation()
 	const [url, setUrl] = useState("")
 	const [scope, setScope] = useState<"project" | "global">(hasWorkspace ? "project" : "global")
+	const effectiveScope: "project" | "global" = hasWorkspace ? scope : "global"
 	const [isLoadingPreview, setIsLoadingPreview] = useState(false)
 	const [isInstalling, setIsInstalling] = useState(false)
 	const [error, setError] = useState<string | null>(null)
@@ -36,7 +37,21 @@ export const ImportSkillUrlModal: React.FC<ImportSkillUrlModalProps> = ({ isOpen
 	const [filterText, setFilterText] = useState("")
 	const [installSummary, setInstallSummary] = useState<{ installed: string[]; failed: string[] } | null>(null)
 
+	// Reset transient state when reopening the modal
+	const [prevIsOpen, setPrevIsOpen] = useState(isOpen)
+	if (isOpen !== prevIsOpen) {
+		setPrevIsOpen(isOpen)
+		if (isOpen) {
+			setIsLoadingPreview(false)
+			setIsInstalling(false)
+			setError(null)
+			setInstallSummary(null)
+		}
+	}
+
 	useEffect(() => {
+		if (!isOpen) return
+
 		const offPreview = onExtensionMessage("skillSourcePreview", (msg: ExtensionMessage) => {
 			setIsLoadingPreview(false)
 			const preview = msg.skillSourcePreview
@@ -73,7 +88,7 @@ export const ImportSkillUrlModal: React.FC<ImportSkillUrlModalProps> = ({ isOpen
 			offPreview()
 			offImport()
 		}
-	}, [])
+	}, [isOpen])
 
 	const filtered = useMemo(() => {
 		const tokens = filterText.toLowerCase().split(/\s+/).filter(Boolean)
@@ -125,11 +140,13 @@ export const ImportSkillUrlModal: React.FC<ImportSkillUrlModalProps> = ({ isOpen
 			type: "importSkillsFromUrl",
 			skillSourceUrl: previewRepoUrl,
 			skillPaths: Array.from(selectedPaths),
-			skillImportTarget: scope,
+			skillImportTarget: effectiveScope,
 		})
 	}
 
 	const resetAndClose = () => {
+		setIsLoadingPreview(false)
+		setIsInstalling(false)
 		setInstallSummary(null)
 		setError(null)
 		onClose()
@@ -192,7 +209,7 @@ export const ImportSkillUrlModal: React.FC<ImportSkillUrlModalProps> = ({ isOpen
 									type="radio"
 									name="import-scope"
 									value="project"
-									checked={scope === "project"}
+									checked={effectiveScope === "project"}
 									onChange={() => setScope("project")}
 									disabled={!hasWorkspace}
 								/>
@@ -205,7 +222,7 @@ export const ImportSkillUrlModal: React.FC<ImportSkillUrlModalProps> = ({ isOpen
 									type="radio"
 									name="import-scope"
 									value="global"
-									checked={scope === "global"}
+									checked={effectiveScope === "global"}
 									onChange={() => setScope("global")}
 								/>
 								<span>{t("marketplace:install.global")}</span>
@@ -228,25 +245,28 @@ export const ImportSkillUrlModal: React.FC<ImportSkillUrlModalProps> = ({ isOpen
 									</Button>
 								</div>
 								<div className="max-h-60 overflow-y-auto border border-frame rounded-control divide-y divide-frame">
-									{filtered.map((skill) => (
-										<div
-											key={skill.skillPath}
-											className="flex items-start gap-2 p-2 hover:bg-surface-hover">
-											<LabeledCheckbox
-												id={`import-skill-${skill.id}`}
-												checked={selectedPaths.has(skill.skillPath)}
-												onCheckedChange={() => togglePath(skill.skillPath)}
-											/>
-											<label
-												htmlFor={`import-skill-${skill.id}`}
-												className="flex-1 min-w-0 cursor-pointer text-sm">
-												<div className="font-medium truncate">{skill.name}</div>
-												<div className="text-xs text-vscode-descriptionForeground line-clamp-2">
-													{skill.description}
-												</div>
-											</label>
-										</div>
-									))}
+									{filtered.map((skill, index) => {
+										const checkboxId = `import-skill-${index}-${skill.id}`
+										return (
+											<div
+												key={skill.skillPath}
+												className="flex items-start gap-2 p-2 hover:bg-surface-hover">
+												<LabeledCheckbox
+													id={checkboxId}
+													checked={selectedPaths.has(skill.skillPath)}
+													onCheckedChange={() => togglePath(skill.skillPath)}
+												/>
+												<label
+													htmlFor={checkboxId}
+													className="flex-1 min-w-0 cursor-pointer text-sm">
+													<div className="font-medium truncate">{skill.name}</div>
+													<div className="text-xs text-vscode-descriptionForeground line-clamp-2">
+														{skill.description}
+													</div>
+												</label>
+											</div>
+										)
+									})}
 								</div>
 							</div>
 						)}

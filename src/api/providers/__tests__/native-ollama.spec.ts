@@ -332,7 +332,7 @@ describe("NativeOllamaHandler", () => {
 
 			const model = handler.getModel()
 
-			expect(mockGetModelsFromCache).toHaveBeenCalledWith("ollama")
+			expect(mockGetModelsFromCache).toHaveBeenCalledWith("ollama", "http://localhost:11434")
 			expect(mockGetOllamaModelInfo).not.toHaveBeenCalled()
 			expect(mockGetOllamaModels).not.toHaveBeenCalled()
 			expect(model).toEqual({

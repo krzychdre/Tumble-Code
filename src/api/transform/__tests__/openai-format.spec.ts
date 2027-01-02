@@ -91,11 +91,6 @@ describe("convertToOpenAiMessages", () => {
 			],
 			"one\ntwo",
 		],
-		[
-			"an image replaced by a pointer",
-			[{ type: "text", text: "shot:" }, image],
-			"shot:\n(see following user message for image)",
-		],
 		// Gemini (via OpenRouter) rejects an empty tool result.
 		["an empty string", "", "(empty)"],
 		["no content", undefined, "(empty)"],
@@ -104,6 +99,84 @@ describe("convertToOpenAiMessages", () => {
 		expect(convert([{ role: "user", content: [{ type: "tool_result", tool_use_id: "call_1", content }] }])).toEqual(
 			[{ role: "tool", tool_call_id: "call_1", content: expected }],
 		)
+	})
+
+	it("emits tool result images in a follow-up user message after all tool messages", () => {
+		const secondImage = {
+			type: "image" as const,
+			source: { type: "base64" as const, media_type: "image/jpeg" as const, data: "BBBB" },
+		}
+		const secondImageUrl = { type: "image_url", image_url: { url: "data:image/jpeg;base64,BBBB" } }
+
+		expect(
+			convert([
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "call_1",
+							content: [{ type: "text", text: "shot:" }, image],
+						},
+						{ type: "tool_result", tool_use_id: "call_2", content: [secondImage] },
+					],
+				},
+			]),
+		).toEqual([
+			{ role: "tool", tool_call_id: "call_1", content: "shot:\n(see following user message for image)" },
+			{ role: "tool", tool_call_id: "call_2", content: "(see following user message for image)" },
+			{ role: "user", content: [imageUrl, secondImageUrl] },
+		])
+	})
+
+	it("combines tool result images with non-tool user content in a single follow-up user message", () => {
+		expect(
+			convert([
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "call_1",
+							content: [{ type: "text", text: "shot:" }, image],
+						},
+						{ type: "text", text: "What do you see?" },
+					],
+				},
+			]),
+		).toEqual([
+			{ role: "tool", tool_call_id: "call_1", content: "shot:\n(see following user message for image)" },
+			{ role: "user", content: [imageUrl, { type: "text", text: "What do you see?" }] },
+		])
+	})
+
+	it("merges text into the last tool message and still emits tool result images when mergeToolResultText is enabled", () => {
+		expect(
+			convert(
+				[
+					{
+						role: "user",
+						content: [
+							{
+								type: "tool_result",
+								tool_use_id: "call_1",
+								content: [{ type: "text", text: "shot:" }, image],
+							},
+							{ type: "text", text: "<environment_details>x</environment_details>" },
+						],
+					},
+				],
+				{ mergeToolResultText: true },
+			),
+		).toEqual([
+			{
+				role: "tool",
+				tool_call_id: "call_1",
+				content:
+					"shot:\n(see following user message for image)\n\n<environment_details>x</environment_details>",
+			},
+			{ role: "user", content: [imageUrl] },
+		])
 	})
 
 	it("normalizes tool use and tool result ids when asked", () => {
