@@ -126,25 +126,34 @@ function looksLikeSecretValue(value: string): boolean {
 }
 
 function findDoubleEscapedClose(rest: string, delim: '"' | "'"): number {
-	for (let i = 0; i < rest.length; i++) {
+	let i = 0
+	while (i < rest.length) {
 		const ch = rest[i]
 		if (ch === "\r" || ch === "\n") {
 			return i
 		}
 		if (ch === "\\") {
-			const next = rest[i + 1]
-			if (next === delim) {
-				return i
+			let bs = 1
+			while (rest[i + bs] === "\\") {
+				bs++
 			}
-			// Double-escaped inner quote (\\\" or \\\') inside a double-encoded JSON string.
-			if (next === "\\" && rest[i + 2] === "\\" && rest[i + 3] === delim) {
-				i += 3
+			const next = rest[i + bs]
+			if (next === delim) {
+				// 4n + 1 backslashes before delim = escaped backslashes + closing \" / \'.
+				if (bs % 4 === 1) {
+					return i + bs - 1
+				}
+				i += bs + 1
 				continue
 			}
-			if (next !== undefined) {
-				i++
+			if (bs % 2 === 1 && next !== undefined && next !== "\r" && next !== "\n") {
+				i += bs + 1
+				continue
 			}
+			i += bs
+			continue
 		}
+		i++
 	}
 	return rest.length
 }
