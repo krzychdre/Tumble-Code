@@ -99,10 +99,12 @@
 		"unshared": "Enllaç compartit revocat.",
 		"delete": "Suprimeix la còpia al núvol",
 		"deleteTitle": "Suprimeix la sessió al núvol",
-		"deleteMessage": "Segur que vols suprimir aquesta sessió del núvol? La còpia local no es veurà afectada.",
+		"deleteMessage": "Segur que vols suprimir aquesta sessió i les seves subtasques del núvol? La còpia local no es veurà afectada.",
 		"previous": "Anterior",
 		"next": "Següent",
 		"pageSummary": "{{start}}–{{end}} de {{total}}",
-		"sharedBadge": "Compartit"
+		"sharedBadge": "Compartit",
+		"actionFailed": "L'acció ha fallat.",
+		"dismissNotice": "Tanca la notificació"
 	}
 }

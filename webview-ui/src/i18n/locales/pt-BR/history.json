@@ -92,10 +92,12 @@
 		"unshared": "Link de compartilhamento revogado.",
 		"delete": "Excluir cópia na nuvem",
 		"deleteTitle": "Excluir sessão na nuvem",
-		"deleteMessage": "Tem certeza de que deseja excluir esta sessão da nuvem? Sua cópia local não será afetada.",
+		"deleteMessage": "Tem certeza de que deseja excluir esta sessão e suas subtarefas da nuvem? Sua cópia local não será afetada.",
 		"previous": "Anterior",
 		"next": "Próxima",
 		"pageSummary": "{{start}}–{{end}} de {{total}}",
-		"sharedBadge": "Compartilhado"
+		"sharedBadge": "Compartilhado",
+		"actionFailed": "A ação falhou.",
+		"dismissNotice": "Fechar notificação"
 	}
 }

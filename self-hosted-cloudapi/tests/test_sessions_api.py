@@ -410,3 +410,19 @@ async def test_web_app_search_uses_session_cards_safely(
         assert "Secret foreign task" not in resp.text
     finally:
         app.dependency_overrides.pop(get_web_user_optional, None)
+
+
+def test_strip_none_preserves_array_nulls_and_handles_deep_nesting():
+    from src.routers.sessions import _strip_none
+
+    payload = {"a": None, "arr": [1, None, {"x": None, "y": 2}], "keep": "ok"}
+    assert _strip_none(payload) == {"arr": [1, None, {"y": 2}], "keep": "ok"}
+
+    # Depth well beyond Python's default recursion limit must not raise RecursionError.
+    nested: dict = {"leaf": None, "v": 1}
+    for _ in range(1500):
+        nested = {"child": nested, "drop": None}
+    stripped = _strip_none(nested)
+    assert isinstance(stripped, dict)
+    assert "drop" not in stripped
+    assert "child" in stripped

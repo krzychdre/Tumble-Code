@@ -100,10 +100,12 @@
 		"unshared": "Tautan berbagi dicabut.",
 		"delete": "Hapus salinan cloud",
 		"deleteTitle": "Hapus Sesi Cloud",
-		"deleteMessage": "Apakah Anda yakin ingin menghapus sesi ini dari cloud? Salinan lokal Anda tidak akan terpengaruh.",
+		"deleteMessage": "Apakah Anda yakin ingin menghapus sesi ini beserta subtugasnya dari cloud? Salinan lokal Anda tidak akan terpengaruh.",
 		"previous": "Sebelumnya",
 		"next": "Berikutnya",
 		"pageSummary": "{{start}}–{{end}} dari {{total}}",
-		"sharedBadge": "Dibagikan"
+		"sharedBadge": "Dibagikan",
+		"actionFailed": "Tindakan gagal.",
+		"dismissNotice": "Tutup pemberitahuan"
 	}
 }

@@ -77,14 +77,43 @@ def _iso(dt: Optional[datetime]) -> str:
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+_MAX_STRIP_DEPTH = 64
+
+
 def _strip_none(value: Any) -> Any:
-    """Recursively drop ``None`` values inside decoded JSON payloads so client
-    Zod schemas using ``.optional()`` never encounter JSON ``null``."""
-    if isinstance(value, dict):
-        return {k: _strip_none(v) for k, v in value.items() if v is not None}
-    if isinstance(value, list):
-        return [_strip_none(item) for item in value if item is not None]
-    return value
+    """Iteratively drop ``None`` keys from dicts inside decoded JSON payloads.
+
+    Preserves ``None`` elements inside lists so array indices/semantics stay
+    intact, and uses an explicit stack (with a depth guard) so deeply nested
+    JSON can never raise ``RecursionError``.
+    """
+    if not isinstance(value, (dict, list)):
+        return value
+
+    root: Any = {} if isinstance(value, dict) else [None] * len(value)
+    # (source_container, target_container, depth)
+    stack: list[tuple[Any, Any, int]] = [(value, root, 0)]
+    while stack:
+        src, dst, depth = stack.pop()
+        if isinstance(src, dict):
+            for k, v in src.items():
+                if v is None:
+                    continue
+                if isinstance(v, (dict, list)) and depth < _MAX_STRIP_DEPTH:
+                    child: Any = {} if isinstance(v, dict) else [None] * len(v)
+                    dst[k] = child
+                    stack.append((v, child, depth + 1))
+                else:
+                    dst[k] = v
+        else:
+            for idx, item in enumerate(src):
+                if isinstance(item, (dict, list)) and depth < _MAX_STRIP_DEPTH:
+                    child = {} if isinstance(item, dict) else [None] * len(item)
+                    dst[idx] = child
+                    stack.append((item, child, depth + 1))
+                else:
+                    dst[idx] = item
+    return root
 
 
 def _summary_of(

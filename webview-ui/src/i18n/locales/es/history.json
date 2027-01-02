@@ -99,10 +99,12 @@
 		"unshared": "Enlace compartido revocado.",
 		"delete": "Eliminar copia en la nube",
 		"deleteTitle": "Eliminar sesión en la nube",
-		"deleteMessage": "¿Estás seguro de que quieres eliminar esta sesión de la nube? Tu copia local no se verá afectada.",
+		"deleteMessage": "¿Estás seguro de que quieres eliminar esta sesión y sus subtareas de la nube? Tu copia local no se verá afectada.",
 		"previous": "Anterior",
 		"next": "Siguiente",
 		"pageSummary": "{{start}}–{{end}} de {{total}}",
-		"sharedBadge": "Compartido"
+		"sharedBadge": "Compartido",
+		"actionFailed": "La acción ha fallado.",
+		"dismissNotice": "Descartar notificación"
 	}
 }

@@ -91,10 +91,12 @@
 		"unshared": "分享链接已撤销。",
 		"delete": "删除云端副本",
 		"deleteTitle": "删除云端会话",
-		"deleteMessage": "确定要从云端删除此会话吗？您的本地副本不会受到影响。",
+		"deleteMessage": "确定要从云端删除此会话及其子任务吗？您的本地副本不会受到影响。",
 		"previous": "上一页",
 		"next": "下一页",
 		"pageSummary": "第 {{start}}–{{end}} 项，共 {{total}} 项",
-		"sharedBadge": "已分享"
+		"sharedBadge": "已分享",
+		"actionFailed": "操作失败。",
+		"dismissNotice": "关闭通知"
 	}
 }

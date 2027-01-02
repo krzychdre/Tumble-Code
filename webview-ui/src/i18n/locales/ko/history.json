@@ -91,10 +91,12 @@
 		"unshared": "공유 링크가 취소되었습니다.",
 		"delete": "클라우드 사본 삭제",
 		"deleteTitle": "클라우드 세션 삭제",
-		"deleteMessage": "이 세션을 클라우드에서 삭제하시겠습니까? 로컬 사본에는 영향을 주지 않습니다.",
+		"deleteMessage": "이 세션과 하위 작업을 클라우드에서 삭제하시겠습니까? 로컬 사본에는 영향을 주지 않습니다.",
 		"previous": "이전",
 		"next": "다음",
 		"pageSummary": "{{total}}개 중 {{start}}–{{end}}",
-		"sharedBadge": "공유됨"
+		"sharedBadge": "공유됨",
+		"actionFailed": "작업에 실패했습니다.",
+		"dismissNotice": "알림 닫기"
 	}
 }

@@ -106,4 +106,77 @@ describe("CloudHistoryList", () => {
 			includeSubtasks: true,
 		})
 	})
+
+	it("ignores stale cloudTasks responses with outdated requestId", () => {
+		;(useExtensionSelector as ReturnType<typeof vi.fn>).mockImplementation((selector: any) =>
+			selector({ cloudIsAuthenticated: true, cloudUserInfo: { organizationId: "org-1" } }),
+		)
+
+		render(<CloudHistoryList />)
+		act(() => {
+			vi.advanceTimersByTime(200)
+		})
+
+		const firstCall = (vscode.postMessage as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]
+		fireEvent.change(screen.getByTestId("cloud-history-search-input"), { target: { value: "fresh" } })
+		act(() => {
+			vi.advanceTimersByTime(200)
+		})
+		const secondCall = (vscode.postMessage as ReturnType<typeof vi.fn>).mock.calls[1]?.[0]
+		expect(secondCall.requestId).not.toBe(firstCall.requestId)
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "cloudTasks",
+						requestId: secondCall.requestId,
+						cloudTasks: { tasks: [TASK], total: 1, limit: 25, offset: 0, hasMore: false },
+					},
+				}),
+			)
+		})
+		expect(screen.getByText("Cloud task one")).toBeInTheDocument()
+
+		// Late response from the earlier request must not overwrite current state.
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "cloudTasks",
+						requestId: firstCall.requestId,
+						cloudTasks: { tasks: [], total: 0, limit: 25, offset: 0, hasMore: false },
+					},
+				}),
+			)
+		})
+		expect(screen.getByText("Cloud task one")).toBeInTheDocument()
+	})
+
+	it("clears cloud state when organization changes", () => {
+		let orgId = "org-1"
+		;(useExtensionSelector as ReturnType<typeof vi.fn>).mockImplementation((selector: any) =>
+			selector({ cloudIsAuthenticated: true, cloudUserInfo: { organizationId: orgId } }),
+		)
+
+		const { rerender } = render(<CloudHistoryList />)
+		act(() => {
+			vi.advanceTimersByTime(200)
+		})
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "cloudTasks",
+						cloudTasks: { tasks: [TASK], total: 1, limit: 25, offset: 0, hasMore: false },
+					},
+				}),
+			)
+		})
+		expect(screen.getByText("Cloud task one")).toBeInTheDocument()
+
+		orgId = "org-2"
+		rerender(<CloudHistoryList />)
+		expect(screen.queryByText("Cloud task one")).not.toBeInTheDocument()
+	})
 })

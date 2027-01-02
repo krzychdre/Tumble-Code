@@ -1,3 +1,4 @@
+import type { CloudTaskListParams, CloudTaskListResponse } from "./cloud.js"
 import type { ClientKind } from "./telemetry.js"
 
 /**
@@ -163,8 +164,6 @@ export function clearCliRuntimeGlobals(target: CliRuntimeGlobals = globalThis as
 	delete target[CLI_RUNTIME_GLOBAL_SLOTS.vscode]
 	delete target[CLI_RUNTIME_GLOBAL_SLOTS.extensionHost]
 }
-
-import type { CloudTaskListParams, CloudTaskListResponse } from "./cloud.js"
 
 /** What `CliCloudAuthApi.getStatus` reports. */
 export interface CliCloudAuthStatus {

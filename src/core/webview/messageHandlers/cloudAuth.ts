@@ -2,12 +2,29 @@
 
 import * as vscode from "vscode"
 import { CloudService, getTumbleCodeApiUrl } from "@tumble-code/cloud"
+import { isSafeTaskId } from "@tumble-code/core"
 import { TelemetryService } from "@tumble-code/telemetry"
 import { type UserSettingsConfig, TelemetryEventName } from "@tumble-code/types"
 import { t } from "../../../i18n"
 import type { DomainHandlerMap } from "./types"
 import { logger } from "../../../utils/logging"
 import { waitForCloudStart } from "../../../extension/cloudStartup"
+
+function validateCloudUrl(rawUrl: string): string | null {
+	try {
+		const apiUrl = new URL(getTumbleCodeApiUrl())
+		const parsed = new URL(rawUrl)
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return null
+		}
+		if (parsed.origin !== apiUrl.origin) {
+			return null
+		}
+		return parsed.toString()
+	} catch {
+		return null
+	}
+}
 
 export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 	shareCurrentTask: async (ctx, message) => {
@@ -267,29 +284,40 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 
 	requestCloudTasks: async (ctx, message) => {
 		const { provider } = ctx
+		const requestIdField = message.requestId !== undefined ? { requestId: message.requestId } : {}
 		try {
 			await waitForCloudStart()
 			const cloudAPI = CloudService.hasInstance() ? CloudService.instance.cloudAPI : null
 			if (!cloudAPI || !CloudService.instance.isAuthenticated()) {
 				await provider.postMessageToWebview({
 					type: "cloudTasks",
+					...requestIdField,
 					error: t("common:errors.share_auth_required"),
 				})
 				return
 			}
 			const cloudTasks = await cloudAPI.listCloudTasks(message.cloudTaskQuery)
-			await provider.postMessageToWebview({ type: "cloudTasks", cloudTasks })
+			await provider.postMessageToWebview({ type: "cloudTasks", ...requestIdField, cloudTasks })
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			logger.error(`[requestCloudTasks] Failed to list cloud tasks: ${errorMessage}`)
-			await provider.postMessageToWebview({ type: "cloudTasks", error: errorMessage })
+			await provider.postMessageToWebview({ type: "cloudTasks", ...requestIdField, error: errorMessage })
 		}
 	},
 
 	deleteCloudTask: async (ctx, message) => {
 		const { provider } = ctx
-		const taskId = message.taskId
-		if (!taskId) {
+		const taskId = message.taskId ?? ""
+		if (!isSafeTaskId(taskId)) {
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "delete",
+					taskId,
+					success: false,
+					error: "Invalid task ID",
+				},
+			})
 			return
 		}
 		try {
@@ -324,8 +352,17 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 
 	unshareCloudTask: async (ctx, message) => {
 		const { provider } = ctx
-		const taskId = message.taskId
-		if (!taskId) {
+		const taskId = message.taskId ?? ""
+		if (!isSafeTaskId(taskId)) {
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "unshare",
+					taskId,
+					success: false,
+					error: "Invalid task ID",
+				},
+			})
 			return
 		}
 		try {
@@ -360,17 +397,44 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 
 	openCloudTask: async (ctx, message) => {
 		const { provider } = ctx
-		const taskId = message.taskId
-		if (!taskId) {
+		const taskId = message.taskId ?? ""
+		if (!isSafeTaskId(taskId)) {
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "open",
+					taskId,
+					success: false,
+					error: "Invalid task ID",
+				},
+			})
+			return
+		}
+		const targetUrl = validateCloudUrl(
+			`${getTumbleCodeApiUrl().replace(/\/+$/, "")}/app/tasks/${encodeURIComponent(taskId)}`,
+		)
+		if (!targetUrl) {
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "open",
+					taskId,
+					success: false,
+					error: "Invalid cloud task URL",
+				},
+			})
 			return
 		}
 		try {
-			const baseUrl = getTumbleCodeApiUrl().replace(/\/+$/, "")
-			const targetUrl = `${baseUrl}/app/tasks/${encodeURIComponent(taskId)}`
-			await vscode.env.openExternal(vscode.Uri.parse(targetUrl))
+			const opened = await vscode.env.openExternal(vscode.Uri.parse(targetUrl))
 			await provider.postMessageToWebview({
 				type: "cloudTaskActionResult",
-				cloudTaskActionResult: { action: "open", taskId, success: true },
+				cloudTaskActionResult: {
+					action: "open",
+					taskId,
+					success: opened,
+					...(opened ? {} : { error: "Failed to open cloud task in browser" }),
+				},
 			})
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
@@ -385,8 +449,21 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 	copyCloudShareUrl: async (ctx, message) => {
 		const { provider } = ctx
 		const taskId = message.taskId ?? ""
-		const shareUrl = message.shareUrl?.trim()
-		if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
+		if (taskId !== "" && !isSafeTaskId(taskId)) {
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "copyShareUrl",
+					taskId,
+					success: false,
+					error: "Invalid task ID",
+				},
+			})
+			return
+		}
+		const shareUrl = message.shareUrl?.trim() ?? ""
+		const validatedUrl = shareUrl ? validateCloudUrl(shareUrl) : null
+		if (!validatedUrl) {
 			await provider.postMessageToWebview({
 				type: "cloudTaskActionResult",
 				cloudTaskActionResult: {
@@ -399,7 +476,7 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 			return
 		}
 		try {
-			await vscode.env.clipboard.writeText(shareUrl)
+			await vscode.env.clipboard.writeText(validatedUrl)
 			await provider.postMessageToWebview({
 				type: "cloudTaskActionResult",
 				cloudTaskActionResult: { action: "copyShareUrl", taskId, success: true },

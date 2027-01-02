@@ -91,10 +91,12 @@
 		"unshared": "Paylaşım bağlantısı iptal edildi.",
 		"delete": "Bulut kopyasını sil",
 		"deleteTitle": "Bulut Oturumunu Sil",
-		"deleteMessage": "Bu oturumu buluttan silmek istediğinizden emin misiniz? Yerel kopyanız etkilenmez.",
+		"deleteMessage": "Bu oturumu ve alt görevlerini buluttan silmek istediğinizden emin misiniz? Yerel kopyanız etkilenmez.",
 		"previous": "Önceki",
 		"next": "Sonraki",
 		"pageSummary": "{{total}} kayıttan {{start}}–{{end}}",
-		"sharedBadge": "Paylaşıldı"
+		"sharedBadge": "Paylaşıldı",
+		"actionFailed": "İşlem başarısız oldu.",
+		"dismissNotice": "Bildirimi kapat"
 	}
 }

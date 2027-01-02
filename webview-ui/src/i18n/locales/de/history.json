@@ -98,10 +98,12 @@
 		"unshared": "Freigabelink widerrufen.",
 		"delete": "Cloud-Kopie löschen",
 		"deleteTitle": "Cloud-Sitzung löschen",
-		"deleteMessage": "Möchtest du diese Sitzung wirklich aus der Cloud löschen? Deine lokale Kopie bleibt erhalten.",
+		"deleteMessage": "Möchtest du diese Sitzung und ihre Unteraufgaben wirklich aus der Cloud löschen? Deine lokale Kopie bleibt erhalten.",
 		"previous": "Zurück",
 		"next": "Weiter",
 		"pageSummary": "{{start}}–{{end}} von {{total}}",
-		"sharedBadge": "Geteilt"
+		"sharedBadge": "Geteilt",
+		"actionFailed": "Aktion fehlgeschlagen.",
+		"dismissNotice": "Benachrichtigung schließen"
 	}
 }

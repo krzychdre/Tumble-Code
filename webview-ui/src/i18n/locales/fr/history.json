@@ -99,10 +99,12 @@
 		"unshared": "Lien de partage révoqué.",
 		"delete": "Supprimer la copie cloud",
 		"deleteTitle": "Supprimer la session cloud",
-		"deleteMessage": "Voulez-vous vraiment supprimer cette session du cloud ? Votre copie locale ne sera pas affectée.",
+		"deleteMessage": "Voulez-vous vraiment supprimer cette session et ses sous-tâches du cloud ? Votre copie locale ne sera pas affectée.",
 		"previous": "Précédent",
 		"next": "Suivant",
 		"pageSummary": "{{start}}–{{end}} sur {{total}}",
-		"sharedBadge": "Partagé"
+		"sharedBadge": "Partagé",
+		"actionFailed": "L'action a échoué.",
+		"dismissNotice": "Fermer la notification"
 	}
 }

@@ -73,7 +73,7 @@ describe("cloud-sessions CLI commands", () => {
 	it("lists cloud sessions in JSON and forwards clamped filters", async () => {
 		const { deps, listCloudTasks, dispose, output } = makeDeps({})
 
-		await listCloudSessions({ format: "json", limit: 999, offset: -5, client: "cli" }, deps)
+		await listCloudSessions({ format: "json", limit: 999, offset: 0, client: "cli" }, deps)
 
 		expect(listCloudTasks).toHaveBeenCalledWith({
 			limit: 100,
@@ -82,6 +82,16 @@ describe("cloud-sessions CLI commands", () => {
 		})
 		expect(JSON.parse(output())).toEqual(SAMPLE_RESPONSE)
 		expect(dispose).toHaveBeenCalledTimes(1)
+	})
+
+	it("rejects invalid limit, offset, and client options", async () => {
+		const { deps } = makeDeps({})
+
+		await expect(listCloudSessions({ limit: Number.NaN }, deps)).rejects.toThrow("Invalid limit")
+		await expect(listCloudSessions({ limit: 0 }, deps)).rejects.toThrow("Invalid limit")
+		await expect(listCloudSessions({ offset: -1 }, deps)).rejects.toThrow("Invalid offset")
+		await expect(listCloudSessions({ offset: Number.NaN }, deps)).rejects.toThrow("Invalid offset")
+		await expect(searchCloudSessions("test", { client: "web" }, deps)).rejects.toThrow("Invalid client")
 	})
 
 	it("searches cloud sessions in text format", async () => {

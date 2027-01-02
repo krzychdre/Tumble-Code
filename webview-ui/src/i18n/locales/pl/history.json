@@ -93,10 +93,12 @@
 		"unshared": "Link udostępniania został unieważniony.",
 		"delete": "Usuń kopię w chmurze",
 		"deleteTitle": "Usuń sesję z chmury",
-		"deleteMessage": "Czy na pewno chcesz usunąć tę sesję z chmury? Twoja lokalna kopia nie zostanie usunięta.",
+		"deleteMessage": "Czy na pewno chcesz usunąć tę sesję i jej podzadania z chmury? Twoja lokalna kopia nie zostanie usunięta.",
 		"previous": "Poprzednia",
 		"next": "Następna",
 		"pageSummary": "{{start}}–{{end}} z {{total}}",
-		"sharedBadge": "Udostępnione"
+		"sharedBadge": "Udostępnione",
+		"actionFailed": "Operacja nie powiodła się.",
+		"dismissNotice": "Zamknij powiadomienie"
 	}
 }

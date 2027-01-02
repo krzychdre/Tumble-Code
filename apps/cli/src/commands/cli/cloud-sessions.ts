@@ -120,7 +120,10 @@ function buildParams(options: CloudListOptions, query?: string): CloudTaskListPa
 	if (options.model !== undefined && options.model.trim() !== "") {
 		params.model = options.model.trim()
 	}
-	if (options.client === "vscode" || options.client === "cli") {
+	if (options.client !== undefined) {
+		if (options.client !== "vscode" && options.client !== "cli") {
+			throw new Error(`Invalid client: ${options.client}. Must be "vscode" or "cli".`)
+		}
 		params.clientKind = options.client
 	}
 	if (options.completed !== undefined) {
@@ -135,11 +138,17 @@ function buildParams(options: CloudListOptions, query?: string): CloudTaskListPa
 	if (options.includeSubtasks) {
 		params.includeSubtasks = true
 	}
-	if (options.limit !== undefined && Number.isFinite(options.limit)) {
-		params.limit = Math.max(1, Math.min(100, Math.floor(options.limit)))
+	if (options.limit !== undefined) {
+		if (!Number.isInteger(options.limit) || options.limit < 1) {
+			throw new Error(`Invalid limit: ${options.limit}. Must be a positive integer.`)
+		}
+		params.limit = Math.min(100, options.limit)
 	}
-	if (options.offset !== undefined && Number.isFinite(options.offset)) {
-		params.offset = Math.max(0, Math.floor(options.offset))
+	if (options.offset !== undefined) {
+		if (!Number.isInteger(options.offset) || options.offset < 0) {
+			throw new Error(`Invalid offset: ${options.offset}. Must be a non-negative integer.`)
+		}
+		params.offset = options.offset
 	}
 	return params
 }

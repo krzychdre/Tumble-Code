@@ -5,13 +5,46 @@ const cloud = vi.hoisted(() => ({
 	logout: vi.fn(),
 	handleAuthCallback: vi.fn(),
 	updateUserSettings: vi.fn(),
+	hasInstance: vi.fn(() => true),
+	isAuthenticated: vi.fn(() => true),
+	cloudAPI: {
+		listCloudTasks: vi.fn(),
+		deleteCloudTask: vi.fn(),
+		unshareTask: vi.fn(),
+	},
+}))
+
+const envMocks = vi.hoisted(() => ({
+	openExternal: vi.fn(async () => true),
+	clipboardWriteText: vi.fn(async () => undefined),
 }))
 
 vi.mock("vscode", () => ({
 	window: { showErrorMessage: vi.fn(), showInformationMessage: vi.fn() },
-	Uri: { parse: (value: string) => ({ query: new URL(value).search.slice(1) }) },
+	env: {
+		openExternal: envMocks.openExternal,
+		clipboard: { writeText: envMocks.clipboardWriteText },
+	},
+	Uri: {
+		parse: (value: string) => ({
+			toString: () => value,
+			query: (() => {
+				try {
+					return new URL(value).search.slice(1)
+				} catch {
+					return ""
+				}
+			})(),
+		}),
+	},
 }))
-vi.mock("@tumble-code/cloud", () => ({ CloudService: { instance: cloud } }))
+vi.mock("@tumble-code/cloud", () => ({
+	CloudService: {
+		instance: cloud,
+		hasInstance: () => cloud.hasInstance(),
+	},
+	getTumbleCodeApiUrl: () => "https://cloud.example:8443",
+}))
 vi.mock("@tumble-code/telemetry", () => ({ TelemetryService: { instance: { captureEvent: vi.fn() } } }))
 vi.mock("../../../../i18n", () => ({ t: (key: string) => key }))
 const cloudStart = vi.hoisted(() => ({ waitForCloudStart: vi.fn(async () => {}) }))
@@ -169,5 +202,139 @@ describe("cloud sign-in handlers", () => {
 
 		expect(postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Failed to update task sync setting.")
+	})
+})
+
+describe("cloud session explorer handlers", () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+		cloud.hasInstance.mockReturnValue(true)
+		cloud.isAuthenticated.mockReturnValue(true)
+		envMocks.openExternal.mockResolvedValue(true)
+	})
+
+	it("requestCloudTasks echoes requestId on success and error", async () => {
+		const { ctx, postMessageToWebview } = makeContext()
+		cloud.cloudAPI.listCloudTasks.mockResolvedValueOnce({
+			tasks: [],
+			total: 0,
+			limit: 25,
+			offset: 0,
+			hasMore: false,
+		})
+
+		await cloudAuthHandlers.requestCloudTasks!(ctx, { type: "requestCloudTasks", requestId: "42" })
+		expect(postMessageToWebview).toHaveBeenCalledWith({
+			type: "cloudTasks",
+			requestId: "42",
+			cloudTasks: { tasks: [], total: 0, limit: 25, offset: 0, hasMore: false },
+		})
+
+		cloud.cloudAPI.listCloudTasks.mockRejectedValueOnce(new Error("boom"))
+		await cloudAuthHandlers.requestCloudTasks!(ctx, { type: "requestCloudTasks", requestId: "43" })
+		expect(postMessageToWebview).toHaveBeenCalledWith({
+			type: "cloudTasks",
+			requestId: "43",
+			error: "boom",
+		})
+	})
+
+	it("rejects unsafe task IDs in open, delete, unshare, and copyCloudShareUrl", async () => {
+		const { ctx, postMessageToWebview } = makeContext()
+
+		for (const badId of ["", "../evil", "a/b"]) {
+			await cloudAuthHandlers.openCloudTask!(ctx, { type: "openCloudTask", taskId: badId })
+			expect(postMessageToWebview).toHaveBeenLastCalledWith({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "open", taskId: badId, success: false, error: "Invalid task ID" },
+			})
+
+			await cloudAuthHandlers.deleteCloudTask!(ctx, { type: "deleteCloudTask", taskId: badId })
+			expect(postMessageToWebview).toHaveBeenLastCalledWith({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "delete", taskId: badId, success: false, error: "Invalid task ID" },
+			})
+
+			await cloudAuthHandlers.unshareCloudTask!(ctx, { type: "unshareCloudTask", taskId: badId })
+			expect(postMessageToWebview).toHaveBeenLastCalledWith({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "unshare", taskId: badId, success: false, error: "Invalid task ID" },
+			})
+		}
+
+		await cloudAuthHandlers.copyCloudShareUrl!(ctx, {
+			type: "copyCloudShareUrl",
+			taskId: "../evil",
+			shareUrl: "https://cloud.example:8443/shared/tok",
+		})
+		expect(postMessageToWebview).toHaveBeenLastCalledWith({
+			type: "cloudTaskActionResult",
+			cloudTaskActionResult: {
+				action: "copyShareUrl",
+				taskId: "../evil",
+				success: false,
+				error: "Invalid task ID",
+			},
+		})
+		expect(envMocks.openExternal).not.toHaveBeenCalled()
+		expect(envMocks.clipboardWriteText).not.toHaveBeenCalled()
+		expect(cloud.cloudAPI.deleteCloudTask).not.toHaveBeenCalled()
+		expect(cloud.cloudAPI.unshareTask).not.toHaveBeenCalled()
+	})
+
+	it("rejects foreign-origin phishing and non-http(s) URLs in copyCloudShareUrl", async () => {
+		const { ctx, postMessageToWebview } = makeContext()
+
+		for (const badUrl of [
+			"https://evil.example/shared/tok",
+			"https://cloud.example/shared/tok", // wrong port => wrong origin
+			"javascript:alert(1)",
+			"file:///etc/passwd",
+		]) {
+			await cloudAuthHandlers.copyCloudShareUrl!(ctx, {
+				type: "copyCloudShareUrl",
+				taskId: "task-1",
+				shareUrl: badUrl,
+			})
+			expect(postMessageToWebview).toHaveBeenLastCalledWith({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "copyShareUrl",
+					taskId: "task-1",
+					success: false,
+					error: "Invalid share URL",
+				},
+			})
+		}
+		expect(envMocks.clipboardWriteText).not.toHaveBeenCalled()
+
+		await cloudAuthHandlers.copyCloudShareUrl!(ctx, {
+			type: "copyCloudShareUrl",
+			taskId: "task-1",
+			shareUrl: "https://cloud.example:8443/shared/tok",
+		})
+		expect(envMocks.clipboardWriteText).toHaveBeenCalledWith("https://cloud.example:8443/shared/tok")
+		expect(postMessageToWebview).toHaveBeenLastCalledWith({
+			type: "cloudTaskActionResult",
+			cloudTaskActionResult: { action: "copyShareUrl", taskId: "task-1", success: true },
+		})
+	})
+
+	it("openCloudTask reports success=false when openExternal returns false", async () => {
+		const { ctx, postMessageToWebview } = makeContext()
+		envMocks.openExternal.mockResolvedValueOnce(false)
+
+		await cloudAuthHandlers.openCloudTask!(ctx, { type: "openCloudTask", taskId: "task-1" })
+
+		expect(envMocks.openExternal).toHaveBeenCalledTimes(1)
+		expect(postMessageToWebview).toHaveBeenCalledWith({
+			type: "cloudTaskActionResult",
+			cloudTaskActionResult: {
+				action: "open",
+				taskId: "task-1",
+				success: false,
+				error: "Failed to open cloud task in browser",
+			},
+		})
 	})
 })

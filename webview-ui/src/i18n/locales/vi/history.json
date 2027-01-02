@@ -91,10 +91,12 @@
 		"unshared": "Đã thu hồi liên kết chia sẻ.",
 		"delete": "Xóa bản sao đám mây",
 		"deleteTitle": "Xóa phiên đám mây",
-		"deleteMessage": "Bạn có chắc muốn xóa phiên này khỏi đám mây không? Bản sao cục bộ sẽ không bị ảnh hưởng.",
+		"deleteMessage": "Bạn có chắc muốn xóa phiên này và các tác vụ con của nó khỏi đám mây không? Bản sao cục bộ sẽ không bị ảnh hưởng.",
 		"previous": "Trước",
 		"next": "Sau",
 		"pageSummary": "{{start}}–{{end}} trên {{total}}",
-		"sharedBadge": "Đã chia sẻ"
+		"sharedBadge": "Đã chia sẻ",
+		"actionFailed": "Thao tác thất bại.",
+		"dismissNotice": "Đóng thông báo"
 	}
 }

@@ -92,10 +92,12 @@
 		"unshared": "Link di condivisione revocato.",
 		"delete": "Elimina copia cloud",
 		"deleteTitle": "Elimina sessione cloud",
-		"deleteMessage": "Vuoi davvero eliminare questa sessione dal cloud? La tua copia locale non verrà modificata.",
+		"deleteMessage": "Vuoi davvero eliminare questa sessione e le sue sottoattività dal cloud? La tua copia locale non verrà modificata.",
 		"previous": "Precedente",
 		"next": "Successivo",
 		"pageSummary": "{{start}}–{{end}} di {{total}}",
-		"sharedBadge": "Condiviso"
+		"sharedBadge": "Condiviso",
+		"actionFailed": "Azione non riuscita.",
+		"dismissNotice": "Chiudi notifica"
 	}
 }

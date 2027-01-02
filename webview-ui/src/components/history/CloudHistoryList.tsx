@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import type { CloudTaskListResponse, CloudTaskSummary, ExtensionMessage } from "@tumble-code/types"
 
 import {
@@ -40,9 +40,8 @@ function formatDate(iso: string): string {
 	return parsed.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 }
 
-export const CloudHistoryList: React.FC = () => {
+const CloudHistoryListContent: React.FC = () => {
 	const { t } = useAppTranslation()
-	const isAuthenticated = useExtensionSelector((state) => Boolean(state.cloudIsAuthenticated))
 
 	const [query, setQuery] = useState("")
 	const [clientFilter, setClientFilter] = useState<ClientFilter>("all")
@@ -54,16 +53,18 @@ export const CloudHistoryList: React.FC = () => {
 	const [error, setError] = useState<string | null>(null)
 	const [notice, setNotice] = useState<string | null>(null)
 	const [deleteTarget, setDeleteTarget] = useState<CloudTaskSummary | null>(null)
+	const latestRequestIdRef = useRef<string | null>(null)
+	const requestSeqRef = useRef(0)
 
 	const fetchTasks = useCallback(
 		(nextOffset: number) => {
-			if (!isAuthenticated) {
-				return
-			}
+			const requestId = String(++requestSeqRef.current)
+			latestRequestIdRef.current = requestId
 			setLoading(true)
 			setError(null)
 			vscode.postMessage({
 				type: "requestCloudTasks",
+				requestId,
 				cloudTaskQuery: {
 					...(query.trim() ? { q: query.trim() } : {}),
 					...(clientFilter !== "all" ? { clientKind: clientFilter } : {}),
@@ -79,18 +80,15 @@ export const CloudHistoryList: React.FC = () => {
 				},
 			})
 		},
-		[isAuthenticated, query, clientFilter, statusFilter],
+		[query, clientFilter, statusFilter],
 	)
 
 	useEffect(() => {
-		if (!isAuthenticated) {
-			return
-		}
 		const timer = setTimeout(() => {
 			fetchTasks(offset)
 		}, 150)
 		return () => clearTimeout(timer)
-	}, [isAuthenticated, offset, fetchTasks])
+	}, [offset, fetchTasks])
 
 	useEffect(() => {
 		const handleMessage = (event: MessageEvent<ExtensionMessage>) => {
@@ -99,6 +97,13 @@ export const CloudHistoryList: React.FC = () => {
 				return
 			}
 			if (message.type === "cloudTasks") {
+				if (
+					message.requestId !== undefined &&
+					latestRequestIdRef.current !== null &&
+					message.requestId !== latestRequestIdRef.current
+				) {
+					return
+				}
 				setLoading(false)
 				if (message.error) {
 					setError(message.error)
@@ -109,7 +114,7 @@ export const CloudHistoryList: React.FC = () => {
 			} else if (message.type === "cloudTaskActionResult" && message.cloudTaskActionResult) {
 				const result = message.cloudTaskActionResult
 				if (!result.success) {
-					setError(result.error || "Action failed")
+					setError(result.error || t("history:cloud.actionFailed"))
 					return
 				}
 				if (result.action === "copyShareUrl") {
@@ -118,24 +123,18 @@ export const CloudHistoryList: React.FC = () => {
 					setNotice(t("history:cloud.unshared"))
 					fetchTasks(offset)
 				} else if (result.action === "delete") {
-					fetchTasks(offset)
+					const remainingOnPage = (data?.tasks.length ?? 0) - 1
+					if (remainingOnPage <= 0 && offset > 0) {
+						setOffset(Math.max(0, offset - PAGE_SIZE))
+					} else {
+						fetchTasks(offset)
+					}
 				}
 			}
 		}
 		window.addEventListener("message", handleMessage)
 		return () => window.removeEventListener("message", handleMessage)
-	}, [fetchTasks, offset, t])
-
-	if (!isAuthenticated) {
-		return (
-			<div
-				data-testid="cloud-history-unauthenticated"
-				className="flex flex-col items-center justify-center gap-2 py-16 px-4 text-center text-vscode-descriptionForeground">
-				<span className="codicon codicon-cloud size-6 text-base" aria-hidden="true" />
-				<p>{t("history:cloud.notSignedIn")}</p>
-			</div>
-		)
-	}
+	}, [data?.tasks.length, fetchTasks, offset, t])
 
 	const tasks = data?.tasks ?? []
 	const total = data?.total ?? 0
@@ -236,7 +235,7 @@ export const CloudHistoryList: React.FC = () => {
 					<button
 						type="button"
 						className="codicon codicon-close text-vscode-descriptionForeground"
-						aria-label={t("history:clearSearch")}
+						aria-label={t("history:cloud.dismissNotice")}
 						onClick={() => setNotice(null)}
 					/>
 				</div>
@@ -401,4 +400,24 @@ export const CloudHistoryList: React.FC = () => {
 			)}
 		</div>
 	)
+}
+
+export const CloudHistoryList: React.FC = () => {
+	const { t } = useAppTranslation()
+	const isAuthenticated = useExtensionSelector((state) => Boolean(state.cloudIsAuthenticated))
+	const cloudOrganizationId = useExtensionSelector((state) => state.cloudUserInfo?.organizationId ?? null)
+
+	if (!isAuthenticated) {
+		return (
+			<div
+				data-testid="cloud-history-unauthenticated"
+				className="flex flex-col items-center justify-center gap-2 py-16 px-4 text-center text-vscode-descriptionForeground">
+				<span className="codicon codicon-cloud size-6 text-base" aria-hidden="true" />
+				<p>{t("history:cloud.notSignedIn")}</p>
+			</div>
+		)
+	}
+
+	// Remounting on org switch resets list data, errors, notices, dialog target, offset, and request ids cleanly.
+	return <CloudHistoryListContent key={cloudOrganizationId ?? "personal"} />
 }

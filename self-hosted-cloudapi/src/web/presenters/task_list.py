@@ -454,18 +454,19 @@ def task_search_clause(
             )
         ),
     ]
-    expression = tsquery(query) if dialect_name == "postgresql" else ""
-    if dialect_name == "postgresql" and expression:
-        clauses.append(
-            Task.id.in_(
-                select(SessionCard.task_id).where(
-                    SessionCard.author_id == user_id,
-                    SessionCard.search_vector.op("@@")(
-                        func.to_tsquery(SIMPLE, expression)
-                    ),
+    if dialect_name == "postgresql":
+        expression = tsquery(query)
+        if expression:
+            clauses.append(
+                Task.id.in_(
+                    select(SessionCard.task_id).where(
+                        SessionCard.author_id == user_id,
+                        SessionCard.search_vector.op("@@")(
+                            func.to_tsquery(SIMPLE, expression)
+                        ),
+                    )
                 )
             )
-        )
     else:
         clauses.append(
             Task.id.in_(

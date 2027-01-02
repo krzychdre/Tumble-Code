@@ -91,10 +91,12 @@
 		"unshared": "Share link revoked.",
 		"delete": "Delete cloud copy",
 		"deleteTitle": "Delete Cloud Session",
-		"deleteMessage": "Are you sure you want to delete this session from the cloud? Your local copy will not be affected.",
+		"deleteMessage": "Are you sure you want to delete this session and its subtasks from the cloud? Your local copy will not be affected.",
 		"previous": "Previous",
 		"next": "Next",
 		"pageSummary": "{{start}}–{{end}} of {{total}}",
-		"sharedBadge": "Shared"
+		"sharedBadge": "Shared",
+		"actionFailed": "Action failed.",
+		"dismissNotice": "Dismiss notification"
 	}
 }

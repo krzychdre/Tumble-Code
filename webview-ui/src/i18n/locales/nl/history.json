@@ -91,10 +91,12 @@
 		"unshared": "Deellink ingetrokken.",
 		"delete": "Cloudkopie verwijderen",
 		"deleteTitle": "Cloudsessie verwijderen",
-		"deleteMessage": "Weet je zeker dat je deze sessie uit de cloud wilt verwijderen? Je lokale kopie blijft behouden.",
+		"deleteMessage": "Weet je zeker dat je deze sessie en de subtaken uit de cloud wilt verwijderen? Je lokale kopie blijft behouden.",
 		"previous": "Vorige",
 		"next": "Volgende",
 		"pageSummary": "{{start}}–{{end}} van {{total}}",
-		"sharedBadge": "Gedeeld"
+		"sharedBadge": "Gedeeld",
+		"actionFailed": "Actie mislukt.",
+		"dismissNotice": "Melding sluiten"
 	}
 }
