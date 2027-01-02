@@ -125,6 +125,30 @@ function looksLikeSecretValue(value: string): boolean {
 	return (value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value)) || value.length >= 16
 }
 
+function findDoubleEscapedClose(rest: string, delim: '"' | "'"): number {
+	for (let i = 0; i < rest.length; i++) {
+		const ch = rest[i]
+		if (ch === "\r" || ch === "\n") {
+			return i
+		}
+		if (ch === "\\") {
+			const next = rest[i + 1]
+			if (next === delim) {
+				return i
+			}
+			// Double-escaped inner quote (\\\" or \\\') inside a double-encoded JSON string.
+			if (next === "\\" && rest[i + 2] === "\\" && rest[i + 3] === delim) {
+				i += 3
+				continue
+			}
+			if (next !== undefined) {
+				i++
+			}
+		}
+	}
+	return rest.length
+}
+
 /**
  * Removes the obvious secrets from a text: PEM private keys, JWTs, bearer/basic
  * tokens, Cookie/Set-Cookie headers, `api_key: ...`-style pairs, `.env` lines,
@@ -161,24 +185,22 @@ function scrubSecrets(text: string): string {
 			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)(Digest)[^\S\n]+([^\r\n]*)/gi,
 			(_match, prefix: string, quote: string, scheme: string, rest: string) => {
 				if (quote === '"') {
-					const m = /^((?:\\.|[^"\r\n])*)/.exec(rest)
+					const m = /^((?:\\.|[^"\\\r\n])*)/.exec(rest)
 					const valueLen = m?.[1]?.length ?? rest.length
 					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
 				}
 				if (quote === "'") {
-					const m = /^((?:\\.|[^'\r\n])*)/.exec(rest)
+					const m = /^((?:\\.|[^'\\\r\n])*)/.exec(rest)
 					const valueLen = m?.[1]?.length ?? rest.length
 					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
 				}
 				if (quote === '\\"') {
-					const endIdx = rest.indexOf('\\"')
-					const tail = endIdx !== -1 ? rest.slice(endIdx) : ""
-					return `${prefix}${quote}${scheme} ${REDACTED}${tail}`
+					const endIdx = findDoubleEscapedClose(rest, '"')
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(endIdx)}`
 				}
 				if (quote === "\\'") {
-					const endIdx = rest.indexOf("\\'")
-					const tail = endIdx !== -1 ? rest.slice(endIdx) : ""
-					return `${prefix}${quote}${scheme} ${REDACTED}${tail}`
+					const endIdx = findDoubleEscapedClose(rest, "'")
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(endIdx)}`
 				}
 				return `${prefix}${scheme} ${REDACTED}`
 			},

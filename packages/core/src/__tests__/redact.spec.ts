@@ -110,6 +110,12 @@ describe("redactSecrets patterns", () => {
 		expect(
 			redactSecrets('{"Authorization": "Digest username=\\"alice\\", response=\\"deadbeef\\"", "ok": 1}', []),
 		).toBe('{"Authorization": "Digest [redacted]", "ok": 1}')
+		expect(
+			redactSecrets(
+				'{\\"Authorization\\": \\"Digest username=\\\\\\"alice\\\\\\", response=\\\\\\"deadbeef\\\\\\"\\", \\"ok\\": 1}',
+				[],
+			),
+		).toBe('{\\"Authorization\\": \\"Digest [redacted]\\", \\"ok\\": 1}')
 		expect(redactSecrets("Authorization: ApiKey myApiKey99", [])).toBe("Authorization: ApiKey [redacted]")
 		expect(redactSecrets("Authorization: Token mySecretTok99", [])).toBe("Authorization: Token [redacted]")
 		expect(redactSecrets("Authorization: Negotiate myKerberos99", [])).toBe("Authorization: Negotiate [redacted]")
