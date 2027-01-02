@@ -426,29 +426,35 @@ describe("SkillsManager changing skills", () => {
 
 	it("ignores stale discovery passes that finish after a newer pass", async () => {
 		await writeSkill(globalRoo(), "skills", "first-skill")
-		const origGetDirs = (manager as any).getSkillsDirectories.bind(manager)
-		let callCount = 0
-		let releaseFirst!: () => void
-		const firstGate = new Promise<void>((resolve) => {
-			releaseFirst = resolve
+		const origScan = (manager as any).scanSkillsDirectory.bind(manager)
+		let pass1Target: Map<string, unknown> | undefined
+		let releasePass1!: () => void
+		const pass1Gate = new Promise<void>((resolve) => {
+			releasePass1 = resolve
 		})
 
-		vi.spyOn(manager as any, "getSkillsDirectories").mockImplementation(async () => {
-			callCount++
-			if (callCount === 1) {
-				await firstGate
+		vi.spyOn(manager as any, "scanSkillsDirectory").mockImplementation(async (...args: unknown[]) => {
+			const [target, dir, source, mode] = args as [Map<string, unknown>, string, "global" | "project", string?]
+			if (!pass1Target && dir === path.join(globalRoo(), "skills")) {
+				pass1Target = target
+				// Snapshot globalRoo/skills before second-skill exists, then pause pass 1.
+				await origScan(target, dir, source, mode)
+				await pass1Gate
+				return
 			}
-			return origGetDirs()
+			return origScan(target, dir, source, mode)
 		})
 
 		const slowPass = manager.discoverSkills()
+		await vi.waitFor(() => expect(pass1Target).toBeDefined())
+
 		await writeSkill(globalRoo(), "skills", "second-skill")
 		await manager.discoverSkills()
 		expect(manager.getSkill("second-skill", "global")).toBeDefined()
+		// Confirm pass 1's snapshot genuinely lacks second-skill before releasing it.
+		expect(Array.from(pass1Target!.values()).some((s: any) => s.name === "second-skill")).toBe(false)
 
-		// Remove second-skill before releasing stale pass isn't even needed: stale pass captured dirs after wait,
-		// so verify by mocking scanSkillsDirectory for pass 1 to skip second-skill.
-		releaseFirst()
+		releasePass1()
 		await slowPass
 		expect(manager.getSkill("second-skill", "global")).toBeDefined()
 	})

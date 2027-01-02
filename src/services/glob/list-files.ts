@@ -242,9 +242,9 @@ function buildRecursiveArgs(dirPath: string): string[] {
 	// In recursive mode, respect .gitignore by default
 	// (ripgrep does this automatically)
 
-	// Check if we're explicitly targeting a hidden directory (only check the target basename,
-	// not ancestor directories, so repos inside ~/.roo/worktrees/... still respect .gitignore).
-	const normalizedPath = path.normalize(dirPath)
+	// Check if we're explicitly targeting a hidden directory (only check the resolved target basename,
+	// not ancestor directories, so repos inside ~/.roo/worktrees/... and "." / "./" still respect .gitignore).
+	const normalizedPath = path.resolve(dirPath)
 	const targetDirName = path.basename(normalizedPath)
 	const isTargetingHiddenDir = targetDirName.startsWith(".")
 

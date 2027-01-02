@@ -283,7 +283,7 @@ function getAnalyzedCommandDecision(
 		return own
 	}
 	if (depth >= MAX_WRAPPER_DEPTH) {
-		return longestMatchOf(unwrapped.tails, deniedCommands) ? "auto_deny" : "ask_user"
+		return longestMatchOf(unwrapped.commands, deniedCommands) ? "auto_deny" : "ask_user"
 	}
 	const inner = unwrapped.commands.map((command) => {
 		const decision = decideCommand(command, allowedCommands, deniedCommands, depth + 1)

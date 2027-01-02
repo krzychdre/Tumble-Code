@@ -170,9 +170,20 @@ describe("getCommandDecision - commands that run other commands", () => {
 		expect(getCommandDecision(deep, ["env", "npm test"], [])).toBe("ask_user")
 	})
 
-	it("still denies a denied tail when wrapper nesting exceeds MAX_WRAPPER_DEPTH", () => {
-		const deep = `${"env ".repeat(12)}rm -rf /tmp/x`
-		expect(getCommandDecision(deep, ["env", "*"], ["rm"])).toBe("auto_deny")
+	it("handles MAX_WRAPPER_DEPTH consistently with normal-depth semantics", () => {
+		// At depth >= MAX_WRAPPER_DEPTH, tails (which include option-value data args like `-u rm`)
+		// must not trigger auto_deny; only known command positions do.
+		const envValueArg = `${"env ".repeat(10)}-u rm echo hi`
+		expect(getCommandDecision(envValueArg, ["env", "echo"], ["rm"])).toBe("ask_user")
+
+		let deepShellDeny = "rm -rf /tmp/x"
+		for (let i = 0; i < 9; i++) {
+			deepShellDeny = `sh -c ${JSON.stringify(deepShellDeny)}`
+		}
+		expect(getCommandDecision(deepShellDeny, ["sh", "*"], ["rm"])).toBe("auto_deny")
+
+		const deepEnv = `${"env ".repeat(12)}rm -rf /tmp/x`
+		expect(getCommandDecision(deepEnv, ["env", "*"], ["rm"])).toBe("ask_user")
 	})
 
 	it("does not let trailing -v/-V flags bypass the deny list for command", () => {
@@ -182,14 +193,19 @@ describe("getCommandDecision - commands that run other commands", () => {
 		expect(getCommandDecision("command -v rm", ["command"], ["rm"])).toBe("auto_approve")
 	})
 
-	it("catches combined/attached git rebase -x flags", () => {
+	it("catches combined/attached git rebase -x flags without matching values of other flags", () => {
 		expect(getCommandDecision("git rebase -ix 'git push' main", ["git"], ["git push"])).toBe("auto_deny")
 		expect(getCommandDecision("git rebase -xrm main", ["git"], ["rm"])).toBe("auto_deny")
+		expect(getCommandDecision("git rebase -S0xdeadbeef main", ["git"], ["deadbeef"])).toBe("auto_approve")
 	})
 
-	it("treats expanded flags to interpreters and find conservatively when deniedCommands is set", () => {
+	it("treats expanded flag-position words conservatively without breaking ordinary data arguments", () => {
 		expect(getCommandDecision("python3 \"$FLAG\" 'print(1)'", ["*"], ["rm"])).toBe("ask_user")
+		expect(getCommandDecision('python3 script.py "$INPUT"', ["python3"], ["rm"])).toBe("auto_approve")
+		expect(getCommandDecision('node server.js --port "$PORT"', ["node"], ["rm"])).toBe("auto_approve")
 		expect(getCommandDecision('find . "$EXEC" rm', ["*"], ["rm"])).toBe("ask_user")
+		expect(getCommandDecision('find "$DIR" -type f', ["find"], ["rm"])).toBe("auto_approve")
+		expect(getCommandDecision('find . -name "$PAT"', ["find"], ["rm"])).toBe("auto_approve")
 	})
 
 	it("detects attached awk -e programs that reach outside input", () => {

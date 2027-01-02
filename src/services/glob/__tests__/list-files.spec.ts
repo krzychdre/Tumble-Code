@@ -387,6 +387,20 @@ describe("buildRecursiveArgs edge cases", () => {
 		expect(args).toContain("--")
 	})
 
+	it("should NOT treat '.' or './' as hidden directories", async () => {
+		const mockSpawn = vi.mocked(childProcess.spawn)
+		mockSpawn.mockReturnValue(createMockRipgrepProcess(["file.txt\n"]) as any)
+
+		await listFiles(".", true, 100)
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore-vcs")
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore")
+
+		mockSpawn.mockClear()
+		await listFiles("./", true, 100)
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore-vcs")
+		expect(mockSpawn.mock.calls[0][1]).not.toContain("--no-ignore")
+	})
+
 	it("should not disable .gitignore for non-hidden subdir under a hidden ancestor", async () => {
 		const mockSpawn = vi.mocked(childProcess.spawn)
 		mockSpawn.mockReturnValue(createMockRipgrepProcess(["file.txt\n"]) as any)

@@ -248,12 +248,6 @@ export class WriteToFileTool extends BaseTool<"write_to_file"> {
 		// relPath is guaranteed non-null after hasPathStabilized
 		const fileExists = await this.existsForEdit(task, relPath!, absolutePath)
 
-		// Create parent directories early for new files to prevent ENOENT errors
-		// in subsequent operations (e.g., diffViewProvider.open)
-		if (!fileExists) {
-			await createDirectoriesForFile(absolutePath)
-		}
-
 		const isWriteProtected = task.rooProtectedController?.isWriteProtected(relPath!) || false
 
 		const sharedMessageProps: ClineSayTool = {

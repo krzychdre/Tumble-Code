@@ -82,7 +82,9 @@ export class CodebaseSearchTool extends BaseTool<"codebase_search"> {
 						(result) =>
 							!result.payload ||
 							!("filePath" in result.payload) ||
-							task.rooIgnoreController!.validateAccess(result.payload.filePath),
+							task.rooIgnoreController!.validateAccess(
+								path.resolve(workspacePath, result.payload.filePath),
+							),
 					)
 				: rawResults
 

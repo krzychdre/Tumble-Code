@@ -173,6 +173,45 @@ function unwrapEnv(args: ShellWord[]): Runs {
 	return runs(args, index)
 }
 
+const FIND_VALUED_PREDICATES = new Set([
+	"-name",
+	"-iname",
+	"-path",
+	"-ipath",
+	"-wholename",
+	"-iwholename",
+	"-regex",
+	"-iregex",
+	"-lname",
+	"-ilname",
+	"-type",
+	"-xtype",
+	"-size",
+	"-mtime",
+	"-mmin",
+	"-atime",
+	"-amin",
+	"-ctime",
+	"-cmin",
+	"-newer",
+	"-perm",
+	"-user",
+	"-group",
+	"-uid",
+	"-gid",
+	"-maxdepth",
+	"-mindepth",
+	"-printf",
+	"-fprintf",
+	"-fprint",
+	"-fls",
+	"-fstype",
+	"-samefile",
+	"-inum",
+	"-links",
+	"-context",
+])
+
 /** `find ... -exec cmd {} ;` and `-execdir`, `-ok`, `-okdir`, as many as there are. */
 function unwrapFind(args: ShellWord[]): Runs {
 	const commands: string[] = []
@@ -180,7 +219,16 @@ function unwrapFind(args: ShellWord[]): Runs {
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index].literal
 		if (arg === null) {
-			opaque = true
+			// An expanded starting path at index 0 (e.g. `find "$DIR" -type f`) is ordinary data;
+			// an expanded word in predicate/action position could hide `-exec` or `-delete`.
+			if (index > 0) {
+				opaque = true
+			}
+			continue
+		}
+		if (FIND_VALUED_PREDICATES.has(arg)) {
+			// Skip the predicate's value argument (e.g. `find . -name "$PAT"`).
+			index++
 			continue
 		}
 		if (!["-exec", "-execdir", "-ok", "-okdir"].includes(arg)) {
@@ -383,7 +431,7 @@ function unwrapGit(args: ShellWord[]): Runs {
 				index++
 			} else if (arg.startsWith("--exec=")) {
 				nested = { ...nested, commands: [...nested.commands, arg.slice("--exec=".length)] }
-			} else if (!arg.startsWith("--") && arg.startsWith("-") && arg.slice(1).includes("x")) {
+			} else if (/^-[ipmfqvnkrhd]*x/.test(arg)) {
 				const xIndex = arg.indexOf("x", 1)
 				const attached = arg.slice(xIndex + 1)
 				if (attached.length > 0) {
@@ -609,8 +657,18 @@ function codeOptions(args: ShellWord[], options: readonly string[]): (string | n
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index].literal
 		if (arg === null) {
+			// Only flag-position expansions (before `--` or the script path) can hide a code flag.
 			code.push(null)
 			continue
+		}
+		if (arg === "--") {
+			break
+		}
+		const isFlag = arg.startsWith("-") && arg !== "-"
+		const isVimPlus = options.includes("+") && arg.startsWith("+")
+		if (!isFlag && !isVimPlus) {
+			// First non-option word is the script/module/file argument; subsequent args belong to it.
+			break
 		}
 		for (const option of options) {
 			const letter = /^-[A-Za-z]$/.test(option) ? option[1] : null
