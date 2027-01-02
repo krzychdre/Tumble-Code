@@ -77,6 +77,7 @@ export function toResponsesApiInput(messages: Anthropic.Messages.MessageParam[])
 		if (message.role === "user") {
 			const content: any[] = []
 			const toolResults: any[] = []
+			const toolResultImages: any[] = []
 
 			if (typeof message.content === "string") {
 				content.push({ type: "input_text", text: message.content })
@@ -89,10 +90,28 @@ export function toResponsesApiInput(messages: Anthropic.Messages.MessageParam[])
 						const imageUrl = imageSourceToUrl(image.source)
 						content.push({ type: "input_image", image_url: imageUrl })
 					} else if (block.type === "tool_result") {
-						const result =
-							typeof block.content === "string"
-								? block.content
-								: block.content?.map((c) => (c.type === "text" ? c.text : "")).join("") || ""
+						let result: string
+						if (typeof block.content === "string") {
+							result = block.content
+						} else if (Array.isArray(block.content)) {
+							const textParts: string[] = []
+							let hasImage = false
+							for (const c of block.content) {
+								if (c.type === "text") {
+									textParts.push(c.text)
+								} else if (c.type === "image") {
+									hasImage = true
+									toolResultImages.push({
+										type: "input_image",
+										image_url: imageSourceToUrl(c.source),
+									})
+									textParts.push("(see following user message for image)")
+								}
+							}
+							result = textParts.join(hasImage ? "\n" : "")
+						} else {
+							result = ""
+						}
 						toolResults.push({
 							type: "function_call_output",
 							call_id: sanitizeOpenAiCallId(block.tool_use_id),
@@ -107,6 +126,9 @@ export function toResponsesApiInput(messages: Anthropic.Messages.MessageParam[])
 			}
 			if (toolResults.length > 0) {
 				formattedInput.push(...toolResults)
+			}
+			if (toolResultImages.length > 0) {
+				formattedInput.push({ role: "user", content: toolResultImages })
 			}
 		} else if (message.role === "assistant") {
 			const content: any[] = []

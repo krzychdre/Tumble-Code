@@ -54,27 +54,32 @@ export function mergeEnvironmentDetailsForMiniMax(
 					const modifiedToolResults = [...toolResultBlocks]
 					const lastToolResult = modifiedToolResults[modifiedToolResults.length - 1]
 
-					// Get existing content as string
-					let existingContent: string
-					if (typeof lastToolResult.content === "string") {
-						existingContent = lastToolResult.content
-					} else if (Array.isArray(lastToolResult.content)) {
-						existingContent =
-							lastToolResult.content
-								?.map((c) => {
-									if (c.type === "text") return c.text
-									if (c.type === "image") return "(image)"
-									return ""
-								})
-								.join("\n") ?? ""
+					const hasToolResultImages =
+						Array.isArray(lastToolResult.content) && lastToolResult.content.some((c) => c.type === "image")
+
+					let mergedContent: Anthropic.Messages.ToolResultBlockParam["content"]
+					if (hasToolResultImages && Array.isArray(lastToolResult.content)) {
+						// Preserve image blocks inside array content instead of flattening them to "(image)"
+						mergedContent = [...lastToolResult.content, { type: "text", text: textContent }]
 					} else {
-						existingContent = ""
+						// Get existing content as string
+						let existingContent: string
+						if (typeof lastToolResult.content === "string") {
+							existingContent = lastToolResult.content
+						} else if (Array.isArray(lastToolResult.content)) {
+							existingContent =
+								lastToolResult.content?.map((c) => (c.type === "text" ? c.text : "")).join("\n") ?? ""
+						} else {
+							existingContent = ""
+						}
+
+						mergedContent = existingContent ? `${existingContent}\n\n${textContent}` : textContent
 					}
 
 					// Merge text into the last tool_result
 					modifiedToolResults[modifiedToolResults.length - 1] = {
 						...lastToolResult,
-						content: existingContent ? `${existingContent}\n\n${textContent}` : textContent,
+						content: mergedContent,
 					}
 
 					result.push({

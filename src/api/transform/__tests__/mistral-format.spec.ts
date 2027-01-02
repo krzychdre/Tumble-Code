@@ -1,27 +1,54 @@
 // npx vitest run api/transform/__tests__/mistral-format.spec.ts
 
+import * as crypto from "crypto"
+
 import { Anthropic } from "@anthropic-ai/sdk"
 
 import { convertToMistralMessages, normalizeMistralToolCallId } from "../mistral-format"
 
+const sha256Nine = (id: string) => crypto.createHash("sha256").update(id).digest("hex").slice(0, 9)
+
 describe("normalizeMistralToolCallId", () => {
-	it("should strip non-alphanumeric characters and truncate to 9 characters", () => {
-		// OpenAI-style tool call ID: "call_5019f900..." -> "call5019f900..." -> first 9 chars = "call5019f"
-		expect(normalizeMistralToolCallId("call_5019f900a247472bacde0b82")).toBe("call5019f")
+	it("should deterministically hash long OpenAI-style tool call IDs to 9 alphanumeric characters", () => {
+		const id = "call_5019f900a247472bacde0b82"
+		expect(normalizeMistralToolCallId(id)).toBe(sha256Nine(id))
+		expect(normalizeMistralToolCallId(id)).toMatch(/^[a-zA-Z0-9]{9}$/)
 	})
 
-	it("should handle Anthropic-style tool call IDs", () => {
-		// Anthropic-style tool call ID
-		expect(normalizeMistralToolCallId("toolu_01234567890abcdef")).toBe("toolu0123")
+	it("should deterministically hash long Anthropic-style tool call IDs", () => {
+		const id = "toolu_01234567890abcdef"
+		expect(normalizeMistralToolCallId(id)).toBe(sha256Nine(id))
+		expect(normalizeMistralToolCallId(id)).toMatch(/^[a-zA-Z0-9]{9}$/)
 	})
 
-	it("should pad short IDs to 9 characters", () => {
+	it("should avoid collisions for IDs sharing a prefix or differing only in punctuation", () => {
+		const pairs: Array<[string, string]> = [
+			["search_files-0", "search_files-1"],
+			["ollama-tool-0001", "ollama-tool-0002"],
+			["toolu_bdrk_01AAA", "toolu_bdrk_01BBB"],
+			["call_5019f900a247472bacde0b82", "call_5019f9009999999999999999"],
+			["tool-1", "tool_1"],
+			["tool-1", "tool1"],
+			["---___---", ""],
+		]
+
+		for (const [a, b] of pairs) {
+			const normA = normalizeMistralToolCallId(a)
+			const normB = normalizeMistralToolCallId(b)
+			expect(normA).toMatch(/^[a-zA-Z0-9]{9}$/)
+			expect(normB).toMatch(/^[a-zA-Z0-9]{9}$/)
+			expect(normA).not.toBe(normB)
+		}
+	})
+
+	it("should pad short purely alphanumeric IDs to 9 characters", () => {
 		expect(normalizeMistralToolCallId("abc")).toBe("abc000000")
-		expect(normalizeMistralToolCallId("tool-1")).toBe("tool10000")
+		expect(normalizeMistralToolCallId("X1")).toBe("X10000000")
 	})
 
-	it("should handle IDs that are exactly 9 alphanumeric characters", () => {
+	it("should preserve IDs that are exactly 9 alphanumeric characters unchanged", () => {
 		expect(normalizeMistralToolCallId("abcd12345")).toBe("abcd12345")
+		expect(normalizeMistralToolCallId("AbC123xYz")).toBe("AbC123xYz")
 	})
 
 	it("should return consistent results for the same input", () => {
@@ -33,11 +60,39 @@ describe("normalizeMistralToolCallId", () => {
 		// Empty string
 		expect(normalizeMistralToolCallId("")).toBe("000000000")
 
-		// Only non-alphanumeric characters
-		expect(normalizeMistralToolCallId("---___---")).toBe("000000000")
+		// Only non-alphanumeric characters (hashed so it does not collide with empty string)
+		expect(normalizeMistralToolCallId("---___---")).toBe(sha256Nine("---___---"))
 
-		// Mixed special characters
-		expect(normalizeMistralToolCallId("a-b_c.d@e")).toBe("abcde0000")
+		// Mixed special characters (hashed so it does not collide with "abcde")
+		expect(normalizeMistralToolCallId("a-b_c.d@e")).toBe(sha256Nine("a-b_c.d@e"))
+	})
+
+	it("should produce matching non-colliding IDs across tool_use and tool_result pairs", () => {
+		const messages: Anthropic.Messages.MessageParam[] = [
+			{
+				role: "assistant",
+				content: [
+					{ type: "tool_use", id: "search_files-0", name: "search_files", input: { q: "a" } },
+					{ type: "tool_use", id: "search_files-1", name: "search_files", input: { q: "b" } },
+				],
+			},
+			{
+				role: "user",
+				content: [
+					{ type: "tool_result", tool_use_id: "search_files-0", content: "res 0" },
+					{ type: "tool_result", tool_use_id: "search_files-1", content: "res 1" },
+				],
+			},
+		]
+
+		const converted = convertToMistralMessages(messages)
+		const toolCalls = (converted[0] as { toolCalls: Array<{ id: string }> }).toolCalls
+		const toolResult0 = converted[1] as { toolCallId: string }
+		const toolResult1 = converted[2] as { toolCallId: string }
+
+		expect(toolCalls[0].id).toBe(toolResult0.toolCallId)
+		expect(toolCalls[1].id).toBe(toolResult1.toolCallId)
+		expect(toolCalls[0].id).not.toBe(toolCalls[1].id)
 	})
 })
 
