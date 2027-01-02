@@ -20,6 +20,11 @@ from config.auth import front_channel
 from config.settings import settings
 from src.models.settings import OrganizationSettings
 from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
+from src.services.budgets import (
+    PERIOD_LABELS as BUDGET_PERIOD_LABELS,
+    list_org_budgets,
+    org_projects_for,
+)
 from src.services.organizations import (
     ROLE_ADMIN,
     ROLE_MEMBER,
@@ -100,7 +105,7 @@ def _settings_view(row: Optional[OrganizationSettings]) -> dict:
     }
 
 
-def _render_org_settings(
+async def _render_org_settings(
     request: Request,
     web: WebPage,
     organization,
@@ -108,8 +113,19 @@ def _render_org_settings(
     *,
     saved: bool = False,
     error: Optional[str] = None,
+    budget_saved: bool = False,
+    budget_error: Optional[str] = None,
     status_code: int = 200,
 ) -> HTMLResponse:
+    org_id = organization["id"] if isinstance(organization, dict) else organization.id
+    budgets = await list_org_budgets(
+        web["db"],
+        org_id,
+        actor_user_id=web["user"]["user_id"],
+        zone=web["zone"],
+        include_disabled=True,
+    )
+    budget_projects = await org_projects_for(web["db"], org_id)
     response = render_page(
         request,
         web,
@@ -125,6 +141,14 @@ def _render_org_settings(
         authentik_groups_url=_authentik_groups_url(request),
         saved=saved,
         error=error,
+        budgets=budgets,
+        budget_projects=budget_projects,
+        budget_period_labels=BUDGET_PERIOD_LABELS,
+        budget_base_url=f"/app/organizations/{org_id}/settings/budgets",
+        budget_heading="Organization spend budgets",
+        budget_lead="Admin-only spend budgets tracked from snapshotted organization usage rollups. Changes are audit-logged.",
+        budget_saved=budget_saved,
+        budget_error=budget_error,
     )
     response.status_code = status_code
     return response
@@ -186,6 +210,7 @@ async def organization_settings_page(
     request: Request,
     org_id: str,
     saved: str = Query(""),
+    budget_saved: str = Query(""),
     web: WebPage = Depends(require_web_page),
 ):
     """Organization admin settings form (read-only on GET)."""
@@ -195,8 +220,13 @@ async def organization_settings_page(
     if mine.role != ROLE_ADMIN:
         return _org_forbidden(request, web, org_id, mine.organization.name)
     row = await org_settings_for(web["db"], org_id)
-    return _render_org_settings(
-        request, web, mine.organization, row, saved=saved == "1"
+    return await _render_org_settings(
+        request,
+        web,
+        mine.organization,
+        row,
+        saved=saved == "1",
+        budget_saved=budget_saved == "1",
     )
 
 
@@ -219,7 +249,7 @@ async def save_organization_settings(
     visibility = str(form.get("workspace_task_visibility", "")).strip()
     if visibility not in WORKSPACE_VISIBILITY_MODES:
         row = await org_settings_for(db, org_id)
-        return _render_org_settings(
+        return await _render_org_settings(
             request,
             web,
             mine.organization,
@@ -243,7 +273,7 @@ async def save_organization_settings(
             days = int(raw_days)
         except ValueError:
             row = await org_settings_for(db, org_id)
-            return _render_org_settings(
+            return await _render_org_settings(
                 request,
                 web,
                 mine.organization,
@@ -255,7 +285,7 @@ async def save_organization_settings(
     raw_version = str(form.get("expected_version", "")).strip()
     if raw_version == "":
         row = await org_settings_for(db, org_id)
-        return _render_org_settings(
+        return await _render_org_settings(
             request,
             web,
             mine.organization,
@@ -267,7 +297,7 @@ async def save_organization_settings(
         expected_version = int(raw_version)
     except ValueError:
         row = await org_settings_for(db, org_id)
-        return _render_org_settings(
+        return await _render_org_settings(
             request,
             web,
             mine.organization,
@@ -294,7 +324,7 @@ async def save_organization_settings(
     except OrgSettingsVersionConflict:
         await db.rollback()
         fresh = await org_settings_for(db, org_id)
-        return _render_org_settings(
+        return await _render_org_settings(
             request,
             web,
             org_snapshot,

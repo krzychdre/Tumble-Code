@@ -21,6 +21,7 @@ from config.settings import settings
 from src.auth.web_session import WebUser, require_web_user
 from src.database import get_db
 from src.realtime.hub import registry
+from src.services.budgets import alert_banners_for_user
 from src.services.client_kind import CLIENT_LABELS
 from src.utils.clientzone import client_zone
 from src.web.templating import templates
@@ -33,6 +34,7 @@ class WebPage(TypedDict):
     user: WebUser
     db: AsyncSession
     zone: ZoneInfo
+    budget_alerts: list
 
 
 async def require_web_page(
@@ -46,7 +48,13 @@ async def require_web_page(
     overriding either of those in tests signs a reader in here too, exactly as
     before.
     """
-    return WebPage(user=user, db=db, zone=client_zone(request))
+    zone = client_zone(request)
+    budget_alerts = (
+        await alert_banners_for_user(db, user["user_id"], zone=zone)
+        if request.method == "GET"
+        else []
+    )
+    return WebPage(user=user, db=db, zone=zone, budget_alerts=budget_alerts)
 
 
 def is_phone(request: Request) -> bool:
@@ -102,6 +110,7 @@ def render_page(
             "nav_active": nav_active,
             "page_zone": page["zone"].key,
             "phone": is_phone(request),
+            "budget_alerts": page.get("budget_alerts", ()),
             **_bridge_summary(page["user"]["user_id"]),
             **context,
         },

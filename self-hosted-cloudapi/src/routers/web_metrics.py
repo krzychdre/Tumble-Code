@@ -13,6 +13,7 @@ from src.services.metrics_service import (
     PERIODS,
     compute_user_metrics,
 )
+from src.services.model_scorecard import compute_model_scorecard
 from src.services.organizations import administered_organizations
 from src.services.quality_overview import quality_overview
 from src.web.presenters.charts import metrics_charts
@@ -130,6 +131,16 @@ async def metrics_page(
         narrow=view.tasks_condition(),
         organization_id=organization_id,
     )
+    scorecard = await compute_model_scorecard(
+        db,
+        user_id,
+        period=view.period,
+        client=view.client,
+        zone=web["zone"],
+        organization_id=organization_id,
+        narrow_events=view.events_condition(),
+        narrow_tasks=view.tasks_condition(),
+    )
     response = render_page(
         request,
         web,
@@ -137,6 +148,7 @@ async def metrics_page(
         "metrics",
         metrics=metrics,
         quality=quality,
+        scorecard=scorecard,
         periods=periods,
         clients=clients,
         view=view,
