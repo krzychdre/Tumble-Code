@@ -498,4 +498,42 @@ describe("answer, failure and outcome", () => {
 
 		expect(exchange!.status).toBe("aborted")
 	})
+
+	it("starts a fresh full snapshot when the organization switches mid-session", async () => {
+		record(true)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-1" })
+		const task = makeTask()
+
+		turn(task, [USER_1], "call_1")
+		await sentExchanges(1)
+
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-2" })
+		turn(task, [USER_1, ASSISTANT_1], "call_2")
+		const [, second] = await sentExchanges(2)
+
+		expect(second!.baseId).toBeUndefined()
+		expect(second!.request.messages.keep).toBe(0)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a" })
+	})
+
+	it("aborts a queued delivery if the account or org changes before sending", async () => {
+		record(true)
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-1" })
+		let resolveRecording!: (enabled: boolean) => void
+		cloud.resolveExchangeRecording.mockImplementationOnce(
+			() => new Promise<boolean>((resolve) => (resolveRecording = resolve)),
+		)
+		const task = makeTask()
+
+		beginExchange(task, 0, () => request([USER_1]))
+		completeExchange(task)
+		await vi.waitFor(() => expect(resolveRecording).toBeDefined())
+
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a", organizationId: "org-2" })
+		resolveRecording(true)
+		await settle()
+
+		expect(cloud.sendLlmExchange).not.toHaveBeenCalled()
+		;(cloud.getUserInfo as any).mockReturnValue({ id: "user-a" })
+	})
 })

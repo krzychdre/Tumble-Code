@@ -99,6 +99,8 @@ function replacePrivateKeys(text: string): string {
 		PRIVATE_KEY_END_RE.lastIndex = begin.index + begin[0].length
 		const end = PRIVATE_KEY_END_RE.exec(text)
 		if (!end) {
+			out.push(text.slice(pos, begin.index), "[redacted-private-key]")
+			pos = text.length
 			break
 		}
 		out.push(text.slice(pos, begin.index), "[redacted-private-key]")
@@ -154,7 +156,11 @@ function scrubSecrets(text: string): string {
 			},
 		)
 		.replace(
-			/(["']?(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?)["']?\s*[:=]\s*)(["']?)([^\s"',}&]{4,})/gi,
+			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*(?:\\?["'])?(?:Token|ApiKey|Digest|Bot|Negotiate)[^\S\n]+)([^\s"',}&\\]+)/gi,
+			"$1[redacted]",
+		)
+		.replace(
+			/((?:\\?["'])?(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)([^\s"',}&\\]{4,})/gi,
 			(match, prefix: string, quote: string, val: string) => {
 				// Avoid corrupting TypeScript/prose declarations like `password: string`.
 				if (!quote && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
@@ -165,15 +171,15 @@ function scrubSecrets(text: string): string {
 				}
 				const lowerPrefix = prefix.toLowerCase()
 				const isBroadWord =
-					/\b(?:password|passwd|pwd|credentials?)["']?\s*[:=]/.test(lowerPrefix) &&
-					!/[-_]/.test(lowerPrefix.replace(/['":=\s]/g, ""))
+					/\b(?:password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=]/.test(lowerPrefix) &&
+					!/[-_]/.test(lowerPrefix.replace(/['":=\s\\]/g, ""))
 				if (isBroadWord && !quote && !looksLikeSecretValue(val)) {
 					return match
 				}
 				return `${prefix}${quote}${REDACTED}`
 			},
 		)
-		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s/?#@]+@/gi, "$1[redacted]@")
+		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#@:]+:[^\s/?#@]*|[^\s/?#@:]*:[^\s/?#@]+)@/gi, "$1[redacted]@")
 		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s/?#@:"']+)@/gi, (match, scheme: string, cred: string) => {
 			if (cred === REDACTED || /^(?:git|anonymous|user)$/i.test(cred)) {
 				return match
@@ -193,7 +199,8 @@ function scrubSecrets(text: string): string {
 		.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[redacted-key]")
 		.replace(/\bnpm_[A-Za-z0-9]{20,}/g, "[redacted-key]")
 		.replace(/\bpypi-[A-Za-z0-9_-]{20,}/g, "[redacted-key]")
-		.replace(/\b(?:sk|rk)_live_[A-Za-z0-9]{16,}/g, "[redacted-key]")
+		.replace(/\b(?:(?:sk|rk)_live|sk_test)_[A-Za-z0-9]{16,}/g, "[redacted-key]")
+		.replace(/\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g, "[redacted-key]")
 }
 
 function redactText(text: string, secrets: readonly string[]): string {

@@ -308,6 +308,35 @@ describe("DirectoryScanner", () => {
 			expect(mockCacheManager.deleteHash).toHaveBeenCalledWith("old/file.js")
 		})
 
+		it("should delete stale points and update hash when a modified file becomes empty or whitespace-only", async () => {
+			const { listFiles } = await import("../../../glob/list-files")
+			vi.mocked(listFiles).mockResolvedValue([["test/emptied.js", "test/whitespace.js"], false])
+			;(mockCacheManager.getHash as any).mockReturnValue("previous-hash")
+			;(mockCodeParser.parseFile as any).mockImplementation(async (filePath: string) =>
+				filePath.endsWith("emptied.js")
+					? []
+					: [
+							{
+								file_path: filePath,
+								content: "   \n\t  ",
+								start_line: 1,
+								end_line: 1,
+								identifier: "empty",
+								type: "block",
+								fileHash: "h",
+								segmentHash: "s",
+							},
+						],
+			)
+
+			await scanner.scanDirectory("/test")
+
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).toHaveBeenCalledWith(["test/emptied.js"])
+			expect(mockVectorStore.deletePointsByMultipleFilePaths).toHaveBeenCalledWith(["test/whitespace.js"])
+			expect(mockCacheManager.updateHash).toHaveBeenCalledWith("test/emptied.js", expect.any(String))
+			expect(mockCacheManager.updateHash).toHaveBeenCalledWith("test/whitespace.js", expect.any(String))
+		})
+
 		it("should filter out files in hidden directories", async () => {
 			const { listFiles } = await import("../../../glob/list-files")
 			// Mock listFiles to return files including some in hidden directories

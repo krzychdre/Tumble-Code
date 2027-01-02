@@ -54,7 +54,7 @@ export class FileContextTracker {
 	private normalizeRelativePath(cwd: string, filePath: string): { key: string; isOutsideCwd: boolean } {
 		const resolved = path.resolve(cwd, filePath)
 		const rel = path.relative(cwd, resolved)
-		const isOutsideCwd = rel.startsWith("..") || path.isAbsolute(rel)
+		const isOutsideCwd = rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)
 		const normalized = path.posix.normalize((isOutsideCwd ? resolved : rel).replace(/\\/g, "/"))
 		return {
 			key: process.platform === "win32" ? normalized.toLowerCase() : normalized,

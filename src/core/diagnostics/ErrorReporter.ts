@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "crypto"
 
 import { CloudService } from "@tumble-code/cloud"
 import { getModelMaxOutputTokens } from "@tumble-code/core/browser"
+import { redactSecrets } from "@tumble-code/core/redact"
 import type {
 	ErrorReport,
 	ErrorReportCategory,
@@ -472,9 +473,16 @@ export function reportApiError(task: ErrorReportTask, error: unknown, retryAttem
 			errorMessage: message || undefined,
 			httpStatus,
 			retryAttempt,
-			response: { errorBody: apiErrorBody(error) },
+			response: { errorBody: apiErrorBody(error, currentSecretValues()) },
 		})
 	})
+}
+
+function currentSecretValues(): readonly string[] {
+	if (!CloudService.hasInstance()) {
+		return []
+	}
+	return typeof CloudService.instance.secretValues === "function" ? CloudService.instance.secretValues() : []
 }
 
 /** The model answered with nothing usable: no text and no tool call, or text but no tool call twice. */
@@ -654,7 +662,9 @@ export function finishToolCallProbe(task: ErrorReportTask, probe: ToolCallProbe 
 				...(probe.toolCallId ? { toolCallId: probe.toolCallId } : {}),
 				toolName: probe.toolName,
 				status,
-				...(note ? { note: truncateText(note, TOOL_OUTCOME_NOTE_CHARS) } : {}),
+				...(note
+					? { note: truncateText(redactSecrets(note, currentSecretValues()), TOOL_OUTCOME_NOTE_CHARS) }
+					: {}),
 			})
 		// A user's rejection is not a failure of the model or of the tool.
 		if (task.didRejectTool) {

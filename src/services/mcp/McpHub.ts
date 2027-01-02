@@ -797,5 +797,7 @@ export class McpHub {
 		// Closes the server file watchers and every connection; a connect still
 		// in flight leaves nothing behind.
 		await this.connectionManager.dispose()
+		this.serverChangeListeners.clear()
+		this.clients.clear()
 	}
 }

@@ -221,6 +221,10 @@ export async function getCurrentGitBranchAndCommit(
 
 const GIT_OUTPUT_LINE_LIMIT = 500
 
+const GIT_POINTER_MAX_BYTES = 4096
+
+const SENSITIVE_GIT_QUERY_PARAMS = new Set(["token", "private_token", "access_token", "api_key", "key", "password"])
+
 /**
  * The git directory of a checkout and the common directory that holds the shared config.
  * In a linked worktree (and a submodule) `.git` is a file `gitdir: <path>`; a worktree's
@@ -232,12 +236,15 @@ async function resolveGitDirectories(
 	const dotGit = path.join(workspaceRoot, ".git")
 	let stat
 	try {
-		stat = await fs.stat(dotGit)
+		stat = await fs.lstat(dotGit)
 	} catch {
 		return undefined
 	}
 	if (stat.isDirectory()) {
 		return { gitDir: dotGit, commonDir: dotGit }
+	}
+	if (!stat.isFile() || stat.size > GIT_POINTER_MAX_BYTES) {
+		return undefined
 	}
 
 	const pointer = (await fs.readFile(dotGit, "utf8")).match(/^gitdir:\s*(.+?)\s*$/m)
@@ -245,8 +252,13 @@ async function resolveGitDirectories(
 		return undefined
 	}
 	const gitDir = path.resolve(workspaceRoot, pointer[1])
+	const commonDirPath = path.join(gitDir, "commondir")
 	try {
-		const commonDir = (await fs.readFile(path.join(gitDir, "commondir"), "utf8")).trim()
+		const commonStat = await fs.lstat(commonDirPath)
+		if (!commonStat.isFile() || commonStat.size > GIT_POINTER_MAX_BYTES) {
+			return { gitDir, commonDir: gitDir }
+		}
+		const commonDir = (await fs.readFile(commonDirPath, "utf8")).trim()
 		return { gitDir, commonDir: path.resolve(gitDir, commonDir) }
 	} catch {
 		// A submodule has no commondir: its git directory holds its own config.
@@ -358,17 +370,21 @@ export function convertGitUrlToHttps(url: string): string {
  */
 export function sanitizeGitUrl(url: string): string {
 	try {
-		// Remove credentials from HTTPS URLs
-		if (url.startsWith("https://")) {
+		const lower = url.toLowerCase()
+		if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("ssh://")) {
 			const urlObj = new URL(url)
-			// Remove username and password
 			urlObj.username = ""
 			urlObj.password = ""
+			for (const key of [...urlObj.searchParams.keys()]) {
+				if (SENSITIVE_GIT_QUERY_PARAMS.has(key.toLowerCase())) {
+					urlObj.searchParams.delete(key)
+				}
+			}
 			return urlObj.toString()
 		}
 
-		// For SSH URLs, return as-is (they don't contain sensitive tokens)
-		if (url.startsWith("git@") || url.startsWith("ssh://")) {
+		// For SCP-style SSH URLs, return as-is (they don't contain sensitive tokens)
+		if (lower.startsWith("git@")) {
 			return url
 		}
 

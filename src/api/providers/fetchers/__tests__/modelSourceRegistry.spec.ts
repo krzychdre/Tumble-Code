@@ -40,4 +40,19 @@ describe("modelSourceRegistry", () => {
 			modelIds: ["copilot/gpt"],
 		})
 	})
+
+	it("falls back to apiConfiguration for ollama and lmstudio options", async () => {
+		const { getOllamaModels } = await import("../ollama")
+		const { getLMStudioModels } = await import("../lmstudio")
+
+		await fetchModelSource(requestFor("ollama"), {
+			apiConfiguration: { ollamaBaseUrl: "http://ollama.local:11434", ollamaApiKey: "ollama-key" },
+		})
+		expect(getOllamaModels).toHaveBeenCalledWith("http://ollama.local:11434", "ollama-key")
+
+		await fetchModelSource(requestFor("lmstudio"), {
+			apiConfiguration: { lmStudioBaseUrl: "http://lmstudio.local:1234" },
+		})
+		expect(getLMStudioModels).toHaveBeenCalledWith("http://lmstudio.local:1234")
+	})
 })

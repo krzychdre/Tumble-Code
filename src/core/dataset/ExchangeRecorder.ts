@@ -92,6 +92,7 @@ let totalQueuedBytes = 0
 /** The request as it was when built: serialized, so nothing later can change it. */
 interface Capture {
 	id: string
+	account?: string
 	sequence: number
 	occurredAt: number
 	retryAttempt: number
@@ -193,9 +194,25 @@ function recorderState(task: object): RecorderState | undefined {
 
 function accountId(): string | undefined {
 	try {
-		return CloudService.instance.getUserInfo()?.id
+		const userInfo = CloudService.instance.getUserInfo?.()
+		if (!userInfo?.id) {
+			return undefined
+		}
+		const orgId = CloudService.instance.getOrganizationId?.() ?? userInfo.organizationId ?? ""
+		return `${userInfo.id}\0${orgId}`
 	} catch {
 		return undefined
+	}
+}
+
+function currentSecretValues(): readonly string[] {
+	try {
+		if (!CloudService.hasInstance()) {
+			return []
+		}
+		return typeof CloudService.instance.secretValues === "function" ? CloudService.instance.secretValues() : []
+	} catch {
+		return []
 	}
 }
 
@@ -252,6 +269,7 @@ export function beginExchange(
 		const appProperties = task.providerRef?.deref()?.appProperties
 		const capture: Capture = {
 			id: randomUUID(),
+			account: state.account,
 			sequence: state.sequence++,
 			occurredAt: Date.now(),
 			retryAttempt,
@@ -359,8 +377,17 @@ async function deliver(
 	error: LlmExchange["error"] | undefined,
 	finishedAt: number,
 ): Promise<boolean> {
+	if (accountId() !== capture.account) {
+		state.chain = undefined
+		return false
+	}
 	if (!(await CloudService.instance.resolveExchangeRecording())) {
 		// Switched off (or signed out): drop it, and the chain the server never saw.
+		state.chain = undefined
+		return false
+	}
+	if (accountId() !== capture.account) {
+		// Signed in as another user or switched org while awaiting the recording switch.
 		state.chain = undefined
 		return false
 	}
@@ -392,7 +419,7 @@ export function failExchange(task: ExchangeTask, error: unknown, aborted: boolea
 			return
 		}
 		const httpStatus = getApiErrorStatus(error)
-		const body = aborted ? undefined : apiErrorBody(error)
+		const body = aborted ? undefined : apiErrorBody(error, currentSecretValues())
 		send(state, pending, aborted ? "aborted" : "error", responseOf(task), {
 			message: errorMessageOf(error) || (aborted ? "aborted" : "API request failed"),
 			...(httpStatus !== undefined ? { httpStatus } : {}),

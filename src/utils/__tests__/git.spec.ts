@@ -212,6 +212,22 @@ describe("getGitRepositoryInfo", () => {
 		expect(await getGitRepositoryInfo(workspace)).toEqual({})
 	})
 
+	it("ignores symlinked or oversized .git pointer files", async () => {
+		const outside = path.join(workspace, "outside-gitdir")
+		await fs.writeFile(outside, "gitdir: /nonexistent")
+		try {
+			await fs.symlink(outside, path.join(workspace, ".git"))
+			expect(await getGitRepositoryInfo(workspace)).toEqual({})
+			await fs.unlink(path.join(workspace, ".git"))
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code
+			if (code !== "EPERM" && code !== "ENOTSUP") throw error
+		}
+
+		await fs.writeFile(path.join(workspace, ".git"), `gitdir: ${"a".repeat(5000)}`)
+		expect(await getGitRepositoryInfo(workspace)).toEqual({})
+	})
+
 	it.each([
 		[
 			"the remote URL, without credentials and as HTTPS, and the configured branch",
@@ -430,9 +446,15 @@ describe("git URLs", () => {
 	it.each([
 		["https://username:password@github.com/krzychdre/Tumble-Code.git", HTTPS],
 		[`https://oauth2:ghp_${"a".repeat(36)}@github.com/krzychdre/Tumble-Code.git`, HTTPS],
+		["HTTPS://user:secret@github.com/krzychdre/Tumble-Code.git", HTTPS],
 		["git@github.com:krzychdre/Tumble-Code.git", "git@github.com:krzychdre/Tumble-Code.git"],
-		["ssh://git@github.com/krzychdre/Tumble-Code.git", "ssh://git@github.com/krzychdre/Tumble-Code.git"],
-		[`http://ci:${"ab12".repeat(10)}@host/repo.git`, "http://ci@host/repo.git"],
+		["ssh://git@github.com/krzychdre/Tumble-Code.git", "ssh://github.com/krzychdre/Tumble-Code.git"],
+		["SSH://user:pass@github.com/krzychdre/Tumble-Code.git", "ssh://github.com/krzychdre/Tumble-Code.git"],
+		[`http://ci:${"ab12".repeat(10)}@host/repo.git`, "http://host/repo.git"],
+		[
+			"https://github.com/org/repo.git?token=abc&private_token=def&access_token=ghi&api_key=jkl&key=mno&password=pqr&keep=1",
+			"https://github.com/org/repo.git?keep=1",
+		],
 		["not-a-valid-url", "not-a-valid-url"],
 	])("sanitizeGitUrl(%j) is %j", (url, expected) => {
 		expect(sanitizeGitUrl(url)).toBe(expected)

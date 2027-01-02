@@ -8,7 +8,7 @@ import axios from "axios"
 import JSZip from "jszip"
 
 import { directoryExists } from "../roo-config"
-import type { ParsedSkillSource } from "./skillSourceUrl"
+import { assertSafeSkillSegment, type ParsedSkillSource } from "./skillSourceUrl"
 
 const ARCHIVE_TIMEOUT_MS = 30_000
 export const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
@@ -67,16 +67,38 @@ export async function downloadGithubArchiveToTemp(
 	repo: string,
 	ref?: string,
 ): Promise<{ rootDir: string; ref: string; cleanup: () => Promise<void> }> {
-	const candidates = ref
-		? [
-				{ url: `https://codeload.github.com/${owner}/${repo}/zip/refs/heads/${ref}`, ref },
-				{ url: `https://codeload.github.com/${owner}/${repo}/zip/refs/tags/${ref}`, ref },
-				{ url: `https://codeload.github.com/${owner}/${repo}/zip/${ref}`, ref },
-			]
-		: [
-				{ url: `https://codeload.github.com/${owner}/${repo}/zip/refs/heads/main`, ref: "main" },
-				{ url: `https://codeload.github.com/${owner}/${repo}/zip/refs/heads/master`, ref: "master" },
-			]
+	assertSafeSkillSegment(owner, "owner")
+	assertSafeSkillSegment(repo, "repo")
+	if (ref !== undefined) {
+		assertSafeSkillSegment(ref, "ref", true)
+	}
+	const encodedOwner = encodeURIComponent(owner)
+	const encodedRepo = encodeURIComponent(repo)
+	const encodedRef = ref !== undefined ? ref.split("/").map(encodeURIComponent).join("/") : undefined
+
+	const candidates =
+		ref !== undefined && encodedRef !== undefined
+			? [
+					{
+						url: `https://codeload.github.com/${encodedOwner}/${encodedRepo}/zip/refs/heads/${encodedRef}`,
+						ref,
+					},
+					{
+						url: `https://codeload.github.com/${encodedOwner}/${encodedRepo}/zip/refs/tags/${encodedRef}`,
+						ref,
+					},
+					{ url: `https://codeload.github.com/${encodedOwner}/${encodedRepo}/zip/${encodedRef}`, ref },
+				]
+			: [
+					{
+						url: `https://codeload.github.com/${encodedOwner}/${encodedRepo}/zip/refs/heads/main`,
+						ref: "main",
+					},
+					{
+						url: `https://codeload.github.com/${encodedOwner}/${encodedRepo}/zip/refs/heads/master`,
+						ref: "master",
+					},
+				]
 
 	let archiveData: ArrayBuffer | undefined
 	let resolvedRef = ref ?? "main"

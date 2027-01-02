@@ -58,7 +58,7 @@ export class LlmExchangeClient {
 	private pendingFlag: Promise<boolean> | undefined
 	private readonly sleep: (ms: number) => Promise<void>
 	private readonly now: () => number
-	/** Maps `${taskId}\0${originalSha}` -> `redactedSha` for blobs modified by redaction. */
+	/** Maps `${userId}\0${orgId}\0${taskId}\0${originalSha}` -> `redactedSha` for blobs modified by redaction. */
 	private readonly redactedBlobHashes = new Map<string, string>()
 
 	constructor(
@@ -85,6 +85,15 @@ export class LlmExchangeClient {
 			return `user:${userInfo.id}:org:${orgId}`
 		}
 		return `token:${token}`
+	}
+
+	private redactedHashScope(token: string): string {
+		const userInfo = this.authService.getUserInfo?.()
+		const orgId = this.authService.getStoredOrganizationId?.() ?? userInfo?.organizationId ?? ""
+		if (userInfo?.id) {
+			return `${userInfo.id}\0${orgId}`
+		}
+		return `token:${token}\0`
 	}
 
 	/**
@@ -171,8 +180,8 @@ export class LlmExchangeClient {
 		return this.post("llm-exchanges/outcome", parsed.data)
 	}
 
-	private getRedactedHash(taskId: string, originalSha: string): string | undefined {
-		const key = `${taskId}\0${originalSha}`
+	private getRedactedHash(scope: string, taskId: string, originalSha: string): string | undefined {
+		const key = `${scope}\0${taskId}\0${originalSha}`
 		const value = this.redactedBlobHashes.get(key)
 		if (value !== undefined) {
 			// Refresh insertion order to keep this map LRU.
@@ -208,6 +217,7 @@ export class LlmExchangeClient {
 	private rehashRedactedExchange(
 		original: LlmExchange,
 		redacted: LlmExchange,
+		hashScope: string,
 	): { exchange: LlmExchange; hashUpdates: Array<{ key: string; sha256?: string }> } {
 		const taskId = redacted.taskId
 		const hashUpdates: Array<{ key: string; sha256?: string }> = []
@@ -221,17 +231,18 @@ export class LlmExchangeClient {
 					blobTextsBySha.set(newSha, redBlob.text)
 					if (newSha !== origBlob.sha256) {
 						localRedactedHashes.set(origBlob.sha256, newSha)
-						hashUpdates.push({ key: `${taskId}\0${origBlob.sha256}`, sha256: newSha })
+						hashUpdates.push({ key: `${hashScope}\0${taskId}\0${origBlob.sha256}`, sha256: newSha })
 					}
 					return { blob: { ...redBlob, sha256: newSha }, changed: true }
 				}
 				blobTextsBySha.set(redBlob.sha256, redBlob.text)
 				// Unchanged full text: clear any stale redacted mapping (e.g. after secret rotation/removal).
 				localRedactedHashes.delete(origBlob.sha256)
-				hashUpdates.push({ key: `${taskId}\0${origBlob.sha256}` })
+				hashUpdates.push({ key: `${hashScope}\0${taskId}\0${origBlob.sha256}` })
 				return { blob: redBlob, changed: false }
 			}
-			const remapped = localRedactedHashes.get(redBlob.sha256) ?? this.getRedactedHash(taskId, redBlob.sha256)
+			const remapped =
+				localRedactedHashes.get(redBlob.sha256) ?? this.getRedactedHash(hashScope, taskId, redBlob.sha256)
 			if (remapped && remapped !== redBlob.sha256) {
 				return { blob: { ...redBlob, sha256: remapped }, changed: true }
 			}
@@ -320,10 +331,17 @@ export class LlmExchangeClient {
 	}
 
 	private async post(path: string, payload: unknown): Promise<boolean> {
+		const initialToken = this.sessionToken()
+		if (!initialToken) {
+			return false
+		}
+		const initialIdentity = this.sessionIdentity(initialToken)
+		const hashScope = this.redactedHashScope(initialToken)
+
 		const redacted = redactSecrets(payload, this.secretValues())
 		const rehashed =
 			path === "llm-exchanges"
-				? this.rehashRedactedExchange(payload as LlmExchange, redacted as LlmExchange)
+				? this.rehashRedactedExchange(payload as LlmExchange, redacted as LlmExchange, hashScope)
 				: undefined
 		const finalPayload = rehashed ? rehashed.exchange : redacted
 		const body = await gzip(Buffer.from(JSON.stringify(finalPayload), "utf8"))
@@ -336,9 +354,9 @@ export class LlmExchangeClient {
 			if (attempt > 0) {
 				await this.sleep(RETRY_DELAYS_MS[attempt - 1]!)
 			}
-			// Read per attempt: a sign-out during the backoff stops the upload.
+			// Read per attempt: a sign-out or account/org switch stops the upload.
 			const token = this.sessionToken()
-			if (!token) {
+			if (!token || this.sessionIdentity(token) !== initialIdentity) {
 				return false
 			}
 			try {
