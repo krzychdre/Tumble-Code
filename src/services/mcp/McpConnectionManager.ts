@@ -802,6 +802,7 @@ export class McpConnectionManager {
 		}
 
 		this.connections = []
+		this.sanitizedNameRegistry.clear()
 	}
 }
 

@@ -339,7 +339,10 @@ export class BridgeOrchestrator {
 		this.socket.emit(ExtensionSocketEvents.REGISTER, {
 			userId: this.userId,
 			workspacePath: this.options.workspacePath,
-			repositoryUrl: this.options.repositoryUrl,
+			repositoryUrl:
+				typeof this.options.repositoryUrl === "string"
+					? redactSecrets(this.options.repositoryUrl, this.options.secretValues())
+					: this.options.repositoryUrl,
 			clientKind: this.options.clientKind,
 			lastHeartbeat: Date.now(),
 		})

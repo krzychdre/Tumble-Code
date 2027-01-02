@@ -183,6 +183,18 @@ describe("BridgeOrchestrator", () => {
 		})
 	})
 
+	it("redacts repositoryUrl in REGISTER payload", async () => {
+		const orch = build({
+			repositoryUrl: "https://user:my-stored-token@github.com/org/repo.git",
+			secretValues: () => ["my-stored-token"],
+		})
+		await orch.start()
+		socket.fire("connect")
+		const reg = socket.emitted.find((e) => e.event === ExtensionSocketEvents.REGISTER)
+		expect(reg?.data.repositoryUrl).not.toContain("my-stored-token")
+		expect(reg?.data.repositoryUrl).toBe("https://[redacted]@github.com/org/repo.git")
+	})
+
 	describe("a streaming message", () => {
 		const say = (action: string, ts: number, text: string, partial: boolean) =>
 			bus.fire(TumbleCodeEventName.Message, {

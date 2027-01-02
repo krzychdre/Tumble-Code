@@ -221,4 +221,13 @@ describe("FileContextTracker", () => {
 		await Promise.resolve()
 		expect(safeWriteJson).toHaveBeenCalledTimes(2)
 	})
+
+	it("treats double-dot-prefixed files inside cwd as in-workspace paths", async () => {
+		vi.mocked(vscode.workspace.createFileSystemWatcher).mockClear()
+		await tracker.trackFileContext("..foo.ts", "read_tool")
+		// Only the workspace watcher should be created, not an external single-file watcher.
+		expect(vscode.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(1)
+		const externalWatchers = (tracker as unknown as { externalWatchers: Map<string, unknown> }).externalWatchers
+		expect(externalWatchers.size).toBe(0)
+	})
 })

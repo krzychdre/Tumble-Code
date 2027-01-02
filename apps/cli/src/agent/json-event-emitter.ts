@@ -275,6 +275,7 @@ export class JsonEventEmitter {
 		) {
 			this.seenMessageIds.clear()
 			this.costMessages.clear()
+			this.deltas.reset()
 		}
 	}
 
@@ -299,6 +300,7 @@ export class JsonEventEmitter {
 			unsub()
 		}
 		this.unsubscribers = []
+		this.deltas.reset()
 		if (this.stdoutErrorAttached) {
 			this.stdout.off("error", this.onStdoutError)
 			this.stdoutErrorAttached = false
@@ -757,6 +759,7 @@ export class JsonEventEmitter {
 						resolve()
 						return
 					}
+					this.stdoutError ??= error
 					this.closeDrain?.()
 					reject(error)
 					return
@@ -772,6 +775,7 @@ export class JsonEventEmitter {
 					resolve()
 					return
 				}
+				this.stdoutError ??= error instanceof Error ? error : new Error(String(error))
 				this.closeDrain?.()
 				reject(error)
 			}

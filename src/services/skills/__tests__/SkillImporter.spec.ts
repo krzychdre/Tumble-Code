@@ -97,6 +97,10 @@ describe("parseSkillSourceUrl", () => {
 	it("rejects non-http(s) and non-GitHub URLs, and gates local paths behind allowLocal", () => {
 		expect(() => parseSkillSourceUrl("file:///etc/passwd")).toThrow()
 		expect(() => parseSkillSourceUrl("https://example.com/foo/bar")).toThrow()
+		expect(() => parseSkillSourceUrl("../evil")).toThrow()
+		expect(() => parseSkillSourceUrl("owner/..")).toThrow()
+		expect(() => parseSkillSourceUrl("https://github.com/owner/repo/tree/..%2Fmain")).toThrow()
+		expect(() => parseSkillSourceUrl("https://raw.githubusercontent.com/owner/repo/..%2Fmain/SKILL.md")).toThrow()
 		expect(() => parseSkillSourceUrl("/tmp/my-skill")).toThrow()
 		expect(parseSkillSourceUrl("/tmp/my-skill", { allowLocal: true })).toMatchObject({
 			kind: "local",
@@ -480,5 +484,25 @@ describe("downloadGithubArchiveToTemp", () => {
 		mockedAxios.get.mockResolvedValueOnce({ data: Buffer.from("fake-zip") })
 
 		await expect(downloadGithubArchiveToTemp("owner", "repo", "main")).rejects.toThrow(/Unsafe archive entry/)
+	})
+
+	it("rejects traversal segments and percent-encodes owner, repo, and ref in codeload URLs", async () => {
+		await expect(downloadGithubArchiveToTemp("..", "repo", "main")).rejects.toThrow(/Invalid skill source owner/)
+		await expect(downloadGithubArchiveToTemp("owner", "..", "main")).rejects.toThrow(/Invalid skill source repo/)
+		await expect(downloadGithubArchiveToTemp("owner", "repo", "a/../b")).rejects.toThrow(/Invalid skill source ref/)
+		await expect(downloadGithubArchiveToTemp("owner", "repo", "")).rejects.toThrow(/Invalid skill source ref/)
+
+		const zip = new JSZip()
+		zip.file("repo-main/SKILL.md", "---\nname: s\ndescription: d\n---\n")
+		const data = await zip.generateAsync({ type: "arraybuffer" })
+		mockedAxios.get.mockResolvedValueOnce({ data })
+
+		const downloaded = await downloadGithubArchiveToTemp("my owner", "my repo", "release/v1.0 beta")
+		await downloaded.cleanup()
+
+		expect(mockedAxios.get).toHaveBeenCalledWith(
+			"https://codeload.github.com/my%20owner/my%20repo/zip/refs/heads/release/v1.0%20beta",
+			expect.any(Object),
+		)
 	})
 })

@@ -178,4 +178,22 @@ describe("addCacheBreakpoints (Anthropic)", () => {
 			{ type: "text", text: "User message 3", cache_control: { type: "ephemeral" } },
 		])
 	})
+
+	it("does not mutate the original content array or text part when adding cache_control", () => {
+		const textPart = { type: "text" as const, text: "keep me pure" }
+		const originalContent = [textPart]
+		const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
+			{ role: "system", content: systemPrompt },
+			{ role: "user", content: originalContent },
+		]
+
+		addCacheBreakpoints(systemPrompt, messages)
+
+		expect(originalContent).toHaveLength(1)
+		expect(textPart).not.toHaveProperty("cache_control")
+		expect(messages[1].content).not.toBe(originalContent)
+		expect(messages[1].content).toEqual([
+			{ type: "text", text: "keep me pure", cache_control: { type: "ephemeral" } },
+		])
+	})
 })

@@ -278,9 +278,26 @@ export class DirectoryScanner implements IDirectoryScanner {
 			progress.processedCount++
 
 			// Process embeddings if configured
-			if (this.embedder && this.qdrantClient && blocks.length > 0) {
+			if (this.embedder && this.qdrantClient) {
 				const indexableBlocks = blocks.filter((block) => block.content.trim())
-				if (indexableBlocks.length > 0 && !isNewFile && !batches.deletedFiles.has(filePath)) {
+				if (indexableBlocks.length === 0) {
+					if (!isNewFile && !batches.deletedFiles.has(filePath)) {
+						if (signal?.aborted) {
+							throw new DOMException("Indexing aborted", "AbortError")
+						}
+						if (batches.circuitBreakerOpen) {
+							return
+						}
+						await this.qdrantClient.deletePointsByMultipleFilePaths([filePath])
+						batches.deletedFiles.add(filePath)
+					}
+					if (!batches.circuitBreakerOpen) {
+						await this.cacheManager.updateHash(filePath, currentFileHash)
+					}
+					return
+				}
+
+				if (!isNewFile && !batches.deletedFiles.has(filePath)) {
 					if (signal?.aborted) {
 						throw new DOMException("Indexing aborted", "AbortError")
 					}

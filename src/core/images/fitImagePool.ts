@@ -6,7 +6,7 @@ let pool: workerpool.Pool | undefined
 
 // Decoding on the extension host's thread would freeze it.
 function fitImagePool(): workerpool.Pool {
-	pool ??= workerpool.pool(__dirname + "/workers/fitImage.js", { maxWorkers: 2 })
+	pool ??= workerpool.pool(__dirname + "/workers/fitImage.js", { maxWorkers: 2, maxQueueSize: 16 })
 	return pool
 }
 
@@ -25,6 +25,6 @@ export async function terminateFitImagePool(): Promise<void> {
 	const current = pool
 	pool = undefined
 	if (current) {
-		await current.terminate()
+		await current.terminate(true)
 	}
 }

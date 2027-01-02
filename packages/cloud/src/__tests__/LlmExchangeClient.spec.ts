@@ -392,5 +392,55 @@ describe("LlmExchangeClient", () => {
 			) as LlmExchange
 			expect(sentAfterClear.request.system.sha256).toBe(origSha)
 		})
+
+		it("aborts retries when the active user or org changes during backoff", async () => {
+			let currentUser = { id: "user-1", organizationId: "org-1" }
+			authService.getUserInfo = vi.fn(() => currentUser)
+			authService.getStoredOrganizationId = vi.fn(() => currentUser.organizationId)
+			mockFetch.mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce(ok())
+			sleep.mockImplementationOnce(async () => {
+				currentUser = { id: "user-1", organizationId: "org-2" }
+			})
+
+			expect(await client.sendExchange(EXCHANGE)).toBe(false)
+			expect(mockFetch).toHaveBeenCalledTimes(1)
+		})
+
+		it("scopes redactedBlobHashes by userId and orgId", async () => {
+			let currentUser = { id: "user-1", organizationId: "org-1" }
+			authService.getUserInfo = vi.fn(() => currentUser)
+			authService.getStoredOrganizationId = vi.fn(() => currentUser.organizationId)
+			client = new LlmExchangeClient(
+				authService,
+				() => ["scoped-secret-value-77"],
+				() => {},
+				{ sleep, now: () => now },
+			)
+			const sysText = "Prompt with scoped-secret-value-77"
+			const origSha = sha256(sysText)
+			const fullExchange: LlmExchange = {
+				...EXCHANGE,
+				request: { ...EXCHANGE.request, system: { sha256: origSha, text: sysText } },
+			}
+			const refExchange: LlmExchange = {
+				...EXCHANGE,
+				id: "7b0d2f6e-6a7e-4d55-9d36-3c1f0e7a9b13",
+				baseId: EXCHANGE.id,
+				sequence: 1,
+				request: { ...EXCHANGE.request, system: { sha256: origSha } },
+			}
+
+			expect(await client.sendExchange(fullExchange)).toBe(true)
+			const org1Full = JSON.parse(
+				gunzipSync(mockFetch.mock.calls.at(-1)![1].body).toString("utf8"),
+			) as LlmExchange
+			expect(org1Full.request.system.sha256).not.toBe(origSha)
+
+			// Same taskId + original sha under org-2 must NOT reuse org-1's redacted hash.
+			currentUser = { id: "user-1", organizationId: "org-2" }
+			expect(await client.sendExchange(refExchange)).toBe(true)
+			const org2Ref = JSON.parse(gunzipSync(mockFetch.mock.calls.at(-1)![1].body).toString("utf8")) as LlmExchange
+			expect(org2Ref.request.system.sha256).toBe(origSha)
+		})
 	})
 })

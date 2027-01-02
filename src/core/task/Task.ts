@@ -1289,14 +1289,30 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 			// A held partial message post and its timer go with the task.
 			this.history.dropHeldPartialPost()
-			this.tokenTracking.dispose()
+			try {
+				this.tokenTracking.dispose()
+			} catch (error) {
+				logger.error("Error disposing token tracking:", error)
+			}
 
 			// Delegate most cleanup to lifecycle module
-			this.lifecycle.dispose()
+			try {
+				this.lifecycle.dispose()
+			} catch (error) {
+				logger.error("Error disposing task lifecycle:", error)
+			}
 
 			// Handlers release their subscriptions (e.g. VS Code LM's configuration listener).
-			this.api?.dispose?.()
-			this.condenseResolver.dispose()
+			try {
+				this.api?.dispose?.()
+			} catch (error) {
+				logger.error("Error disposing API handler:", error)
+			}
+			try {
+				this.condenseResolver.dispose()
+			} catch (error) {
+				logger.error("Error disposing condense resolver:", error)
+			}
 
 			// Task-specific cleanup: remove all event listeners
 			// (EventEmitter is on Task itself, not accessible through lifecycle interface)

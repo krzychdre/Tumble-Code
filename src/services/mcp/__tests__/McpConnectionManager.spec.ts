@@ -458,4 +458,13 @@ describe("McpConnectionManager", () => {
 
 		expect(manager.isConnecting).toBe(false)
 	})
+
+	it("clears sanitizedNameRegistry on dispose", async () => {
+		await manager.connectToServer("my-server", configs.stdio, "global")
+		const registry = (manager as unknown as { sanitizedNameRegistry: Map<string, string> }).sanitizedNameRegistry
+		expect(registry.size).toBeGreaterThan(0)
+
+		await manager.dispose()
+		expect(registry.size).toBe(0)
+	})
 })

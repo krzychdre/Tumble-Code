@@ -45,7 +45,25 @@ describe("redactSecrets patterns", () => {
 		["npm_1234567890abcdefghijklmnop", "[redacted-key]", "1234567890abcdefghijklmnop"],
 		["pypi-AgEIcHlwaS5vcmcCJGI1234567890", "[redacted-key]", "AgEIcHlwaS5vcmcCJGI1234567890"],
 		["sk_live_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
+		["sk_test_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
 		["rk_live_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
+		["rk_test_51AbCdEf1234567890xy", "[redacted-key]", "51AbCdEf1234567890xy"],
+		["SG.AbCdEf1234567890xy.1234567890abcdefghijklmnop", "[redacted-key]", "1234567890abcdefghijklmnop"],
+		['\\"password\\": \\"superSecret99\\"', '\\"password\\": \\"[redacted]\\"', "superSecret99"],
+		['\\"api_key\\": \\"myApiKeyValue99\\"', '\\"api_key\\": \\"[redacted]\\"', "myApiKeyValue99"],
+		["Authorization: Token mySecretTok99", "Authorization: Token [redacted]", "mySecretTok99"],
+		["Authorization: ApiKey myApiKey99", "[redacted]", "myApiKey99"],
+		["Authorization: Digest myDigestToken99", "[redacted]", "myDigestToken99"],
+		["Authorization: Bot myDiscordBot99", "[redacted]", "myDiscordBot99"],
+		["Authorization: Negotiate myKerberos99", "[redacted]", "myKerberos99"],
+		["https://mysecretpass:@example.org/api", "https://[redacted]@example.org/api", "mysecretpass"],
+		[
+			"https://mySecretApiToken99@internal/org/repo.git",
+			"https://[redacted]@internal/org/repo.git",
+			"mySecretApiToken99",
+		],
+		["token=tokVal123456", "token=[redacted]", "tokVal123456"],
+		['secret: "mysecret"', 'secret: "[redacted]"', "mysecret"],
 		["Cookie: session=abc123def456; csrf=xyz", "Cookie: [redacted]", "abc123def456"],
 		["Set-Cookie: sid=topsecret987; HttpOnly", "Set-Cookie: [redacted]", "topsecret987"],
 		["export DB_PASSWD=superSecret99", "export DB_PASSWD=[redacted]", "superSecret99"],
@@ -72,6 +90,11 @@ describe("redactSecrets patterns", () => {
 		"Basic settings are required.",
 		"interface User { password: string; token: number }",
 		"password: required",
+		"token: empty",
+		"secret: optional",
+		'const token = "string"',
+		'"token": "required"',
+		'"secret": "optional"',
 		"export DB_PASSWORD=${DB_PASSWORD}",
 		"APP_SECRET=<your-secret>",
 		"APP_SECRET=\nNEXT_LINE_VALUE=12345678",
@@ -79,10 +102,42 @@ describe("redactSecrets patterns", () => {
 		expect(redactSecrets(text, [])).toBe(text)
 	})
 
-	it("scans many unclosed PEM BEGIN lines in linear time", () => {
+	it("redacts escaped backslashes, full Digest headers, and avoids double-redacting auth schemes", () => {
+		expect(redactSecrets('{\\"token\\": \\"abc\\\\def99\\"}', [])).toBe('{\\"token\\": \\"[redacted]\\"}')
+		expect(redactSecrets('Authorization: Digest username="alice", realm="app", response="deadbeef1234"', [])).toBe(
+			"Authorization: Digest [redacted]",
+		)
+		expect(
+			redactSecrets('{"Authorization": "Digest username=\\"alice\\", response=\\"deadbeef\\"", "ok": 1}', []),
+		).toBe('{"Authorization": "Digest [redacted]", "ok": 1}')
+		expect(
+			redactSecrets(
+				'{\\"Authorization\\": \\"Digest username=\\\\\\"alice\\\\\\", response=\\\\\\"deadbeef\\\\\\"\\", \\"ok\\": 1}',
+				[],
+			),
+		).toBe('{\\"Authorization\\": \\"Digest [redacted]\\", \\"ok\\": 1}')
+		// 4n + 1 backslashes before closing quote: escaped backslashes followed by closing \".
+		expect(redactSecrets(`{\\"Authorization\\": \\"Digest a=${"\\".repeat(5)}", \\"ok\\": 1}`, [])).toBe(
+			'{\\"Authorization\\": \\"Digest [redacted]\\", \\"ok\\": 1}',
+		)
+		expect(redactSecrets(`{\\"Authorization\\": \\"Digest a=${"\\".repeat(9)}", \\"ok\\": 1}`, [])).toBe(
+			'{\\"Authorization\\": \\"Digest [redacted]\\", \\"ok\\": 1}',
+		)
+		expect(redactSecrets("Authorization: ApiKey myApiKey99", [])).toBe("Authorization: ApiKey [redacted]")
+		expect(redactSecrets("Authorization: Token mySecretTok99", [])).toBe("Authorization: Token [redacted]")
+		expect(redactSecrets("Authorization: Negotiate myKerberos99", [])).toBe("Authorization: Negotiate [redacted]")
+		expect(redactSecrets("Authorization: Bot myDiscordBot99", [])).toBe("Authorization: Bot [redacted]")
+		expect(redactSecrets("Authorization: ApiKey [redacted]", [])).toBe("Authorization: ApiKey [redacted]")
+	})
+
+	it("redacts unclosed PEM BEGIN blocks to end-of-string in linear time", () => {
+		const single = "before\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA123456\ntruncated"
+		expect(redactSecrets(single, [])).toBe("before\n[redacted-private-key]")
+		expect(redactSecrets(single, [])).not.toContain("MIIEowIBAAKCAQEA123456")
+
 		const text = "-----BEGIN RSA PRIVATE KEY-----\n".repeat(2_000)
 		const start = Date.now()
-		expect(redactSecrets(text, [])).toBe(text)
+		expect(redactSecrets(text, [])).toBe("[redacted-private-key]")
 		expect(Date.now() - start).toBeLessThan(500)
 	})
 })

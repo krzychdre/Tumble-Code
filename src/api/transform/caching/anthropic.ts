@@ -58,15 +58,21 @@ export function markUserMessagesForCaching(
 			// at the end. But if it wasn't there, and the user added a
 			// image_url type message, it would pop a text part before
 			// it and then move it after to the end.
-			let lastTextPart = msg.content.filter((part) => part.type === "text").pop()
-
-			if (!lastTextPart) {
-				lastTextPart = { type: "text", text: "..." }
-				msg.content.push(lastTextPart)
+			let lastTextIndex = -1
+			for (let i = msg.content.length - 1; i >= 0; i--) {
+				if (msg.content[i].type === "text") {
+					lastTextIndex = i
+					break
+				}
 			}
 
-			// @ts-expect-error-next-line
-			lastTextPart["cache_control"] = { type: "ephemeral" }
+			if (lastTextIndex === -1) {
+				msg.content = [...msg.content, withEphemeralCache({ type: "text" as const, text: "..." })]
+			} else {
+				const copy = msg.content.slice()
+				copy[lastTextIndex] = withEphemeralCache(copy[lastTextIndex])
+				msg.content = copy
+			}
 		})
 }
 

@@ -118,6 +118,16 @@ describe("apiErrorBody", () => {
 		expect(apiErrorBody(error)).toBe('{"message":"bad","code":"x"}')
 	})
 
+	it("redacts secrets before truncating", () => {
+		const prefix = "x".repeat(3990)
+		const secret = "sk-proj-abcdefghijklmnopqrstuvwx"
+		const error = { error: `${prefix} ${secret}` }
+		const result = apiErrorBody(error)
+		expect(result).toBeDefined()
+		expect(result).not.toContain("sk-proj-")
+		expect(result).not.toContain("abcdef")
+	})
+
 	it("falls back to body, responseBody and response.data", () => {
 		expect(apiErrorBody({ body: "raw" })).toBe("raw")
 		expect(apiErrorBody({ responseBody: '{"a":1}' })).toBe('{"a":1}')

@@ -48,6 +48,8 @@ const TYPE_OR_PROSE_WORDS = new Set([
 	"token",
 ])
 
+const AUTH_SCHEME_WORDS = new Set(["token", "apikey", "digest", "bot", "negotiate", "bearer", "basic"])
+
 const SECRET_ENV_NAME_RE = /(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)/
 
 /** Returns true if every character is standard base64 (`[A-Za-z0-9+/=\r\n]`). */
@@ -99,6 +101,8 @@ function replacePrivateKeys(text: string): string {
 		PRIVATE_KEY_END_RE.lastIndex = begin.index + begin[0].length
 		const end = PRIVATE_KEY_END_RE.exec(text)
 		if (!end) {
+			out.push(text.slice(pos, begin.index), "[redacted-private-key]")
+			pos = text.length
 			break
 		}
 		out.push(text.slice(pos, begin.index), "[redacted-private-key]")
@@ -119,6 +123,39 @@ function looksLikeSecretValue(value: string): boolean {
 		return false
 	}
 	return (value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value)) || value.length >= 16
+}
+
+function findDoubleEscapedClose(rest: string, delim: '"' | "'"): number {
+	let i = 0
+	while (i < rest.length) {
+		const ch = rest[i]
+		if (ch === "\r" || ch === "\n") {
+			return i
+		}
+		if (ch === "\\") {
+			let bs = 1
+			while (rest[i + bs] === "\\") {
+				bs++
+			}
+			const next = rest[i + bs]
+			if (next === delim) {
+				// 4n + 1 backslashes before delim = escaped backslashes + closing \" / \'.
+				if (bs % 4 === 1) {
+					return i + bs - 1
+				}
+				i += bs + 1
+				continue
+			}
+			if (bs % 2 === 1 && next !== undefined && next !== "\r" && next !== "\n") {
+				i += bs + 1
+				continue
+			}
+			i += bs
+			continue
+		}
+		i++
+	}
+	return rest.length
 }
 
 /**
@@ -154,26 +191,59 @@ function scrubSecrets(text: string): string {
 			},
 		)
 		.replace(
-			/(["']?(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?)["']?\s*[:=]\s*)(["']?)([^\s"',}&]{4,})/gi,
+			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)(Digest)[^\S\n]+([^\r\n]*)/gi,
+			(_match, prefix: string, quote: string, scheme: string, rest: string) => {
+				if (quote === '"') {
+					const m = /^((?:\\.|[^"\\\r\n])*)/.exec(rest)
+					const valueLen = m?.[1]?.length ?? rest.length
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
+				}
+				if (quote === "'") {
+					const m = /^((?:\\.|[^'\\\r\n])*)/.exec(rest)
+					const valueLen = m?.[1]?.length ?? rest.length
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
+				}
+				if (quote === '\\"') {
+					const endIdx = findDoubleEscapedClose(rest, '"')
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(endIdx)}`
+				}
+				if (quote === "\\'") {
+					const endIdx = findDoubleEscapedClose(rest, "'")
+					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(endIdx)}`
+				}
+				return `${prefix}${scheme} ${REDACTED}`
+			},
+		)
+		.replace(
+			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*(?:\\?["'])?(?:Token|ApiKey|Bot|Negotiate)[^\S\n]+)((?:\\\\|\\[^"'\r\n\\]|[^\s"',}&\\])+)/gi,
+			"$1[redacted]",
+		)
+		.replace(
+			/((?:\\?["'])?(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)((?:\\\\|\\[^"'\r\n\\]|[^\s"',}&\\]){4,})/gi,
 			(match, prefix: string, quote: string, val: string) => {
-				// Avoid corrupting TypeScript/prose declarations like `password: string`.
-				if (!quote && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
+				const lowerPrefix = prefix.toLowerCase()
+				const keyWord = lowerPrefix.replace(/['":=\s\\]/g, "")
+				// Avoid double-redacting auth scheme prefixes (e.g. `Authorization: ApiKey [redacted]`).
+				if (keyWord === "authorization" && AUTH_SCHEME_WORDS.has(val.toLowerCase())) {
+					return match
+				}
+				const isBroadWord =
+					/\b(?:password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=]/.test(lowerPrefix) &&
+					!/[-_]/.test(keyWord)
+				// Avoid corrupting TypeScript/prose declarations like `password: string` or `"token": "required"`.
+				if ((!quote || isBroadWord) && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
 					return match
 				}
 				if (PLACEHOLDER_RE.test(val)) {
 					return match
 				}
-				const lowerPrefix = prefix.toLowerCase()
-				const isBroadWord =
-					/\b(?:password|passwd|pwd|credentials?)["']?\s*[:=]/.test(lowerPrefix) &&
-					!/[-_]/.test(lowerPrefix.replace(/['":=\s]/g, ""))
 				if (isBroadWord && !quote && !looksLikeSecretValue(val)) {
 					return match
 				}
 				return `${prefix}${quote}${REDACTED}`
 			},
 		)
-		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s/?#@]+@/gi, "$1[redacted]@")
+		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#@:]+:[^\s/?#@]*|[^\s/?#@:]*:[^\s/?#@]+)@/gi, "$1[redacted]@")
 		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s/?#@:"']+)@/gi, (match, scheme: string, cred: string) => {
 			if (cred === REDACTED || /^(?:git|anonymous|user)$/i.test(cred)) {
 				return match
@@ -193,7 +263,8 @@ function scrubSecrets(text: string): string {
 		.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[redacted-key]")
 		.replace(/\bnpm_[A-Za-z0-9]{20,}/g, "[redacted-key]")
 		.replace(/\bpypi-[A-Za-z0-9_-]{20,}/g, "[redacted-key]")
-		.replace(/\b(?:sk|rk)_live_[A-Za-z0-9]{16,}/g, "[redacted-key]")
+		.replace(/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g, "[redacted-key]")
+		.replace(/\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g, "[redacted-key]")
 }
 
 function redactText(text: string, secrets: readonly string[]): string {

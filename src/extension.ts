@@ -63,6 +63,7 @@ import { changeLanguage } from "./i18n"
  */
 
 let cleanupCloudHandlers: (() => void) | undefined
+let worktreeAutoOpenTimer: NodeJS.Timeout | undefined
 
 /**
  * Check if we should auto-open the Roo Code sidebar after switching to a worktree.
@@ -93,7 +94,11 @@ async function checkWorktreeAutoOpen(context: vscode.ExtensionContext): Promise<
 			logger.info(`[Worktree] Auto-opening Tumble Code sidebar for worktree: ${worktreeAutoOpenPath}`)
 
 			// Open the Tumble Code sidebar with a slight delay to ensure UI is ready
-			setTimeout(async () => {
+			if (worktreeAutoOpenTimer) {
+				clearTimeout(worktreeAutoOpenTimer)
+			}
+			worktreeAutoOpenTimer = setTimeout(async () => {
+				worktreeAutoOpenTimer = undefined
 				try {
 					await vscode.commands.executeCommand(`${Package.name}.plusButtonClicked`)
 				} catch (error) {
@@ -352,6 +357,10 @@ export async function deactivate() {
 
 	cleanupCloudHandlers?.()
 	cleanupCloudHandlers = undefined
+	if (worktreeAutoOpenTimer) {
+		clearTimeout(worktreeAutoOpenTimer)
+		worktreeAutoOpenTimer = undefined
+	}
 
 	await McpServerManager.cleanup()
 	try {

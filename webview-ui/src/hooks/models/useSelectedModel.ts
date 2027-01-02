@@ -87,7 +87,8 @@ export const useSelectedModel = (apiConfiguration?: ProviderSettings) => {
 	const lmStudioModelId = activeProvider === "lmstudio" ? apiConfiguration?.lmStudioModelId : undefined
 	const ollamaModelId = activeProvider === "ollama" ? apiConfiguration?.ollamaModelId : undefined
 
-	const providerModels = useProviderModels(dynamicProvider, getProviderModelSourceOptions(apiConfiguration ?? {}))
+	const modelSourceOptions = getProviderModelSourceOptions(apiConfiguration ?? {})
+	const providerModels = useProviderModels(dynamicProvider, modelSourceOptions)
 	// `useProviderModels` returns `{ source, models, modelIds, isLoading, error, refresh }`
 	// with no legacy `data`/`isError` fields, so the previous `as unknown as`
 	// fallbacks were dead code that could mask future regressions. Read the
@@ -96,8 +97,8 @@ export const useSelectedModel = (apiConfiguration?: ProviderSettings) => {
 	const providerModelsError = Boolean(providerModels.error)
 
 	const openRouterModelProviders = useOpenRouterModelProviders(openRouterModelId, openRouterBaseUrl)
-	const lmStudioModels = useProviderModels(lmStudioModelId ? "lmstudio" : undefined)
-	const ollamaModels = useProviderModels(ollamaModelId ? "ollama" : undefined)
+	const lmStudioModels = useProviderModels(lmStudioModelId ? "lmstudio" : undefined, modelSourceOptions)
+	const ollamaModels = useProviderModels(ollamaModelId ? "ollama" : undefined, modelSourceOptions)
 
 	// Compute readiness only for the data actually needed for the selected provider
 	const needRouterModels = Boolean(dynamicProvider)
@@ -214,12 +215,17 @@ function getSelectedModel({
 		case "ollama": {
 			const id = apiConfiguration.ollamaModelId ?? ""
 			const info = ollamaModels && ollamaModels[apiConfiguration.ollamaModelId!]
+			const ollamaNumCtx = apiConfiguration?.ollamaNumCtx
 
 			const adjustedInfo =
-				info?.contextWindow &&
-				apiConfiguration?.ollamaNumCtx &&
-				apiConfiguration.ollamaNumCtx < info.contextWindow
-					? { ...info, contextWindow: apiConfiguration.ollamaNumCtx }
+				info && typeof ollamaNumCtx === "number" && ollamaNumCtx > 0
+					? {
+							...info,
+							contextWindow: ollamaNumCtx,
+							...(typeof info.maxTokens === "number" && info.maxTokens > ollamaNumCtx
+								? { maxTokens: ollamaNumCtx }
+								: {}),
+						}
 					: info
 
 			return {
