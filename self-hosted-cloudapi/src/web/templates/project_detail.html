@@ -70,6 +70,41 @@
 </section>
 {% endif %}
 
+<section class="panel table-panel" aria-labelledby="project-sessions">
+  <h2 class="chart-title" id="project-sessions">Sessions</h2>
+  {% if sessions_note %}<p class="field-hint">{{ sessions_note }}</p>{% endif %}
+  {% if project_sessions %}
+  <div class="diag-table-wrap">
+    <table class="breakdown diag-table" id="table-project-sessions">
+      <caption class="sr-only">Visible sessions in {{ project.name }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Session</th>
+          {% if project.organization_id %}<th scope="col">Author</th>{% endif %}
+          <th scope="col" class="diag-num">Messages</th>
+          <th scope="col">Updated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in project_sessions %}
+        <tr>
+          <td class="diag-cell">
+            <a href="/app/tasks/{{ s.id }}"{% if s.hover_title %} title="{{ s.hover_title }}"{% endif %}>{{ s.title }}</a>
+            {% if s.list_only %}<span class="badge badge-client">Summary only</span>{% endif %}
+          </td>
+          {% if project.organization_id %}<td class="diag-cell">{{ s.author }}</td>{% endif %}
+          <td class="bd-num">{{ s.message_count }}</td>
+          <td class="diag-cell"{% if s.updated_at %} title="{{ s.updated_at | localtime }}"{% endif %}>{{ s.updated_at | localtime(false) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="settings-lead">No visible sessions in this project yet.</p>
+  {% endif %}
+</section>
+
 {% if merge_names %}
 <section class="panel settings-panel" aria-labelledby="project-merge">
   <h2 class="chart-title" id="project-merge">Merge</h2>

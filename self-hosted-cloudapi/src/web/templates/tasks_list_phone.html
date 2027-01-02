@@ -7,7 +7,7 @@
    each. Grouping, sorting, filters and selecting are in the View sheet, the
    sections at the bottom (base.html). The ids and classes tasklist.js binds to
    are the full page's, so it drives both; phonelist.js opens the sheets. #}
-{% block title %}Tasks · Tumble Code{% endblock %}
+{% block title %}{{ 'Team sessions' if team_mode else 'Tasks' }} · Tumble Code{% endblock %}
 {% block body_class %}m-list{% endblock %}
 {% block content %}
 {%- set unit = 'run' if scope == 'roots' else 'task' %}
@@ -18,8 +18,10 @@
   {% for t in rows recursive %}
   <li class="task-node" data-task-id="{{ t.id }}" data-state="{{ t.state }}" data-rest="{{ t.rest_state }}">
     <div class="task-item l-row">
+      {% if not team_mode %}
       <label class="task-check l-check"><input type="checkbox" name="task_ids" value="{{ t.id }}"
              data-child-count="{{ t.descendant_count }}" aria-label="Select “{{ t.title }}”"></label>
+      {% endif %}
       <a class="l-link" href="/app/tasks/{{ t.id }}">
         <span class="l-state" data-grade="{{ t.grade }}" role="img" aria-label="{{ t.grade_label }}"></span>
         <span class="l-main">
@@ -27,6 +29,9 @@
           <span class="l-meta live-slot">
             {%- if t.live_label %}<b class="state-pill">{{ t.live_label }}</b>{% endif -%}
             <span{% if t.updated_at %} title="{{ t.updated_at | localtime }}"{% endif %}>{{ t.updated_at | ago }}</span>
+            {%- if team_mode and t.org_name %}<span class="l-tag">{{ t.org_name }}</span>{% endif -%}
+            {%- if team_mode and t.author %}<span class="l-tag">{{ t.author }}</span>{% endif -%}
+            {%- if t.list_only %}<span class="l-tag">Summary only</span>{% endif -%}
             {%- if t.models %}<span class="l-model" title="{{ t.models.title }}">{{ t.models.name }}{{ ' ' ~ t.models.more if t.models.more }}</span>{% endif -%}
             {%- if t.client == 'cli' %}<span class="l-tag">CLI</span>{% endif -%}
             {%- if t.is_subtask and loop.depth0 == 0 %}<span class="l-tag">subtask</span>{% endif -%}
@@ -67,11 +72,13 @@
 {% if tasks or groups %}
 {% if view.has_filters %}{{ parts.chip_list(view, only_label, project_label) }}{% endif %}
 <h2 class="l-h" id="list-count"><span class="count-pill">{{ total }} {{ unit }}{{ '' if total == 1 else 's' }}{% if view.grouped %} · {{ group_count }} {{ group_unit }}{{ '' if group_count == 1 else 's' }}{% endif %}</span></h2>
+{% if not team_mode %}
 <form id="bulk-form" method="post" action="/app/tasks/bulk-delete">
   {% for name, value in view.hidden_fields() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   {# Ticked by "Select tasks to delete" in the View sheet; the boxes and the
      bar show while it is (phonelist.css). Never submitted: it has no name. #}
   <input type="checkbox" id="select-mode" class="l-select-mode" hidden>
+{% endif %}
   {% if groups %}
   {# Every group starts closed; tasklist.js reopens the ones left open. #}
   {% for g in groups %}
@@ -94,6 +101,7 @@
   <ul class="task-list l-list">{{ task_rows(tasks) }}</ul>
   {% endif %}
 
+  {% if not team_mode %}
   <div id="bulk-bar" class="bulk-bar l-bulk" hidden>
     <span class="bulk-count"><b id="bulk-n">0</b> selected</span>
     <label class="bulk-subtasks" id="bulk-subtasks-wrap" hidden>
@@ -105,36 +113,46 @@
     <button type="submit" class="btn btn-danger" id="bulk-delete">Delete</button>
   </div>
 </form>
+  {% endif %}
 {% if page_count > 1 %}{% call pager.pager(page, page_count, pages, view.url, "Pagination") %}{% endcall %}{% endif %}
 {% elif view.has_filters %}
 <div class="empty l-empty">
   <p class="empty-lead">No tasks match these filters.</p>
   {{ parts.chip_list(view, only_label, project_label) }}
 </div>
+{% elif team_mode %}
+<div class="empty l-empty">
+  <p class="empty-lead">{{ 'You are not a member of any organization.' if not has_orgs else 'No visible team sessions yet.' }}</p>
+</div>
 {% else %}
 {{ parts.connect(api_url) }}
 {% endif %}
 </div>
 
+{% if not team_mode %}
 <button type="button" class="l-fab" data-sheet="l-new" aria-haspopup="dialog" aria-controls="l-new" aria-label="New session">
   <span aria-hidden="true">+</span><span class="l-fab-label" aria-hidden="true">New session</span>
 </button>
+{% endif %}
 {% endblock %}
 
 {% block sheets %}
 <section class="l-sheet" id="l-view" role="dialog" aria-modal="true" aria-labelledby="l-view-title" hidden>
   <div class="l-grab" aria-hidden="true"></div>
   <h2 id="l-view-title">View</h2>
+  {% if not team_mode %}
   <p class="l-sheet-label" id="l-group-label">Group by</p>
   <nav class="l-seg" aria-labelledby="l-group-label">
     {% for key, label in (('project', 'Project'), ('model', 'Model'), ('none', 'Day')) %}
     <a{% if view.group == key %} class="on" aria-current="true"{% endif %} href="{{ view.group_url(key) }}">{{ label }}</a>
     {% endfor %}
   </nav>
+  {% endif %}
   <p class="l-sheet-label" id="l-scope-label">Show</p>
   <nav class="l-seg" aria-labelledby="l-scope-label">
     <a{% if scope == 'roots' %} class="on" aria-current="true"{% endif %} href="{{ view.scope_url('roots') }}">Runs</a>
     <a{% if scope == 'all' %} class="on" aria-current="true"{% endif %} href="{{ view.scope_url('all') }}">All {{ all_total }}</a>
+    <a{% if scope == 'team' %} class="on" aria-current="true"{% endif %} href="{{ view.scope_url('team') }}">Team</a>
   </nav>
   <p class="l-sheet-label" id="l-sort-label">Sort by</p>
   <nav class="l-seg" aria-labelledby="l-sort-label">
@@ -152,21 +170,25 @@
     <label>Grade<select name="grade" form="filter-form"><option value="">Any</option>{% for key, label in (('clean', 'Clean'), ('friction', 'Friction'), ('unfinished', 'Unfinished')) %}<option value="{{ key }}"{% if view.grade == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <label>From<input type="date" name="since" form="filter-form" value="{{ view.since.isoformat() if view.since else '' }}"></label>
     <label>To<input type="date" name="until" form="filter-form" value="{{ view.until.isoformat() if view.until else '' }}"></label>
+    {% if not team_mode %}
     <label class="l-field-check"><input type="checkbox" name="subtasks" value="1" form="filter-form"{% if view.subtasks %} checked{% endif %}> Has subtasks</label>
     <label class="l-field-check"><input type="checkbox" name="live" value="1" form="filter-form"{% if view.live %} checked{% endif %}> Live now</label>
     <label class="l-field-check"><input type="checkbox" name="shared" value="1" form="filter-form"{% if view.shared %} checked{% endif %}> Shared</label>
+    {% endif %}
   </div>
   <div class="l-sheet-actions">
-    {% if tasks or groups %}<button type="button" class="l-sheet-btn" id="l-select">Select tasks to delete</button>{% endif %}
+    {% if not team_mode and (tasks or groups) %}<button type="button" class="l-sheet-btn" id="l-select">Select tasks to delete</button>{% endif %}
     <button type="submit" class="btn l-apply" form="filter-form">Apply</button>
   </div>
 </section>
 
+{% if not team_mode %}
 <section class="l-sheet" id="l-new" role="dialog" aria-modal="true" aria-labelledby="l-new-title" hidden>
   <div class="l-grab" aria-hidden="true"></div>
   <h2 id="l-new-title">New session</h2>
   {% if startable %}{{ new_session.form(choices=startable, origin='tasks') }}{% else %}{{ new_session.no_window() }}{% endif %}
 </section>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 {% if live_config_json %}

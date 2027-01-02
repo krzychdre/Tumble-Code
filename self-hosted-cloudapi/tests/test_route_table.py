@@ -139,6 +139,18 @@ EXPECTED = {
     ("/app/settings/run", ("POST",), "run_retention_now", "APIRoute"),
     ("/app/organizations", ("GET",), "organizations_page", "APIRoute"),
     ("/app/organizations/{org_id}", ("GET",), "organization_page", "APIRoute"),
+    (
+        "/app/organizations/{org_id}/settings",
+        ("GET",),
+        "organization_settings_page",
+        "APIRoute",
+    ),
+    (
+        "/app/organizations/{org_id}/settings",
+        ("POST",),
+        "save_organization_settings",
+        "APIRoute",
+    ),
     ("/app/projects", ("GET",), "projects_page", "APIRoute"),
     ("/app/projects/{project_id}", ("GET",), "project_page", "APIRoute"),
     ("/app/projects/{project_id}", ("POST",), "update_project_action", "APIRoute"),
@@ -192,6 +204,7 @@ def test_overlapping_routes_keep_their_order():
         ("task_detail", "bulk_delete_tasks"),
         ("dataset_recording_page", "save_dataset_settings_endpoint"),
         ("settings_page", "save_settings"),
+        ("organization_settings_page", "save_organization_settings"),
         ("project_page", "update_project_action"),
     ]
 
@@ -435,6 +448,18 @@ def test_web_routes_keep_their_openapi_operations():
             ("web",),
             html,
             (("org_id", "path", True), ("page", "query", False)),
+        ),
+        ("/app/organizations/{org_id}/settings", "get"): (
+            "organization_settings_page_app_organizations__org_id__settings_get",
+            ("web",),
+            html,
+            (("org_id", "path", True), ("saved", "query", False)),
+        ),
+        ("/app/organizations/{org_id}/settings", "post"): (
+            "save_organization_settings_app_organizations__org_id__settings_post",
+            ("web",),
+            html,
+            (("org_id", "path", True),),
         ),
         ("/app/projects", "get"): (
             "projects_page_app_projects_get",

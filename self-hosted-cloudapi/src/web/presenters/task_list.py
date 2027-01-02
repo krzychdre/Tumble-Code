@@ -30,6 +30,7 @@ from sqlalchemy.orm import aliased
 
 from src.models.project import Project
 from src.models.task import Task, TaskShare
+from src.models.user import User
 from src.services.client_kind import CLIENT_LABELS, parse_client
 from src.services.model_attribution import split_models_label
 from src.services.projects import visible_to
@@ -38,6 +39,10 @@ from src.services.session_quality import (
     GRADE_FRICTION,
     GRADE_LABELS,
     GRADE_UNFINISHED,
+)
+from src.services.task_access import (
+    TeamTaskVerdict,
+    team_memberships_with_settings,
 )
 from src.services.task_tree import subtrees
 from src.utils.clientzone import UTC, day_start_utc, local_day, today
@@ -141,6 +146,8 @@ class ListView:
     q: str = ""
     # A project id.
     project: str = ""
+    # An organization id (used with scope="team").
+    org: str = ""
     model: str = ""
     # "vscode" or "cli" (services/client_kind), "" for both.
     client: str = ""
@@ -162,6 +169,7 @@ class ListView:
         only: Optional[str] = None,
         q: Optional[str] = None,
         project: Optional[str] = None,
+        org: Optional[str] = None,
         model: Optional[str] = None,
         client: Optional[str] = None,
         grade: Optional[str] = None,
@@ -179,12 +187,14 @@ class ListView:
         not on a 422 in place of the page.
         """
         group = group if group in (*GROUPINGS, NO_GROUP) else DEFAULT_GROUP
+        parsed_scope = scope if scope in ("roots", "all", "team") else "roots"
         return cls(
-            scope=scope if scope in ("roots", "all") else "roots",
-            group=group,
-            only=(only or "") if group != NO_GROUP else "",
+            scope=parsed_scope,
+            group=NO_GROUP if parsed_scope == "team" else group,
+            only=(only or "") if group != NO_GROUP and parsed_scope != "team" else "",
             q=_text(q),
             project=_text(project),
+            org=_text(org) if parsed_scope == "team" else "",
             model=_text(model),
             client=parse_client(client) or "",
             grade=grade if grade in GRADES else "",
@@ -202,7 +212,9 @@ class ListView:
     def params(self, page: Optional[int] = None) -> list[tuple[str, str]]:
         """The non-default parameters, in a fixed order. Scope always leads."""
         out: list[tuple[str, str]] = [("scope", self.scope)]
-        if self.group != DEFAULT_GROUP:
+        if self.org and self.scope == "team":
+            out.append(("org", self.org))
+        if self.scope != "team" and self.group != DEFAULT_GROUP:
             out.append(("group", self.group))
         if self.only:
             out.append(("only", self.only))
@@ -256,7 +268,9 @@ class ListView:
 
     def scope_url(self, scope: str) -> str:
         """The same view (search, filters, sort) over the other scope."""
-        return replace(self, scope=scope).url()
+        if scope == "team":
+            return replace(self, scope="team", group=NO_GROUP, only="").url()
+        return replace(self, scope=scope, org="").url()
 
     def group_url(self, group: str) -> str:
         """The same view grouped another way; a narrowed group does not carry over."""
@@ -769,3 +783,172 @@ async def _filter_suggestions(
         "project_options": project_options,
         "model_options": [(m, m) for m in sorted(models, key=str.lower)],
     }
+
+
+def author_label(user: Optional[User], viewer_id: str) -> str:
+    """Display label for a task author inside team/project views."""
+    if user is None:
+        return "Unknown"
+    if user.id == viewer_id:
+        return "You"
+    full = " ".join(
+        part.strip()
+        for part in (user.first_name or "", user.last_name or "")
+        if part and part.strip()
+    )
+    return full or user.email or "Member"
+
+
+async def team_list_page(
+    db: AsyncSession,
+    view: ListView,
+    user_id: str,
+    zone: ZoneInfo,
+    page: int,
+) -> Optional[dict]:
+    """Build template context for ``/app?scope=team``.
+
+    Always re-verifies active organization memberships from the DB and enforces
+    each organization's ``OrganizationSettings`` policy. Returns ``None`` when
+    ``view.org`` names an organization the reader does not belong to (caller
+    answers uniform 404).
+    """
+    memberships = await team_memberships_with_settings(db, user_id)
+    by_org = {m.organization.id: m for m in memberships}
+    if view.org and view.org not in by_org:
+        return None
+
+    selected = [by_org[view.org]] if view.org else memberships
+    org_options = [(m.organization.id, m.organization.name) for m in memberships]
+
+    # Build strict tenant-isolated WHERE clause across selected active memberships.
+    org_clauses = []
+    verdict_by_org: dict[str, TeamTaskVerdict] = {}
+    org_names: dict[str, str] = {}
+    for entry in selected:
+        oid = entry.organization.id
+        verdict_by_org[oid] = entry.team_verdict
+        org_names[oid] = entry.organization.name
+        if entry.team_verdict in (TeamTaskVerdict.READ, TeamTaskVerdict.LIST_ONLY):
+            org_clauses.append(Task.organization_id == oid)
+        else:
+            # Creator-only / full-lockdown / allow_members=False: only viewer's own.
+            org_clauses.append(
+                and_(Task.organization_id == oid, Task.user_id == user_id)
+            )
+
+    all_total = await _count(db, Task.user_id == user_id)
+    shared = dict(
+        all_total=all_total,
+        only_label="",
+        project_label=view.project,
+        project_options=[],
+        model_options=[],
+        org_options=org_options,
+        has_orgs=bool(memberships),
+        team_mode=True,
+    )
+    if not org_clauses:
+        return dict(
+            shared,
+            tasks=[],
+            days=[],
+            groups=[],
+            tree_view=False,
+            **paginate(0, page, PAGE_SIZE),
+            total=0,
+        )
+
+    filters = [or_(*org_clauses)]
+    if view.q:
+        filters.append(
+            or_(
+                Task.title.icontains(view.q, autoescape=True),
+                Task.project_id.in_(
+                    select(Project.id).where(
+                        visible_to(user_id),
+                        Project.name.icontains(view.q, autoescape=True),
+                    )
+                ),
+            )
+        )
+    if view.project:
+        filters.append(Task.project_id == view.project)
+    if view.model:
+        filters.append(Task.models.icontains(view.model, autoescape=True))
+    if view.client:
+        filters.append(Task.client_kind == view.client)
+    if view.grade:
+        filters.append(_grade_condition(view.grade))
+    if view.since:
+        filters.append(Task.updated_at >= day_start_utc(view.since, zone))
+    if view.until:
+        filters.append(
+            Task.updated_at < day_start_utc(view.until + timedelta(days=1), zone)
+        )
+
+    # Filter options scoped strictly to visible team tasks.
+    team_projects = list(
+        (
+            await db.scalars(
+                select(Project)
+                .where(
+                    visible_to(user_id),
+                    Project.organization_id.in_(list(org_names)),
+                )
+                .order_by(func.lower(Project.name), Project.id)
+            )
+        ).all()
+    )
+    project_names = {p.id: p.name for p in team_projects}
+    shared["project_label"] = project_names.get(view.project, view.project)
+    shared["project_options"] = [(p.id, p.name) for p in team_projects]
+
+    model_values = await db.scalars(
+        select(Task.models).where(*filters, Task.models.is_not(None)).distinct()
+    )
+    models = {m for value in model_values.all() for m in split_models_label(value)}
+    if view.model:
+        models.add(view.model)
+    shared["model_options"] = [(m, m) for m in sorted(models, key=str.lower)]
+
+    total = await _count(db, *filters)
+    pager = paginate(total, page, PAGE_SIZE)
+
+    rows_db = (
+        await db.execute(
+            select(Task, User)
+            .join(User, User.id == Task.user_id, isouter=True)
+            .where(*filters)
+            .order_by(*view.order_by())
+            .limit(PAGE_SIZE)
+            .offset(pager["offset"])
+        )
+    ).all()
+
+    rows = []
+    for task, author in rows_db:
+        is_owner = task.user_id == user_id
+        verdict = (
+            TeamTaskVerdict.OWNER
+            if is_owner
+            else verdict_by_org.get(task.organization_id, TeamTaskVerdict.NONE)
+        )
+        list_only = verdict is TeamTaskVerdict.LIST_ONLY
+        row = _list_row(task, {}, False, {}, list_only=list_only)
+        row["author"] = author_label(author, user_id)
+        row["org_name"] = org_names.get(task.organization_id, "")
+        row["is_owner"] = is_owner
+        rows.append(row)
+
+    return dict(
+        shared,
+        tasks=rows,
+        days=await _days(db, view, filters, rows, zone)
+        if view.sort == "updated"
+        else [],
+        groups=[],
+        tree_view=False,
+        **pager,
+        total=total,
+    )

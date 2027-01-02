@@ -15,9 +15,14 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from src.models.project import Project
+from sqlalchemy import select
+
+from src.models.project import SCOPE_MEMBERS, SCOPE_NONE, SCOPE_ORGANIZATION, Project
+from src.models.task import Task
+from src.models.user import User
 from src.realtime.sio import START_TIMEOUT_S, project_windows, start_task
 from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
+from src.services.organizations import membership_of
 from src.services.projects import (
     NAME_MAX,
     ProjectError,
@@ -33,6 +38,14 @@ from src.services.projects import (
     spaces_for,
     update_project,
 )
+from src.services.task_access import (
+    TeamTaskVerdict,
+    org_feed_verdict,
+    org_settings_for,
+    project_task_verdict,
+)
+from src.web.presenters.task_list import author_label
+from src.web.presenters.task_rows import _list_row
 
 router = APIRouter(tags=["web"])
 
@@ -101,6 +114,9 @@ async def project_page(
         )
     task_count, folders = await project_facts(web["db"], access.project)
     windows = await project_windows(web["db"], web["user"]["user_id"])
+    project_sessions, sessions_note = await _project_sessions(
+        web["db"], access.project, web["user"]["user_id"]
+    )
     return render_page(
         request,
         web,
@@ -117,6 +133,8 @@ async def project_page(
         error=ERROR_MESSAGES.get(error),
         name_max=NAME_MAX,
         window=windows.get(access.project.id),
+        project_sessions=project_sessions,
+        sessions_note=sessions_note,
     )
 
 
@@ -209,6 +227,59 @@ def _back(project: Project, error: str) -> RedirectResponse:
     return RedirectResponse(
         f"/app/projects/{project.id}?error={error}", status_code=303
     )
+
+
+async def _project_sessions(
+    db, project: Project, user_id: str, limit: int = 50
+) -> tuple[list[dict], str]:
+    """Visible sessions for ``project``, intersecting ``Project.recall_scope``
+    and ``OrganizationSettings`` policy."""
+    role = None
+    org_settings = None
+    note = ""
+    if project.organization_id is not None:
+        membership = await membership_of(db, project.organization_id, user_id)
+        if membership is None:
+            return [], ""
+        role = membership.role
+        org_settings = await org_settings_for(db, project.organization_id)
+        team_verdict = org_feed_verdict(role, org_settings)
+        if project.recall_scope == SCOPE_NONE:
+            note = "Team session sharing is off for this project's recall scope. Showing your own sessions only."
+        elif project.recall_scope not in (SCOPE_MEMBERS, SCOPE_ORGANIZATION):
+            note = "Recall scope is owner-only. Showing your own sessions only."
+        elif team_verdict is TeamTaskVerdict.NONE:
+            note = "Organization visibility settings restrict viewing teammates' sessions. Showing your own sessions only."
+        elif team_verdict is TeamTaskVerdict.LIST_ONLY:
+            note = "Summary only: teammates' conversation bodies, prompt excerpts, and images are hidden by organization policy."
+
+    stmt = (
+        select(Task, User)
+        .join(User, User.id == Task.user_id, isouter=True)
+        .where(Task.project_id == project.id)
+    )
+    if project.organization_id is None:
+        stmt = stmt.where(Task.user_id == user_id)
+    else:
+        stmt = stmt.where(Task.organization_id == project.organization_id)
+        if project.recall_scope not in (SCOPE_MEMBERS, SCOPE_ORGANIZATION):
+            stmt = stmt.where(Task.user_id == user_id)
+        elif org_feed_verdict(role, org_settings) is TeamTaskVerdict.NONE:
+            stmt = stmt.where(Task.user_id == user_id)
+
+    rows_db = (
+        await db.execute(stmt.order_by(Task.updated_at.desc(), Task.id).limit(limit))
+    ).all()
+    out = []
+    for task, author in rows_db:
+        verdict = project_task_verdict(project, task, user_id, role, org_settings)
+        if verdict is TeamTaskVerdict.NONE:
+            continue
+        list_only = verdict is TeamTaskVerdict.LIST_ONLY
+        row = _list_row(task, {}, False, {}, list_only=list_only)
+        row["author"] = author_label(author, user_id)
+        out.append(row)
+    return out, note
 
 
 def _list_url(filters: dict, page: int) -> str:

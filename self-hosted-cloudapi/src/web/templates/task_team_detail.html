@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Tumble Code{% endblock %}
+{% block content %}
+<div class="detail-header" id="detail-header">
+  <div class="detail-top">
+    <a class="back" href="{{ back_href }}">← {{ back_label }}</a>
+  </div>
+  <div class="detail-title-row">
+    <h1 class="page-title">{{ title }}</h1>
+  </div>
+</div>
+
+<div class="detail-facts detail-meta-card panel">
+  <div class="meta-row">
+    <span class="share-note">{{ 'Team summary · list-only' if list_only else 'Team view · read-only' }}</span>
+    {% if org_name %}<span class="badge badge-workspace">{{ org_name }}</span>{% endif %}
+    {% if author_label %}<span class="badge badge-client">{{ author_label }}</span>{% endif %}
+    {% if not list_only and workspace %}<span class="detail-workspace meta-item" title="{{ workspace }}"><span aria-hidden="true">📁</span> {{ workspace }}</span>{% endif %}
+    {% if client_label %}<span class="badge badge-client meta-item">{{ client_label }}</span>{% endif %}
+    {% if not list_only and models %}
+    <span class="detail-models">
+      {% for m in models %}
+      <span class="badge badge-model" title="{% if m.fallback %}Attributed from error/start event (no completed turns){% else %}{{ m.count }} request{{ '' if m.count == 1 else 's' }}{% if m.modes %} · {{ m.modes | join(', ') }}{% endif %}{% endif %}">
+        {{ m.name }}{% if m.count %}<span class="badge-count">{{ m.count }}</span>{% endif %}
+      </span>
+      {% endfor %}
+    </span>
+    {% endif %}
+  </div>
+</div>
+
+{% if spend_table %}
+<section class="task-stats panel" aria-label="What this task spent">
+  <table class="spend-table">
+    <caption class="sr-only">Tokens and cost of this task</caption>
+    <thead>
+      <tr><td></td><th scope="col">tokens</th><th scope="col" class="spend-io">in</th><th scope="col" class="spend-io">out</th><th scope="col">cost</th></tr>
+    </thead>
+    <tbody>
+      {% for r in spend_table.rows %}
+      <tr class="spend-{{ r.key }}">
+        <th scope="row">{{ r.label }}</th>
+        <td>{{ r.tokens }}</td>
+        <td class="spend-io">{{ r.tokens_in }}</td>
+        <td class="spend-io">{{ r.tokens_out }}</td>
+        <td class="spend-cost">{{ r.cost }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if quality %}
+<section class="quality panel">
+  <div class="quality-head">
+    <span class="grade grade-{{ quality.grade }}">{{ quality.grade_label }}</span>
+    <span class="quality-why">{{ quality.reasons | join(' · ') }}</span>
+  </div>
+  <div class="quality-signals">
+    {% for s in quality.signals %}
+    <div class="signal{{ ' is-zero' if not s.value else ' tone-' ~ s.tone }}">
+      <span class="signal-value">{{ s.value }}</span>
+      <span class="signal-label">{{ s.label }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if list_only %}
+<section class="panel settings-panel" aria-label="Restricted session">
+  <p class="settings-lead">
+    Summary only: this organization's visibility policy hides conversation bodies, prompt excerpts, and images for teammates' sessions.
+  </p>
+  <p class="settings-meta">
+    {{ task.message_count or 0 }} message{{ '' if (task.message_count or 0) == 1 else 's' }}{% if task.updated_at %} · Updated {{ task.updated_at | localtime }}{% endif %}
+  </p>
+</section>
+{% else %}
+<nav id="timeline" class="timeline" aria-label="Conversation timeline" hidden>
+  <span class="tl-title" aria-hidden="true">Timeline</span>
+  <div class="tl-jumps">
+    <button type="button" id="tl-next-error" class="btn ghost small tl-jump"><span class="tl-jump-key tl-key-error" aria-hidden="true"></span>Next error</button>
+    <button type="button" id="tl-next-user" class="btn ghost small tl-jump"><span class="tl-jump-key tl-key-user" aria-hidden="true"></span>Next message of yours</button>
+  </div>
+  <div class="tl-track" id="tl-track"></div>
+  <ul class="tl-legend" aria-hidden="true">
+    <li><i class="tl-key tl-key-request"></i>request (size = cost)</li>
+    <li><i class="tl-key tl-key-error"></i>error</li>
+    <li><i class="tl-key tl-key-user"></i>you</li>
+  </ul>
+</nav>
+
+<div id="conversation" class="conversation" aria-busy="true"{% if image_base %} data-image-base="{{ image_base }}"{% endif %}>
+  <div class="loading skeleton" role="status">
+    <span class="sr-only">Rendering conversation…</span>
+    <div class="skeleton-row"></div>
+    <div class="skeleton-row short"></div>
+    <div class="skeleton-row"></div>
+    <div class="skeleton-row short"></div>
+  </div>
+</div>
+
+{% include "_task_data.html" %}
+{% endif %}
+{% endblock %}
+{% block head %}
+{% if not list_only %}
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css?v={{ asset_v }}">
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if not list_only %}
+<script src="/static/vendor/marked.min.js?v={{ asset_v }}"></script>
+<script src="/static/vendor/purify.min.js?v={{ asset_v }}"></script>
+<script src="/static/vendor/katex/katex.min.js?v={{ asset_v }}"></script>
+<script src="/static/format.js?v={{ asset_v }}"></script>
+<script src="/static/render.js?v={{ asset_v }}"></script>
+<script src="/static/timeline.js?v={{ asset_v }}"></script>
+{% endif %}
+{% endblock %}
