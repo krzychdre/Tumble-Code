@@ -171,6 +171,86 @@ def test_anonymizer_preserves_placeholders_and_stays_linear():
     assert "tok199secret" not in res_many
 
 
+def test_anonymizer_json_escaped_newlines_header_boundaries():
+    # Repro 1: Token must stop before JSON-escaped \n and keep trailing headers.
+    repro1 = '{"Authorization": "Token secretA123\\nX-Keep: yes"}'
+    assert (
+        redact_secrets(repro1) == f'{{"Authorization": "Token {SECRET}\\nX-Keep: yes"}}'
+    )
+    assert json.loads(redact_secrets(repro1)) == {
+        "Authorization": f"Token {SECRET}\nX-Keep: yes"
+    }
+
+    # Repro 2a: Token followed by \r\n + Digest inside a JSON string.
+    repro2a = (
+        '{"headers": "Authorization: Token secretA123\\r\\n'
+        'Authorization: Digest username=\\"u\\", response=\\"r12345\\""}'
+    )
+    out2a = redact_secrets(repro2a)
+    assert "secretA123" not in out2a
+    assert "r12345" not in out2a
+    assert json.loads(out2a) == {
+        "headers": f"Authorization: Token {SECRET}\r\nAuthorization: Digest {SECRET}"
+    }
+
+    # Repro 2b: Basic followed by \r\n + Digest inside a JSON string.
+    repro2b = (
+        '{"headers": "Authorization: Basic dXNlcjpwYXNz\\r\\n'
+        'Authorization: Digest username=\\"u\\", response=\\"r12345\\""}'
+    )
+    out2b = redact_secrets(repro2b)
+    assert "dXNlcjpwYXNz" not in out2b
+    assert "r12345" not in out2b
+    assert json.loads(out2b) == {
+        "headers": f"Authorization: Basic {SECRET}\r\nAuthorization: Digest {SECRET}"
+    }
+
+    # 1x json.dumps (double-encoded) preserves exact JSON structure.
+    for raw, expected in (
+        (
+            repro1,
+            {"Authorization": f"Token {SECRET}\nX-Keep: yes"},
+        ),
+        (
+            repro2a,
+            {
+                "headers": (
+                    f"Authorization: Token {SECRET}\r\nAuthorization: Digest {SECRET}"
+                )
+            },
+        ),
+        (
+            repro2b,
+            {
+                "headers": (
+                    f"Authorization: Basic {SECRET}\r\nAuthorization: Digest {SECRET}"
+                )
+            },
+        ),
+    ):
+        nested = json.dumps(raw)
+        redacted = redact_secrets(nested)
+        assert json.loads(json.loads(redacted)) == expected
+
+    # Cookie and quoted secret pairs after JSON-escaped \r\n.
+    cookie_nl = '{"h": "X-Foo: 1\\r\\nCookie: sid=abc123def\\r\\nX-Keep: yes"}'
+    assert json.loads(redact_secrets(cookie_nl)) == {
+        "h": f"X-Foo: 1\r\nCookie: {SECRET}\r\nX-Keep: yes"
+    }
+    pair_nl = '{"h": "foo\\r\\napi_key=\\"secretVal12345\\""}'
+    assert json.loads(redact_secrets(pair_nl)) == {"h": f'foo\r\napi_key="{SECRET}"'}
+
+    # Digest unquoted token followed by JSON-escaped \r\n keeps trailing header.
+    digest_nl = '{"h": "Authorization: Digest tok12345\\r\\nX-Keep: yes"}'
+    assert json.loads(redact_secrets(digest_nl)) == {
+        "h": f"Authorization: Digest {SECRET}\r\nX-Keep: yes"
+    }
+
+    # Literal even backslashes before 'n' in plain text are NOT an escaped newline.
+    literal_bs = r"foo\\nAuthorization: Basic dXNlcjpwYXNz"
+    assert redact_secrets(literal_bs) == literal_bs
+
+
 # --- R6-A-5: org budget visibility respects OrganizationSettings -------------
 
 
@@ -308,6 +388,72 @@ async def test_org_budgets_and_alerts_enforce_org_visibility_policy(
         assert body["hasExceeded"] is False
 
 
+async def test_org_budgets_missing_settings_unknown_mode_and_multi_org(db_session):
+    await _seed_user(db_session, "mo_owner")
+    await _seed_user(db_session, "mo_viewer")
+    db_session.add_all(
+        [
+            Organization(id="org_default", name="Default Org"),
+            Organization(id="org_unknown", name="Unknown Org"),
+            Organization(id="org_a_admin", name="Admin Org"),
+            Organization(id="org_b_member", name="Member Org"),
+        ]
+    )
+    await db_session.flush()
+    db_session.add_all(
+        [
+            # org_default intentionally has NO OrganizationSettings row (defaults visible).
+            OrganizationSettings(
+                organization_id="org_unknown",
+                workspace_task_visibility="future-unknown-mode",
+                allow_members_view_all_tasks=True,
+            ),
+            OrganizationSettings(
+                organization_id="org_a_admin",
+                workspace_task_visibility=VISIBILITY_ADMINS_AND_CREATOR,
+                allow_members_view_all_tasks=True,
+            ),
+            OrganizationSettings(
+                organization_id="org_b_member",
+                workspace_task_visibility=VISIBILITY_ADMINS_AND_CREATOR,
+                allow_members_view_all_tasks=True,
+            ),
+            Membership(
+                user_id="mo_viewer", organization_id="org_default", role=ROLE_MEMBER
+            ),
+            Membership(
+                user_id="mo_viewer", organization_id="org_unknown", role=ROLE_ADMIN
+            ),
+            Membership(
+                user_id="mo_viewer", organization_id="org_a_admin", role=ROLE_ADMIN
+            ),
+            Membership(
+                user_id="mo_viewer", organization_id="org_b_member", role=ROLE_MEMBER
+            ),
+        ]
+    )
+    await db_session.flush()
+    for oid in ("org_default", "org_unknown", "org_a_admin", "org_b_member"):
+        db_session.add(
+            SpendBudget(
+                id=f"bgt_{oid}",
+                user_id="mo_owner",
+                organization_id=oid,
+                period="monthly",
+                limit_microusd=100_000_000,
+                warn_pct=80,
+                enabled=True,
+            )
+        )
+    await db_session.commit()
+
+    evals = await list_user_budgets_with_status(
+        db_session, "mo_viewer", include_disabled=False
+    )
+    visible_ids = {e.budget.id for e in evals}
+    assert visible_ids == {"bgt_org_default", "bgt_org_a_admin"}
+
+
 # --- R6-B-1: BoundedMemoryStorage separates expiry sweep & headroom eviction -
 
 
@@ -382,6 +528,35 @@ async def test_recorded_tasks_returns_at_most_one_model_row_per_task(
             )
     await db_session.commit()
 
+    # Deterministic tie-breaker on id.desc() when occurred_at and sequence match.
+    db_session.add_all(
+        [
+            LlmExchange(
+                id="t1_ex_4_a",
+                user_id="ov_u",
+                task_id="t1",
+                sequence=4,
+                occurred_at=base,
+                model_id="model-tie-a",
+                status="completed",
+                issues="",
+                payload="{}",
+            ),
+            LlmExchange(
+                id="t1_ex_4_z",
+                user_id="ov_u",
+                task_id="t1",
+                sequence=4,
+                occurred_at=base,
+                model_id="model-tie-z",
+                status="completed",
+                issues="",
+                payload="{}",
+            ),
+        ]
+    )
+    await db_session.commit()
+
     window_row_counts: list[int] = []
     real_execute = db_session.execute
 
@@ -403,9 +578,9 @@ async def test_recorded_tasks_returns_at_most_one_model_row_per_task(
     result = await dataset_overview_mod.recorded_tasks(
         db_session, "ov_u", "all", None, 1
     )
-    assert window_row_counts == [2]  # Exactly 1 row per task, NOT 10.
+    assert window_row_counts == [2]  # Exactly 1 row per task, NOT 12.
     by_task = {row["task_id"]: row["model"] for row in result["rows"]}
-    assert by_task == {"t1": "model-t1-latest", "t2": "model-t2-latest"}
+    assert by_task == {"t1": "model-tie-z", "t2": "model-t2-latest"}
 
 
 # --- R6-B-3: retention plan_sweep excludes task-linked aged error reports ----
@@ -541,10 +716,26 @@ async def test_retention_plan_sweep_chunked_exclusion(db_session, monkeypatch):
     )
     await db_session.commit()
 
+    overlap_queries = 0
+    real_execute = db_session.execute
+
+    async def _spy_execute(stmt, *args, **kwargs):
+        nonlocal overlap_queries
+        sql = str(stmt).lower()
+        if (
+            "from error_reports" in sql
+            and "error_reports.created_at <" in sql
+            and "error_reports.task_id in" in sql
+        ):
+            overlap_queries += 1
+        return await real_execute(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", _spy_execute)
     plan = await plan_sweep(
         db_session, "r6_chunk_u", policy, now=now, measure_size=True
     )
     assert len(plan.task_ids) == 5
+    assert overlap_queries == 3  # ceil(5 / IN_CHUNK=2) == 3
     assert plan.report_count == 6  # 5 task-linked + 1 null
     assert plan.event_count == 1  # only erc_null
     assert plan.event_bytes == 5 * 4 + 3
@@ -642,3 +833,102 @@ async def test_dataset_audit_rolls_back_after_task_ids_and_each_load(
         "load_task",
         "rollback",
     ]
+
+
+async def test_dataset_audit_renders_active_budget_alerts_after_rollback(
+    client, db_session
+):
+    await _seed_user(db_session, "r6_alert_u")
+    org_id = "r6_alert_org"
+    db_session.add(Organization(id=org_id, name="Alert Org"))
+    await db_session.flush()
+    db_session.add(
+        Membership(user_id="r6_alert_u", organization_id=org_id, role=ROLE_ADMIN)
+    )
+    now = datetime.now(timezone.utc)
+    sys_text = "sys"
+    tools_text = "[]"
+    db_session.add_all(
+        [
+            UsageRollup(
+                user_id="r6_alert_u",
+                organization_id=org_id,
+                task_id="ta_alert",
+                event_type=LLM_COMPLETION_EVENT,
+                quarter=quarter_of(now),
+                names_key="k_r6_audit_alert",
+                client_kind="vscode",
+                input_tokens=100,
+                output_tokens=50,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                cost=90.0,
+                duration_ms=1000,
+                events=1,
+                unreported=0,
+                first_at=now,
+            ),
+            SpendBudget(
+                id="bgt_alert_personal",
+                user_id="r6_alert_u",
+                period="monthly",
+                limit_microusd=50_000_000,
+                warn_pct=80,
+                enabled=True,
+            ),
+            SpendBudget(
+                id="bgt_alert_org",
+                user_id="r6_alert_u",
+                organization_id=org_id,
+                period="monthly",
+                limit_microusd=100_000_000,
+                warn_pct=80,
+                enabled=True,
+            ),
+            LlmBlob(
+                user_id="r6_alert_u",
+                task_id="ta_alert",
+                sha256=sha256_hex(sys_text),
+                content=sys_text,
+            ),
+            LlmBlob(
+                user_id="r6_alert_u",
+                task_id="ta_alert",
+                sha256=sha256_hex(tools_text),
+                content=tools_text,
+            ),
+            LlmExchange(
+                id="ex_ta_alert",
+                user_id="r6_alert_u",
+                task_id="ta_alert",
+                sequence=0,
+                occurred_at=now,
+                status="completed",
+                issues="",
+                payload=json.dumps(
+                    {
+                        "request": {
+                            "system": {"sha256": sha256_hex(sys_text)},
+                            "tools": {"sha256": sha256_hex(tools_text)},
+                            "messages": {
+                                "keep": 0,
+                                "append": [{"role": "user", "content": "hi"}],
+                            },
+                            "messageCount": 1,
+                            "params": {},
+                        },
+                        "response": {"text": "ok"},
+                    }
+                ),
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    _override_web_user(client.app, user_id="r6_alert_u")
+    resp = client.get("/app/dataset/audit")
+    assert resp.status_code == 200
+    assert "Personal (Monthly)" in resp.text
+    assert "Alert Org (Monthly)" in resp.text
+    assert "/app/settings#budgets" in resp.text
+    assert f"/app/organizations/{org_id}/settings#budgets" in resp.text

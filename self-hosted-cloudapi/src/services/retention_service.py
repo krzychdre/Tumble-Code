@@ -361,7 +361,7 @@ async def _count_unlinked_old_reports(
             )
         )
     ).one()
-    for chunk in chunks(exclude_task_ids):
+    for chunk in chunks(list(dict.fromkeys(exclude_task_ids)), IN_CHUNK):
         o_count, o_bytes = (
             await db.execute(
                 _count_and_size(

@@ -192,6 +192,7 @@ async def recorded_tasks(
                     order_by=(
                         LlmExchange.occurred_at.desc(),
                         LlmExchange.sequence.desc(),
+                        LlmExchange.id.desc(),
                     ),
                 )
                 .label("rn"),

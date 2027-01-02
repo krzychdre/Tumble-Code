@@ -75,10 +75,21 @@ class BudgetEvaluation:
     status: str  # "ok" | "warning" | "exceeded"
     period_start: datetime
     can_manage: bool = True
+    period: Optional[str] = None
+    organization_id: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        # Snapshot scalar columns before any caller calls db.rollback(), which
+        # expires live ORM attributes even when expire_on_commit=False.
+        if self.period is None:
+            object.__setattr__(self, "period", self.budget.period)
+        if self.organization_id is None and self.budget.organization_id is not None:
+            object.__setattr__(self, "organization_id", self.budget.organization_id)
 
     @property
     def label(self) -> str:
-        period_label = PERIOD_LABELS.get(self.budget.period, self.budget.period)
+        period = self.period if self.period is not None else self.budget.period
+        period_label = PERIOD_LABELS.get(period, period)
         if self.scope == "organization":
             owner = self.organization_name or "Organization"
         else:
@@ -113,12 +124,10 @@ class BudgetEvaluation:
 
     @property
     def href(self) -> str:
-        if self.scope == "organization" and self.budget.organization_id:
+        if self.scope == "organization" and self.organization_id:
             if self.can_manage:
-                return (
-                    f"/app/organizations/{self.budget.organization_id}/settings#budgets"
-                )
-            return f"/app/organizations/{self.budget.organization_id}"
+                return f"/app/organizations/{self.organization_id}/settings#budgets"
+            return f"/app/organizations/{self.organization_id}"
         return "/app/settings#budgets"
 
     @property

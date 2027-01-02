@@ -198,20 +198,23 @@ _OPT_OPEN_Q = rf"""(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'][^\S\r\n]*)?"""
 _OPT_VAL_OPEN_Q = (
     rf"""(?:(?P<val_bs>\\{{0,{_MAX_ESCAPE_BS}}}+)(?P<val_q>["'])[^\S\r\n]*)?"""
 )
+_HDR_BOUNDARY = r"(?:(?<!\w)|(?<=\\[rn]))"
 _BASIC_AUTH_RE = re.compile(
-    rf"\b(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_OPEN_Q}Basic[^\S\r\n]+)[A-Za-z0-9+/=]{{8,}}",
+    rf"{_HDR_BOUNDARY}(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_OPEN_Q}Basic[^\S\r\n]+)[A-Za-z0-9+/=]{{8,}}",
     re.I,
 )
 _AUTH_SCHEME_PREFIX_RE = re.compile(
-    rf"\b(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_VAL_OPEN_Q}(?:Token|ApiKey|Bot|Negotiate)[^\S\r\n]+)",
+    rf"{_HDR_BOUNDARY}(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_VAL_OPEN_Q}(?:Token|ApiKey|Bot|Negotiate)[^\S\r\n]+)",
     re.I,
 )
 _DIGEST_AUTH_PREFIX_RE = re.compile(
-    rf"\b(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_VAL_OPEN_Q}Digest[^\S\r\n]+)",
+    rf"{_HDR_BOUNDARY}(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_VAL_OPEN_Q}Digest[^\S\r\n]+)",
     re.I,
 )
 _DIGEST_PARAM_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
-_COOKIE_HEADER_PREFIX_RE = re.compile(r"(?i)\b((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)")
+_COOKIE_HEADER_PREFIX_RE = re.compile(
+    rf"(?i){_HDR_BOUNDARY}((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)"
+)
 _SECRET_KEY_NAME = (
     r"(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|"
     r"secret[-_]?key|client[-_]?secret|secret|password|passwd|pwd|token|private[-_]?key|access[-_]?key)"
@@ -232,7 +235,7 @@ _SCHEMA_TYPE_WORDS = frozenset(
 )
 # key: "value" / key = 'value' / "key": "value" / \"key\": \"value\" / 3x json.dumps ...
 _QUOTED_PAIR_PREFIX_RE = re.compile(
-    rf"""((?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?\b{_SECRET_KEY_NAME}(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?[^\S\r\n]*[:=][^\S\r\n]*)((?:\\{{0,{_MAX_ESCAPE_BS}}}+["']))""",
+    rf"""(?P<prefix>(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?{_HDR_BOUNDARY}(?P<key>{_SECRET_KEY_NAME})(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?[^\S\r\n]*[:=][^\S\r\n]*)(?P<open_q>(?:\\{{0,{_MAX_ESCAPE_BS}}}+["']))""",
     re.IGNORECASE,
 )
 # key: value / key=value without quotes: only a value that looks like a secret.
@@ -532,12 +535,12 @@ class Anonymizer:
             )[1],
             text,
         )
-        text = _BASIC_AUTH_RE.sub(
-            lambda m: (
-                self._count("secret", m.group(0), f"{m.group(1)}{SECRET}"),
-                f"{m.group(1)}{SECRET}",
-            )[1],
+        text = _replace_basic_auth(
             text,
+            lambda full, prefix: (
+                self._count("secret", full, f"{prefix}{SECRET}"),
+                f"{prefix}{SECRET}",
+            )[1],
         )
         text = _replace_auth_scheme(
             text,
@@ -1067,6 +1070,10 @@ def _scan_digest_params_end(
                         bs += 1
                         i += 1
                         continue
+                    is_nl, nl_backup = _is_escaped_newline(text[i], bs, outer_depth)
+                    if is_nl:
+                        i -= nl_backup
+                        break
                     if outer_quote is not None and text[i] == outer_quote:
                         is_close, backup = _is_outer_close(
                             text[i], bs, outer_quote, outer_depth
@@ -1110,6 +1117,10 @@ def _scan_digest_params_end(
                             bs += 1
                             i += 1
                             continue
+                        is_nl, nl_backup = _is_escaped_newline(text[i], bs, outer_depth)
+                        if is_nl:
+                            i -= nl_backup
+                            break
                         if outer_quote is not None and text[i] == outer_quote:
                             is_close, backup = _is_outer_close(
                                 text[i], bs, outer_quote, outer_depth
@@ -1129,6 +1140,32 @@ def _scan_digest_params_end(
     return i
 
 
+def _is_escaped_newline(ch: str, bs: int, outer_depth: int) -> tuple[bool, int]:
+    """Return ``(is_newline, backup_bs)`` for JSON-escaped ``\\r``/``\\n``."""
+    if ch not in ("r", "n") or bs <= 0:
+        return False, 0
+    if outer_depth <= 0:
+        return (bs % 2 == 1), 1
+    step = 1 << outer_depth
+    if bs % (step << 1) == step:
+        return True, step
+    return False, 0
+
+
+def _is_header_boundary(text: str, pos: int, outer_depth: int) -> bool:
+    """True at start-of-string, after non-word char, or after JSON-escaped \\r/\\n."""
+    if pos == 0:
+        return True
+    prev = text[pos - 1]
+    if not (prev.isalnum() or prev == "_"):
+        return True
+    if prev in ("r", "n"):
+        bs = _count_backslashes_before(text, pos - 1)
+        is_nl, _ = _is_escaped_newline(prev, bs, outer_depth)
+        return is_nl
+    return False
+
+
 def _header_value_context(
     tracker: _QuoteTracker, match: re.Match
 ) -> tuple[str | None, int]:
@@ -1141,6 +1178,27 @@ def _header_value_context(
     return tracker.context_at(match.start())
 
 
+def _replace_basic_auth(text: str, replace: Callable[[str, str], str]) -> str:
+    out: list[str] = []
+    emit_pos = 0
+    search_pos = 0
+    tracker = _QuoteTracker(text)
+    while (match := _BASIC_AUTH_RE.search(text, search_pos)) is not None:
+        _, outer_depth = tracker.context_at(match.start())
+        if not _is_header_boundary(text, match.start(), outer_depth):
+            search_pos = match.end()
+            tracker.advance_to(search_pos)
+            continue
+        out.append(text[emit_pos : match.start()])
+        out.append(replace(match.group(0), match.group(1)))
+        emit_pos = search_pos = match.end()
+        tracker.skip_to(search_pos)
+    if not out:
+        return text
+    out.append(text[emit_pos:])
+    return "".join(out)
+
+
 def _replace_auth_scheme(text: str, replace: Callable[[str, str], str]) -> str:
     out: list[str] = []
     emit_pos = 0
@@ -1148,6 +1206,11 @@ def _replace_auth_scheme(text: str, replace: Callable[[str, str], str]) -> str:
     n = len(text)
     tracker = _QuoteTracker(text)
     while (match := _AUTH_SCHEME_PREFIX_RE.search(text, search_pos)) is not None:
+        _, boundary_depth = tracker.context_at(match.start())
+        if not _is_header_boundary(text, match.start(), boundary_depth):
+            search_pos = match.end()
+            tracker.advance_to(search_pos)
+            continue
         outer_quote, outer_depth = _header_value_context(tracker, match)
         i = match.end()
         bs = 0
@@ -1159,6 +1222,10 @@ def _replace_auth_scheme(text: str, replace: Callable[[str, str], str]) -> str:
                 bs += 1
                 i += 1
                 continue
+            is_nl, nl_backup = _is_escaped_newline(ch, bs, outer_depth)
+            if is_nl:
+                i -= nl_backup
+                break
             if outer_quote is not None and ch == outer_quote:
                 is_close, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
                 if is_close:
@@ -1188,8 +1255,14 @@ def _replace_quoted_pairs(
     emit_pos = 0
     search_pos = 0
     n = len(text)
+    tracker = _QuoteTracker(text)
     while (match := _QUOTED_PAIR_PREFIX_RE.search(text, search_pos)) is not None:
-        prefix, open_q = match.group(1), match.group(2)
+        _, outer_depth = tracker.context_at(match.start("key"))
+        if not _is_header_boundary(text, match.start("key"), outer_depth):
+            search_pos = match.end()
+            tracker.advance_to(search_pos)
+            continue
+        prefix, open_q = match.group("prefix"), match.group("open_q")
         start = match.end()
         i = start
         has_sep = False
@@ -1205,8 +1278,10 @@ def _replace_quoted_pairs(
                 out.append(text[emit_pos : match.start()])
                 out.append(replacement)
                 emit_pos = search_pos = end
+                tracker.skip_to(search_pos)
                 continue
         search_pos = max(match.end(), i) if not has_sep else match.end()
+        tracker.advance_to(search_pos)
     if not out:
         return text
     out.append(text[emit_pos:])
@@ -1219,6 +1294,11 @@ def _replace_digest_auth(text: str, replace: Callable[[str, str], str]) -> str:
     search_pos = 0
     tracker = _QuoteTracker(text)
     while (match := _DIGEST_AUTH_PREFIX_RE.search(text, search_pos)) is not None:
+        _, boundary_depth = tracker.context_at(match.start())
+        if not _is_header_boundary(text, match.start(), boundary_depth):
+            search_pos = match.end()
+            tracker.advance_to(search_pos)
+            continue
         outer_quote, outer_depth = _header_value_context(tracker, match)
         end = _scan_digest_params_end(text, match.end(), outer_quote, outer_depth)
         if end <= match.end():
@@ -1243,6 +1323,10 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
     tracker = _QuoteTracker(text)
     while (match := _COOKIE_HEADER_PREFIX_RE.search(text, search_pos)) is not None:
         outer_quote, outer_depth = tracker.context_at(match.start())
+        if not _is_header_boundary(text, match.start(), outer_depth):
+            search_pos = match.end()
+            tracker.advance_to(search_pos)
+            continue
         i = match.end()
         bs = 0
         while i < n:
@@ -1253,6 +1337,10 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
                 bs += 1
                 i += 1
                 continue
+            is_nl, nl_backup = _is_escaped_newline(ch, bs, outer_depth)
+            if is_nl:
+                i -= nl_backup
+                break
             if outer_quote is not None and ch == outer_quote:
                 is_close, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
                 if is_close:
