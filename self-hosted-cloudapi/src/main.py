@@ -35,6 +35,7 @@ from src.routers import (
     sessions,
 )
 from src.routers import task_images
+from src.routers import session_handoff
 from src.routers import session_knowledge
 from src.routers import (
     shared,
@@ -216,6 +217,9 @@ app.include_router(llm_exchanges.router)
 
 # Images the task messages point to by path (the task page shows them)
 app.include_router(task_images.router)
+
+# Session handoff API (cross-device / cross-agent)
+app.include_router(session_handoff.router)
 
 # Session knowledge (pins, tags, notes) and Markdown exports
 app.include_router(session_knowledge.router)

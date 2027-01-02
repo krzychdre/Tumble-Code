@@ -97,6 +97,8 @@
 		"pageSummary": "{{start}}–{{end}} van {{total}}",
 		"sharedBadge": "Gedeeld",
 		"actionFailed": "Actie mislukt.",
-		"dismissNotice": "Melding sluiten"
+		"dismissNotice": "Melding sluiten",
+		"handoff": "Hier doorgaan (overdracht)",
+		"handoffStarted": "Een nieuwe lokale taak is gestart vanuit de cloud-overdrachtssamenvatting."
 	}
 }

@@ -187,4 +187,43 @@ describe("CloudAPI sessions methods", () => {
 		expect(lastRequest().method).toBe("DELETE")
 		expect(lastRequest().path).toBe("/api/extension/share/t%2F1")
 	})
+
+	it("fetches handoff briefing with URL-encoded taskId, query params, and strict Zod parsing", async () => {
+		apiUrl.current = "https://handoff.cloud"
+		answer(200, {
+			taskId: "t/1",
+			title: "Fix retry bug",
+			status: "open",
+			createdAt: "2027-01-01T00:00:00Z",
+			updatedAt: "2027-01-01T01:00:00Z",
+			gitBranch: "feat/retry",
+			handoffMarkdown: "---\nid: h1\n---\n# Fix retry bug\n",
+			truncated: false,
+			messages: [{ role: "user", text: "Fix it", ts: 1000 }],
+		})
+
+		const handoff = await api.getCloudTaskHandoff("t/1", { includeMessages: true, messageLimit: 25 })
+		expect(handoff.taskId).toBe("t/1")
+		expect(handoff.messages).toHaveLength(1)
+		expect(lastRequest()).toEqual({
+			origin: "https://handoff.cloud",
+			path: "/api/tasks/t%2F1/handoff",
+			query: { include_messages: "true", message_limit: "25" },
+			method: "GET",
+			authorization: "Bearer tok-abc",
+		})
+
+		// Reject JSON null on optional fields (Zod .optional() without .nullable()).
+		answer(200, {
+			taskId: "t/1",
+			title: "Fix retry bug",
+			status: "open",
+			createdAt: "2027-01-01T00:00:00Z",
+			updatedAt: "2027-01-01T01:00:00Z",
+			note: null,
+			handoffMarkdown: "# Fix retry bug\n",
+			truncated: false,
+		})
+		await expect(api.getCloudTaskHandoff("t/1")).rejects.toThrow()
+	})
 })

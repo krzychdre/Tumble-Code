@@ -402,6 +402,35 @@ export interface CloudTaskMessagesParams {
 	offset?: number
 }
 
+export const cloudTaskHandoffMessageSchema = z.object({
+	role: z.enum(["user", "assistant"]),
+	text: z.string(),
+	ts: z.number().optional(),
+})
+
+export const cloudTaskHandoffSchema = z.object({
+	taskId: z.string(),
+	title: z.string(),
+	status: z.enum(["open", "done"]),
+	createdAt: z.string(),
+	updatedAt: z.string(),
+	gitBranch: z.string().optional(),
+	gitCommit: z.string().optional(),
+	workspacePath: z.string().optional(),
+	tags: z.array(z.string()).optional(),
+	note: z.string().optional(),
+	handoffMarkdown: z.string(),
+	truncated: z.boolean(),
+	messages: z.array(cloudTaskHandoffMessageSchema).optional(),
+})
+
+export type CloudTaskHandoff = z.infer<typeof cloudTaskHandoffSchema>
+
+export interface CloudTaskHandoffParams {
+	includeMessages?: boolean
+	messageLimit?: number
+}
+
 /**
  * Cloud sign-in options and the loopback redirect (RFC 8252)
  */

@@ -53,6 +53,7 @@ const CloudHistoryListContent: React.FC = () => {
 	const [error, setError] = useState<string | null>(null)
 	const [notice, setNotice] = useState<string | null>(null)
 	const [deleteTarget, setDeleteTarget] = useState<CloudTaskSummary | null>(null)
+	const [handoffTaskId, setHandoffTaskId] = useState<string | null>(null)
 	const latestRequestIdRef = useRef<string | null>(null)
 	const requestSeqRef = useRef(0)
 
@@ -113,12 +114,17 @@ const CloudHistoryListContent: React.FC = () => {
 				}
 			} else if (message.type === "cloudTaskActionResult" && message.cloudTaskActionResult) {
 				const result = message.cloudTaskActionResult
+				if (result.action === "handoff") {
+					setHandoffTaskId(null)
+				}
 				if (!result.success) {
 					setError(result.error || t("history:cloud.actionFailed"))
 					return
 				}
 				if (result.action === "copyShareUrl") {
 					setNotice(t("history:cloud.shareUrlCopied"))
+				} else if (result.action === "handoff") {
+					setNotice(t("history:cloud.handoffStarted"))
 				} else if (result.action === "unshare") {
 					setNotice(t("history:cloud.unshared"))
 					fetchTasks(offset)
@@ -279,6 +285,21 @@ const CloudHistoryListContent: React.FC = () => {
 									</div>
 								</div>
 								<div className="flex flex-wrap items-center justify-end gap-1">
+									<StandardTooltip content={t("history:cloud.handoff")}>
+										<Button
+											variant="secondary"
+											size="sm"
+											disabled={handoffTaskId !== null}
+											aria-label={t("history:cloud.handoff")}
+											data-testid={`cloud-handoff-${task.id}`}
+											onClick={() => {
+												setError(null)
+												setHandoffTaskId(task.id)
+												vscode.postMessage({ type: "handoffCloudTask", taskId: task.id })
+											}}>
+											<span className="codicon codicon-arrow-right" aria-hidden="true" />
+										</Button>
+									</StandardTooltip>
 									<StandardTooltip content={t("history:cloud.openInBrowser")}>
 										<Button
 											variant="secondary"

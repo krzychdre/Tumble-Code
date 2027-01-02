@@ -11,6 +11,7 @@ const cloud = vi.hoisted(() => ({
 		listCloudTasks: vi.fn(),
 		deleteCloudTask: vi.fn(),
 		unshareTask: vi.fn(),
+		getCloudTaskHandoff: vi.fn(),
 	},
 }))
 
@@ -56,12 +57,14 @@ import { cloudAuthHandlers } from "../cloudAuth"
 function makeContext() {
 	const postMessageToWebview = vi.fn().mockResolvedValue(undefined)
 	const postStateToWebviewWithoutClineMessages = vi.fn().mockResolvedValue(undefined)
+	const createTask = vi.fn().mockResolvedValue(undefined)
 	return {
 		ctx: {
-			provider: { postMessageToWebview, postStateToWebviewWithoutClineMessages },
+			provider: { postMessageToWebview, postStateToWebviewWithoutClineMessages, createTask },
 		} as unknown as HandlerContext,
 		postMessageToWebview,
 		postStateToWebviewWithoutClineMessages,
+		createTask,
 	}
 }
 
@@ -334,6 +337,80 @@ describe("cloud session explorer handlers", () => {
 				taskId: "task-1",
 				success: false,
 				error: "Failed to open cloud task in browser",
+			},
+		})
+	})
+
+	it("handoffCloudTask rejects unsafe task IDs and unauthenticated state", async () => {
+		const { ctx, postMessageToWebview, createTask } = makeContext()
+
+		await cloudAuthHandlers.handoffCloudTask!(ctx, { type: "handoffCloudTask", taskId: "../escape" })
+		expect(postMessageToWebview).toHaveBeenLastCalledWith({
+			type: "cloudTaskActionResult",
+			cloudTaskActionResult: {
+				action: "handoff",
+				taskId: "../escape",
+				success: false,
+				error: "Invalid task ID",
+			},
+		})
+		expect(cloud.cloudAPI.getCloudTaskHandoff).not.toHaveBeenCalled()
+		expect(createTask).not.toHaveBeenCalled()
+
+		cloud.isAuthenticated.mockReturnValueOnce(false)
+		await cloudAuthHandlers.handoffCloudTask!(ctx, { type: "handoffCloudTask", taskId: "task-1" })
+		expect(postMessageToWebview).toHaveBeenLastCalledWith({
+			type: "cloudTaskActionResult",
+			cloudTaskActionResult: {
+				action: "handoff",
+				taskId: "task-1",
+				success: false,
+				error: "common:errors.share_auth_required",
+			},
+		})
+		expect(createTask).not.toHaveBeenCalled()
+	})
+
+	it("handoffCloudTask caps oversized payloads and seeds a new local task", async () => {
+		const { ctx, postMessageToWebview, createTask } = makeContext()
+		cloud.cloudAPI.getCloudTaskHandoff.mockResolvedValueOnce({
+			taskId: "task-big",
+			title: "Big session",
+			status: "open",
+			createdAt: "2027-01-01T00:00:00Z",
+			updatedAt: "2027-01-01T01:00:00Z",
+			handoffMarkdown: "x".repeat(250_000),
+			truncated: false,
+			messages: [{ role: "user", text: "tail message" }],
+		})
+
+		await cloudAuthHandlers.handoffCloudTask!(ctx, { type: "handoffCloudTask", taskId: "task-big" })
+
+		expect(cloud.cloudAPI.getCloudTaskHandoff).toHaveBeenCalledWith("task-big", { includeMessages: true })
+		expect(createTask).toHaveBeenCalledTimes(1)
+		const prompt = createTask.mock.calls[0]?.[0] as string
+		expect(prompt.length).toBeLessThanOrEqual(200_000)
+		expect(prompt).toContain("[Handoff briefing truncated due to size limit.]")
+		expect(postMessageToWebview).toHaveBeenCalledWith({
+			type: "cloudTaskActionResult",
+			cloudTaskActionResult: { action: "handoff", taskId: "task-big", success: true },
+		})
+	})
+
+	it("handoffCloudTask reports API errors cleanly", async () => {
+		const { ctx, postMessageToWebview, createTask } = makeContext()
+		cloud.cloudAPI.getCloudTaskHandoff.mockRejectedValueOnce(new Error("Resource not found"))
+
+		await cloudAuthHandlers.handoffCloudTask!(ctx, { type: "handoffCloudTask", taskId: "task-404" })
+
+		expect(createTask).not.toHaveBeenCalled()
+		expect(postMessageToWebview).toHaveBeenCalledWith({
+			type: "cloudTaskActionResult",
+			cloudTaskActionResult: {
+				action: "handoff",
+				taskId: "task-404",
+				success: false,
+				error: "Resource not found",
 			},
 		})
 	})

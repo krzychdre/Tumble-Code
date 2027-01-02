@@ -340,9 +340,9 @@ export interface ExtensionMessage {
 	copyProgressItemName?: string
 	/** For `cloudTasks`: paginated cloud sessions list or error. */
 	cloudTasks?: CloudTaskListResponse
-	/** For `cloudTaskActionResult`: result of deleting, unsharing, opening or copying a cloud task. */
+	/** For `cloudTaskActionResult`: result of deleting, unsharing, opening, copying, or handing off a cloud task. */
 	cloudTaskActionResult?: {
-		action: "delete" | "unshare" | "open" | "copyShareUrl"
+		action: "delete" | "unshare" | "open" | "copyShareUrl" | "handoff"
 		taskId: string
 		success: boolean
 		error?: string

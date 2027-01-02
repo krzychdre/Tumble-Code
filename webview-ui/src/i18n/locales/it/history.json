@@ -98,6 +98,8 @@
 		"pageSummary": "{{start}}–{{end}} di {{total}}",
 		"sharedBadge": "Condiviso",
 		"actionFailed": "Azione non riuscita.",
-		"dismissNotice": "Chiudi notifica"
+		"dismissNotice": "Chiudi notifica",
+		"handoff": "Continua qui (passaggio)",
+		"handoffStarted": "È stata avviata una nuova attività locale dal riepilogo di passaggio cloud."
 	}
 }

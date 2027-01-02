@@ -179,4 +179,45 @@ describe("CloudHistoryList", () => {
 		rerender(<CloudHistoryList />)
 		expect(screen.queryByText("Cloud task one")).not.toBeInTheDocument()
 	})
+
+	it("disables handoff action while in flight and re-enables on result", () => {
+		;(useExtensionSelector as ReturnType<typeof vi.fn>).mockImplementation((selector: any) =>
+			selector({ cloudIsAuthenticated: true }),
+		)
+
+		render(<CloudHistoryList />)
+		act(() => {
+			vi.advanceTimersByTime(200)
+		})
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "cloudTasks",
+						cloudTasks: { tasks: [TASK], total: 1, limit: 25, offset: 0, hasMore: false },
+					},
+				}),
+			)
+		})
+
+		const handoffBtn = screen.getByTestId("cloud-handoff-c-1")
+		expect(handoffBtn).not.toBeDisabled()
+
+		fireEvent.click(handoffBtn)
+		expect(vscode.postMessage).toHaveBeenCalledWith({ type: "handoffCloudTask", taskId: "c-1" })
+		expect(handoffBtn).toBeDisabled()
+
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: {
+						type: "cloudTaskActionResult",
+						cloudTaskActionResult: { action: "handoff", taskId: "c-1", success: true },
+					},
+				}),
+			)
+		})
+		expect(handoffBtn).not.toBeDisabled()
+		expect(screen.getByTestId("cloud-history-notice")).toHaveTextContent("history:cloud.handoffStarted")
+	})
 })

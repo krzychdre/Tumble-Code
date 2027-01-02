@@ -97,6 +97,8 @@
 		"pageSummary": "{{total}} kayıttan {{start}}–{{end}}",
 		"sharedBadge": "Paylaşıldı",
 		"actionFailed": "İşlem başarısız oldu.",
-		"dismissNotice": "Bildirimi kapat"
+		"dismissNotice": "Bildirimi kapat",
+		"handoff": "Burada devam et (devir)",
+		"handoffStarted": "Bulut devir özetinden yeni bir yerel görev başlatıldı."
 	}
 }

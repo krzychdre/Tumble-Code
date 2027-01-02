@@ -97,6 +97,8 @@
 		"pageSummary": "{{total}} में से {{start}}–{{end}}",
 		"sharedBadge": "साझा",
 		"actionFailed": "कार्रवाई विफल रही।",
-		"dismissNotice": "सूचना बंद करें"
+		"dismissNotice": "सूचना बंद करें",
+		"handoff": "यहाँ जारी रखें (हैंडऑफ़)",
+		"handoffStarted": "क्लाउड हैंडऑफ़ ब्रीफ़िंग से एक नया स्थानीय कार्य शुरू किया गया।"
 	}
 }

@@ -97,6 +97,8 @@
 		"pageSummary": "{{start}}–{{end}} trên {{total}}",
 		"sharedBadge": "Đã chia sẻ",
 		"actionFailed": "Thao tác thất bại.",
-		"dismissNotice": "Đóng thông báo"
+		"dismissNotice": "Đóng thông báo",
+		"handoff": "Tiếp tục tại đây (bàn giao)",
+		"handoffStarted": "Đã bắt đầu một tác vụ cục bộ mới từ bản tóm tắt bàn giao đám mây."
 	}
 }

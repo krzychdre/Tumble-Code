@@ -85,6 +85,7 @@ EXPECTED = {
     ("/api/tasks/{task_id}", ("GET",), "get_cloud_task", "APIRoute"),
     ("/api/tasks/{task_id}/subtasks", ("GET",), "get_cloud_task_subtasks", "APIRoute"),
     ("/api/tasks/{task_id}/messages", ("GET",), "get_cloud_task_messages", "APIRoute"),
+    ("/api/tasks/{task_id}/handoff", ("GET",), "get_cloud_task_handoff", "APIRoute"),
     ("/api/tasks/{task_id}", ("DELETE",), "delete_cloud_task", "APIRoute"),
     ("/api/extension-settings", ("GET",), "extension_settings_endpoint", "APIRoute"),
     ("/api/user-settings", ("PATCH",), "update_user_settings_endpoint", "APIRoute"),

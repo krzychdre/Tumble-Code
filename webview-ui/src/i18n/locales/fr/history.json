@@ -105,6 +105,8 @@
 		"pageSummary": "{{start}}–{{end}} sur {{total}}",
 		"sharedBadge": "Partagé",
 		"actionFailed": "L'action a échoué.",
-		"dismissNotice": "Fermer la notification"
+		"dismissNotice": "Fermer la notification",
+		"handoff": "Continuer ici (relais)",
+		"handoffStarted": "Une nouvelle tâche locale a été démarrée à partir du résumé de relais cloud."
 	}
 }
