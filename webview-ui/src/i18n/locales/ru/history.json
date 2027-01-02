@@ -71,5 +71,34 @@
 		"completed": "Завершена",
 		"unfinished": "Не завершена"
 	},
-	"tokensInOutWithSubtasks": "Токены с подзадачами: {{in}} на входе, {{out}} на выходе (только эта задача: {{ownIn}} на входе, {{ownOut}} на выходе)"
+	"tokensInOutWithSubtasks": "Токены с подзадачами: {{in}} на входе, {{out}} на выходе (только эта задача: {{ownIn}} на входе, {{ownOut}} на выходе)",
+	"cloud": {
+		"tabLocal": "Локальные",
+		"tabCloud": "Облако",
+		"searchPlaceholder": "Поиск облачных сессий...",
+		"refresh": "Обновить",
+		"loading": "Загрузка облачных сессий...",
+		"notSignedIn": "Войдите в Tumble Code Cloud, чтобы просматривать и искать облачные сессии.",
+		"empty": "Облачные сессии не найдены.",
+		"filterClientAll": "Все клиенты",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Все статусы",
+		"filterStatusDone": "Завершено",
+		"filterStatusUnfinished": "Не завершено",
+		"openInBrowser": "Открыть в браузере",
+		"copyShareUrl": "Копировать ссылку",
+		"shareUrlCopied": "Ссылка скопирована.",
+		"unshare": "Закрыть доступ",
+		"unshared": "Ссылка отозвана.",
+		"delete": "Удалить облачную копию",
+		"deleteTitle": "Удалить облачную сессию",
+		"deleteMessage": "Вы уверены, что хотите удалить эту сессию и её подзадачи из облака? Локальная копия не будет затронута.",
+		"previous": "Назад",
+		"next": "Вперёд",
+		"pageSummary": "{{start}}–{{end}} из {{total}}",
+		"sharedBadge": "Общий доступ",
+		"actionFailed": "Не удалось выполнить действие.",
+		"dismissNotice": "Закрыть уведомление"
+	}
 }

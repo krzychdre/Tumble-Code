@@ -223,8 +223,8 @@ async def test_the_owner_revokes_a_link_through_the_api(
     assert resp.json() == {"success": True, "revoked": True}
     assert await _stored_share(session_factory) is None
     assert client.get("/shared/tok-t-1").status_code == 404
-    # Once more: nothing left to revoke, same shape.
-    assert _api_unshare(client, "owner").json() == {"success": True, "revoked": False}
+    # Once more: nothing left to revoke, uniform 404.
+    assert _api_unshare(client, "owner").status_code == 404
 
 
 async def test_every_share_gets_a_new_link_and_the_old_one_stays_dead(
@@ -250,7 +250,7 @@ async def test_every_share_gets_a_new_link_and_the_old_one_stays_dead(
 async def test_nobody_else_can_revoke_a_link(client, db_session, session_factory):
     await _shared(session_factory, db_session)
 
-    assert _api_unshare(client, "other").json() == {"success": True, "revoked": False}
+    assert _api_unshare(client, "other").status_code == 404
     from src.main import app
 
     _override_web_user(app, user_id="other", email="other@example.com")

@@ -65,7 +65,7 @@ async def share_task_endpoint(
     return result
 
 
-@router.delete("/share/{task_id}")
+@router.delete("/share/{task_id}", response_model_exclude_none=True)
 async def unshare_task_endpoint(
     task_id: str,
     current_user: dict = Depends(get_current_user),
@@ -74,10 +74,15 @@ async def unshare_task_endpoint(
     """Revoke a task's share link; the link answers not found from now on.
 
     Owner only. Another user's task, an unknown one and a task never shared
-    all answer ``revoked: false``, so the answer discloses nothing.
+    all answer HTTP 404, so the answer discloses nothing.
     """
     revoked = await unshare_task(db, task_id, current_user["user_id"])
-    return {"success": True, "revoked": revoked}
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Task share not found",
+        )
+    return {"success": True, "revoked": True}
 
 
 @router.get("/bridge/config")

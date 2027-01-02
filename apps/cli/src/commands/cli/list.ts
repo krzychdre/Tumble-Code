@@ -14,6 +14,7 @@ import { getDefaultExtensionPath } from "@/lib/utils/extension.js"
 import { isRecord } from "@/lib/utils/guards.js"
 import { readProfiles, summarizeProviderSettings } from "@/lib/utils/provider-config.js"
 import { formatLocalIso } from "@/lib/utils/time-zone.js"
+import { listCloudSessions } from "./cloud-sessions.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -290,7 +291,17 @@ export async function listModes(options: BaseListOptions): Promise<void> {
 	})
 }
 
-export async function listSessions(options: BaseListOptions): Promise<void> {
+export async function listSessions(
+	options: BaseListOptions & { cloud?: boolean; limit?: number; offset?: number },
+): Promise<void> {
+	if (options.cloud) {
+		await listCloudSessions({
+			format: options.format,
+			limit: options.limit,
+			offset: options.offset,
+		})
+		return
+	}
 	const format = parseFormat(options.format)
 	const workspacePath = resolveWorkspacePath(options.workspace)
 	const sessions = await readWorkspaceTaskSessions(workspacePath)

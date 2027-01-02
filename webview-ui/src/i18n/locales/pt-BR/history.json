@@ -70,5 +70,34 @@
 		"completed": "Concluída",
 		"unfinished": "Não concluída"
 	},
-	"tokensInOutWithSubtasks": "Tokens com subtarefas: {{in}} de entrada, {{out}} de saída (somente esta tarefa: {{ownIn}} de entrada, {{ownOut}} de saída)"
+	"tokensInOutWithSubtasks": "Tokens com subtarefas: {{in}} de entrada, {{out}} de saída (somente esta tarefa: {{ownIn}} de entrada, {{ownOut}} de saída)",
+	"cloud": {
+		"tabLocal": "Local",
+		"tabCloud": "Nuvem",
+		"searchPlaceholder": "Pesquisar sessões na nuvem...",
+		"refresh": "Atualizar",
+		"loading": "Carregando sessões na nuvem...",
+		"notSignedIn": "Entre no Tumble Code Cloud para navegar e pesquisar suas sessões na nuvem.",
+		"empty": "Nenhuma sessão na nuvem encontrada.",
+		"filterClientAll": "Todos os clientes",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Todos os status",
+		"filterStatusDone": "Concluído",
+		"filterStatusUnfinished": "Inacabado",
+		"openInBrowser": "Abrir no navegador",
+		"copyShareUrl": "Copiar URL de compartilhamento",
+		"shareUrlCopied": "URL de compartilhamento copiada.",
+		"unshare": "Parar de compartilhar",
+		"unshared": "Link de compartilhamento revogado.",
+		"delete": "Excluir cópia na nuvem",
+		"deleteTitle": "Excluir sessão na nuvem",
+		"deleteMessage": "Tem certeza de que deseja excluir esta sessão e suas subtarefas da nuvem? Sua cópia local não será afetada.",
+		"previous": "Anterior",
+		"next": "Próxima",
+		"pageSummary": "{{start}}–{{end}} de {{total}}",
+		"sharedBadge": "Compartilhado",
+		"actionFailed": "A ação falhou.",
+		"dismissNotice": "Fechar notificação"
+	}
 }

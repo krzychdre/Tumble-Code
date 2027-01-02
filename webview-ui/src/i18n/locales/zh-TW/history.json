@@ -69,5 +69,34 @@
 		"completed": "已完成",
 		"unfinished": "未完成"
 	},
-	"tokensInOutWithSubtasks": "含子任務的 Token：輸入 {{in}}，輸出 {{out}}（僅此任務：輸入 {{ownIn}}，輸出 {{ownOut}}）"
+	"tokensInOutWithSubtasks": "含子任務的 Token：輸入 {{in}}，輸出 {{out}}（僅此任務：輸入 {{ownIn}}，輸出 {{ownOut}}）",
+	"cloud": {
+		"tabLocal": "本機",
+		"tabCloud": "雲端",
+		"searchPlaceholder": "搜尋雲端工作階段...",
+		"refresh": "重新整理",
+		"loading": "正在載入雲端工作階段...",
+		"notSignedIn": "登入 Tumble Code Cloud 以瀏覽並搜尋您的雲端工作階段。",
+		"empty": "找不到雲端工作階段。",
+		"filterClientAll": "所有用戶端",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "所有狀態",
+		"filterStatusDone": "已完成",
+		"filterStatusUnfinished": "未完成",
+		"openInBrowser": "在瀏覽器中開啟",
+		"copyShareUrl": "複製分享連結",
+		"shareUrlCopied": "已複製分享連結。",
+		"unshare": "停止分享",
+		"unshared": "分享連結已撤銷。",
+		"delete": "刪除雲端複本",
+		"deleteTitle": "刪除雲端工作階段",
+		"deleteMessage": "確定要從雲端刪除此工作階段及其子任務嗎？您的本機複本不會受到影響。",
+		"previous": "上一頁",
+		"next": "下一頁",
+		"pageSummary": "第 {{start}}–{{end}} 項，共 {{total}} 項",
+		"sharedBadge": "已分享",
+		"actionFailed": "操作失敗。",
+		"dismissNotice": "關閉通知"
+	}
 }

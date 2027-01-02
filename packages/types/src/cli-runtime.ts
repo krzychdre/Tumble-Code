@@ -1,3 +1,4 @@
+import type { CloudTaskListParams, CloudTaskListResponse } from "./cloud.js"
 import type { ClientKind } from "./telemetry.js"
 
 /**
@@ -195,6 +196,8 @@ export interface CliCloudAuthApi {
 	 * known, or inactive) or after `timeoutMs`, with the status at that point.
 	 */
 	waitForSettledSession(timeoutMs: number): Promise<CliCloudAuthStatus>
+	/** Lists or searches the signed-in user's cloud tasks via `/api/tasks`. */
+	listCloudTasks?(params?: CloudTaskListParams): Promise<CloudTaskListResponse>
 	/** Stops the cloud service. */
 	dispose(): void
 }

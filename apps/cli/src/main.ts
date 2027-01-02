@@ -1,10 +1,11 @@
-import { Command } from "commander"
+import { Command, InvalidArgumentError } from "commander"
 
 import { DEFAULT_FLAGS, REASONING_EFFORTS } from "@/types/constants.js"
 import { VERSION } from "@/lib/utils/version.js"
 import { loadReactProductionBuilds } from "@/lib/utils/react-production.js"
 import type { run } from "@/commands/cli/run.js"
 import type { listCommands, listModes, listProfiles, listSessions } from "@/commands/cli/list.js"
+import type { searchCloudSessions } from "@/commands/cli/cloud-sessions.js"
 
 // Each command module is imported when its command runs: `--help`,
 // `--version`, `doctor` and the others then skip the session's module graph
@@ -72,11 +73,30 @@ program
 		await command.run(...args)
 	})
 
+const parseIntegerOption = (value: string): number => {
+	if (!/^-?\d+$/.test(value.trim())) {
+		throw new InvalidArgumentError(`Expected an integer, received "${value}".`)
+	}
+	return Number.parseInt(value.trim(), 10)
+}
+
 const listCommand = program
 	.command("list")
 	.description("List commands, modes, sessions, or profiles")
+	.option("--cloud", "List cloud sessions from Tumble Code Cloud", false)
+	.option("--format <format>", 'Output format: "json" (default) or "text"', "json")
+	.option("--limit <n>", "Maximum number of cloud sessions to return (1-100)", parseIntegerOption)
+	.option("--offset <n>", "Offset for cloud session pagination", parseIntegerOption)
 	.enablePositionalOptions()
 	.passThroughOptions()
+	.action(async (options: { cloud?: boolean; format?: string; limit?: number; offset?: number }) => {
+		if (!options.cloud) {
+			listCommand.help()
+			return
+		}
+		const { listCloudSessions } = await import("@/commands/cli/cloud-sessions.js")
+		await runAndExit(() => listCloudSessions(options))
+	})
 
 const applyListOptions = (command: Command) =>
 	command
@@ -111,12 +131,31 @@ applyListOptions(listCommand.command("modes").description("List available modes"
 	},
 )
 
-applyListOptions(listCommand.command("sessions").description("List task sessions")).action(
-	async (options: Parameters<typeof listSessions>[0]) => {
-		const { listSessions } = await import("@/commands/cli/list.js")
-		await runAndExit(() => listSessions(options))
-	},
-)
+applyListOptions(
+	listCommand
+		.command("sessions")
+		.description("List task sessions")
+		.option("--cloud", "List cloud sessions from Tumble Code Cloud", false)
+		.option("--limit <n>", "Maximum number of cloud sessions to return (1-100)", parseIntegerOption)
+		.option("--offset <n>", "Offset for cloud session pagination", parseIntegerOption),
+).action(async (options: Parameters<typeof listSessions>[0]) => {
+	const { listSessions } = await import("@/commands/cli/list.js")
+	await runAndExit(() => listSessions(options))
+})
+
+program
+	.command("search <query>")
+	.description("Search your cloud sessions in Tumble Code Cloud")
+	.option("--format <format>", 'Output format: "json" (default) or "text"', "json")
+	.option("--project <id>", "Filter by cloud project ID")
+	.option("--model <model>", "Filter by model name")
+	.option("--client <kind>", "Filter by client kind: vscode or cli")
+	.option("--limit <n>", "Maximum number of results to return (1-100)", parseIntegerOption)
+	.option("--offset <n>", "Offset for pagination", parseIntegerOption)
+	.action(async (query: string, options: Parameters<typeof searchCloudSessions>[1]) => {
+		const { searchCloudSessions } = await import("@/commands/cli/cloud-sessions.js")
+		await runAndExit(() => searchCloudSessions(query, options))
+	})
 
 applyListOptions(listCommand.command("profiles").description("List provider profiles and mode bindings")).action(
 	async (options: Parameters<typeof listProfiles>[0]) => {

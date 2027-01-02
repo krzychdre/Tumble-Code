@@ -81,6 +81,11 @@ EXPECTED = {
     ("/api/recall/context", ("GET",), "recall_context", "APIRoute"),
     ("/api/recall/search", ("GET",), "recall_search", "APIRoute"),
     ("/api/recall/sessions/{session_id}", ("GET",), "recall_session", "APIRoute"),
+    ("/api/tasks", ("GET",), "list_cloud_tasks", "APIRoute"),
+    ("/api/tasks/{task_id}", ("GET",), "get_cloud_task", "APIRoute"),
+    ("/api/tasks/{task_id}/subtasks", ("GET",), "get_cloud_task_subtasks", "APIRoute"),
+    ("/api/tasks/{task_id}/messages", ("GET",), "get_cloud_task_messages", "APIRoute"),
+    ("/api/tasks/{task_id}", ("DELETE",), "delete_cloud_task", "APIRoute"),
     ("/api/extension-settings", ("GET",), "extension_settings_endpoint", "APIRoute"),
     ("/api/user-settings", ("PATCH",), "update_user_settings_endpoint", "APIRoute"),
     ("/api/events", ("POST",), "record_event_endpoint", "APIRoute"),
@@ -201,6 +206,7 @@ def test_overlapping_routes_keep_their_order():
                 overlaps.append((first.name, second.name))
 
     assert overlaps == [
+        ("get_cloud_task", "delete_cloud_task"),
         ("task_detail", "bulk_delete_tasks"),
         ("dataset_recording_page", "save_dataset_settings_endpoint"),
         ("settings_page", "save_settings"),
