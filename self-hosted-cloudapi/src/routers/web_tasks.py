@@ -298,8 +298,6 @@ async def _filter_unblocked_tasks(
     candidates = [tid for tid in task_ids if tid not in live]
     if not include_subtasks or not candidates:
         return candidates
-    # Walk from each candidate? Better: keep a task only if none of its
-    # descendants is live. Check per chunk first as a fast path.
     any_live_below = False
     for chunk in chunks(candidates):
         result = await db.execute(descendant_ids(chunk, user_id))
@@ -329,6 +327,9 @@ def _owner_share(share: TaskShare | None) -> dict | None:
     }
 
 
+# Exempt from the per-IP limit: a single task page can reference dozens or
+# hundreds of screenshots at once. The route requires a valid web session and
+# checks task ownership before returning any image bytes.
 @router.get("/app/tasks/{task_id}/images", response_class=Response)
 @not_rate_limited
 async def task_image(

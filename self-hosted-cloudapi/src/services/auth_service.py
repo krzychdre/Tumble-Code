@@ -196,6 +196,16 @@ async def validate_client_token(
     if client_token.expires_at is not None and _as_utc(client_token.expires_at) <= now:
         return None
 
+    session = await db.scalar(
+        select(Session).where(
+            Session.id == client_token.session_id,
+            Session.is_active.is_(True),
+            or_(Session.expires_at.is_(None), Session.expires_at > now),
+        )
+    )
+    if session is None:
+        return None
+
     new_expiry = _client_token_expiry(now)
     if new_expiry is not None and (
         client_token.expires_at is None
@@ -204,14 +214,7 @@ async def validate_client_token(
         client_token.expires_at = new_expiry
         await db.flush()
 
-    result = await db.execute(
-        select(Session).where(
-            Session.id == client_token.session_id,
-            Session.is_active.is_(True),
-            or_(Session.expires_at.is_(None), Session.expires_at > now),
-        )
-    )
-    return result.scalar_one_or_none()
+    return session
 
 
 async def store_oauth_state(

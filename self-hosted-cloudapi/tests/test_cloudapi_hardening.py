@@ -369,6 +369,8 @@ async def test_public_base_url_and_share_delete_cleans_recall_dirty(
     assert public_base_url() == "https://cloud.example.com"
     assert public_base_url("cloud.example.com") == "https://cloud.example.com"
     assert public_base_url("localhost:8085") == "http://localhost:8085"
+    # Malformed Host headers must fall back cleanly instead of raising ValueError.
+    assert public_base_url("[invalid") == "http://localhost:8085"
 
     cfg = await get_bridge_config("u-url")
     assert cfg["socketBridgeUrl"] == "https://cloud.example.com"
@@ -422,20 +424,28 @@ async def test_auth_service_enforces_session_expiry_and_active_flag(
         _, tok_active = await create_client_token(s, s_active.id)
         _, tok_future = await create_client_token(s, s_future.id)
         _, tok_expired = await create_client_token(s, s_expired.id)
-        _, tok_inactive = await create_client_token(s, s_inactive.id)
+        ct_inactive, tok_inactive = await create_client_token(s, s_inactive.id)
+        ct_inactive.expires_at = None
 
         t_active = await create_ticket(s, s_active.id)
         t_future = await create_ticket(s, s_future.id)
         t_expired = await create_ticket(s, s_expired.id)
         t_inactive = await create_ticket(s, s_inactive.id)
         await s.commit()
+        inactive_ct_id = ct_inactive.id
 
     async with session_factory() as s:
         assert (await validate_client_token(s, tok_active)).id == s_active.id
         assert (await validate_client_token(s, tok_future)).id == s_future.id
         assert await validate_client_token(s, tok_expired) is None
         assert await validate_client_token(s, tok_inactive) is None
+        await s.commit()
 
+    async with session_factory() as s:
+        from src.models.user import ClientToken
+
+        # Rejected token must NOT have had its expiry refreshed/stamped.
+        assert (await s.get(ClientToken, inactive_ct_id)).expires_at is None
         assert (await validate_ticket(s, t_active)).id == s_active.id
         assert (await validate_ticket(s, t_future)).id == s_future.id
         assert await validate_ticket(s, t_expired) is None
@@ -672,11 +682,21 @@ async def test_dataset_audit_batches_exchange_loading(
         )
 
     monkeypatch.setattr(web_dataset, "load_task", _forbid_n_plus_1)
+    real_load_tasks = web_dataset.load_tasks
+    batches: list[list[str]] = []
+
+    async def _recording_load_tasks(db, uid, tids, verify_wire=False):
+        batches.append(list(tids))
+        return await real_load_tasks(db, uid, tids, verify_wire=verify_wire)
+
+    monkeypatch.setattr(web_dataset, "load_tasks", _recording_load_tasks)
+    monkeypatch.setattr(web_dataset, "AUDIT_BATCH_SIZE", 2)
+    monkeypatch.setattr(web_dataset, "AUDIT_SAMPLE_LIMIT", 1)
     _override_web_user(client.app, user_id="u-aud")
 
     resp = client.get("/app/dataset/audit")
     assert resp.status_code == 200
-    assert "3" in resp.text
+    assert batches == [["t-aud-0", "t-aud-1"]]
 
 
 # --- 14. database.py: SQLite PRAGMA foreign_keys=ON in make_engine -----------

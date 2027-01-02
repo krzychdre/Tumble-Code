@@ -207,11 +207,6 @@ async def backfill_events_endpoint(
                 messages = await anyio.to_thread.run_sync(
                     _parse_backfill_upload, content
                 )
-                if not isinstance(messages, list):
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="file must contain a JSON array",
-                    )
 
             # Project/worktree root: prefer the explicit client field (works even when the
             # bridge is offline); fall back to the live registered instance for older

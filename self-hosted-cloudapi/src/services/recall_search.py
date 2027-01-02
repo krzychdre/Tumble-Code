@@ -142,7 +142,7 @@ async def search(
             visible(user_id, project, wide),
             SessionCard.search_vector.op("@@")(ts_query),
         )
-        .order_by(clamped_last_ts.desc())
+        .order_by(SessionCard.last_ts.desc())
         .limit(CANDIDATES)
     )
     if exclude_task_id:

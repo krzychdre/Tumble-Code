@@ -44,6 +44,7 @@ from src.services.exchange_ingest import read_dataset_settings, save_dataset_set
 from src.services.exchange_quality import DROP_DEFAULT, DROP_STRICT, ISSUE_LABELS
 from src.services.exchange_reconstruction import load_task, load_tasks
 from src.services.metrics_service import PERIOD_LABELS, PERIODS, period_start
+from src.services.problems.base import chunks
 from src.utils.clientzone import as_utc, today
 from src.utils.content_disposition import attachment
 
@@ -55,6 +56,7 @@ DEFAULT_DATASET_PERIOD = "all"
 # costs its whole reconstruction.
 AUDIT_SAMPLE_LIMIT = 2000
 AUDIT_TASK_LIMIT = 500
+AUDIT_BATCH_SIZE = 50
 
 
 def _view(period: str, client: str) -> dict:
@@ -233,16 +235,19 @@ async def dataset_audit(
     ids = await task_ids(db, user_id, options)
     truncated = len(ids) > AUDIT_TASK_LIMIT
     selected_ids = ids[:AUDIT_TASK_LIMIT]
-    loaded = await load_tasks(db, user_id, selected_ids)
-    for task_id in selected_ids:
-        exchanges = loaded.get(task_id, [])
-        found = await anyio.to_thread.run_sync(
-            task_samples, exchanges, options, anonymizer, since
-        )
-        tasks += 1
-        samples += len(found)
+    for batch in chunks(selected_ids, AUDIT_BATCH_SIZE):
+        loaded = await load_tasks(db, user_id, batch)
+        for task_id in batch:
+            exchanges = loaded.get(task_id, [])
+            found = await anyio.to_thread.run_sync(
+                task_samples, exchanges, options, anonymizer, since
+            )
+            tasks += 1
+            samples += len(found)
+            if samples >= AUDIT_SAMPLE_LIMIT:
+                truncated = True
+                break
         if samples >= AUDIT_SAMPLE_LIMIT:
-            truncated = True
             break
     rows = anonymizer.report()
     by_category: dict[str, int] = {}

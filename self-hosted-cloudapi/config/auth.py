@@ -57,7 +57,10 @@ def _hostname(netloc: Optional[str]) -> Optional[str]:
     """The host part of a ``Host`` header value, lowercased, without the port."""
     if not netloc:
         return None
-    return urlsplit(f"//{netloc}").hostname
+    try:
+        return urlsplit(f"//{netloc}").hostname
+    except ValueError:
+        return None
 
 
 def is_loopback_host(hostname: Optional[str]) -> bool:
