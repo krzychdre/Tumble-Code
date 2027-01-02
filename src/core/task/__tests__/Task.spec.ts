@@ -981,7 +981,7 @@ describe("abortTask and dispose", () => {
 		await task.abortTask()
 
 		expect(task.abort).toBe(true)
-		expect(error).toHaveBeenCalledWith(expect.stringContaining("Error during task"), failure)
+		expect(error).toHaveBeenCalledWith(expect.stringContaining("Error disposing task lifecycle:"), failure)
 	})
 
 	it("dispose cancels the current HTTP request", () => {

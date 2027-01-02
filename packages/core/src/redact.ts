@@ -809,6 +809,35 @@ function replaceAuthSchemeHeaders(text: string): string {
 	return out.join("")
 }
 
+/**
+ * Offset within `val` where a placeholder skip should stop.
+ * For atomic placeholders (`<YOUR_KEY>`, `<env:VAR>`, `[REDACTED]`, `${API_KEY}`,
+ * `{{secret}}`) and repeated unclosed runs (`api_key:<api_key:<...x>`), this
+ * returns `val.length` so scanning stays O(n). For compound values that close
+ * early (e.g. `<foo> api_key: secret <bar>`), it stops after the first closing
+ * delimiter so nested secret pairs are still redacted.
+ */
+function placeholderSkipEnd(val: string): number {
+	let closeIdx: number
+	if (val.startsWith("<") && val.endsWith(">")) {
+		closeIdx = val.indexOf(">", 1)
+		return closeIdx === -1 ? val.length : closeIdx + 1
+	}
+	if (val.startsWith("[") && val.endsWith("]")) {
+		closeIdx = val.indexOf("]", 1)
+		return closeIdx === -1 ? val.length : closeIdx + 1
+	}
+	if (val.startsWith("${") && val.endsWith("}")) {
+		closeIdx = val.indexOf("}", 2)
+		return closeIdx === -1 ? val.length : closeIdx + 1
+	}
+	if (val.startsWith("{{") && val.endsWith("}}")) {
+		closeIdx = val.indexOf("}", 2)
+		return closeIdx === -1 ? val.length : closeIdx + 1
+	}
+	return val.length
+}
+
 function replaceCookieHeaders(text: string): string {
 	const out: string[] = []
 	let emitPos = 0
@@ -836,11 +865,15 @@ function replaceCookieHeaders(text: string): string {
 		let closeMinDepth: number
 		let nlMinDepth: number
 		let nlMaxDepth: number
+		let fallbackQuote: OuterQuote = null
 		if (adoptValQuote) {
 			outerQuote = header.valQuote!.quoteChar
 			outerDepth = trailingOnes(header.valQuote!.bs)
 			closeMinDepth = outerDepth
 			;[nlMinDepth, nlMaxDepth] = newlineEscapeRange(jsonMinDepth, jsonMaxDepth, header.valQuote)
+			if (ctxQuote !== null && ctxQuote !== outerQuote) {
+				fallbackQuote = ctxQuote
+			}
 			tracker.advanceTo(valStart)
 		} else {
 			outerQuote = ctxQuote
@@ -868,6 +901,13 @@ function replaceCookieHeaders(text: string): string {
 			}
 			if (outerQuote !== null && ch === outerQuote) {
 				const [isClose, backup] = isOuterCloseInRange(ch, bs, outerQuote, closeMinDepth, outerDepth)
+				if (isClose) {
+					i -= backup
+					break
+				}
+			}
+			if (fallbackQuote !== null && ch === fallbackQuote) {
+				const [isClose, backup] = isOuterCloseInRange(ch, bs, fallbackQuote, ctxMinDepth, ctxDepth)
 				if (isClose) {
 					i -= backup
 					break
@@ -1020,8 +1060,13 @@ function replaceSecretPairs(text: string): string {
 			continue
 		}
 		if (PLACEHOLDER_RE.test(val)) {
-			SECRET_PAIR_KEY_RE.lastIndex = valEnd
-			tracker.skipTo(valEnd)
+			const skipEnd = valStart + placeholderSkipEnd(val)
+			SECRET_PAIR_KEY_RE.lastIndex = skipEnd
+			if (skipEnd === valEnd) {
+				tracker.skipTo(skipEnd)
+			} else {
+				tracker.advanceTo(skipEnd)
+			}
 			continue
 		}
 		if (isBroadWord && !header.valQuote && !looksLikeSecretValue(val)) {
