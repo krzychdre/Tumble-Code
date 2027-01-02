@@ -106,8 +106,6 @@ export const marketplaceCatalogSchema = z.object({
 	items: z.array(marketplaceItemSchema),
 })
 
-export type MarketplaceCatalog = z.infer<typeof marketplaceCatalogSchema>
-
 /**
  * Declarative registry of external Skill repositories and MCP registries (marketplace/sources.yaml).
  */
@@ -122,15 +120,11 @@ export const marketplaceSkillSourceSchema = z.object({
 	excludePaths: z.array(z.string()).optional(),
 })
 
-export type MarketplaceSkillSource = z.infer<typeof marketplaceSkillSourceSchema>
-
 export const marketplaceMcpRegistrySchema = z.object({
 	name: z.string().min(1),
 	url: z.string().url(),
 	description: z.string().optional(),
 })
-
-export type MarketplaceMcpRegistry = z.infer<typeof marketplaceMcpRegistrySchema>
 
 export const marketplaceMcpRegistryServerSchema = z.object({
 	id: z.string().min(1),
@@ -142,15 +136,11 @@ export const marketplaceMcpRegistryServerSchema = z.object({
 	requiresPaidService: z.boolean().optional(),
 })
 
-export type MarketplaceMcpRegistryServer = z.infer<typeof marketplaceMcpRegistryServerSchema>
-
 export const marketplaceSourcesSchema = z.object({
 	skillRepos: z.array(marketplaceSkillSourceSchema).default([]),
 	mcpRegistries: z.array(marketplaceMcpRegistrySchema).optional(),
 	mcpRegistryServers: z.array(marketplaceMcpRegistryServerSchema).optional(),
 })
-
-export type MarketplaceSources = z.infer<typeof marketplaceSourcesSchema>
 
 /**
  * Lightweight preview of a skill discovered in a remote GitHub repo or local directory.

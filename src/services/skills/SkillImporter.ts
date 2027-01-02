@@ -4,27 +4,19 @@ import { withSkillSourceRoot } from "./skillArchive"
 import { discoverSkillsInDirectory, toSkillPreview } from "./skillDiscovery"
 import { parseSkillSourceUrl } from "./skillSourceUrl"
 
-export { parseSkillSourceUrl, type ParsedSkillSource } from "./skillSourceUrl"
+export { parseSkillSourceUrl } from "./skillSourceUrl"
 export {
 	downloadGithubArchiveToTemp,
 	MAX_ARCHIVE_BYTES,
 	MAX_ARCHIVE_ENTRIES,
 	MAX_EXTRACTED_BYTES,
 } from "./skillArchive"
-export {
-	discoverSkillsInDirectory,
-	extractOptionalSkillMetadata,
-	parseSkillFrontmatter,
-	type DiscoveredSkill,
-} from "./skillDiscovery"
+export { discoverSkillsInDirectory, extractOptionalSkillMetadata, parseSkillFrontmatter } from "./skillDiscovery"
 export {
 	expandSkillRuntimeVariables,
 	installSkillsFromSource,
 	readSkillSourceSidecar,
 	TUMBLE_SOURCE_FILENAME,
-	type InstallSkillsFromSourceOptions,
-	type InstallSkillsFromSourceResult,
-	type TumbleSkillSourceMetadata,
 } from "./skillInstaller"
 
 export interface SkillSourcePreviewResult {
