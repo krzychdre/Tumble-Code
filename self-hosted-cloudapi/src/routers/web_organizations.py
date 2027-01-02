@@ -253,20 +253,28 @@ async def save_organization_settings(
             )
 
     raw_version = str(form.get("expected_version", "")).strip()
-    expected_version: Optional[int] = None
-    if raw_version != "":
-        try:
-            expected_version = int(raw_version)
-        except ValueError:
-            row = await org_settings_for(db, org_id)
-            return _render_org_settings(
-                request,
-                web,
-                mine.organization,
-                row,
-                error="Invalid settings version; please reload and try again.",
-                status_code=400,
-            )
+    if raw_version == "":
+        row = await org_settings_for(db, org_id)
+        return _render_org_settings(
+            request,
+            web,
+            mine.organization,
+            row,
+            error="Missing settings version; please reload and try again.",
+            status_code=400,
+        )
+    try:
+        expected_version = int(raw_version)
+    except ValueError:
+        row = await org_settings_for(db, org_id)
+        return _render_org_settings(
+            request,
+            web,
+            mine.organization,
+            row,
+            error="Invalid settings version; please reload and try again.",
+            status_code=400,
+        )
 
     org_snapshot = {"id": mine.organization.id, "name": mine.organization.name}
     try:

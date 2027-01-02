@@ -143,7 +143,11 @@ def _list_row(
         # direct children the pill counts.
         "descendant_count": subtree_size(tree, task.id),
         "is_subtask": task.parent_task_id is not None,
-        "children": [_list_row(kid, tree, nest, live) for kid in kids] if nest else [],
+        "children": [
+            _list_row(kid, tree, nest, live, list_only=list_only) for kid in kids
+        ]
+        if nest
+        else [],
         **quality,
         "state": state,
         # What the row falls back to once it is no longer live (tasklist.js).

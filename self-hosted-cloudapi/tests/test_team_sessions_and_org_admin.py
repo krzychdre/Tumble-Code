@@ -665,3 +665,123 @@ async def test_sio_remains_strictly_owner_only(
         assert refusal == {"success": False, "error": "forbidden"}
         assert folder is None
         assert await sio_module._task_access(other, TASK_A) is False
+
+
+# --- 7. Review Regressions --------------------------------------------------
+
+
+async def test_team_org_filter_form_has_no_duplicate_hidden_org_input(
+    client, db_session, session_factory
+):
+    """When a user belongs to multiple orgs, #filter-form must emit only the
+    <select name='org'> and NOT a hidden <input name='org'> that traps the user."""
+    await _seed_world(db_session, session_factory)
+    async with session_factory() as s:
+        s.add(Membership(user_id=OWNER, organization_id=ORG_B, role=ROLE_MEMBER))
+        await s.commit()
+
+    from src.main import app
+
+    _override_web_user(app, user_id=OWNER, email=f"{OWNER}@example.com")
+    try:
+        resp = client.get(f"/app?scope=team&org={ORG_A}")
+    finally:
+        app.dependency_overrides.pop(get_web_user_optional, None)
+
+    assert resp.status_code == 200
+    form_match = re.search(
+        r'<form id="filter-form".*?</form>', resp.text, flags=re.DOTALL
+    )
+    assert form_match is not None
+    form_html = form_match.group(0)
+    assert '<select name="org"' in form_html
+    assert 'type="hidden" name="org"' not in form_html
+    assert 'name="subtasks"' not in form_html
+    assert 'name="live"' not in form_html
+    assert 'name="shared"' not in form_html
+    assert 'id="delete-dialog"' not in resp.text
+
+
+@pytest.mark.parametrize(
+    "allow_members,visibility",
+    [
+        (True, VISIBILITY_CREATOR),
+        (True, VISIBILITY_ADMINS_AND_CREATOR),
+        (True, VISIBILITY_LIST_ONLY),
+        (True, VISIBILITY_FULL_LOCKDOWN),
+        (False, VISIBILITY_ALL),
+        (False, VISIBILITY_LIST_ONLY),
+    ],
+)
+@pytest.mark.parametrize("actor", [None, NON_MEMBER, MEMBER, ADMIN, OWNER])
+async def test_public_share_blocked_under_restricted_org_policy(
+    client, db_session, session_factory, allow_members, visibility, actor
+):
+    await _seed_world(
+        db_session,
+        session_factory,
+        allow_members=allow_members,
+        visibility=visibility,
+    )
+    async with session_factory() as s:
+        share = await s.scalar(
+            select(TaskShare).where(TaskShare.share_token == SHARE_TOKEN_A)
+        )
+        share.visibility = "public"
+        await s.commit()
+
+    from src.main import app
+
+    if actor is None:
+        app.dependency_overrides.pop(get_web_user_optional, None)
+    else:
+        _override_web_user(app, user_id=actor, email=f"{actor}@example.com")
+
+    try:
+        resp = client.get(f"/shared/{SHARE_TOKEN_A}", follow_redirects=False)
+        img = client.get(
+            f"/shared/{SHARE_TOKEN_A}/images",
+            params={"ts": 100, "path": "shot.png"},
+            follow_redirects=False,
+        )
+    finally:
+        app.dependency_overrides.pop(get_web_user_optional, None)
+
+    if actor == OWNER:
+        assert resp.status_code == 200
+        assert _SECRET_BODY in resp.text
+        assert img.status_code == 200
+    else:
+        assert resp.status_code == 404
+        assert _SECRET_BODY not in resp.text
+        assert _SECRET_PROMPT not in resp.text
+        assert img.status_code == 404
+
+
+async def test_org_settings_post_requires_expected_version(
+    client, db_session, session_factory
+):
+    await _seed_world(db_session, session_factory)
+    from src.main import app
+
+    _override_web_user(app, user_id=ADMIN, email=f"{ADMIN}@example.com")
+    try:
+        missing = client.post(
+            f"/app/organizations/{ORG_A}/settings",
+            data={
+                "workspace_task_visibility": VISIBILITY_FULL_LOCKDOWN,
+                "task_share_expiration_days": "7",
+            },
+        )
+    finally:
+        app.dependency_overrides.pop(get_web_user_optional, None)
+
+    assert missing.status_code == 400
+    async with session_factory() as s:
+        row = await s.scalar(
+            select(OrganizationSettings).where(
+                OrganizationSettings.organization_id == ORG_A
+            )
+        )
+    assert row.version == 0
+    assert row.workspace_task_visibility == VISIBILITY_ALL

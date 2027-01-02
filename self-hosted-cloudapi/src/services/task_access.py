@@ -336,14 +336,28 @@ async def shared_view_access(
     if policy is not None and not policy.enabled and not is_owner:
         return ShareAccess(ShareVerdict.NOT_FOUND, share=share, task=task)
 
-    # Full lockdown blocks org task viewing even for admins and share links.
+    # Organization visibility policy also closes pre-existing share links:
+    # * ``full-lockdown`` blocks all non-owner share views (including admins);
+    # * any restricted mode (``list-only``, ``admins-and-creator``, ``creator``,
+    #   or ``allow_members_view_all_tasks=False``) blocks non-owner public share
+    #   links so full conversation bodies and images cannot leak publicly.
+    org_allow_members = True
+    org_visibility = VISIBILITY_ALL
     if task is not None and task.organization_id is not None and not is_owner:
         org_settings = await org_settings_for(db, task.organization_id)
-        _, visibility = effective_org_policy(org_settings)
-        if visibility == VISIBILITY_FULL_LOCKDOWN:
+        org_allow_members, org_visibility = effective_org_policy(org_settings)
+        if org_visibility == VISIBILITY_FULL_LOCKDOWN:
             return ShareAccess(ShareVerdict.NOT_FOUND, share=share, task=task)
 
     public = share.visibility == "public" and (policy is None or policy.public_allowed)
+    if (
+        public
+        and task is not None
+        and task.organization_id is not None
+        and not is_owner
+        and (org_visibility != VISIBILITY_ALL or not org_allow_members)
+    ):
+        return ShareAccess(ShareVerdict.NOT_FOUND, share=share, task=task)
 
     if not public and user is None:
         # Organization/private share viewed anonymously: require login.

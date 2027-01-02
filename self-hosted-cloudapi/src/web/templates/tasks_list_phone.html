@@ -129,21 +129,25 @@
 {% endif %}
 </div>
 
+{% if not team_mode %}
 <button type="button" class="l-fab" data-sheet="l-new" aria-haspopup="dialog" aria-controls="l-new" aria-label="New session">
   <span aria-hidden="true">+</span><span class="l-fab-label" aria-hidden="true">New session</span>
 </button>
+{% endif %}
 {% endblock %}
 
 {% block sheets %}
 <section class="l-sheet" id="l-view" role="dialog" aria-modal="true" aria-labelledby="l-view-title" hidden>
   <div class="l-grab" aria-hidden="true"></div>
   <h2 id="l-view-title">View</h2>
+  {% if not team_mode %}
   <p class="l-sheet-label" id="l-group-label">Group by</p>
   <nav class="l-seg" aria-labelledby="l-group-label">
     {% for key, label in (('project', 'Project'), ('model', 'Model'), ('none', 'Day')) %}
     <a{% if view.group == key %} class="on" aria-current="true"{% endif %} href="{{ view.group_url(key) }}">{{ label }}</a>
     {% endfor %}
   </nav>
+  {% endif %}
   <p class="l-sheet-label" id="l-scope-label">Show</p>
   <nav class="l-seg" aria-labelledby="l-scope-label">
     <a{% if scope == 'roots' %} class="on" aria-current="true"{% endif %} href="{{ view.scope_url('roots') }}">Runs</a>
@@ -166,9 +170,11 @@
     <label>Grade<select name="grade" form="filter-form"><option value="">Any</option>{% for key, label in (('clean', 'Clean'), ('friction', 'Friction'), ('unfinished', 'Unfinished')) %}<option value="{{ key }}"{% if view.grade == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <label>From<input type="date" name="since" form="filter-form" value="{{ view.since.isoformat() if view.since else '' }}"></label>
     <label>To<input type="date" name="until" form="filter-form" value="{{ view.until.isoformat() if view.until else '' }}"></label>
+    {% if not team_mode %}
     <label class="l-field-check"><input type="checkbox" name="subtasks" value="1" form="filter-form"{% if view.subtasks %} checked{% endif %}> Has subtasks</label>
     <label class="l-field-check"><input type="checkbox" name="live" value="1" form="filter-form"{% if view.live %} checked{% endif %}> Live now</label>
     <label class="l-field-check"><input type="checkbox" name="shared" value="1" form="filter-form"{% if view.shared %} checked{% endif %}> Shared</label>
+    {% endif %}
   </div>
   <div class="l-sheet-actions">
     {% if not team_mode and (tasks or groups) %}<button type="button" class="l-sheet-btn" id="l-select">Select tasks to delete</button>{% endif %}
@@ -176,11 +182,13 @@
   </div>
 </section>
 
+{% if not team_mode %}
 <section class="l-sheet" id="l-new" role="dialog" aria-modal="true" aria-labelledby="l-new-title" hidden>
   <div class="l-grab" aria-hidden="true"></div>
   <h2 id="l-new-title">New session</h2>
   {% if startable %}{{ new_session.form(choices=startable, origin='tasks') }}{% else %}{{ new_session.no_window() }}{% endif %}
 </section>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 {% if live_config_json %}

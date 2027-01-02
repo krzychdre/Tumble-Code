@@ -152,13 +152,16 @@
    swaps the results in place (the [data-swap] regions), so the caret never
    leaves the field being typed in. #}
 <form id="filter-form" class="filters" method="get" action="/app" role="search">
+  {%- set has_org_select = team_mode and org_options|length > 1 -%}
   {% for name, value in view.hidden_fields(keep_filters=False) %}
+  {% if not (has_org_select and name == 'org') %}
   <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endif %}
   {% endfor %}
   <div class="search">
     <input type="search" name="q" value="{{ query }}" placeholder="{{ 'Search title or project…' if team_mode else 'Search title, project or folder…' }}" aria-label="Search tasks">
   </div>
-  {% if team_mode and org_options|length > 1 %}
+  {% if has_org_select %}
   <select name="org" aria-label="Organization" class="filter-pick">
     <option value="">All organizations</option>
     {% for oid, oname in org_options %}
@@ -205,12 +208,14 @@
         <input type="date" name="since" value="{{ view.since.isoformat() if view.since else '' }}"></label>
       <label class="filter-field"><span class="field-label">To</span>
         <input type="date" name="until" value="{{ view.until.isoformat() if view.until else '' }}"></label>
+      {% if not team_mode %}
       <label class="filter-check"><input type="checkbox" name="subtasks" value="1"{% if view.subtasks %} checked{% endif %}>
         <span>Has subtasks</span></label>
       <label class="filter-check"><input type="checkbox" name="live" value="1"{% if view.live %} checked{% endif %}>
         <span>Live now</span></label>
       <label class="filter-check"><input type="checkbox" name="shared" value="1"{% if view.shared %} checked{% endif %}>
         <span>Shared</span></label>
+      {% endif %}
     </div>
   </details>
   <button type="submit" class="btn ghost filter-apply">Apply</button>
@@ -376,7 +381,7 @@
 {% endif %}
 </div>
 {# Outside the swapped regions, so it stays bound. #}
-{% include "_delete_dialog.html" %}
+{% if not team_mode %}{% include "_delete_dialog.html" %}{% endif %}
 {% endblock %}
 {% block scripts %}
 {% if live_config_json %}
