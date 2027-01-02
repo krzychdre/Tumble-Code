@@ -15,6 +15,7 @@ get no card, and an old one is deleted.
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 
 import anyio
@@ -104,13 +105,19 @@ async def rebuild_due(db: AsyncSession) -> int:
         .scalars()
         .all()
     )
+    if not task_ids:
+        return 0
     for task_id in task_ids:
         try:
             async with db.begin_nested():
                 await rebuild_card(db, task_id)
         except Exception:  # one task's card must not stop every other's
             logger.exception("[recall] card of task %s failed", task_id)
-    await db.execute(delete(RecallDirty).where(RecallDirty.task_id.in_(task_ids)))
+    await db.execute(
+        delete(RecallDirty).where(
+            RecallDirty.task_id.in_(task_ids), RecallDirty.dirty_at <= cutoff
+        )
+    )
     return len(task_ids)
 
 
@@ -172,7 +179,7 @@ async def rebuild_card(db: AsyncSession, task_id: str) -> None:
         "title": title,
         "body": sections.body,
         "search_vector": _search_vector(db, sections),
-        "last_ts": task.last_ts or 0,
+        "last_ts": min(task.last_ts or 0, int(time.time() * 1000)),
         "completed": task.q_completed,
         "is_subtask": task.parent_task_id is not None,
         "built_at": datetime.now(timezone.utc),
@@ -259,7 +266,13 @@ _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 
 def _text(message_data: str) -> str:
-    text = json.loads(message_data).get("text")
+    try:
+        parsed = json.loads(message_data)
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    text = parsed.get("text")
     return _UNSTORABLE.sub("", text) if isinstance(text, str) else ""
 
 

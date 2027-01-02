@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from src.models.user import User, Session, ClientToken, Ticket
@@ -41,7 +41,10 @@ async def get_or_create_user(db: AsyncSession, userinfo: dict) -> User:
     Without ``given_name``/``family_name`` the names come from ``name``: its
     first word, and its last word when there are two or more.
     """
-    authentik_id = userinfo.get("sub", "")
+    raw_sub = userinfo.get("sub")
+    if not isinstance(raw_sub, str) or not raw_sub.strip():
+        raise ValueError("Missing or empty Authentik subject (sub)")
+    authentik_id = raw_sub.strip()
     email = userinfo.get("email", "")
     name = userinfo.get("name", "")
     first_name = userinfo.get("given_name", name.split(" ")[0] if name else "")
@@ -146,19 +149,26 @@ async def validate_ticket(
     One conditional UPDATE, so of two concurrent redemptions only one finds
     the ticket unused.
     """
+    now = datetime.now(timezone.utc)
     session_id = await db.scalar(
         update(Ticket)
         .where(
             Ticket.code == code,
             Ticket.used.is_(False),
-            Ticket.expires_at > datetime.now(timezone.utc),
+            Ticket.expires_at > now,
         )
         .values(used=True)
         .returning(Ticket.session_id)
     )
     if session_id is None:
         return None
-    return await db.scalar(select(Session).where(Session.id == session_id))
+    return await db.scalar(
+        select(Session).where(
+            Session.id == session_id,
+            Session.is_active.is_(True),
+            or_(Session.expires_at.is_(None), Session.expires_at > now),
+        )
+    )
 
 
 async def validate_client_token(
@@ -196,7 +206,9 @@ async def validate_client_token(
 
     result = await db.execute(
         select(Session).where(
-            Session.id == client_token.session_id, Session.is_active.is_(True)
+            Session.id == client_token.session_id,
+            Session.is_active.is_(True),
+            or_(Session.expires_at.is_(None), Session.expires_at > now),
         )
     )
     return result.scalar_one_or_none()

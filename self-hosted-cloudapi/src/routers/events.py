@@ -93,15 +93,24 @@ def _backfill_client_kind(properties) -> str | None:
 
 
 def _parse_backfill_upload(content: bytes) -> list:
-    """The uploaded ClineMessage[] (an empty list when it is not valid JSON).
+    """The uploaded ClineMessage[]; raises HTTP 400 on invalid UTF-8/JSON or non-list.
 
     Pure and CPU-bound (a real conversation runs to 10 MB), so the route runs
     it in a worker thread.
     """
     try:
-        return json.loads(content.decode())
+        parsed = json.loads(content.decode())
     except (json.JSONDecodeError, UnicodeDecodeError):
-        return []
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="file must contain valid UTF-8 JSON",
+        )
+    if not isinstance(parsed, list):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="file must contain a JSON array",
+        )
+    return parsed
 
 
 # Outside the per-IP limit: the extension sends one event per chat message,

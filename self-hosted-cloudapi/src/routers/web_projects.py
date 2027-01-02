@@ -36,12 +36,15 @@ from src.services.projects import (
 
 router = APIRouter(tags=["web"])
 
+MAX_SESSION_PROMPT_CHARS = 200_000
+
 ERROR_MESSAGES = {
     "bad_name": f"A project needs a name of at most {NAME_MAX} characters.",
     "bad_scope": "That recall choice is not available for this project.",
     "bad_merge": "A project can only be merged into another project of the same space.",
     "name_taken": "Another project of this space already has that name. Choose another one.",
     "no_prompt": "Write what the new session should do.",
+    "prompt_too_long": f"Write a prompt of at most {MAX_SESSION_PROMPT_CHARS:,} characters.",
     "no_window": "No VS Code window has this project open now. Open one of its folders in VS Code and try again.",
     "not_started": f"The VS Code window did not start the session within {START_TIMEOUT_S} seconds. It may still start: look for it in Tasks.",
 }
@@ -182,6 +185,8 @@ async def start_session_action(
     text = str(form.get("text", "")).strip()
     if not text:
         return _fail("no_prompt")
+    if len(text) > MAX_SESSION_PROMPT_CHARS:
+        return _fail("prompt_too_long")
     window = (await project_windows(web["db"], user_id)).get(target_id)
     if window is None:
         return _fail("no_window")

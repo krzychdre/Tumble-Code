@@ -29,13 +29,21 @@ from src.services.recall_search import (
 router = APIRouter(prefix="/api/recall", tags=["recall"])
 
 
+WORKSPACE_PATH_MAX = 1024
+REPOSITORY_URL_MAX = 1024
+
+
 class Folder:
     """The folder parameters every recall call carries."""
 
     def __init__(
         self,
-        workspace_path: str = Query(..., alias="workspacePath", min_length=1),
-        repository_url: str = Query("", alias="repositoryUrl"),
+        workspace_path: str = Query(
+            ..., alias="workspacePath", min_length=1, max_length=WORKSPACE_PATH_MAX
+        ),
+        repository_url: str = Query(
+            "", alias="repositoryUrl", max_length=REPOSITORY_URL_MAX
+        ),
     ):
         self.workspace_path = workspace_path
         self.repository_url = repository_url

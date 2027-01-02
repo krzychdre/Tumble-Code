@@ -42,7 +42,7 @@ from src.services.dataset_overview import (
 )
 from src.services.exchange_ingest import read_dataset_settings, save_dataset_settings
 from src.services.exchange_quality import DROP_DEFAULT, DROP_STRICT, ISSUE_LABELS
-from src.services.exchange_reconstruction import load_task
+from src.services.exchange_reconstruction import load_task, load_tasks
 from src.services.metrics_service import PERIOD_LABELS, PERIODS, period_start
 from src.utils.clientzone import as_utc, today
 from src.utils.content_disposition import attachment
@@ -232,8 +232,10 @@ async def dataset_audit(
     tasks = 0
     ids = await task_ids(db, user_id, options)
     truncated = len(ids) > AUDIT_TASK_LIMIT
-    for task_id in ids[:AUDIT_TASK_LIMIT]:
-        exchanges = await load_task(db, user_id, task_id)
+    selected_ids = ids[:AUDIT_TASK_LIMIT]
+    loaded = await load_tasks(db, user_id, selected_ids)
+    for task_id in selected_ids:
+        exchanges = loaded.get(task_id, [])
         found = await anyio.to_thread.run_sync(
             task_samples, exchanges, options, anonymizer, since
         )

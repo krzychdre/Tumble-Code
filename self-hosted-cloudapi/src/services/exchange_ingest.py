@@ -33,6 +33,7 @@ from src.services.exchange_quality import (
     static_issues,
 )
 from src.services.projects import bind_recorded_folder
+from src.services.user_service import is_member_of
 
 COLUMN_MAX = 200
 
@@ -290,6 +291,8 @@ async def record_exchange(
     """Store one validated exchange (``raw`` is the parsed body). True when this call inserted it."""
     if prepared is None:
         prepared = await anyio.to_thread.run_sync(prepare_exchange, raw)
+    if org_id is not None and not await is_member_of(db, user_id, org_id):
+        org_id = None
     texts = prepared.texts
     task_id = exchange.task_id[:COLUMN_MAX]
     now = datetime.now(timezone.utc)

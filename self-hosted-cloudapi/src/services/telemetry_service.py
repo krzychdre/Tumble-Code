@@ -230,28 +230,31 @@ async def stamp_task_client(db, task_id: str, user_id: str, client_kind: str) ->
     )
 
 
-def _stamp_workspace_path(task, workspace_path) -> None:
+def _stamp_workspace_path(task, workspace_path) -> bool:
     """Record the task's project/worktree root, once.
 
     Set only when we have a value and the task does not already carry one. A task
     never moves workspaces, so a stored path is authoritative and is never
     overwritten; a NULL on a pre-existing (legacy) row is filled in the first time
-    a value becomes known. Empty/whitespace paths are ignored.
+    a value becomes known. Empty/whitespace paths are ignored. Returns True when
+    a previously empty path was filled.
     """
     if not (workspace_path and workspace_path.strip()):
-        return
+        return False
     if getattr(task, "workspace_path", None):
-        return
+        return False
     task.workspace_path = workspace_path
+    return True
 
 
 async def _stamp_project(db, task) -> None:
-    """Give a new row the project its folder is bound to.
+    """Give a row the project its folder is bound to, if it has none yet.
 
     A folder bound only later claims its tasks then (services/projects), so
-    this runs once, on the row's creation.
+    this runs on row creation and whenever a legacy NULL workspace_path is
+    backfilled.
     """
-    if task.workspace_path:
+    if task.workspace_path and not task.project_id:
         task.project_id = await project_id_for_folder(
             db, task.user_id, task.organization_id, task.workspace_path
         )
@@ -377,6 +380,8 @@ async def record_event(
     ``client_event_id`` and is stored and counted once. An event without one
     (an older client) is always stored.
     """
+    if org_id is not None and not await is_member_of(db, user_id, org_id):
+        org_id = None
     event = await db.scalar(
         dialect_insert(db)(TelemetryEvent)
         .values(
@@ -517,8 +522,8 @@ async def backfill_messages(
     )
     if task.user_id != user_id:
         raise TaskNotOwnedError(task_id)
-    _stamp_workspace_path(task, workspace_path)
-    if created:
+    stamped_ws = _stamp_workspace_path(task, workspace_path)
+    if created or stamped_ws:
         await _stamp_project(db, task)
     await mark_dirty(db, task_id)
     if not created and client_kind:
@@ -612,12 +617,13 @@ async def upsert_task_message(
     }
     # Stamp the project/worktree root on first sight (set on create, and fill a
     # legacy NULL the first time the bridge reports a path). Never overwrites.
-    _stamp_workspace_path(task, workspace_path)
+    stamped_ws = _stamp_workspace_path(task, workspace_path)
     if created or quality["q_kind"] in CARD_KINDS:
         # The writes that change the task's session card (services/recall_cards).
         await mark_dirty(db, task_id)
-    if created:
+    if created or stamped_ws:
         await _stamp_project(db, task)
+    if created:
         # Wire the new row into the subtask tree, once. A chunk carries no
         # parent information, so for a row that already exists the link queries
         # could only find what the moments that change the tree already

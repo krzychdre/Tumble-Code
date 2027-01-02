@@ -114,6 +114,8 @@ def test_the_extension_ingest_routes_are_the_only_exempt_ones():
     )
     assert exempt == [
         "GET /api/llm-exchanges/config",
+        "GET /app/tasks/{task_id}/images",
+        "GET /shared/{share_token}/images",
         "POST /api/events",
         "POST /api/llm-exchanges",
         "POST /api/llm-exchanges/outcome",

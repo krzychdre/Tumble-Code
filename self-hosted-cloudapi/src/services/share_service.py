@@ -7,10 +7,11 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, update
 
-from config.settings import settings
+from config.auth import public_base_url
 from src.database import dialect_insert
 from src.models.error_report import ErrorReport
 from src.models.llm_exchange import LlmBlob, LlmExchange
+from src.models.recall import RecallDirty
 from src.models.task import Task, TaskImage, TaskMessage, TaskShare
 from src.realtime.hub import registry
 from src.schemas.share import ShareResponse
@@ -52,7 +53,7 @@ async def share_task(
 
     # Absolute URLs so the link the extension copies to the clipboard is
     # directly openable in a browser.
-    base = settings.api_base_url.rstrip("/")
+    base = public_base_url()
     share_token = secrets.token_urlsafe(32)
     share_url = f"{base}/shared/{share_token}"
     manage_url = f"{base}/app/tasks/{task_id}"
@@ -216,6 +217,7 @@ async def delete_tasks(
                 LlmBlob.task_id.in_(chunk), LlmBlob.user_id == user_id
             )
         )
+        await db.execute(delete(RecallDirty).where(RecallDirty.task_id.in_(chunk)))
         await db.execute(delete(TaskShare).where(TaskShare.task_id.in_(chunk)))
         await db.execute(delete(Task).where(Task.id.in_(chunk)))
     await db.flush()

@@ -437,7 +437,17 @@ async def auth_callback(
             status_code=502,
         )
 
-    user = await get_or_create_user(db, userinfo)
+    try:
+        user = await get_or_create_user(db, userinfo)
+    except ValueError:
+        logger.error("Userinfo response missing subject (sub)")
+        return HTMLResponse(
+            content=_auth_error_html(
+                "Failed to retrieve user information.",
+                "The identity provider returned an incomplete profile. Please try again.",
+            ),
+            status_code=502,
+        )
     # Commits the user, so a first sign-in gets its memberships right away.
     await sync_organizations(db)
 

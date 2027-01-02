@@ -79,12 +79,15 @@ async def test_backfill_upload_is_parsed_off_the_loop(client, db_session, monkey
     assert calls[0]["on_loop"] is False
 
 
-def test_backfill_upload_parser_keeps_its_answers():
+def test_backfill_upload_parser_rejects_corrupt_payloads():
+    from fastapi import HTTPException
     from src.routers.events import _parse_backfill_upload
 
     assert _parse_backfill_upload(json.dumps(_msgs()).encode()) == _msgs()
-    assert _parse_backfill_upload(b"not json") == []
-    assert _parse_backfill_upload(b"\xff\xfe") == []
+    for bad in (b"not json", b"\xff\xfe", b'{"not": "a list"}'):
+        with pytest.raises(HTTPException) as exc:
+            _parse_backfill_upload(bad)
+        assert exc.value.status_code == 400
 
 
 async def test_task_page_parses_and_serializes_the_conversation_off_the_loop(

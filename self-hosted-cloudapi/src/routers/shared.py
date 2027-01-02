@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.settings import settings
 from src.auth.web_session import LoginRequired, WebUser, get_web_user_optional
 from src.database import get_db
+from src.middleware.rate_limit import not_rate_limited
 from src.realtime.hub import registry
 from src.routers.task_images import TS_MAX, TS_MIN, image_response
 from src.routers.web_page import not_found_page
@@ -95,6 +96,7 @@ async def shared_task(
 
 
 @router.get("/shared/{share_token}/images", response_class=Response)
+@not_rate_limited
 async def shared_task_image(
     share_token: str,
     ts: int = Query(..., ge=TS_MIN, le=TS_MAX),
