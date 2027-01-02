@@ -311,7 +311,10 @@ export class ClineProvider
 		this.taskSessions = new TaskSessionController(this as unknown as TaskSessionHost)
 		this.statePusher = new WebviewStatePusher({
 			getStateToPostToWebview: async (options) => {
-				const state = await this.getStateToPostToWebview(options)
+				const state = await this.getStateToPostToWebview({
+					includeTaskHistory: options?.includeTaskHistory ?? true,
+					incremental: options?.incremental,
+				})
 				// Every state the pusher builds is posted: note its map as the one the view holds.
 				this.runningTasksInView = state.runningTasks!
 				return state
