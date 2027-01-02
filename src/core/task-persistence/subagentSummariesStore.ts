@@ -3,8 +3,9 @@ import * as fs from "fs/promises"
 
 import type { ClineMessage, SubagentSummary } from "@tumble-code/types"
 
+import { isSafeTaskId } from "@tumble-code/core"
 import { withLockedJsonTransaction } from "@tumble-code/core/fs"
-import { getStorageBasePath, getTaskDirectoryPath, isSafeTaskId } from "../../utils/storage"
+import { getStorageBasePath, getTaskDirectoryPath } from "../../utils/storage"
 import { fileExistsAtPath } from "../../utils/fs"
 
 /**
@@ -141,7 +142,7 @@ export const SUBAGENT_TRANSCRIPTS_DIRNAME = "subagents"
  * path separator, no "..", no leading dot.
  */
 export function isSafeSubagentTaskId(taskId: string): boolean {
-	return !!taskId && path.basename(taskId) === taskId && !taskId.startsWith(".")
+	return isSafeTaskId(taskId)
 }
 
 async function getSubagentTranscriptPath(

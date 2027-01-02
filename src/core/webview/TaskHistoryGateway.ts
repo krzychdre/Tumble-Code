@@ -5,11 +5,11 @@ import fs from "fs/promises"
 import { Anthropic } from "@anthropic-ai/sdk"
 
 import type { ExtensionMessage, ExtensionState, HistoryItem } from "@tumble-code/types"
+import { readApiConversationHistory } from "@tumble-code/core"
 
 import { GlobalFileNames } from "../../shared/globalFileNames"
 import { downloadTask, getTaskFileName } from "../../integrations/misc/export-markdown"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../utils/export"
-import { fileExistsAtPath } from "../../utils/fs"
 import { getTaskCheckpointsDir } from "../../services/checkpoints/paths"
 
 import type { ContextProxy } from "../config/ContextProxy"
@@ -489,27 +489,20 @@ export class TaskHistoryGateway {
 		const taskDirPath = await getTaskDirectoryPath(globalStoragePath, id)
 		const apiConversationHistoryFilePath = path.join(taskDirPath, GlobalFileNames.apiConversationHistory)
 		const uiMessagesFilePath = path.join(taskDirPath, GlobalFileNames.uiMessages)
-		const fileExists = await fileExistsAtPath(apiConversationHistoryFilePath)
-
 		let apiConversationHistory: Anthropic.MessageParam[] = []
-
-		if (fileExists) {
-			try {
-				const parsed: unknown = JSON.parse(await fs.readFile(apiConversationHistoryFilePath, "utf8"))
-				if (Array.isArray(parsed)) {
-					apiConversationHistory = parsed as Anthropic.MessageParam[]
-				} else {
-					logger.warn(
-						`[getTaskWithId] api_conversation_history.json for task ${id} is not an array (got ${typeof parsed}), returning empty history`,
-					)
-				}
-			} catch (error) {
-				logger.warn(
-					`[getTaskWithId] api_conversation_history.json corrupted for task ${id}, returning empty history: ${error instanceof Error ? error.message : String(error)}`,
-				)
-			}
-		} else {
+		const result = await readApiConversationHistory<Anthropic.MessageParam>(apiConversationHistoryFilePath)
+		if (result.ok) {
+			apiConversationHistory = result.messages
+		} else if (result.reason === "missing") {
 			logger.warn(`[getTaskWithId] api_conversation_history.json missing for task ${id}, returning empty history`)
+		} else if (result.reason === "not-array") {
+			logger.warn(
+				`[getTaskWithId] api_conversation_history.json for task ${id} is not an array (got ${result.valueType}), returning empty history`,
+			)
+		} else {
+			logger.warn(
+				`[getTaskWithId] api_conversation_history.json corrupted for task ${id}, returning empty history: ${result.error instanceof Error ? result.error.message : String(result.error)}`,
+			)
 		}
 
 		return {

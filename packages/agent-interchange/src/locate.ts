@@ -2,6 +2,8 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 
+import { isSafeTaskId, readRooCustomStoragePathSync } from "@tumble-code/core"
+
 /**
  * Where each agent keeps its sessions, and how a workspace path maps onto a
  * directory name in those stores.
@@ -18,11 +20,7 @@ const EXTENSION_IDS = ["qub-it.tumble-code", "rooveterinaryinc.roo-cline"]
 const VSCODE_APP_DIRS = ["Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"]
 
 /** Safe session / task / handoff identifier: rejects `.`, `..`, leading dots, slashes, and overly long strings. */
-export const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-
-export function isSafeId(id: string): boolean {
-	return SAFE_ID_RE.test(id)
-}
+export { isSafeTaskId as isSafeId }
 
 function homeDir(): string {
 	return process.env.HOME || process.env.USERPROFILE || os.homedir()
@@ -91,7 +89,7 @@ export function tumbleStorageRoots(): string[] {
 		roots.push(override)
 	}
 
-	const cliCustom = readRooCustomStoragePath(path.join(homeDir(), ".roo", "settings.json"))
+	const cliCustom = readRooCustomStoragePathSync(path.join(homeDir(), ".roo", "settings.json"))
 
 	if (cliCustom) {
 		roots.push(cliCustom)
@@ -150,53 +148,6 @@ function vscodeUserDirs(): string[] {
 	dirs.push(path.join(home, ".vscode-server-insiders", "data", "User"))
 
 	return dirs.filter((dir) => isDirectory(dir))
-}
-
-/**
- * Best-effort read of `customStoragePath` out of `~/.roo/settings.json`
- * (either under `vscode.settings.customStoragePath` or top-level).
- */
-function readRooCustomStoragePath(settingsFile: string): string | undefined {
-	let raw: string
-
-	try {
-		raw = fs.readFileSync(settingsFile, "utf8")
-	} catch {
-		return undefined
-	}
-
-	let parsed: unknown
-
-	try {
-		parsed = JSON.parse(raw)
-	} catch {
-		return undefined
-	}
-
-	if (!parsed || typeof parsed !== "object") {
-		return undefined
-	}
-
-	const record = parsed as Record<string, unknown>
-	const vscode = record.vscode
-	const vscodeSettings =
-		vscode && typeof vscode === "object" ? (vscode as Record<string, unknown>).settings : undefined
-	const nested =
-		vscodeSettings && typeof vscodeSettings === "object"
-			? (vscodeSettings as Record<string, unknown>).customStoragePath
-			: undefined
-
-	if (typeof nested === "string" && nested.trim()) {
-		return nested.trim()
-	}
-
-	const topLevel = record.customStoragePath
-
-	if (typeof topLevel === "string" && topLevel.trim()) {
-		return topLevel.trim()
-	}
-
-	return undefined
 }
 
 /**
