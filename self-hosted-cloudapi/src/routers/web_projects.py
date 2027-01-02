@@ -13,14 +13,35 @@ from functools import partial
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 from sqlalchemy import select
+
+from starlette.datastructures import UploadFile
 
 from src.models.project import SCOPE_MEMBERS, SCOPE_NONE, SCOPE_ORGANIZATION, Project
 from src.models.task import Task
 from src.models.user import User
-from src.realtime.sio import START_TIMEOUT_S, project_windows, start_task
+from src.realtime.sio import (
+    START_TIMEOUT_S,
+    project_window_choices,
+    project_windows,
+    resolve_start_window,
+    start_task,
+)
+from src.realtime.validation import (
+    MAX_SESSION_PROMPT_CHARS,
+    START_IMAGES_MAX,
+    START_IMAGES_TOTAL_MAX_B64_BYTES,
+    START_IMAGE_MAX_B64_BYTES,
+    START_IMAGE_MAX_RAW_BYTES,
+    encode_image_bytes,
+    validate_images,
+    validate_mode,
+    validate_profile_name,
+    validate_target_client,
+    validate_target_window,
+)
 from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
 from src.services.organizations import membership_of
 from src.services.projects import (
@@ -49,8 +70,6 @@ from src.web.presenters.task_rows import _list_row
 
 router = APIRouter(tags=["web"])
 
-MAX_SESSION_PROMPT_CHARS = 200_000
-
 ERROR_MESSAGES = {
     "bad_name": f"A project needs a name of at most {NAME_MAX} characters.",
     "bad_scope": "That recall choice is not available for this project.",
@@ -58,6 +77,12 @@ ERROR_MESSAGES = {
     "name_taken": "Another project of this space already has that name. Choose another one.",
     "no_prompt": "Write what the new session should do.",
     "prompt_too_long": f"Write a prompt of at most {MAX_SESSION_PROMPT_CHARS:,} characters.",
+    "bad_mode": "Mode must be a lowercase slug (letters, digits, hyphens, underscores, max 64 chars).",
+    "bad_profile": "Profile name must be at most 128 characters with no control characters.",
+    "bad_target": "Choose a valid target client or window.",
+    "bad_image": "Attachments must be valid PNG, JPEG, WebP, or GIF images.",
+    "too_many_images": f"Attach at most {START_IMAGES_MAX} images.",
+    "image_too_large": "Each image must be at most 2 MB base64 (6 MB total).",
     "no_window": "No VS Code window has this project open now. Open one of its folders in VS Code and try again.",
     "not_started": f"The VS Code window did not start the session within {START_TIMEOUT_S} seconds. It may still start: look for it in Tasks.",
 }
@@ -114,6 +139,9 @@ async def project_page(
         )
     task_count, folders = await project_facts(web["db"], access.project)
     windows = await project_windows(web["db"], web["user"]["user_id"])
+    window_choices = await project_window_choices(
+        web["db"], web["user"]["user_id"], access.project.id
+    )
     project_sessions, sessions_note = await _project_sessions(
         web["db"], access.project, web["user"]["user_id"]
     )
@@ -133,6 +161,7 @@ async def project_page(
         error=ERROR_MESSAGES.get(error),
         name_max=NAME_MAX,
         window=windows.get(access.project.id),
+        window_choices=window_choices,
         project_sessions=project_sessions,
         sessions_note=sessions_note,
     )
@@ -173,6 +202,10 @@ async def merge_project_action(
     return RedirectResponse(f"/app/projects/{target.id}", status_code=303)
 
 
+# Hard cap for POST /app/sessions body: 4 x 2 MB base64 images + prompt + multipart overhead.
+MAX_SESSION_REQUEST_BYTES = 10 * 1024 * 1024
+
+
 @router.post("/app/sessions")
 async def start_session_action(
     request: Request,
@@ -180,40 +213,140 @@ async def start_session_action(
 ):
     """Start a session in a project from the web: a new task in the newest
     VS Code window that has the project's folder open, then its live page."""
-    form = await request.form()
-    user_id = web["user"]["user_id"]
-    from_tasks = str(form.get("from", "")) == "tasks"
-    project_id = str(form.get("project", "")).strip()
-    if not project_id:
-        if from_tasks:
-            return RedirectResponse("/app?session_error=no_project", status_code=303)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
-    access = await project_access(web["db"], user_id, project_id)
-    if access is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
-    target_id = access.project.id
+    raw_content_length = request.headers.get("content-length")
+    if raw_content_length is not None:
+        try:
+            content_length = int(raw_content_length)
+        except ValueError:
+            return PlainTextResponse(
+                "Invalid Content-Length", status_code=status.HTTP_400_BAD_REQUEST
+            )
+        if content_length < 0 or content_length > MAX_SESSION_REQUEST_BYTES:
+            return PlainTextResponse(
+                "Request body too large",
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            )
 
-    def _fail(code: str) -> RedirectResponse:
-        if from_tasks:
-            return RedirectResponse(f"/app?session_error={code}", status_code=303)
-        return RedirectResponse(
-            f"/app/projects/{target_id}?error={code}", status_code=303
-        )
+    form = await request.form(
+        max_files=8,
+        max_fields=32,
+        max_part_size=START_IMAGE_MAX_B64_BYTES + 64,
+    )
+    try:
+        user_id = web["user"]["user_id"]
+        from_tasks = str(form.get("from", "")) == "tasks"
+        project_id = str(form.get("project", "")).strip()
+        if not project_id:
+            if from_tasks:
+                return RedirectResponse(
+                    "/app?session_error=no_project", status_code=303
+                )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        access = await project_access(web["db"], user_id, project_id)
+        if access is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+        target_id = access.project.id
 
-    text = str(form.get("text", "")).strip()
-    if not text:
-        return _fail("no_prompt")
-    if len(text) > MAX_SESSION_PROMPT_CHARS:
-        return _fail("prompt_too_long")
-    window = (await project_windows(web["db"], user_id)).get(target_id)
+        def _fail(code: str) -> RedirectResponse:
+            if from_tasks:
+                return RedirectResponse(f"/app?session_error={code}", status_code=303)
+            return RedirectResponse(
+                f"/app/projects/{target_id}?error={code}", status_code=303
+            )
+
+        text = str(form.get("text", "")).strip()
+        if not text:
+            return _fail("no_prompt")
+        if len(text) > MAX_SESSION_PROMPT_CHARS:
+            return _fail("prompt_too_long")
+
+        mode, err = validate_mode(form.get("mode"))
+        if err:
+            return _fail(err)
+        raw_profile = form.get("profile_name")
+        if raw_profile is None:
+            raw_profile = form.get("profileName")
+        profile_name, err = validate_profile_name(raw_profile)
+        if err:
+            return _fail(err)
+        raw_client = form.get("target_client")
+        if raw_client is None:
+            raw_client = form.get("targetClient")
+        target_client, err = validate_target_client(raw_client)
+        if err:
+            return _fail(err)
+        raw_window = form.get("target_window")
+        if raw_window is None:
+            raw_window = form.get("targetWindow")
+        target_window, err = validate_target_window(raw_window)
+        if err:
+            return _fail(err)
+
+        images, err = await _read_session_images(form)
+        if err:
+            return _fail(err)
+    finally:
+        await form.close()
+
+    window = await resolve_start_window(
+        web["db"],
+        user_id,
+        target_id,
+        target_client=target_client,
+        target_window=target_window,
+    )
     if window is None:
         return _fail("no_window")
     # Release any open DB transaction before waiting on the extension bridge.
     await web["db"].rollback()
-    task_id = await start_task(window, text)
+    task_id = await start_task(
+        window,
+        text,
+        mode=mode,
+        profile_name=profile_name,
+        images=images,
+        target_client=target_client,
+    )
     if task_id is None:
         return _fail("not_started")
     return RedirectResponse(f"/app/tasks/{task_id}", status_code=303)
+
+
+async def _read_session_images(form) -> tuple[list[str] | None, str | None]:
+    """Read and validate attached images from form data URLs or file uploads."""
+    collected: list[str] = []
+    total_b64 = 0
+
+    for item in form.getlist("images"):
+        if isinstance(item, str) and item.strip():
+            collected.append(item.strip())
+
+    if collected:
+        validated, err = validate_images(collected)
+        if err:
+            return None, err
+        collected = list(validated or [])
+        total_b64 = sum(len(url.split(",", 1)[1]) for url in collected)
+
+    for item in form.getlist("image_files"):
+        if not isinstance(item, UploadFile):
+            continue
+        if not item.filename and not item.size:
+            continue
+        if len(collected) >= START_IMAGES_MAX:
+            return None, "too_many_images"
+        raw = await item.read(START_IMAGE_MAX_RAW_BYTES + 1)
+        if not raw:
+            continue
+        data_url, b64_len, err = encode_image_bytes(raw, item.content_type or "")
+        if err or data_url is None or b64_len is None:
+            return None, err or "bad_image"
+        total_b64 += b64_len
+        if total_b64 > START_IMAGES_TOTAL_MAX_B64_BYTES:
+            return None, "image_too_large"
+        collected.append(data_url)
+
+    return (collected or None), None
 
 
 async def _manageable(web: WebPage, project_id: str) -> Project:

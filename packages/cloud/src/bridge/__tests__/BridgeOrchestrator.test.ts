@@ -384,6 +384,88 @@ describe("BridgeOrchestrator", () => {
 		expect(provider.stopTask).not.toHaveBeenCalled()
 	})
 
+	it("dispatches enriched start_task and drops invalid image/mode payloads", async () => {
+		const png =
+			"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+		const orch = build()
+		await orch.start()
+
+		socket.fire(TaskSocketEvents.RELAYED_COMMAND, {
+			type: TaskBridgeCommandName.StartTask,
+			taskId: "task-rich",
+			payload: {
+				text: "inspect",
+				mode: "debug",
+				profileName: "Default",
+				images: [png],
+				targetClient: "cli",
+			},
+			timestamp: 1,
+		})
+		socket.fire(TaskSocketEvents.RELAYED_COMMAND, {
+			type: TaskBridgeCommandName.StartTask,
+			taskId: "task-bad-svg",
+			payload: {
+				text: "inspect",
+				images: ["data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="],
+			},
+			timestamp: 2,
+		})
+		socket.fire(TaskSocketEvents.RELAYED_COMMAND, {
+			type: TaskBridgeCommandName.StartTask,
+			taskId: "task-bad-mode",
+			payload: {
+				text: "inspect",
+				mode: "INVALID MODE!",
+			},
+			timestamp: 3,
+		})
+		await vi.runAllTimersAsync()
+
+		expect(provider.startTask).toHaveBeenCalledTimes(1)
+		expect(provider.startTask).toHaveBeenCalledWith("task-rich", "inspect", {
+			mode: "debug",
+			profileName: "Default",
+			images: [png],
+			targetClient: "cli",
+		})
+	})
+
+	it("redacts secrets on outbound subtask_tree events and drops malformed ones", async () => {
+		const orch = build({ secretValues: () => ["sk-live-secret-999"] })
+		await orch.start()
+
+		bus.fire(TaskBridgeEventName.SubtaskTree, {
+			taskId: "parent-1",
+			subtaskCount: 1,
+			subtasks: [
+				{
+					id: "child-1",
+					title: "Fix auth using sk-live-secret-999",
+					hoverTitle: "token=sk-live-secret-999",
+					messageCount: 3,
+					grade: "clean",
+					gradeLabel: "Clean",
+					children: [],
+				},
+			],
+		})
+		bus.fire(TaskBridgeEventName.SubtaskTree, {
+			taskId: "parent-1",
+			subtaskCount: -1,
+			subtasks: "not-an-array",
+		})
+
+		const events = socket.emitted.filter(
+			(e) => e.event === TaskSocketEvents.EVENT && e.data?.type === TaskBridgeEventName.SubtaskTree,
+		)
+		expect(events).toHaveLength(1)
+		const emitted = events[0]!.data
+		expect(JSON.stringify(emitted)).not.toContain("sk-live-secret-999")
+		expect(emitted.subtasks[0].title).toContain("[redacted]")
+		expect(emitted.subtasks[0].hoverTitle).toContain("[redacted]")
+	})
+
 	it("stop() tears down and stops forwarding bus events", async () => {
 		const orch = build()
 		await orch.start()
@@ -537,14 +619,11 @@ describe("BridgeOrchestrator", () => {
 	})
 
 	it("rolls back started when getBridgeConfig() fails so a later start() retries", async () => {
-		const getBridgeConfig = vi
-			.fn()
-			.mockRejectedValueOnce(new Error("temporary outage"))
-			.mockResolvedValueOnce({
-				userId: "u-1",
-				socketBridgeUrl: "https://bridge.example",
-				token: "tok-2",
-			})
+		const getBridgeConfig = vi.fn().mockRejectedValueOnce(new Error("temporary outage")).mockResolvedValueOnce({
+			userId: "u-1",
+			socketBridgeUrl: "https://bridge.example",
+			token: "tok-2",
+		})
 		const orch = build({ getBridgeConfig })
 
 		await expect(orch.start()).rejects.toThrow("temporary outage")

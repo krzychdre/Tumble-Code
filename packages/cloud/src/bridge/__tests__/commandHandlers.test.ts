@@ -136,6 +136,75 @@ describe("dispatchBridgeCommand", () => {
 		expect(provider.startTask).toHaveBeenCalledWith("task-new", "fix it")
 	})
 
+	it("start_task forwards validated mode, profileName, images, and targetClient", async () => {
+		const png =
+			"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+		await dispatchBridgeCommand(
+			{
+				type: TaskBridgeCommandName.StartTask,
+				taskId: "task-rich",
+				payload: {
+					text: "review screenshot",
+					mode: "architect",
+					profileName: "Work GPT",
+					images: [png],
+					targetClient: "vscode",
+				},
+				timestamp: ts,
+			},
+			provider,
+		)
+		expect(provider.startTask).toHaveBeenCalledWith("task-rich", "review screenshot", {
+			mode: "architect",
+			profileName: "Work GPT",
+			images: [png],
+			targetClient: "vscode",
+		})
+	})
+
+	it.each([
+		["bad mode uppercase", { text: "go", mode: "Code" }],
+		["bad mode spaces", { text: "go", mode: "my mode" }],
+		["profile control chars", { text: "go", profileName: "bad\x00name" }],
+		["profile too long", { text: "go", profileName: "a".repeat(129) }],
+		["disallowed svg mime", { text: "go", images: ["data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="] }],
+		["disallowed html mime", { text: "go", images: ["data:text/html;base64,PHNjcmlwdD48L3NjcmlwdD4="] }],
+		[
+			"too many images",
+			{
+				text: "go",
+				images: Array.from(
+					{ length: 5 },
+					() =>
+						"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+				),
+			},
+		],
+		[
+			"oversized single image",
+			{
+				text: "go",
+				images: [`data:image/png;base64,${"A".repeat(2 * 1024 * 1024 + 4)}`],
+			},
+		],
+	])("start_task rejects %s", async (_label, payload) => {
+		await expect(
+			dispatchBridgeCommand(
+				{
+					type: TaskBridgeCommandName.StartTask,
+					taskId: "task-bad",
+					payload: payload as Extract<
+						TaskBridgeCommand,
+						{ type: TaskBridgeCommandName.StartTask }
+					>["payload"],
+					timestamp: ts,
+				},
+				provider,
+			),
+		).rejects.toThrow(/Invalid start_task payload/)
+		expect(provider.startTask).not.toHaveBeenCalled()
+	})
+
 	it("live-task commands no-op (no throw) when nothing runs the task", async () => {
 		const { provider: empty } = makeProvider(undefined)
 		await expect(

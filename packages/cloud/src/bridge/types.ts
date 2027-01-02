@@ -16,6 +16,14 @@ export interface BridgeTask {
 	): void
 }
 
+/** Optional launch configuration passed with a remote `start_task` command. */
+export interface StartTaskOptions {
+	mode?: string
+	profileName?: string
+	images?: string[]
+	targetClient?: "vscode" | "cli"
+}
+
 /**
  * The minimal control surface the bridge needs from the ClineProvider.
  */
@@ -35,7 +43,7 @@ export interface BridgeProvider {
 	 */
 	resumeTask(taskId: string, message?: { text: string; images?: string[] }): Promise<boolean>
 	/** Starts a new task with this id and prompt, as typing a prompt into the panel does. */
-	startTask(taskId: string, text: string): Promise<void>
+	startTask(taskId: string, text: string, options?: StartTaskOptions): Promise<void>
 	postStateToWebview(): Promise<void>
 	contextProxy: {
 		setValue(key: string, value: unknown): Promise<void> | void

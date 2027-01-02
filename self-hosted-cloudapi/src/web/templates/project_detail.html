@@ -28,7 +28,7 @@
   <h2 class="chart-title" id="project-new-session">New session</h2>
   {% if window %}
   <p class="settings-meta project-meta">In the VS Code window open on <code>{{ window.folder }}</code>.</p>
-  {{ new_session.form(project_id=project.id) }}
+  {{ new_session.form(project_id=project.id, window_choices=window_choices) }}
   {% else %}
   {{ new_session.no_window() }}
   {% endif %}

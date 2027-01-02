@@ -18,6 +18,7 @@ both auth paths), which is what makes the relay safe and simple.
 
 from __future__ import annotations
 
+import secrets
 import time
 from typing import Optional, TypedDict
 
@@ -105,6 +106,9 @@ class ConnectionRegistry:
         self._tasks_by_sid: dict[str, set[str]] = {}
         # task_id -> its last instanceState snapshot (insertion order = recency)
         self._task_state: dict[str, dict] = {}
+        # task_id -> its parent_task_id when known (used to skip subtask_tree
+        # DB work on root tasks' instanceState updates).
+        self._task_parent: dict[str, Optional[str]] = {}
         # browser sid -> the web session (Session.id) its handshake cookie
         # named, so signing that session out can close the socket.
         self._session_by_sid: dict[str, str] = {}
@@ -182,6 +186,18 @@ class ConnectionRegistry:
                     if not tasks:
                         self._tasks_by_sid.pop(sid, None)
             self._task_state.pop(task_id, None)
+            self._task_parent.pop(task_id, None)
+
+    def task_parent(self, task_id: str) -> Optional[str]:
+        return self._task_parent.get(task_id)
+
+    def remember_task_parent(self, task_id: str, parent_id: Optional[str]) -> None:
+        if (
+            task_id not in self._task_parent
+            and len(self._task_parent) >= self.TASK_STATE_MAX
+        ):
+            self._task_parent.pop(next(iter(self._task_parent)))
+        self._task_parent[task_id] = parent_id
 
     # --- task ownership cache ---------------------------------------------
 
@@ -217,9 +233,27 @@ class ConnectionRegistry:
         if sid in sids:
             sids.remove(sid)
         sids.append(sid)
+        prev = self._instance_by_sid.get(sid)
         inst = dict(instance or {})
+        # Always use a server-assigned opaque windowId (never client-chosen)
+        # so one user cannot collide with or spoof another user's instance id.
+        inst["windowId"] = (
+            prev["windowId"]
+            if prev and isinstance(prev.get("windowId"), str)
+            else secrets.token_hex(8)
+        )
         inst["lastHeartbeat"] = time.time()
         self._instance_by_sid[sid] = inst
+
+    def extension_sid_for_window(self, user_id: str, window_id: str) -> Optional[str]:
+        """Look up an extension socket strictly within ``user_id``'s own windows."""
+        if not window_id:
+            return None
+        for sid in self._ext_sids_by_user.get(user_id, ()):
+            inst = self._instance_by_sid.get(sid)
+            if inst and inst.get("windowId") == window_id:
+                return sid
+        return None
 
     def heartbeat(self, sid: str) -> None:
         inst = self._instance_by_sid.get(sid)
