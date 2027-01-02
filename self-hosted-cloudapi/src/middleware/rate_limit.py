@@ -49,6 +49,9 @@ class _NoopTimer:
     def cancel(self) -> None:
         pass
 
+    def start(self) -> None:
+        pass
+
     def is_alive(self) -> bool:
         return True
 
@@ -135,6 +138,22 @@ class BoundedMemoryStorage(MemoryStorage):
         with self._prune_lock:
             self._prune_if_needed()
             return super().incr(key, expiry, amount)
+
+    def get(self, key: str) -> int:
+        with self._prune_lock:
+            return super().get(key)
+
+    def decr(self, key: str, amount: int = 1) -> int:
+        with self._prune_lock:
+            return super().decr(key, amount)
+
+    def clear(self, key: str) -> None:
+        with self._prune_lock:
+            super().clear(key)
+
+    def get_moving_window(self, key: str, limit: int, expiry: int) -> tuple[float, int]:
+        with self._prune_lock:
+            return super().get_moving_window(key, limit, expiry)
 
     def reset(self) -> int | None:
         with self._prune_lock:

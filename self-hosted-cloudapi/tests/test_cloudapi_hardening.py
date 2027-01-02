@@ -619,7 +619,7 @@ def test_llm_exchange_declares_user_occurred_index():
 # --- 13. web_dataset: dataset_audit uses batched load_tasks ------------------
 
 
-async def test_dataset_audit_batches_exchange_loading(
+async def test_dataset_audit_streams_one_task_at_a_time(
     client, db_session, session_factory, monkeypatch
 ):
     from src.routers import web_dataset

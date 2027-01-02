@@ -323,9 +323,10 @@ async def record_exchange(
     if prepared is None:
         prepared = await anyio.to_thread.run_sync(prepare_exchange, raw)
     # Check duplicate BEFORE inserting blobs so retries/duplicates leave no orphan blobs.
+    clean_id = _strip_nul(exchange.id)
     exists = await db.scalar(
         select(LlmExchange.id).where(
-            LlmExchange.user_id == user_id, LlmExchange.id == exchange.id
+            LlmExchange.user_id == user_id, LlmExchange.id == clean_id
         )
     )
     if exists is not None:
@@ -346,11 +347,11 @@ async def record_exchange(
         _strip_nul(exchange.workspace_path)[:1000] if exchange.workspace_path else None
     )
     values = {
-        "id": _strip_nul(exchange.id),
+        "id": clean_id,
         "user_id": user_id,
         "organization_id": org_id,
         "task_id": task_id,
-        "base_id": _strip_nul(exchange.base_id) if exchange.base_id else None,
+        "base_id": (_strip_nul(exchange.base_id) or None) if exchange.base_id else None,
         "sequence": exchange.sequence,
         "occurred_at": datetime.fromtimestamp(
             exchange.occurred_at / 1000.0, tz=timezone.utc
@@ -392,7 +393,7 @@ async def record_exchange(
         )
     # A delta's folder was bound with its chain's snapshot (a lost base makes
     # the extension send a snapshot next).
-    if values["workspace_path"] and exchange.base_id is None:
+    if values["workspace_path"] and values["base_id"] is None:
         await bind_recorded_folder(
             db,
             user_id,
@@ -413,7 +414,7 @@ async def base_exists(
 ) -> bool:
     """Whether the exchange a delta builds on is stored for this user, task, and org."""
     filters = [
-        LlmExchange.id == base_id,
+        LlmExchange.id == _strip_nul(base_id),
         LlmExchange.user_id == user_id,
         LlmExchange.organization_id == organization_id,
     ]
@@ -429,10 +430,11 @@ async def record_outcome(
     """Attach the tool outcomes to the user's exchange. False when it is not stored (yet)."""
     row = await db.scalar(
         select(LlmExchange).where(
-            LlmExchange.id == outcome.exchange_id, LlmExchange.user_id == user_id
+            LlmExchange.id == _strip_nul(outcome.exchange_id),
+            LlmExchange.user_id == user_id,
         )
     )
-    if row is None or row.task_id != outcome.task_id[:COLUMN_MAX]:
+    if row is None or row.task_id != _strip_nul(outcome.task_id)[:COLUMN_MAX]:
         return False
     results = [
         r.model_dump(by_alias=True, exclude_none=True) for r in outcome.tool_results

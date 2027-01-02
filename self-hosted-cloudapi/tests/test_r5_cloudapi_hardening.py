@@ -447,12 +447,44 @@ async def test_base_exists_respects_organization_id(db_session):
         ("Authorization: Token mytok123456", "mytok123456"),
         ("Authorization: ApiKey mykey987654", "mykey987654"),
         ("Authorization: Digest digestSecret123", "digestSecret123"),
+        (
+            'Authorization: Digest username="Mufasa", realm="test@host", nonce="dcd98b", response="6629fa"',
+            "dcd98b",
+        ),
+        (
+            'Authorization: Digest username="Mufasa", realm="test@host", nonce="dcd98b", response="6629fa"',
+            "6629fa",
+        ),
+        (
+            r'"Authorization: Digest username=\"Mufasa\", realm=\"test@host\", nonce=\"dcd98b\", response=\"6629fa\""',
+            "dcd98b",
+        ),
+        (
+            r'"Authorization: Digest username=\"Mufasa\", realm=\"test@host\", nonce=\"dcd98b\", response=\"6629fa\""',
+            "6629fa",
+        ),
+        (
+            r'Authorization: Digest username="Mufasa\\", response="6629fa"',
+            "6629fa",
+        ),
         ("Authorization: Bot botSecret12345", "botSecret12345"),
         ("Authorization: Negotiate negSecret123", "negSecret123"),
         ("https://mysecretpass:@example.org/api", "mysecretpass"),
+        ("https://:myemptyuserpass@example.org/api", "myemptyuserpass"),
         ("https://mySecretApiToken99@internal/org/repo.git", "mySecretApiToken99"),
         ("Cookie: session_id=abc123def456", "abc123def456"),
+        (
+            'Cookie: session="abc123def"; csrftoken="xyz789"',
+            "abc123def",
+        ),
+        (
+            'Cookie: session="abc123def"; csrftoken="xyz789"',
+            "xyz789",
+        ),
+        (r'"Cookie: \"session=abc\""', "session=abc"),
+        (r"\"Cookie: \\\"session=abc\\\"\"", "session=abc"),
         ("Set-Cookie: auth=xyz789secret", "xyz789secret"),
+        (r'\\"password\\": \\"doubleDoubleEscaped99\\"', "doubleDoubleEscaped99"),
         ("token=ghr_0123456789abcdefghij12345", "ghr_0123456789abcdefghij12345"),
         ("stripe=rk_live_0123456789abcdef1234", "rk_live_0123456789abcdef1234"),
         ('id_token: "idTokenSecretValue99"', "idTokenSecretValue99"),
@@ -515,6 +547,66 @@ def test_strip_nul_and_empty_call_id_issue():
         [],
     )
     assert INVALID_TOOL_CALL in issues
+
+
+async def test_exchange_ingest_strips_nul_across_lookups(db_session):
+    from src.schemas.llm_exchange import LlmExchangeOutcomeRequest, LlmExchangeRequest
+    from src.services.exchange_ingest import record_exchange, record_outcome
+
+    await _seed_user(db_session, "nul_u")
+    await db_session.commit()
+
+    raw_snap = {
+        "id": "ex\x00base",
+        "taskId": "task\x00nul",
+        "baseId": "\x00",
+        "sequence": 0,
+        "retryAttempt": 0,
+        "modelId": "m1",
+        "occurredAt": 1_700_000_000_000,
+        "status": "completed",
+        "request": {
+            "system": {"sha256": sha256_hex("sys"), "text": "sys"},
+            "tools": {"sha256": sha256_hex("[]"), "text": "[]"},
+            "messages": {"keep": 0, "append": [{"role": "user", "content": "hi"}]},
+            "messageCount": 1,
+            "params": {},
+        },
+        "response": {"text": "ok"},
+    }
+    req = LlmExchangeRequest.model_validate(raw_snap)
+    assert await record_exchange(db_session, "nul_u", None, raw_snap, req) is True
+    # Duplicate check with NUL returns False cleanly.
+    assert await record_exchange(db_session, "nul_u", None, raw_snap, req) is False
+    # base_id="\x00" becomes None (snapshot), not "".
+    stored = await db_session.scalar(
+        select(LlmExchange).where(
+            LlmExchange.user_id == "nul_u", LlmExchange.id == "exbase"
+        )
+    )
+    assert stored is not None
+    assert stored.base_id is None
+    assert stored.task_id == "tasknul"
+    # base_exists matches stripped id and task_id.
+    assert (
+        await base_exists(
+            db_session,
+            "nul_u",
+            "ex\x00base",
+            task_id="task\x00nul",
+            organization_id=None,
+        )
+        is True
+    )
+    # record_outcome matches stripped exchange_id and task_id.
+    outcome = LlmExchangeOutcomeRequest.model_validate(
+        {
+            "exchangeId": "ex\x00base",
+            "taskId": "task\x00nul",
+            "toolResults": [],
+        }
+    )
+    assert await record_outcome(db_session, "nul_u", outcome) is True
 
 
 # --- R5-B #7: _trajectory merges consecutive user & guards assistant ---------

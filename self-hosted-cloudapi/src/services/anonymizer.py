@@ -193,10 +193,12 @@ _KEY_SHAPES = [
 ]
 _BASIC_AUTH_RE = re.compile(r"\b(Authorization\s*:\s*Basic\s+)[A-Za-z0-9+/=]{8,}", re.I)
 _AUTH_SCHEME_RE = re.compile(
-    r"\b(Authorization\s*:\s*(?:Token|ApiKey|Digest|Bot|Negotiate)\s+)\S+",
+    r"\b(Authorization\s*:\s*(?:Token|ApiKey|Bot|Negotiate)\s+)\S+",
     re.I,
 )
-_COOKIE_HEADER_RE = re.compile(r"(?im)\b((?:Set-)?Cookie\s*:\s*)[^\r\n\"']+")
+_DIGEST_AUTH_PREFIX_RE = re.compile(r"\b(Authorization\s*:\s*Digest\s+)", re.I)
+_DIGEST_PARAM_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
+_COOKIE_HEADER_PREFIX_RE = re.compile(r"(?i)\b((?:Set-)?Cookie\s*:\s*)")
 _SECRET_KEY_NAME = (
     r"(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|"
     r"secret[-_]?key|client[-_]?secret|secret|password|passwd|pwd|token|private[-_]?key|access[-_]?key)"
@@ -215,9 +217,9 @@ _SCHEMA_TYPE_WORDS = frozenset(
         "undefined",
     }
 )
-# key: "value" / key = 'value' / "key": "value" / \"key\": \"value\"
+# key: "value" / key = 'value' / "key": "value" / \"key\": \"value\" / \\"key\\": \\"value\\"
 _QUOTED_PAIR_RE = re.compile(
-    rf"""((?:\\?["'])?\b{_SECRET_KEY_NAME}(?:\\?["'])?\s*[:=]\s*)(\\?["'])([^"'\\\s]{{6,}})(\2)""",
+    rf"""((?:\\{{0,2}}["'])?\b{_SECRET_KEY_NAME}(?:\\{{0,2}}["'])?\s*[:=]\s*)(\\{{0,2}}["'])([^"'\\\s]{{6,}})(\2)""",
     re.IGNORECASE,
 )
 # key: value / key=value without quotes: only a value that looks like a secret.
@@ -241,7 +243,7 @@ _ENV_LINE_RE = re.compile(
 )
 _URL_CREDENTIALS_RE = re.compile(
     r"(?<![a-zA-Z0-9+.-])([a-z][a-z0-9+.-]{0,31}://)"
-    r"(?:([^/\s:@\"']+):([^/\s@\"']*)|([^/\s:@\"']+))@",
+    r"(?:([^/\s:@\"']*):([^/\s@\"']*)|([^/\s:@\"']+))@",
     re.IGNORECASE,
 )
 _URL_KEY_PARAM_RE = re.compile(
@@ -531,12 +533,19 @@ class Anonymizer:
             )[1],
             text,
         )
-        text = _COOKIE_HEADER_RE.sub(
-            lambda m: (
-                self._count("secret", m.group(0), f"{m.group(1)}{SECRET}"),
-                f"{m.group(1)}{SECRET}",
-            )[1],
+        text = _replace_digest_auth(
             text,
+            lambda full, prefix: (
+                self._count("secret", full, f"{prefix}{SECRET}"),
+                f"{prefix}{SECRET}",
+            )[1],
+        )
+        text = _replace_cookie_headers(
+            text,
+            lambda full, prefix: (
+                self._count("secret", full, f"{prefix}{SECRET}"),
+                f"{prefix}{SECRET}",
+            )[1],
         )
         for pattern in _KEY_SHAPES:
             text = pattern.sub(counted("secret", SECRET), text)
@@ -574,11 +583,16 @@ class Anonymizer:
                     return m.group(0)
                 replacement = f"{scheme}{SECRET}@"
             else:
+                if user == "" and password == "":
+                    return m.group(0)
                 if password == "" and user.lower() == "git":
                     return m.group(0)
-                replacement = (
-                    f"{scheme}user:{SECRET}@" if password else f"{scheme}{SECRET}:@"
-                )
+                if user == "":
+                    replacement = f"{scheme}:{SECRET}@"
+                else:
+                    replacement = (
+                        f"{scheme}user:{SECRET}@" if password else f"{scheme}{SECRET}:@"
+                    )
             self._count("secret", m.group(0), replacement)
             return replacement
 
@@ -856,6 +870,183 @@ def _replace_private_keys(text: str, replace: Callable[[str], str]) -> str:
         out.append(text[pos : begin.start()])
         out.append(replace(text[begin.start() : end.end()]))
         pos = end.end()
+    if not out:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _count_backslashes_before(text: str, index: int) -> int:
+    count = 0
+    pos = index - 1
+    while pos >= 0 and text[pos] == "\\":
+        count += 1
+        pos -= 1
+    return count
+
+
+def _enclosing_quote_context(text: str, start: int) -> tuple[str | None, int]:
+    """Return ``(outer_quote_char, outer_backslash_count)`` right before ``start``."""
+    if start > 0 and text[start - 1] in ('"', "'"):
+        ch = text[start - 1]
+        return ch, _count_backslashes_before(text, start - 1)
+    return None, 0
+
+
+def _is_outer_close(ch: str, bs: int, outer_quote: str | None, outer_bs: int) -> bool:
+    if outer_quote is None or ch != outer_quote:
+        return False
+    if outer_quote == "'":
+        return bs % 2 == 0
+    if outer_bs == 0:
+        return bs % 2 == 0
+    return bs == 0 or bs % 4 == 1
+
+
+def _is_inner_quote_delimiter(
+    bs: int, quote_char: str, outer_quote: str | None, outer_bs: int
+) -> bool:
+    if quote_char == "'":
+        return bs % 2 == 0
+    if outer_quote == '"':
+        if outer_bs == 0:
+            return bs % 4 == 1
+        return bs % 4 == 3
+    return bs % 2 == 0
+
+
+def _scan_quoted_digest_value(
+    text: str,
+    start: int,
+    quote_char: str,
+    outer_quote: str | None,
+    outer_bs: int,
+) -> int:
+    """Return index just past the closing quote of a Digest quoted-string value."""
+    n = len(text)
+    i = start
+    while i < n:
+        ch = text[i]
+        if ch in ("\r", "\n"):
+            return i
+        if ch == quote_char or (outer_quote is not None and ch == outer_quote):
+            bs = _count_backslashes_before(text, i)
+            if _is_outer_close(ch, bs, outer_quote, outer_bs):
+                return i
+            if ch == quote_char and _is_inner_quote_delimiter(
+                bs, quote_char, outer_quote, outer_bs
+            ):
+                return i + 1
+        i += 1
+    return n
+
+
+def _scan_digest_params_end(text: str, start: int, match_start: int) -> int:
+    """Scan a Digest Authorization parameter list linearly and return its end index."""
+    n = len(text)
+    outer_quote, outer_bs = _enclosing_quote_context(text, match_start)
+    i = start
+    parsed_any = False
+    while i < n:
+        while i < n and text[i] in (" ", "\t"):
+            i += 1
+        if i >= n or text[i] in ("\r", "\n"):
+            break
+        if outer_quote is not None and text[i] == outer_quote:
+            bs = _count_backslashes_before(text, i)
+            if _is_outer_close(text[i], bs, outer_quote, outer_bs):
+                break
+        name_match = _DIGEST_PARAM_NAME_RE.match(text, i)
+        if name_match is None:
+            if not parsed_any:
+                # Fallback single non-whitespace token (e.g. Authorization: Digest <tok>).
+                while i < n and text[i] not in (" ", "\t", "\r", "\n"):
+                    if outer_quote is not None and text[i] == outer_quote:
+                        bs = _count_backslashes_before(text, i)
+                        if _is_outer_close(text[i], bs, outer_quote, outer_bs):
+                            break
+                    i += 1
+                parsed_any = i > start
+            break
+        i = name_match.end()
+        parsed_any = True
+        while i < n and text[i] in (" ", "\t"):
+            i += 1
+        if i < n and text[i] == "=":
+            i += 1
+            while i < n and text[i] in (" ", "\t"):
+                i += 1
+            if i < n:
+                # Check for optional JSON-escaped quote prefix before value quote.
+                bs_start = i
+                while i < n and text[i] == "\\":
+                    i += 1
+                if i < n and text[i] in ('"', "'"):
+                    q = text[i]
+                    if _is_outer_close(q, i - bs_start, outer_quote, outer_bs):
+                        i = bs_start
+                        break
+                    i = _scan_quoted_digest_value(text, i + 1, q, outer_quote, outer_bs)
+                else:
+                    i = bs_start
+                    while i < n and text[i] not in (",", " ", "\t", "\r", "\n", ";"):
+                        if outer_quote is not None and text[i] == outer_quote:
+                            bs = _count_backslashes_before(text, i)
+                            if _is_outer_close(text[i], bs, outer_quote, outer_bs):
+                                break
+                        i += 1
+        ws_pos = i
+        while ws_pos < n and text[ws_pos] in (" ", "\t"):
+            ws_pos += 1
+        if ws_pos < n and text[ws_pos] == ",":
+            i = ws_pos + 1
+            continue
+        break
+    return i
+
+
+def _replace_digest_auth(text: str, replace: Callable[[str, str], str]) -> str:
+    out: list[str] = []
+    pos = 0
+    while (match := _DIGEST_AUTH_PREFIX_RE.search(text, pos)) is not None:
+        end = _scan_digest_params_end(text, match.end(), match.start())
+        if end <= match.end():
+            pos = match.end()
+            continue
+        out.append(text[pos : match.start()])
+        out.append(replace(text[match.start() : end], match.group(1)))
+        pos = end
+    if not out:
+        return text
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> str:
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    while (match := _COOKIE_HEADER_PREFIX_RE.search(text, pos)) is not None:
+        outer_quote, outer_bs = _enclosing_quote_context(text, match.start())
+        i = match.end()
+        while i < n:
+            ch = text[i]
+            if ch in ("\r", "\n"):
+                break
+            if outer_quote is not None and ch == outer_quote:
+                bs = _count_backslashes_before(text, i)
+                if _is_outer_close(ch, bs, outer_quote, outer_bs):
+                    # Back up over any escaped backslashes belonging solely to outer close.
+                    if outer_bs == 1 and bs == 1:
+                        i -= 1
+                    break
+            i += 1
+        if i <= match.end():
+            pos = match.end()
+            continue
+        out.append(text[pos : match.start()])
+        out.append(replace(text[match.start() : i], match.group(1)))
+        pos = i
     if not out:
         return text
     out.append(text[pos:])
