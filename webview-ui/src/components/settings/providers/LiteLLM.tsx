@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 
-import { type OrganizationAllowList, litellmDefaultModelId } from "@tumble-code/types"
+import { type ModelRecord, type OrganizationAllowList, litellmDefaultModelId } from "@tumble-code/types"
 
 import { useProviderModels } from "@src/hooks/models/useProviderModels"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
@@ -9,6 +9,8 @@ import { Button, LabeledCheckbox, Spinner, Input } from "@src/components/ui"
 import { ModelPicker } from "../ModelPicker"
 import { type ProviderFormProps, useProviderField } from "./shared"
 import { checkboxDescription, settingDescription } from "../SettingsCard"
+
+const EMPTY_MODELS: ModelRecord = {}
 
 type LiteLLMProps = ProviderFormProps & {
 	organizationAllowList: OrganizationAllowList
@@ -25,21 +27,41 @@ export const LiteLLM = ({
 }: LiteLLMProps) => {
 	const { t } = useAppTranslation()
 	const {
-		models: litellmModels = {},
+		models: rawLitellmModels,
+		isLoading: isLoadingModels,
 		refresh: refreshModels,
 		error: providerModelsError,
 	} = useProviderModels("litellm", {
 		liteLlmApiKey: apiConfiguration.litellmApiKey,
 		liteLlmBaseUrl: apiConfiguration.litellmBaseUrl,
 	})
+	const litellmModels = rawLitellmModels ?? EMPTY_MODELS
 	const [refreshStatus, setRefreshStatus] = useState<"idle" | "loading" | "success" | "error">("idle")
 	const [refreshError, setRefreshError] = useState<string | undefined>()
-	// A refresh ends with the first error or models that arrive while it loads.
-	if (refreshStatus === "loading" && providerModelsError) {
-		setRefreshStatus("error")
-		setRefreshError(providerModelsError)
-	} else if (refreshStatus === "loading" && Object.keys(litellmModels).length > 0) {
-		setRefreshStatus("success")
+	const [refreshStartModels, setRefreshStartModels] = useState<ModelRecord | null>(null)
+	const [refreshStartError, setRefreshStartError] = useState<string | undefined>(undefined)
+	const [refreshSawLoading, setRefreshSawLoading] = useState(false)
+
+	// Wait until the active refresh cycle either enters/leaves loading or yields
+	// a new result reference, so stale cached models/errors do not settle early.
+	if (refreshStatus === "loading") {
+		if (isLoadingModels) {
+			if (!refreshSawLoading) {
+				setRefreshSawLoading(true)
+			}
+		} else {
+			const resultChanged = litellmModels !== refreshStartModels || providerModelsError !== refreshStartError
+			if (refreshSawLoading || resultChanged) {
+				if (providerModelsError) {
+					setRefreshStatus("error")
+					setRefreshError(providerModelsError)
+				} else if (Object.keys(litellmModels).length > 0) {
+					setRefreshStatus("success")
+				} else if (refreshSawLoading) {
+					setRefreshStatus("idle")
+				}
+			}
+		}
 	}
 
 	const handleInputChange = useProviderField(setApiConfigurationField)
@@ -47,6 +69,9 @@ export const LiteLLM = ({
 	const handleRefreshModels = useCallback(() => {
 		setRefreshStatus("loading")
 		setRefreshError(undefined)
+		setRefreshStartModels(litellmModels)
+		setRefreshStartError(providerModelsError)
+		setRefreshSawLoading(isLoadingModels)
 
 		const key = apiConfiguration.litellmApiKey
 		const url = apiConfiguration.litellmBaseUrl
@@ -58,7 +83,7 @@ export const LiteLLM = ({
 		}
 
 		refreshModels()
-	}, [apiConfiguration, refreshModels, t])
+	}, [apiConfiguration, isLoadingModels, litellmModels, providerModelsError, refreshModels, t])
 
 	return (
 		<>

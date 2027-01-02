@@ -112,3 +112,35 @@ describe("OpenRouter sign-in button", () => {
 		postMessage.mockRestore()
 	})
 })
+
+describe("OpenRouter base URL profile sync", () => {
+	it("syncs custom base URL checkbox state when switching profiles", () => {
+		const { rerender } = render(
+			<OpenRouter
+				apiConfiguration={{ id: "profile-a", openRouterBaseUrl: "https://custom.openrouter.example/v1" } as any}
+				setApiConfigurationField={vi.fn()}
+				selectedModelId="a/one"
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		const checkbox = screen
+			.getByText("settings:providers.useCustomBaseUrl")
+			.closest("label")!
+			.querySelector("input")!
+		expect(checkbox).toBeChecked()
+		expect(screen.getByDisplayValue("https://custom.openrouter.example/v1")).toBeInTheDocument()
+
+		rerender(
+			<OpenRouter
+				apiConfiguration={{ id: "profile-b", openRouterBaseUrl: "" } as any}
+				setApiConfigurationField={vi.fn()}
+				selectedModelId="a/one"
+				organizationAllowList={{ allowAll: true, providers: {} }}
+			/>,
+		)
+
+		expect(checkbox).not.toBeChecked()
+		expect(screen.queryByDisplayValue("https://custom.openrouter.example/v1")).toBeNull()
+	})
+})

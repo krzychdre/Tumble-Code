@@ -83,6 +83,7 @@ export const useSelectedModel = (apiConfiguration?: ProviderSettings) => {
 	const dynamicProvider =
 		modelSource?.kind === "remote" && modelSource.payload === "models" ? activeProvider : undefined
 	const openRouterModelId = activeProvider === "openrouter" ? apiConfiguration?.openRouterModelId : undefined
+	const openRouterBaseUrl = activeProvider === "openrouter" ? apiConfiguration?.openRouterBaseUrl : undefined
 	const lmStudioModelId = activeProvider === "lmstudio" ? apiConfiguration?.lmStudioModelId : undefined
 	const ollamaModelId = activeProvider === "ollama" ? apiConfiguration?.ollamaModelId : undefined
 
@@ -94,7 +95,7 @@ export const useSelectedModel = (apiConfiguration?: ProviderSettings) => {
 	const dynamicModels = providerModels.models
 	const providerModelsError = Boolean(providerModels.error)
 
-	const openRouterModelProviders = useOpenRouterModelProviders(openRouterModelId)
+	const openRouterModelProviders = useOpenRouterModelProviders(openRouterModelId, openRouterBaseUrl)
 	const lmStudioModels = useProviderModels(lmStudioModelId ? "lmstudio" : undefined)
 	const ollamaModels = useProviderModels(ollamaModelId ? "ollama" : undefined)
 

@@ -91,9 +91,16 @@ const SKIP_DIRS = new Set([
 ])
 const ARCHIVE_TIMEOUT_MS = 30_000
 const MAX_DESCRIPTION_LENGTH = 1024
+export const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
+export const MAX_ARCHIVE_ENTRIES = 5_000
+export const MAX_EXTRACTED_BYTES = 100 * 1024 * 1024
 
 function toPosix(p: string): string {
 	return p.replace(/\\/g, "/")
+}
+
+function isInsideRoot(target: string, root: string): boolean {
+	return target === root || target.startsWith(root + path.sep)
 }
 
 function truncateDescription(desc: string): string {
@@ -333,7 +340,7 @@ async function detectPluginRoot(skillDir: string, rootDir: string): Promise<stri
 	let current = path.dirname(skillDir)
 	const normalizedRoot = path.resolve(rootDir)
 
-	while (path.resolve(current).startsWith(normalizedRoot)) {
+	while (isInsideRoot(path.resolve(current), normalizedRoot)) {
 		const claudePlugin = path.join(current, ".claude-plugin", "plugin.json")
 		const rootPlugin = path.join(current, "plugin.json")
 		if ((await fileExists(claudePlugin)) || (await fileExists(rootPlugin))) {
@@ -371,60 +378,61 @@ export async function discoverSkillsInDirectory(
 	const candidates: DiscoveredSkill[] = []
 
 	const walk = async (dir: string): Promise<void> => {
+		const realDir = await fs.realpath(dir).catch(() => null)
+		if (!realDir || !isInsideRoot(realDir, realRoot) || seenRealDirs.has(realDir)) {
+			return
+		}
+		seenRealDirs.add(realDir)
+
 		const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [])
 
 		// First check if this directory contains SKILL.md directly.
 		const skillMdEntry = entries.find((e) => e.name === "SKILL.md" && (e.isFile() || e.isSymbolicLink()))
 		if (skillMdEntry) {
 			const skillMdPath = path.join(dir, skillMdEntry.name)
-			if (await fileExists(skillMdPath)) {
-				const realDir = await fs.realpath(dir).catch(() => dir)
-				if (!seenRealDirs.has(realDir)) {
-					seenRealDirs.add(realDir)
-					const raw = await fs.readFile(skillMdPath, "utf-8")
-					const { data: frontmatter, content } = parseSkillFrontmatter(raw)
+			const realSkillMd = await fs.realpath(skillMdPath).catch(() => null)
+			if (realSkillMd && isInsideRoot(realSkillMd, realRoot) && (await fileExists(realSkillMd))) {
+				const raw = await fs.readFile(realSkillMd, "utf-8")
+				const { data: frontmatter, content } = parseSkillFrontmatter(raw)
 
-					const relPath = toPosix(path.relative(realRoot, dir)) || "."
-					const fallbackName =
-						relPath === "."
-							? context?.sourceRepo?.split("/")[1] || path.basename(rootDir)
-							: path.basename(dir)
-					const originalName =
-						typeof frontmatter.name === "string" && frontmatter.name.trim()
-							? frontmatter.name.trim()
-							: fallbackName
-					const normalized = normalizeSkillName(originalName) || normalizeSkillName(fallbackName) || "skill"
+				const relPath = toPosix(path.relative(realRoot, dir)) || "."
+				const fallbackName =
+					relPath === "." ? context?.sourceRepo?.split("/")[1] || path.basename(rootDir) : path.basename(dir)
+				const originalName =
+					typeof frontmatter.name === "string" && frontmatter.name.trim()
+						? frontmatter.name.trim()
+						: fallbackName
+				const normalized = normalizeSkillName(originalName) || normalizeSkillName(fallbackName) || "skill"
 
-					const rawDesc =
-						typeof frontmatter.description === "string" && frontmatter.description.trim()
-							? frontmatter.description
-							: content
-									.split(/\r?\n/)
-									.map((l) => l.trim())
-									.find((l) => l.length > 0 && !l.startsWith("#")) || `${originalName} skill`
-					const description = truncateDescription(rawDesc)
+				const rawDesc =
+					typeof frontmatter.description === "string" && frontmatter.description.trim()
+						? frontmatter.description
+						: content
+								.split(/\r?\n/)
+								.map((l) => l.trim())
+								.find((l) => l.length > 0 && !l.startsWith("#")) || `${originalName} skill`
+				const description = truncateDescription(rawDesc)
 
-					const optional = extractOptionalSkillMetadata(frontmatter)
-					const hasReferences = await directoryExists(path.join(dir, "references"))
-					const hasScripts = await directoryExists(path.join(dir, "scripts"))
-					const pluginRoot = await detectPluginRoot(dir, realRoot)
-					const fileCount = await countFilesRecursively(dir)
+				const optional = extractOptionalSkillMetadata(frontmatter)
+				const hasReferences = await directoryExists(path.join(dir, "references"))
+				const hasScripts = await directoryExists(path.join(dir, "scripts"))
+				const pluginRoot = await detectPluginRoot(dir, realRoot)
+				const fileCount = await countFilesRecursively(dir)
 
-					candidates.push({
-						id: normalized,
-						name: normalized,
-						originalName,
-						description,
-						skillDir: dir,
-						skillMdPath,
-						skillPath: relPath,
-						...(pluginRoot ? { pluginRoot } : {}),
-						...optional,
-						hasReferences,
-						hasScripts,
-						fileCount,
-					})
-				}
+				candidates.push({
+					id: normalized,
+					name: normalized,
+					originalName,
+					description,
+					skillDir: dir,
+					skillMdPath,
+					skillPath: relPath,
+					...(pluginRoot ? { pluginRoot } : {}),
+					...optional,
+					hasReferences,
+					hasScripts,
+					fileCount,
+				})
 			}
 		}
 
@@ -435,6 +443,11 @@ export async function discoverSkillsInDirectory(
 			const full = path.join(dir, entry.name)
 			if (entry.isDirectory()) {
 				await walk(full)
+			} else if (entry.isSymbolicLink()) {
+				const stat = await fs.stat(full).catch(() => null)
+				if (stat?.isDirectory()) {
+					await walk(full)
+				}
 			}
 		}
 	}
@@ -509,6 +522,8 @@ export async function downloadGithubArchiveToTemp(
 			const response = await axios.get<ArrayBuffer>(candidate.url, {
 				responseType: "arraybuffer",
 				timeout: ARCHIVE_TIMEOUT_MS,
+				maxContentLength: MAX_ARCHIVE_BYTES,
+				maxBodyLength: MAX_ARCHIVE_BYTES,
 			})
 			archiveData = response.data
 			resolvedRef = candidate.ref
@@ -537,7 +552,12 @@ export async function downloadGithubArchiveToTemp(
 	try {
 		const zip = await JSZip.loadAsync(archiveData)
 		const entries = Object.values(zip.files)
+		if (entries.length > MAX_ARCHIVE_ENTRIES) {
+			throw new Error(`Archive entry count (${entries.length}) exceeds maximum allowed (${MAX_ARCHIVE_ENTRIES})`)
+		}
+
 		let topLevelDir: string | undefined
+		let totalExtractedBytes = 0
 
 		for (const entry of entries) {
 			const entryName = toPosix(entry.name)
@@ -549,7 +569,7 @@ export async function downloadGithubArchiveToTemp(
 			}
 
 			const targetPath = path.resolve(resolvedTempDir, entryName)
-			if (targetPath !== resolvedTempDir && !targetPath.startsWith(resolvedTempDir + path.sep)) {
+			if (!isInsideRoot(targetPath, resolvedTempDir)) {
 				throw new Error(`Unsafe archive entry path rejected: ${entry.name}`)
 			}
 
@@ -561,8 +581,16 @@ export async function downloadGithubArchiveToTemp(
 			if (entry.dir) {
 				await fs.mkdir(targetPath, { recursive: true })
 			} else {
+				const declaredSize = (entry as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize
+				if (typeof declaredSize === "number" && totalExtractedBytes + declaredSize > MAX_EXTRACTED_BYTES) {
+					throw new Error(`Archive extracted size exceeds maximum allowed (${MAX_EXTRACTED_BYTES} bytes)`)
+				}
 				await fs.mkdir(path.dirname(targetPath), { recursive: true })
 				const content = await entry.async("nodebuffer")
+				totalExtractedBytes += content.byteLength
+				if (totalExtractedBytes > MAX_EXTRACTED_BYTES) {
+					throw new Error(`Archive extracted size exceeds maximum allowed (${MAX_EXTRACTED_BYTES} bytes)`)
+				}
 				await fs.writeFile(targetPath, content)
 			}
 		}
@@ -637,26 +665,46 @@ export async function previewSkillSource(
 	}
 }
 
-async function copyDirectory(src: string, dest: string): Promise<void> {
-	await fs.mkdir(dest, { recursive: true })
-	const entries = await fs.readdir(src, { withFileTypes: true })
-	for (const entry of entries) {
-		if (SKIP_DIRS.has(entry.name)) continue
-		const srcPath = path.join(src, entry.name)
-		const destPath = path.join(dest, entry.name)
-		if (entry.isDirectory()) {
-			await copyDirectory(srcPath, destPath)
-		} else if (entry.isFile()) {
-			await fs.copyFile(srcPath, destPath)
-		} else if (entry.isSymbolicLink()) {
-			const stat = await fs.stat(srcPath).catch(() => null)
-			if (!stat) continue
-			if (stat.isDirectory()) {
-				await copyDirectory(srcPath, destPath)
-			} else if (stat.isFile()) {
-				await fs.copyFile(srcPath, destPath)
+async function copyDirectory(
+	src: string,
+	dest: string,
+	rootDir?: string,
+	seenRealDirs: Set<string> = new Set(),
+): Promise<void> {
+	const realRoot = await fs.realpath(rootDir ?? src).catch(() => null)
+	const realSrc = await fs.realpath(src).catch(() => null)
+	if (!realRoot || !realSrc || !isInsideRoot(realSrc, realRoot) || seenRealDirs.has(realSrc)) {
+		return
+	}
+
+	seenRealDirs.add(realSrc)
+	try {
+		await fs.mkdir(dest, { recursive: true })
+		const entries = await fs.readdir(src, { withFileTypes: true })
+		for (const entry of entries) {
+			if (SKIP_DIRS.has(entry.name)) continue
+			const srcPath = path.join(src, entry.name)
+			const destPath = path.join(dest, entry.name)
+			if (entry.isDirectory()) {
+				await copyDirectory(srcPath, destPath, realRoot, seenRealDirs)
+			} else if (entry.isFile()) {
+				const realFile = await fs.realpath(srcPath).catch(() => null)
+				if (!realFile || !isInsideRoot(realFile, realRoot)) continue
+				await fs.copyFile(realFile, destPath)
+			} else if (entry.isSymbolicLink()) {
+				const realTarget = await fs.realpath(srcPath).catch(() => null)
+				if (!realTarget || !isInsideRoot(realTarget, realRoot)) continue
+				const stat = await fs.stat(realTarget).catch(() => null)
+				if (!stat) continue
+				if (stat.isDirectory()) {
+					await copyDirectory(realTarget, destPath, realRoot, seenRealDirs)
+				} else if (stat.isFile()) {
+					await fs.copyFile(realTarget, destPath)
+				}
 			}
 		}
+	} finally {
+		seenRealDirs.delete(realSrc)
 	}
 }
 
@@ -685,6 +733,7 @@ async function copySharedPluginAssetsIfNeeded(
 
 	// 1. Copy paths explicitly referenced via ${CLAUDE_PLUGIN_ROOT}/<relPath>
 	if (pluginRootAbs) {
+		const realPluginRoot = await fs.realpath(pluginRootAbs).catch(() => null)
 		const pluginRefs = new Set<string>()
 		for (const match of rawSkillMd.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+)/g)) {
 			const refPath = match[1].replace(/\/+$/, "")
@@ -693,21 +742,24 @@ async function copySharedPluginAssetsIfNeeded(
 		}
 
 		for (const refPath of pluginRefs) {
+			if (!realPluginRoot) break
 			// If it points into a directory with wildcards or file inside references/, copy the parent dir too
 			const absRef = path.join(pluginRootAbs, refPath)
 			const resolvedAbs = path.resolve(absRef)
-			if (!resolvedAbs.startsWith(path.resolve(pluginRootAbs) + path.sep)) continue
+			if (!isInsideRoot(resolvedAbs, path.resolve(pluginRootAbs))) continue
+			const realRef = await fs.realpath(resolvedAbs).catch(() => null)
+			if (!realRef || !isInsideRoot(realRef, realPluginRoot)) continue
 
-			const stat = await fs.stat(resolvedAbs).catch(() => null)
+			const stat = await fs.stat(realRef).catch(() => null)
 			if (!stat) continue
 
 			const target = path.join(pluginDest, refPath)
 			if (stat.isDirectory()) {
-				await copyDirectory(resolvedAbs, target)
+				await copyDirectory(realRef, target, realPluginRoot)
 				copiedAny = true
 			} else if (stat.isFile()) {
 				await fs.mkdir(path.dirname(target), { recursive: true })
-				await fs.copyFile(resolvedAbs, target)
+				await fs.copyFile(realRef, target)
 				copiedAny = true
 			}
 		}
@@ -722,21 +774,25 @@ async function copySharedPluginAssetsIfNeeded(
 		}
 	}
 
+	const realRepoRoot = await fs.realpath(repoRoot).catch(() => null)
 	const parentDir = path.dirname(skill.skillDir)
 	for (const siblingName of siblingRefs) {
+		if (!realRepoRoot) break
 		const siblingAbs = path.resolve(parentDir, siblingName)
 		if (siblingAbs === path.resolve(skill.skillDir)) continue
-		if (!siblingAbs.startsWith(path.resolve(repoRoot) + path.sep)) continue
-		if (!(await directoryExists(siblingAbs))) continue
+		if (!isInsideRoot(siblingAbs, path.resolve(repoRoot))) continue
+		const realSibling = await fs.realpath(siblingAbs).catch(() => null)
+		if (!realSibling || !isInsideRoot(realSibling, realRepoRoot)) continue
+		if (!(await directoryExists(realSibling))) continue
 
 		const relFromPluginRoot = pluginRootAbs
 			? toPosix(path.relative(pluginRootAbs, siblingAbs))
 			: path.join("..", siblingName)
 		if (relFromPluginRoot.startsWith("..")) {
 			// Place under _plugin/siblings/<name> if outside pluginRoot
-			await copyDirectory(siblingAbs, path.join(pluginDest, "siblings", siblingName))
+			await copyDirectory(realSibling, path.join(pluginDest, "siblings", siblingName), realRepoRoot)
 		} else {
-			await copyDirectory(siblingAbs, path.join(pluginDest, relFromPluginRoot))
+			await copyDirectory(realSibling, path.join(pluginDest, relFromPluginRoot), realRepoRoot)
 		}
 		copiedAny = true
 	}
@@ -809,12 +865,18 @@ export async function installSkillsFromSource(
 				continue
 			}
 
-			try {
-				const destDir = path.join(skillsDir, skill.id)
-				await fs.rm(destDir, { recursive: true, force: true })
-				await copyDirectory(skill.skillDir, destDir)
+			const destDir = path.join(skillsDir, skill.id)
+			const stageDir = await fs.mkdtemp(path.join(skillsDir, `.${skill.id}.staging-`))
+			const backupDir = path.join(
+				skillsDir,
+				`.${skill.id}.backup-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+			)
+			let movedOldToBackup = false
 
-				const hasSharedPluginAssets = await copySharedPluginAssetsIfNeeded(skill, rootDir, destDir)
+			try {
+				await copyDirectory(skill.skillDir, stageDir, rootDir)
+
+				const hasSharedPluginAssets = await copySharedPluginAssetsIfNeeded(skill, rootDir, stageDir)
 
 				const sidecar: TumbleSkillSourceMetadata = {
 					repoUrl: parsed.repoUrl,
@@ -833,13 +895,28 @@ export async function installSkillsFromSource(
 				}
 
 				await fs.writeFile(
-					path.join(destDir, TUMBLE_SOURCE_FILENAME),
+					path.join(stageDir, TUMBLE_SOURCE_FILENAME),
 					JSON.stringify(sidecar, null, 2),
 					"utf-8",
 				)
 
+				if (await directoryExists(destDir)) {
+					await fs.rename(destDir, backupDir)
+					movedOldToBackup = true
+				}
+
+				await fs.rename(stageDir, destDir)
+
+				if (movedOldToBackup) {
+					await fs.rm(backupDir, { recursive: true, force: true }).catch(() => {})
+				}
+
 				installed.push({ name: skill.id, skillMdPath: path.join(destDir, "SKILL.md") })
 			} catch (error) {
+				if (movedOldToBackup && !(await directoryExists(destDir))) {
+					await fs.rename(backupDir, destDir).catch(() => {})
+				}
+				await fs.rm(stageDir, { recursive: true, force: true }).catch(() => {})
 				failed.push({
 					name: skill.id,
 					error: error instanceof Error ? error.message : String(error),

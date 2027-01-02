@@ -36,7 +36,28 @@ export const OpenRouter = ({
 }: OpenRouterProps) => {
 	const { t } = useAppTranslation()
 
-	const [openRouterBaseUrlSelected, setOpenRouterBaseUrlSelected] = useState(!!apiConfiguration?.openRouterBaseUrl)
+	const storedBaseUrl = apiConfiguration?.openRouterBaseUrl
+	const profileId = (apiConfiguration as { id?: string } | undefined)?.id
+	const [openRouterBaseUrlSelected, setOpenRouterBaseUrlSelected] = useState(!!storedBaseUrl)
+	const [syncedProfileId, setSyncedProfileId] = useState(profileId)
+	const [syncedBaseUrl, setSyncedBaseUrl] = useState(storedBaseUrl)
+	const [editingEmptyBaseUrl, setEditingEmptyBaseUrl] = useState(false)
+
+	// Sync checkbox state when switching profiles or when the stored URL changes externally.
+	if (profileId !== syncedProfileId || storedBaseUrl !== syncedBaseUrl) {
+		const profileChanged = profileId !== syncedProfileId
+		setSyncedProfileId(profileId)
+		setSyncedBaseUrl(storedBaseUrl)
+		if (profileChanged) {
+			setEditingEmptyBaseUrl(false)
+			setOpenRouterBaseUrlSelected(!!storedBaseUrl)
+		} else if (storedBaseUrl) {
+			setEditingEmptyBaseUrl(false)
+			setOpenRouterBaseUrlSelected(true)
+		} else if (!editingEmptyBaseUrl) {
+			setOpenRouterBaseUrlSelected(false)
+		}
+	}
 
 	const handleInputChange = useProviderField(setApiConfigurationField)
 	const apiKeyId = useId()
@@ -90,6 +111,7 @@ export const OpenRouter = ({
 					<LabeledCheckbox
 						checked={openRouterBaseUrlSelected}
 						onCheckedChange={(checked: boolean) => {
+							setEditingEmptyBaseUrl(false)
 							setOpenRouterBaseUrlSelected(checked)
 
 							if (!checked) {
@@ -102,7 +124,10 @@ export const OpenRouter = ({
 						<Input
 							value={apiConfiguration?.openRouterBaseUrl || ""}
 							type="url"
-							onChange={handleInputChange("openRouterBaseUrl")}
+							onChange={(e) => {
+								setEditingEmptyBaseUrl(e.target.value === "")
+								handleInputChange("openRouterBaseUrl")(e)
+							}}
 							placeholder={t("settings:defaults.openRouterUrl")}
 							className="w-full mt-1"
 						/>

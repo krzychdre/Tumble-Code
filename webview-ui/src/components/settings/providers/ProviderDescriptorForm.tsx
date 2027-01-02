@@ -418,7 +418,28 @@ const OptionalUrlField = ({
 }: ProviderFormProps & { field: ProviderOptionalUrlFieldDescriptor }) => {
 	const { t } = useAppTranslation()
 	const handleInputChange = useProviderField(setApiConfigurationField)
-	const [selected, setSelected] = useState(!!apiConfiguration[field.key])
+	const storedUrl = apiConfiguration[field.key]
+	const profileId = (apiConfiguration as { id?: string }).id
+	const [selected, setSelected] = useState(!!storedUrl)
+	const [syncedProfileId, setSyncedProfileId] = useState(profileId)
+	const [syncedUrl, setSyncedUrl] = useState(storedUrl)
+	const [editingEmpty, setEditingEmpty] = useState(false)
+
+	// Sync checkbox state when switching profiles or when the stored URL changes externally.
+	if (profileId !== syncedProfileId || storedUrl !== syncedUrl) {
+		const profileChanged = profileId !== syncedProfileId
+		setSyncedProfileId(profileId)
+		setSyncedUrl(storedUrl)
+		if (profileChanged) {
+			setEditingEmpty(false)
+			setSelected(!!storedUrl)
+		} else if (storedUrl) {
+			setEditingEmpty(false)
+			setSelected(true)
+		} else if (!editingEmpty) {
+			setSelected(false)
+		}
+	}
 
 	const controls = (
 		<>
@@ -426,6 +447,7 @@ const OptionalUrlField = ({
 				data-testid={field.toggleTestId}
 				checked={selected}
 				onCheckedChange={(checked: boolean) => {
+					setEditingEmpty(false)
 					setSelected(checked)
 					if (!checked) {
 						setApiConfigurationField(field.key, "")
@@ -441,7 +463,10 @@ const OptionalUrlField = ({
 					<Input
 						value={apiConfiguration[field.key] || ""}
 						type="url"
-						onChange={handleInputChange(field.key)}
+						onChange={(e) => {
+							setEditingEmpty(e.target.value === "")
+							handleInputChange(field.key)(e)
+						}}
 						placeholder={field.placeholderKey ? t(field.placeholderKey) : field.placeholder}
 						className="w-full mt-1"
 					/>
@@ -476,6 +501,10 @@ const ModelTierSelectField = ({
 		return null
 	}
 
+	const allOptions = [field.baseOption, ...options]
+	const storedValue = apiConfiguration[field.key]
+	const value = allOptions.some((option) => option.value === storedValue) ? storedValue : field.baseOption.value
+
 	return (
 		<div className="flex flex-col gap-1 mt-2" data-testid={field.testId}>
 			<div className="flex items-center gap-1">
@@ -491,15 +520,15 @@ const ModelTierSelectField = ({
 			</div>
 
 			<Select
-				value={apiConfiguration[field.key] || field.baseOption.value}
-				onValueChange={(value) =>
-					setApiConfigurationField(field.key, value as ProviderSettings[typeof field.key])
+				value={value}
+				onValueChange={(next) =>
+					setApiConfigurationField(field.key, next as ProviderSettings[typeof field.key])
 				}>
 				<SelectTrigger className="w-full">
 					<SelectValue placeholder={t("settings:common.select")} />
 				</SelectTrigger>
 				<SelectContent>
-					{[field.baseOption, ...options].map((option) => (
+					{allOptions.map((option) => (
 						<SelectItem key={option.value} value={option.value}>
 							{t(option.labelKey)}
 						</SelectItem>

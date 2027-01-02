@@ -29,6 +29,11 @@ type HistoryViewProps = {
 
 type SortOption = "newest" | "oldest" | "mostExpensive" | "mostTokens" | "mostRelevant"
 
+const HistoryVirtuosoList = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>((props, ref) => (
+	<div {...props} ref={ref} data-testid="virtuoso-item-list" />
+))
+HistoryVirtuosoList.displayName = "HistoryVirtuosoList"
+
 const HistoryView = ({ onDone }: HistoryViewProps) => {
 	const {
 		tasks,
@@ -64,6 +69,7 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 		[rawSelectedTaskIds, visibleTaskIds],
 	)
 	const selectedSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds])
+	const virtuosoComponents = useMemo(() => ({ List: HistoryVirtuosoList }), [])
 	const allVisibleSelected = tasks.length > 0 && tasks.every((task) => selectedSet.has(task.id))
 
 	// Get subtask count for a task (recursive total)
@@ -289,11 +295,7 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 						data={flatTasks}
 						data-testid="virtuoso-container"
 						initialTopMostItemIndex={0}
-						components={{
-							List: React.forwardRef((props, ref) => (
-								<div {...props} ref={ref} data-testid="virtuoso-item-list" />
-							)),
-						}}
+						components={virtuosoComponents}
 						itemContent={(_index, item) => (
 							<TaskItem
 								key={item.id}
@@ -301,7 +303,7 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 								variant="full"
 								showWorkspace={showAllWorkspaces}
 								isSelectionMode={isSelectionMode}
-								isSelected={selectedTaskIds.includes(item.id)}
+								isSelected={selectedSet.has(item.id)}
 								onToggleSelection={toggleTaskSelection}
 								onDelete={handleDelete}
 								className="mx-2 mb-2 rounded-control border border-solid border-frame bg-surface hover:border-frame-hover hover:bg-surface-hover"
@@ -317,11 +319,7 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 						data={dayRows}
 						data-testid="virtuoso-container"
 						initialTopMostItemIndex={0}
-						components={{
-							List: React.forwardRef((props, ref) => (
-								<div {...props} ref={ref} data-testid="virtuoso-item-list" />
-							)),
-						}}
+						components={virtuosoComponents}
 						itemContent={(_index, row) =>
 							row.type !== "group" ? (
 								<div
@@ -341,7 +339,7 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 									variant="full"
 									showWorkspace={showAllWorkspaces}
 									isSelectionMode={isSelectionMode}
-									isSelected={selectedTaskIds.includes(row.group.parent.id)}
+									isSelected={selectedSet.has(row.group.parent.id)}
 									onToggleSelection={toggleTaskSelection}
 									onDelete={handleDelete}
 									onToggleExpand={() => toggleExpand(row.group.parent.id)}

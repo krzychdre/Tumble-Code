@@ -71,4 +71,12 @@ describe("OpenAICodex settings", () => {
 
 		expect(shownModels()).toEqual(Object.keys(openAiCodexModels))
 	})
+
+	it("signed in: keeps the whole table when the account returns an empty model list", () => {
+		renderForm(true)
+
+		answer({ values: { modelIds: [] } })
+
+		expect(shownModels()).toEqual(Object.keys(openAiCodexModels))
+	})
 })

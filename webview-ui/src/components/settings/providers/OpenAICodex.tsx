@@ -43,7 +43,7 @@ export const OpenAICodex: React.FC<OpenAICodexProps> = ({
 
 	const models = useMemo(
 		() =>
-			accountModelIds && openAiCodexIsAuthenticated
+			accountModelIds && accountModelIds.length > 0 && openAiCodexIsAuthenticated
 				? Object.fromEntries(Object.entries(openAiCodexModels).filter(([id]) => accountModelIds.includes(id)))
 				: openAiCodexModels,
 		[accountModelIds, openAiCodexIsAuthenticated],

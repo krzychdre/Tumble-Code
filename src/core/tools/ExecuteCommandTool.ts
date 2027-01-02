@@ -204,17 +204,14 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 					}
 
 					pushToolResult(result)
-				} else {
+				} else if (error instanceof ShellIntegrationError) {
 					// Command was submitted but shell integration lost track of it — show warning.
 					await task.say("shell_integration_warning")
-
-					if (error instanceof ShellIntegrationError) {
-						pushToolResult(
-							"Command was submitted in the VS Code terminal, but shell integration did not report its output or completion status. Do not run the command again automatically.",
-						)
-					} else {
-						pushToolResult(`Command failed to execute in terminal due to a shell integration error.`)
-					}
+					pushToolResult(
+						"Command was submitted in the VS Code terminal, but shell integration did not report its output or completion status. Do not run the command again automatically.",
+					)
+				} else {
+					throw error
 				}
 			}
 

@@ -9,6 +9,9 @@ import {
 	downloadGithubArchiveToTemp,
 	expandSkillRuntimeVariables,
 	installSkillsFromSource,
+	MAX_ARCHIVE_BYTES,
+	MAX_ARCHIVE_ENTRIES,
+	MAX_EXTRACTED_BYTES,
 	parseSkillFrontmatter,
 	parseSkillSourceUrl,
 	previewSkillSource,
@@ -172,9 +175,101 @@ describe("discoverSkillsInDirectory", () => {
 		expect(byId.get("unslop")?.triggers).toEqual(["unslop", "redesign"])
 		expect(byId.get("unslop")?.author).toBe("Damir")
 	})
+	it("discovers skills inside symlinked subdirectories within root and ignores escapes and cycles", async () => {
+		const repoRoot = path.join(root, "symlink-repo")
+		const outsideDir = path.join(root, "outside-secret")
+		await writeFile(path.join(repoRoot, "real/nested/SKILL.md"), `---\nname: nested-skill\ndescription: OK\n---\n`)
+		await writeFile(path.join(outsideDir, "SKILL.md"), `---\nname: escaped-skill\ndescription: NO\n---\n`)
+
+		// In-root symlink to real/nested should be discovered (deduplicated with real/nested).
+		await fs.mkdir(path.join(repoRoot, "links"), { recursive: true })
+		await fs.symlink(path.join(repoRoot, "real/nested"), path.join(repoRoot, "links/nested-link"))
+		// Cycle symlink back to repoRoot should terminate cleanly.
+		await fs.symlink(repoRoot, path.join(repoRoot, "real/loop"))
+		// Escape symlink outside repoRoot must be ignored.
+		await fs.symlink(outsideDir, path.join(repoRoot, "links/escape"))
+
+		// Sibling directory sharing the root prefix with plugin.json must NOT be treated as pluginRoot.
+		const siblingWithPrefix = `${repoRoot}-evil`
+		await writeFile(path.join(siblingWithPrefix, "plugin.json"), "{}")
+
+		const discovered = await discoverSkillsInDirectory(repoRoot)
+		expect(discovered.map((s) => s.id)).toEqual(["nested-skill"])
+		expect(discovered[0].pluginRoot).toBeUndefined()
+	})
 })
 
 describe("installSkillsFromSource & runtime variable expansion", () => {
+	it("skips symlink escapes and cycles during copyDirectory", async () => {
+		const repoRoot = path.join(root, "copy-symlink-repo")
+		const outsideFile = path.join(root, "outside.txt")
+		await writeFile(outsideFile, "secret")
+		await writeFile(
+			path.join(repoRoot, "skills/safe/SKILL.md"),
+			`---\nname: safe\ndescription: Safe skill\n---\n\n# Safe\n`,
+		)
+		await writeFile(path.join(repoRoot, "skills/safe/ok.txt"), "hello")
+		await fs.symlink(outsideFile, path.join(repoRoot, "skills/safe/escape.txt"))
+		await fs.symlink(path.join(repoRoot, "skills/safe"), path.join(repoRoot, "skills/safe/loop"))
+
+		const result = await installSkillsFromSource(
+			{
+				repoUrl: repoRoot,
+				skillPaths: ["skills/safe"],
+				target: "project",
+				workspacePath: workspace,
+			},
+			{ allowLocal: true },
+		)
+
+		expect(result.failed).toEqual([])
+		const installedDir = path.join(workspace, ".roo", "skills", "safe")
+		expect(await fs.readFile(path.join(installedDir, "ok.txt"), "utf-8")).toBe("hello")
+		await expect(fs.access(path.join(installedDir, "escape.txt"))).rejects.toThrow()
+		await expect(fs.access(path.join(installedDir, "loop"))).rejects.toThrow()
+	})
+
+	it("preserves existing installed skill directory if reinstall staging fails", async () => {
+		const repoRoot = path.join(root, "atomic-repo")
+		const destDir = path.join(workspace, ".roo", "skills", "my-skill")
+		await writeFile(path.join(destDir, "SKILL.md"), "OLD CONTENT")
+
+		await writeFile(
+			path.join(repoRoot, "skills/my-skill/SKILL.md"),
+			`---\nname: my-skill\ndescription: New version\n---\n\nNEW CONTENT\n`,
+		)
+
+		const origStringify = JSON.stringify
+		const stringifySpy = vi.spyOn(JSON, "stringify").mockImplementation((value: any, ...args: any[]) => {
+			if (value && typeof value === "object" && value.normalizedName === "my-skill") {
+				throw new Error("simulated disk failure")
+			}
+			return origStringify(value, ...(args as [any, any]))
+		})
+
+		try {
+			const result = await installSkillsFromSource(
+				{
+					repoUrl: repoRoot,
+					skillPaths: ["skills/my-skill"],
+					target: "project",
+					workspacePath: workspace,
+				},
+				{ allowLocal: true },
+			)
+
+			expect(result.installed).toEqual([])
+			expect(result.failed).toHaveLength(1)
+			expect(result.failed[0].error).toContain("simulated disk failure")
+			// Existing installed skill is intact and staging dir is cleaned up.
+			expect(await fs.readFile(path.join(destDir, "SKILL.md"), "utf-8")).toBe("OLD CONTENT")
+			const entries = await fs.readdir(path.join(workspace, ".roo", "skills"))
+			expect(entries).toEqual(["my-skill"])
+		} finally {
+			stringifySpy.mockRestore()
+		}
+	})
+
 	it("copies skill, shared ${CLAUDE_PLUGIN_ROOT} and sibling assets, and writes sidecar without altering SKILL.md", async () => {
 		const repoRoot = path.join(root, "plugin-repo")
 		await writeFile(path.join(repoRoot, "plugins/100x/.claude-plugin/plugin.json"), "{}")
@@ -230,6 +325,63 @@ describe("installSkillsFromSource & runtime variable expansion", () => {
 })
 
 describe("downloadGithubArchiveToTemp", () => {
+	it("passes download size caps to axios", async () => {
+		const fakeZip = {
+			files: {
+				"repo-main/SKILL.md": {
+					name: "repo-main/SKILL.md",
+					dir: false,
+					async: async () => Buffer.from("---\nname: s\n---\n"),
+				},
+			},
+		}
+		vi.spyOn(JSZip, "loadAsync").mockResolvedValueOnce(fakeZip as any)
+		mockedAxios.get.mockResolvedValueOnce({ data: Buffer.from("fake-zip") })
+
+		const downloaded = await downloadGithubArchiveToTemp("owner", "repo", "main")
+		await downloaded.cleanup()
+
+		expect(mockedAxios.get).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				maxContentLength: MAX_ARCHIVE_BYTES,
+				maxBodyLength: MAX_ARCHIVE_BYTES,
+			}),
+		)
+	})
+
+	it("rejects archives exceeding the maximum entry count", async () => {
+		const files: Record<string, any> = {}
+		for (let i = 0; i <= MAX_ARCHIVE_ENTRIES; i++) {
+			files[`repo-main/f-${i}.txt`] = {
+				name: `repo-main/f-${i}.txt`,
+				dir: false,
+				async: async () => Buffer.from("x"),
+			}
+		}
+		vi.spyOn(JSZip, "loadAsync").mockResolvedValueOnce({ files } as any)
+		mockedAxios.get.mockResolvedValueOnce({ data: Buffer.from("fake-zip") })
+
+		await expect(downloadGithubArchiveToTemp("owner", "repo", "main")).rejects.toThrow(/entry count/)
+	})
+
+	it("rejects archives exceeding the maximum extracted byte size", async () => {
+		const fakeZip = {
+			files: {
+				"repo-main/huge.bin": {
+					name: "repo-main/huge.bin",
+					dir: false,
+					_data: { uncompressedSize: MAX_EXTRACTED_BYTES + 1 },
+					async: async () => Buffer.alloc(0),
+				},
+			},
+		}
+		vi.spyOn(JSZip, "loadAsync").mockResolvedValueOnce(fakeZip as any)
+		mockedAxios.get.mockResolvedValueOnce({ data: Buffer.from("fake-zip") })
+
+		await expect(downloadGithubArchiveToTemp("owner", "repo", "main")).rejects.toThrow(/extracted size/)
+	})
+
 	it("rejects zip-slip entries in malicious archives", async () => {
 		const fakeZip = {
 			files: {

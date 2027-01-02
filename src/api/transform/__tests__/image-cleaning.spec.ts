@@ -31,4 +31,56 @@ describe("maybeRemoveImageBlocks", () => {
 		// The stored history is not changed.
 		expect(CONVERSATION[0].content).toEqual([TEXT, image("a"), image("b")])
 	})
+
+	it("counts and strips image blocks nested inside tool_result.content arrays", () => {
+		const nested: ApiMessage[] = [
+			{
+				role: "user",
+				content: [
+					{
+						type: "tool_result",
+						tool_use_id: "tool-1",
+						content: [TEXT, image("nested-1"), image("nested-2")],
+					},
+				],
+			},
+			{
+				role: "user",
+				content: [image("top-3")],
+			},
+		]
+
+		const keepOne = maybeRemoveImageBlocks(nested, 1)
+		expect(keepOne[0].content).toEqual([
+			{
+				type: "tool_result",
+				tool_use_id: "tool-1",
+				content: [TEXT, NOTE, NOTE],
+			},
+		])
+		expect(keepOne[1].content).toEqual([image("top-3")])
+
+		const keepTwo = maybeRemoveImageBlocks(nested, 2)
+		expect(keepTwo[0].content).toEqual([
+			{
+				type: "tool_result",
+				tool_use_id: "tool-1",
+				content: [TEXT, NOTE, image("nested-2")],
+			},
+		])
+		expect(keepTwo[1].content).toEqual([image("top-3")])
+
+		const keepZero = maybeRemoveImageBlocks(nested, 0)
+		expect(keepZero[0].content).toEqual([
+			{
+				type: "tool_result",
+				tool_use_id: "tool-1",
+				content: [TEXT, NOTE, NOTE],
+			},
+		])
+		expect(keepZero[1].content).toEqual([NOTE])
+
+		// Original history remains untouched.
+		expect((nested[0].content as any)[0].content).toEqual([TEXT, image("nested-1"), image("nested-2")])
+	})
 })

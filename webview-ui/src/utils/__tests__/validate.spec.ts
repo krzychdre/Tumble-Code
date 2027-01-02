@@ -80,6 +80,22 @@ describe("Model Validation Functions", () => {
 			expect(result).toContain("settings:validation.modelAvailability")
 		})
 
+		it("returns error for invalid model when routerModels has exactly one entry", () => {
+			const config: ProviderSettings = {
+				apiProvider: "openrouter",
+				openRouterModelId: "invalid-model",
+			}
+			const singleEntryModels: RouterModels = {
+				...mockRouterModels,
+				openrouter: {
+					"only-model": mockRouterModels.openrouter!["valid-model"],
+				},
+			}
+
+			const result = getModelValidationError(config, singleEntryModels, allowAllOrganization)
+			expect(result).toContain("settings:validation.modelAvailability")
+		})
+
 		it("returns error for model not allowed by organization", () => {
 			const config: ProviderSettings = {
 				apiProvider: "openrouter",

@@ -733,7 +733,7 @@
 		"googleCloud": "È necessario fornire un ID progetto e una regione Google Cloud validi.",
 		"modelId": "È necessario fornire un ID modello valido.",
 		"modelSelector": "È necessario fornire un selettore di modello valido.",
-		"openAi": "È necessario fornire un URL base, una chiave API e un ID modello validi.",
+		"openAi": "È necessario fornire un URL base e un ID modello validi.",
 		"arn": {
 			"regionMismatch": "Attenzione: La regione nel tuo ARN ({{arnRegion}}) non corrisponde alla regione selezionata ({{region}}). Questo potrebbe causare problemi di accesso. Il provider utilizzerà la regione dall'ARN."
 		},
