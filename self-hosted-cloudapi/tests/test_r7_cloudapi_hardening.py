@@ -508,3 +508,68 @@ async def test_r7_b_m1_dataset_task_report_rolls_back_before_streaming(
     assert resp_missing.status_code == 404
     assert "No recording" in resp_missing.text
     assert events[:2] == ["load_task", "rollback"]
+
+
+# --- R8-M2: keyed Cookie with mismatched quote keeps enclosing JSON stop ---
+
+
+def test_r8_m2_keyed_cookie_mismatched_quote_keeps_enclosing_json_stop():
+    assert (
+        redact_secrets('{"Cookie": \'sid=abc123456", "other": "keep"}')
+        == f'{{"Cookie": \'{SECRET}", "other": "keep"}}'
+    )
+    assert (
+        redact_secrets('{"msg": "\\"Cookie\\": \'sid=abc123456", "other": "keep"}')
+        == f'{{"msg": "\\"Cookie\\": \'{SECRET}", "other": "keep"}}'
+    )
+    nested = json.dumps(json.dumps({"msg": '"Cookie": \'sid=abc123456'}))
+    nested_out = redact_secrets(nested)
+    assert "abc123456" not in nested_out
+    assert json.loads(json.loads(nested_out)) == {"msg": f'"Cookie": \'{SECRET}'}
+
+    # Escaped quotes inside a single-quoted keyed Cookie/Set-Cookie must not stop at the key frame's depth.
+    for raw, expected, leaked in (
+        (
+            r"""{"msg": "\"Cookie\": 'sid=\"abc123456\"; csrf=xyz987654'", "other": "keep"}""",
+            rf"""{{"msg": "\"Cookie\": '{SECRET}'", "other": "keep"}}""",
+            "xyz987654",
+        ),
+        (
+            r"""{"msg": "x: \"Cookie\": 'sid=\"abc123456\"; csrf=xyz987654'", "other": "keep"}""",
+            rf"""{{"msg": "x: \"Cookie\": '{SECRET}'", "other": "keep"}}""",
+            "xyz987654",
+        ),
+        (
+            r"""{"msg":"\"Set-Cookie\": 'prefs={\"a\":1}; sid=abc123456'"}""",
+            rf"""{{"msg":"\"Set-Cookie\": '{SECRET}'"}}""",
+            "abc123456",
+        ),
+        (
+            r"""{"msg":"x: \"Set-Cookie\": 'prefs={\"a\":1}; sid=abc123456'"}""",
+            rf"""{{"msg":"x: \"Set-Cookie\": '{SECRET}'"}}""",
+            "abc123456",
+        ),
+        (
+            r"""{"header": "x: \"Cookie\": 'sid=abc123456", "other": "keep"}""",
+            rf"""{{"header": "x: \"Cookie\": '{SECRET}", "other": "keep"}}""",
+            "abc123456",
+        ),
+        (
+            """{"msg": "'Cookie': 'sid=abc123456", "other": "keep"}""",
+            f"""{{"msg": "'Cookie': '{SECRET}", "other": "keep"}}""",
+            "abc123456",
+        ),
+    ):
+        out = redact_secrets(raw)
+        assert leaked not in out, raw
+        assert out == expected, raw
+
+    # Valid keyed Cookie headers still redact cleanly.
+    assert (
+        redact_secrets('{"Cookie": "sid=abc123456", "other": "keep"}')
+        == f'{{"Cookie": "{SECRET}", "other": "keep"}}'
+    )
+    assert (
+        redact_secrets("{'Cookie': 'sid=abc123456', 'other': 'keep'}")
+        == f"{{'Cookie': '{SECRET}', 'other': 'keep'}}"
+    )
