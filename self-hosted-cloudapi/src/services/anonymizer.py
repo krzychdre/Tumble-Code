@@ -191,13 +191,24 @@ _KEY_SHAPES = [
     re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"),
 ]
-_BASIC_AUTH_RE = re.compile(r"\b(Authorization\s*:\s*Basic\s+)[A-Za-z0-9+/=]{8,}", re.I)
-_AUTH_SCHEME_RE = re.compile(
-    r"\b(Authorization\s*:\s*(?:Token|ApiKey|Bot|Negotiate)\s+)\S+",
+_MAX_JSON_ESCAPE_DEPTH = 8
+_MAX_ESCAPE_BS = (1 << _MAX_JSON_ESCAPE_DEPTH) - 1
+_OPT_CLOSE_Q = rf"""(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?"""
+_OPT_OPEN_Q = rf"""(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'][^\S\r\n]*)?"""
+_OPT_VAL_OPEN_Q = (
+    rf"""(?:(?P<val_bs>\\{{0,{_MAX_ESCAPE_BS}}}+)(?P<val_q>["'])[^\S\r\n]*)?"""
+)
+_BASIC_AUTH_RE = re.compile(
+    rf"\b(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_OPEN_Q}Basic[^\S\r\n]+)[A-Za-z0-9+/=]{{8,}}",
+    re.I,
+)
+_AUTH_SCHEME_PREFIX_RE = re.compile(
+    rf"\b(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_VAL_OPEN_Q}(?:Token|ApiKey|Bot|Negotiate)[^\S\r\n]+)",
     re.I,
 )
 _DIGEST_AUTH_PREFIX_RE = re.compile(
-    r"\b(Authorization[^\S\r\n]*:[^\S\r\n]*Digest[^\S\r\n]+)", re.I
+    rf"\b(Authorization{_OPT_CLOSE_Q}[^\S\r\n]*:[^\S\r\n]*{_OPT_VAL_OPEN_Q}Digest[^\S\r\n]+)",
+    re.I,
 )
 _DIGEST_PARAM_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
 _COOKIE_HEADER_PREFIX_RE = re.compile(r"(?i)\b((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)")
@@ -219,9 +230,9 @@ _SCHEMA_TYPE_WORDS = frozenset(
         "undefined",
     }
 )
-# key: "value" / key = 'value' / "key": "value" / \"key\": \"value\" / \\"key\\": \\"value\\"
-_QUOTED_PAIR_RE = re.compile(
-    rf"""((?:\\{{0,2}}["'])?\b{_SECRET_KEY_NAME}(?:\\{{0,2}}["'])?\s*[:=]\s*)(\\{{0,2}}["'])([^"'\\\s]{{6,}})(\2)""",
+# key: "value" / key = 'value' / "key": "value" / \"key\": \"value\" / 3x json.dumps ...
+_QUOTED_PAIR_PREFIX_RE = re.compile(
+    rf"""((?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?\b{_SECRET_KEY_NAME}(?:\\{{0,{_MAX_ESCAPE_BS}}}+["'])?[^\S\r\n]*[:=][^\S\r\n]*)((?:\\{{0,{_MAX_ESCAPE_BS}}}+["']))""",
     re.IGNORECASE,
 )
 # key: value / key=value without quotes: only a value that looks like a secret.
@@ -528,12 +539,12 @@ class Anonymizer:
             )[1],
             text,
         )
-        text = _AUTH_SCHEME_RE.sub(
-            lambda m: (
-                self._count("secret", m.group(0), f"{m.group(1)}{SECRET}"),
-                f"{m.group(1)}{SECRET}",
-            )[1],
+        text = _replace_auth_scheme(
             text,
+            lambda full, prefix: (
+                self._count("secret", full, f"{prefix}{SECRET}"),
+                f"{prefix}{SECRET}",
+            )[1],
         )
         text = _replace_digest_auth(
             text,
@@ -563,11 +574,11 @@ class Anonymizer:
             self._count("secret", val, SECRET)
             return f"{prefix}{m.group(2)}{SECRET}{m.group(4)}"
 
-        def quoted(m: re.Match) -> str:
-            if _PLACEHOLDER_RE.match(m.group(3)) or not _looks_secret(m.group(3)):
-                return m.group(0)
-            self._count("secret", m.group(3), SECRET)
-            return f"{m.group(1)}{m.group(2)}{SECRET}{m.group(4)}"
+        def quoted(prefix: str, open_q: str, val: str, close_q: str) -> Optional[str]:
+            if _PLACEHOLDER_RE.match(val) or not _looks_secret(val):
+                return None
+            self._count("secret", val, SECRET)
+            return f"{prefix}{open_q}{SECRET}{close_q}"
 
         def bare(m: re.Match) -> str:
             if not _looks_secret(m.group(2)):
@@ -603,7 +614,7 @@ class Anonymizer:
             return f"{m.group(1)}{SECRET}"
 
         text = _ENV_LINE_RE.sub(env_line, text)
-        text = _QUOTED_PAIR_RE.sub(quoted, text)
+        text = _replace_quoted_pairs(text, quoted)
         text = _BARE_PAIR_RE.sub(bare, text)
         text = _URL_CREDENTIALS_RE.sub(url_credentials, text)
         text = _URL_KEY_PARAM_RE.sub(url_param, text)
@@ -878,9 +889,6 @@ def _replace_private_keys(text: str, replace: Callable[[str], str]) -> str:
     return "".join(out)
 
 
-_MAX_JSON_ESCAPE_DEPTH = 8
-
-
 def _trailing_ones(n: int) -> int:
     """Number of trailing 1-bits in ``n`` (capped to avoid huge bitshifts)."""
     d = 0
@@ -1121,13 +1129,97 @@ def _scan_digest_params_end(
     return i
 
 
+def _header_value_context(
+    tracker: _QuoteTracker, match: re.Match
+) -> tuple[str | None, int]:
+    """Return ``(outer_quote, outer_depth)`` for an Authorization header value."""
+    val_q = match.group("val_q")
+    if val_q is not None:
+        tracker.advance_to(match.end())
+        val_bs = match.group("val_bs") or ""
+        return val_q, _trailing_ones(len(val_bs)) if val_q == '"' else 0
+    return tracker.context_at(match.start())
+
+
+def _replace_auth_scheme(text: str, replace: Callable[[str, str], str]) -> str:
+    out: list[str] = []
+    emit_pos = 0
+    search_pos = 0
+    n = len(text)
+    tracker = _QuoteTracker(text)
+    while (match := _AUTH_SCHEME_PREFIX_RE.search(text, search_pos)) is not None:
+        outer_quote, outer_depth = _header_value_context(tracker, match)
+        i = match.end()
+        bs = 0
+        while i < n:
+            ch = text[i]
+            if ch in (" ", "\t", "\r", "\n"):
+                break
+            if ch == "\\":
+                bs += 1
+                i += 1
+                continue
+            if outer_quote is not None and ch == outer_quote:
+                is_close, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
+                if is_close:
+                    i -= backup
+                    break
+            bs = 0
+            i += 1
+        if i <= match.end():
+            search_pos = match.end()
+            tracker.skip_to(search_pos)
+            continue
+        out.append(text[emit_pos : match.start()])
+        out.append(replace(text[match.start() : i], match.group(1)))
+        emit_pos = search_pos = i
+        tracker.skip_to(search_pos)
+    if not out:
+        return text
+    out.append(text[emit_pos:])
+    return "".join(out)
+
+
+def _replace_quoted_pairs(
+    text: str, replace: Callable[[str, str, str, str], Optional[str]]
+) -> str:
+    """Replace quoted secret key/value pairs up to ``_MAX_JSON_ESCAPE_DEPTH``."""
+    out: list[str] = []
+    emit_pos = 0
+    search_pos = 0
+    n = len(text)
+    while (match := _QUOTED_PAIR_PREFIX_RE.search(text, search_pos)) is not None:
+        prefix, open_q = match.group(1), match.group(2)
+        start = match.end()
+        i = start
+        has_sep = False
+        while i < n and text[i] not in ('"', "'", "\\", " ", "\t", "\r", "\n"):
+            if text[i] in (":", "="):
+                has_sep = True
+            i += 1
+        val = text[start:i]
+        if len(val) >= 6 and text.startswith(open_q, i):
+            replacement = replace(prefix, open_q, val, open_q)
+            if replacement is not None:
+                end = i + len(open_q)
+                out.append(text[emit_pos : match.start()])
+                out.append(replacement)
+                emit_pos = search_pos = end
+                continue
+        search_pos = max(match.end(), i) if not has_sep else match.end()
+    if not out:
+        return text
+    out.append(text[emit_pos:])
+    return "".join(out)
+
+
 def _replace_digest_auth(text: str, replace: Callable[[str, str], str]) -> str:
     out: list[str] = []
     emit_pos = 0
     search_pos = 0
     tracker = _QuoteTracker(text)
     while (match := _DIGEST_AUTH_PREFIX_RE.search(text, search_pos)) is not None:
-        outer_quote, outer_depth = tracker.context_at(match.start())
+        outer_quote, outer_depth = _header_value_context(tracker, match)
         end = _scan_digest_params_end(text, match.end(), outer_quote, outer_depth)
         if end <= match.end():
             search_pos = match.end()

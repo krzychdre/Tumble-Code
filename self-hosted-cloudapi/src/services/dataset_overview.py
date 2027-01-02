@@ -182,19 +182,29 @@ async def recorded_tasks(
     ids = [row[0] for row in rows]
     latest_models: dict[str, Optional[str]] = {}
     if ids:
+        ranked = (
+            select(
+                LlmExchange.task_id,
+                LlmExchange.model_id,
+                func.row_number()
+                .over(
+                    partition_by=LlmExchange.task_id,
+                    order_by=(
+                        LlmExchange.occurred_at.desc(),
+                        LlmExchange.sequence.desc(),
+                    ),
+                )
+                .label("rn"),
+            )
+            .where(*scope, LlmExchange.task_id.in_(ids))
+            .subquery()
+        )
         model_rows = (
             await db.execute(
-                select(LlmExchange.task_id, LlmExchange.model_id)
-                .where(*scope, LlmExchange.task_id.in_(ids))
-                .order_by(
-                    LlmExchange.occurred_at.desc(),
-                    LlmExchange.sequence.desc(),
-                )
+                select(ranked.c.task_id, ranked.c.model_id).where(ranked.c.rn == 1)
             )
         ).all()
-        for tid, mid in model_rows:
-            if tid not in latest_models:
-                latest_models[tid] = mid
+        latest_models = {tid: mid for tid, mid in model_rows}
     titles = (
         dict(
             (

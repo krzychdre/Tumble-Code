@@ -233,10 +233,12 @@ async def dataset_audit(
     samples = 0
     tasks = 0
     ids = await task_ids(db, user_id, options)
+    await db.rollback()
     truncated = len(ids) > AUDIT_TASK_LIMIT
     selected_ids = ids[:AUDIT_TASK_LIMIT]
     for task_id in selected_ids:
         exchanges = await load_task(db, user_id, task_id)
+        await db.rollback()
         found = await anyio.to_thread.run_sync(
             task_samples, exchanges, options, anonymizer, since
         )
