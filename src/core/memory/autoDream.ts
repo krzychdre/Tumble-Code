@@ -418,7 +418,9 @@ export async function consolidateMemories(
 		for (const p of removed) archived.add(p)
 		if (outcome === "keep" || outcome === "refused") rememberPair(answers, ...pair, outcome, today)
 	}
-	const remainingMemories = archived.size > 0 ? memories.filter((m) => !archived.has(m.filePath)) : memories
+	const currentMemories = claims.length > 0 ? notes.map((n) => n.header) : memories
+	const remainingMemories =
+		archived.size > 0 ? currentMemories.filter((m) => !archived.has(m.filePath)) : currentMemories
 	const remainingNotes =
 		mutatedAfterLoad.size > 0 ? notes.filter((n) => !mutatedAfterLoad.has(n.header.filePath)) : notes
 	await writePairState(memoryDir, answers, remainingNotes, answersRead)

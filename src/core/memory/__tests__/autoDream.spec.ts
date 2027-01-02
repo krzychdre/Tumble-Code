@@ -19,7 +19,7 @@ import { readLastConsolidatedAt } from "../consolidationLock"
 import * as dreamCandidates from "../dreamCandidates"
 import { PAIR_STATE_FILE } from "../dreamCandidates"
 import * as memoryScan from "../memoryScan"
-import { ONE_PAIR_STORE, writeNotes } from "./dreamFixtures"
+import { FILLERS, ONE_PAIR_STORE, writeNotes } from "./dreamFixtures"
 
 /** Two memories the candidate finder pairs up, so a dream asks the model once. */
 function seedSimilarPair(memDir: string) {
@@ -671,6 +671,50 @@ describe("autoDream claim check", () => {
 			await consolidateMemories(memDir, async () => "KEEP", new AbortController().signal, { cwd: tmpBase })
 			expect(scanSpy).toHaveBeenCalledTimes(1)
 			expect(loadSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			scanSpy.mockRestore()
+			loadSpy.mockRestore()
+		}
+	})
+
+	it("passes the updated frontmatter description to decidePair after claim resolution", async () => {
+		const now = Date.now()
+		vi.setSystemTime(now)
+		tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), "roo-dream-desc-refresh-"))
+		const memDir = path.join(tmpBase, "memory")
+		await fs.mkdir(memDir, { recursive: true })
+		await writeNotes(memDir, FILLERS.slice(0, 3))
+		const older = path.join(memDir, "project_tokens_a.md")
+		const newer = path.join(memDir, "project_tokens_b.md")
+		await fs.writeFile(
+			older,
+			"---\ndescription: UI tokens rebuild; VSIX rebuild owed\ntype: project\n---\n\nTokens rebuild pipeline uses turbo build.\n",
+		)
+		await fs.writeFile(
+			newer,
+			"---\ndescription: UI tokens rebuild audit\ntype: project\n---\n\nVSIX rebuilt from main. Tokens rebuild pipeline uses turbo build.\n",
+		)
+		await fs.utimes(older, (now - 3 * 86_400_000) / 1000, (now - 3 * 86_400_000) / 1000)
+		await fs.utimes(newer, (now - 86_400_000) / 1000, (now - 86_400_000) / 1000)
+
+		const scanSpy = vi.spyOn(memoryScan, "scanAllMemoryFiles")
+		const loadSpy = vi.spyOn(dreamCandidates, "loadDreamNotes")
+		const dreamPrompts: string[] = []
+		try {
+			await consolidateMemories(
+				memDir,
+				async (system, user) => {
+					if (system === CLAIM_CHECK_SYSTEM_PROMPT) return "DONE"
+					if (system === DREAM_SYSTEM_PROMPT) dreamPrompts.push(user)
+					return "KEEP"
+				},
+				new AbortController().signal,
+			)
+			expect(scanSpy).toHaveBeenCalledTimes(1)
+			expect(loadSpy).toHaveBeenCalledTimes(1)
+			expect(dreamPrompts).toHaveLength(1)
+			expect(dreamPrompts[0]).toContain("Summary: UI tokens rebuild\n")
+			expect(dreamPrompts[0]).not.toContain("VSIX rebuild owed")
 		} finally {
 			scanSpy.mockRestore()
 			loadSpy.mockRestore()

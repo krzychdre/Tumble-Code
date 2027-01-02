@@ -213,12 +213,20 @@ export async function syncMemoryIndex(memoryDir: string, memories: ReadonlyArray
 	return changes
 }
 
+const MAX_ARCHIVE_COLLISION_ATTEMPTS = 1000
+
 function archiveCandidatePath(archiveDir: string, stamp: number, name: string, counter: number): string {
 	return counter === 0 ? join(archiveDir, `${stamp}_${name}`) : join(archiveDir, `${stamp}_${counter}_${name}`)
 }
 
+function archiveExhaustedError(archiveDir: string, stamp: number, name: string): Error {
+	return new Error(
+		`Could not allocate an archive destination for "${archiveCandidatePath(archiveDir, stamp, name, 0)}" after ${MAX_ARCHIVE_COLLISION_ATTEMPTS} attempts`,
+	)
+}
+
 async function nextFreeArchivePath(archiveDir: string, stamp: number, name: string): Promise<string> {
-	for (let counter = 0; ; counter++) {
+	for (let counter = 0; counter < MAX_ARCHIVE_COLLISION_ATTEMPTS; counter++) {
 		const candidate = archiveCandidatePath(archiveDir, stamp, name, counter)
 		try {
 			await fs.access(candidate)
@@ -227,6 +235,7 @@ async function nextFreeArchivePath(archiveDir: string, stamp: number, name: stri
 			throw e
 		}
 	}
+	throw archiveExhaustedError(archiveDir, stamp, name)
 }
 
 /** Move a memory into the archive directory (recoverable, invisible to the scan). */
@@ -235,7 +244,7 @@ export async function archiveMemory(memoryDir: string, memory: MemoryHeader): Pr
 	await fs.mkdir(archiveDir, { recursive: true })
 	const name = basename(memory.filename)
 	const stamp = Date.now()
-	for (let counter = 0; ; counter++) {
+	for (let counter = 0; counter < MAX_ARCHIVE_COLLISION_ATTEMPTS; counter++) {
 		const target = archiveCandidatePath(archiveDir, stamp, name, counter)
 		try {
 			await fs.link(memory.filePath, target)
@@ -252,6 +261,7 @@ export async function archiveMemory(memoryDir: string, memory: MemoryHeader): Pr
 			throw e
 		}
 	}
+	throw archiveExhaustedError(archiveDir, stamp, name)
 }
 
 /** Copy a file into the archive directory before an in-place edit, so the edit stays recoverable. */
@@ -260,7 +270,7 @@ export async function copyToArchive(memoryDir: string, filePath: string): Promis
 	await fs.mkdir(archiveDir, { recursive: true })
 	const name = basename(filePath)
 	const stamp = Date.now()
-	for (let counter = 0; ; counter++) {
+	for (let counter = 0; counter < MAX_ARCHIVE_COLLISION_ATTEMPTS; counter++) {
 		const target = archiveCandidatePath(archiveDir, stamp, name, counter)
 		try {
 			await fs.copyFile(filePath, target, fsConstants.COPYFILE_EXCL)
@@ -270,6 +280,7 @@ export async function copyToArchive(memoryDir: string, filePath: string): Promis
 			throw e
 		}
 	}
+	throw archiveExhaustedError(archiveDir, stamp, name)
 }
 
 // --- Frontmatter description and index line --------------------------------

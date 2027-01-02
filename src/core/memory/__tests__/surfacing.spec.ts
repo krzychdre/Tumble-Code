@@ -207,18 +207,16 @@ describe("surfacing", () => {
 		})
 
 		it("tallies UTF-8 byte length instead of UTF-16 code units", () => {
-			const messages = [
+			const messages: Parameters<typeof collectSurfacedMemories>[0] = [
 				{
 					type: "attachment",
 					attachment: {
 						type: "relevant_memories",
-						memories: [
-							{ path: "/a.md", content: "é".repeat(10), mtimeMs: 0, header: "h" },
-						] as RelevantMemory[],
+						memories: [{ path: "/a.md", content: "é".repeat(10), mtimeMs: 0, header: "h" }],
 					},
 				},
 			]
-			expect(collectSurfacedMemories(messages as any).totalBytes).toBe(20)
+			expect(collectSurfacedMemories(messages).totalBytes).toBe(20)
 		})
 
 		it("stops surfacing once the session cap is reached (constant check)", () => {

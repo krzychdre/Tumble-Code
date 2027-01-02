@@ -170,6 +170,35 @@ describe("memoryFiles", () => {
 		}
 	})
 
+	it("archiveMemory and copyToArchive fail with a clear error when collision attempts are exhausted", async () => {
+		const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000)
+		const eexist = () => Object.assign(new Error("EEXIST"), { code: "EEXIST" })
+		const exdev = () => Object.assign(new Error("EXDEV"), { code: "EXDEV" })
+		const copySpy = vi.spyOn(fs, "copyFile").mockRejectedValue(eexist())
+		const linkSpy = vi.spyOn(fs, "link").mockRejectedValue(eexist())
+		const accessSpy = vi.spyOn(fs, "access").mockResolvedValue(undefined)
+		try {
+			await write("feedback_a.md", "Rule A", "body")
+			const [header] = await scanMemoryFiles(memDir)
+			const baseTarget = path.join(memDir, ARCHIVE_DIR_NAME, "1700000000000_feedback_a.md")
+
+			await expect(copyToArchive(memDir, header.filePath)).rejects.toThrow(baseTarget)
+			expect(copySpy).toHaveBeenCalledTimes(1000)
+
+			await expect(archiveMemory(memDir, header)).rejects.toThrow(baseTarget)
+			expect(linkSpy).toHaveBeenCalledTimes(1000)
+
+			linkSpy.mockRejectedValueOnce(exdev())
+			await expect(archiveMemory(memDir, header)).rejects.toThrow(baseTarget)
+			expect(accessSpy).toHaveBeenCalledTimes(1000)
+		} finally {
+			accessSpy.mockRestore()
+			linkSpy.mockRestore()
+			copySpy.mockRestore()
+			nowSpy.mockRestore()
+		}
+	})
+
 	it("archived memories disappear from the scan but stay on disk", async () => {
 		await write("feedback_a.md", "Rule A", "a")
 		const [header] = await scanMemoryFiles(memDir)
