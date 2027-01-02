@@ -51,6 +51,7 @@ describe("tool approval categories (CORE-R4 d)", () => {
 			update_todo_list: "alwaysAllowed updateTodoList",
 			skill: "alwaysAllowed skill",
 			tools_load: "none",
+			search_marketplace: "none",
 		})
 	})
 

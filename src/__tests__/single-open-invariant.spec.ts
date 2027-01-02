@@ -115,6 +115,7 @@ describe("Single-open-task invariant", () => {
 				getProviderSettings: vi.fn(() => ({})),
 			},
 			subagentRegistry: new SubagentRegistry(() => {}),
+			taskSlot: { waitForPendingDestroy: vi.fn().mockResolvedValue(undefined) },
 			newTaskFromHistory: (ClineProvider.prototype as any).newTaskFromHistory,
 			postStateToWebview: vi.fn(),
 		} as unknown as ClineProvider
