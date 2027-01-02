@@ -1357,10 +1357,23 @@ def _replace_quoted_pairs(
             bs = 0
             i += 1
         if close_end != -1 and close_end < n and _SIBLING_KEY_RE.match(text, close_end):
-            # Quote belongs to a following sibling key, e.g. password: "x, "other": "keep".
-            search_pos = val_end
-            tracker.advance_to(search_pos)
-            continue
+            val = text[start:val_end]
+            trimmed = val.rstrip(" \t")
+            if trimmed.endswith(","):
+                # Unclosed quote before a sibling key, e.g. password: "abc12345, "other": "keep".
+                val_only = trimmed[:-1].rstrip(" \t")
+                tail = val[len(val_only) :]
+                if len(val_only) >= 6:
+                    replacement = replace(prefix, open_q, val_only, tail)
+                    if replacement is not None:
+                        out.append(text[emit_pos : match.start()])
+                        out.append(replacement)
+                        emit_pos = search_pos = val_end
+                        tracker.skip_to(search_pos)
+                        continue
+                search_pos = val_end
+                tracker.advance_to(search_pos)
+                continue
         if close_end != -1:
             val = text[start:val_end]
             close_q = text[val_end:close_end]
@@ -1374,7 +1387,7 @@ def _replace_quoted_pairs(
                     continue
             search_pos = close_end if not has_sep else match.end()
         elif hit_outer_close:
-            search_pos = i if (not has_sep or not saw_alt_quote) else match.end()
+            search_pos = match.end() if has_sep else i
         elif i >= n and not saw_alt_quote:
             search_pos = n
         else:

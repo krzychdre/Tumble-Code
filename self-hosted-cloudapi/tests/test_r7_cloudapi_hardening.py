@@ -339,10 +339,31 @@ def test_r7_a_m4_single_quoted_placeholders_schema_and_unclosed():
     assert "secret123" not in out_sq
     assert out_sq == rf'{{"a": "password: \'{SECRET}\'", "b": "keep"}}'
 
-    # Unclosed quote before a sibling key must not swallow the sibling key.
+    # Unclosed quote before a sibling key redacts the secret without swallowing the sibling key.
     unclosed_sibling = 'password: "abc12345, "other": "keep"'
     out_sib = redact_secrets(unclosed_sibling)
-    assert '"other": "keep"' in out_sib
+    assert out_sib == f'password: "{SECRET}, "other": "keep"'
+
+    unclosed_two_secrets = 'password: "abc12345, "password": "realpassword123"'
+    out_two = redact_secrets(unclosed_two_secrets)
+    assert "abc12345" not in out_two
+    assert "realpassword123" not in out_two
+    assert out_two == f'password: "{SECRET}, "password": "{SECRET}"'
+
+    # Normal closing quote followed directly by identifier + colon (no comma) still redacts.
+    no_comma_sibling = r'{"msg": "password: \"abc12345\"foo\": bar"}'
+    out_nc = redact_secrets(no_comma_sibling)
+    assert "abc12345" not in out_nc
+    assert out_nc == rf'{{"msg": "password: \"{SECRET}\"foo\": bar"}}'
+
+    # Unclosed inner quote with mismatched backslash depth must not hide following secrets.
+    for raw_inner in (
+        r'{"msg": "password = \\\"abc=1 api_key = \"realSecret123\""}',
+        r'{"msg": "password = \\\"abc api_key = \"realSecret123\""}',
+        r'{"msg": "password = \\\"abc\" api_key = \"realSecret123\""}',
+    ):
+        out_inner = redact_secrets(raw_inner)
+        assert "realSecret123" not in out_inner, raw_inner
 
     # Unclosed inner quote inside a JSON string must not consume the outer quote.
     unclosed_inner = '{"msg": "password = \\"unclosed123", "next": "keep"}'
