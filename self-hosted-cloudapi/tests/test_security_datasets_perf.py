@@ -138,6 +138,8 @@ def test_anonymizer_dict_keys_new_prefixes_and_tightened_rules():
     )
     assert redact_secrets("DB_PASS=supersecret123") == f"DB_PASS={SECRET}"
     assert redact_secrets("MY_KEY=supersecret123") == f"MY_KEY={SECRET}"
+    assert redact_secrets("SORT_KEY=created_at") == "SORT_KEY=created_at"
+    assert redact_secrets("CACHE_KEY=users") == "CACHE_KEY=users"
     # Must NOT skip test_prod_secret_98765.
     assert redact_secrets('secret = "test_prod_secret_98765"') == f'secret = "{SECRET}"'
     # Non-secret >=16 alpha-only quoted value survives.
@@ -334,6 +336,32 @@ def test_exchange_quality_checks():
     )
     # Prose mentioning <search> is NOT flagged without tool-call markup shape.
     assert static_issues("completed", {"text": "Use <search> to find it."}, tools) == []
+    # Optional properties without a `required` list still get type/enum checked.
+    opt_tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "opt_fn",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "count": {"type": "integer"},
+                        "mode": {"type": "string", "enum": ["a", "b"]},
+                    },
+                },
+            },
+        }
+    ]
+    assert MISSING_PARAMETER in static_issues(
+        "completed",
+        {"toolCalls": [{"id": "c1", "name": "opt_fn", "arguments": '{"count": "x"}'}]},
+        opt_tools,
+    )
+    assert MISSING_PARAMETER in static_issues(
+        "completed",
+        {"toolCalls": [{"id": "c1", "name": "opt_fn", "arguments": '{"mode": "z"}'}]},
+        opt_tools,
+    )
 
 
 def test_without_lone_surrogates_handles_deep_nesting():
@@ -470,6 +498,18 @@ async def test_composite_pk_prevents_cross_user_collision(db_session):
     )
     assert row.input_tokens == 99
     assert row.output_tokens == 5
+    # A partial/failed outcome carrying inputTokens=0 must NOT clobber positive stored value.
+    zero_in_outcome = LlmExchangeOutcomeRequest.model_validate(
+        {
+            "exchangeId": "same-ex-id",
+            "taskId": "task-a",
+            "toolResults": [],
+            "usage": {"inputTokens": 0, "outputTokens": 0},
+        }
+    )
+    assert await record_outcome(db_session, "ua", zero_in_outcome) is True
+    await db_session.refresh(row)
+    assert row.input_tokens == 99
 
 
 async def test_is_partial_prevents_longer_partial_overwriting_final(db_session):
@@ -619,6 +659,12 @@ async def test_recall_dirty_keeps_failed_and_caps_attempts(db_session, monkeypat
     await rebuild_due(db_session)
     assert calls == 0
 
+    # New activity via mark_dirty resets attempts back to 0 so the card retries.
+    await recall_cards.mark_dirty(db_session, "bad-task")
+    await db_session.commit()
+    await db_session.refresh(row)
+    assert row.attempts == 0
+
     sections = card_sections(
         "t", "p", [], [], ["src/sk-proj-abcdefghijklmnop1234567890.py"]
     )
@@ -683,10 +729,50 @@ def test_request_logging_correlation_id():
 
 
 def test_bounded_memory_storage_and_hub_reverse_indexes():
+    from limits import RateLimitItemPerMinute
+    from limits.strategies import MovingWindowRateLimiter
+    from src.middleware.rate_limit import _route_cache, route_endpoint
+
     store = BoundedMemoryStorage(max_keys=5)
-    for i in range(20):
-        store.incr(f"ip:{i}", expiry=60)
-    assert len(store.storage) <= 6
+    try:
+        for i in range(20):
+            store.incr(f"ip:{i}", expiry=60)
+        assert len(store.storage) <= 6
+
+        mw_limiter = MovingWindowRateLimiter(store)
+        rate = RateLimitItemPerMinute(10)
+        for i in range(20):
+            assert mw_limiter.hit(rate, f"mw:{i}") is True
+        assert len(store.events) <= 6
+    finally:
+        store.timer.cancel()
+
+    # Dynamic route templates (e.g. /shared/{share_token}) must NOT populate _route_cache.
+    app = FastAPI()
+
+    @app.get("/health")
+    async def health():
+        return {"ok": True}
+
+    @app.get("/shared/{share_token}")
+    async def shared(share_token: str):
+        return {"t": share_token}
+
+    _route_cache.clear()
+    for i in range(10):
+        assert (
+            route_endpoint(
+                app, {"type": "http", "method": "GET", "path": f"/shared/tok-{i}"}
+            )
+            is not None
+        )
+    assert _route_cache == {}
+    assert (
+        route_endpoint(app, {"type": "http", "method": "GET", "path": "/health"})
+        is not None
+    )
+    assert len(_route_cache) == 1
+    _route_cache.clear()
 
     reg = ConnectionRegistry()
     reg.attach("ext1", "extension", "u1")

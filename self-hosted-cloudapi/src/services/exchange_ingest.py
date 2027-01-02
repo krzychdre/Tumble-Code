@@ -440,7 +440,9 @@ async def record_outcome(
         "issues": issues,
     }
     if outcome.usage is not None:
-        if outcome.usage.input_tokens is not None:
+        if outcome.usage.input_tokens is not None and (
+            outcome.usage.input_tokens > 0 or not row.input_tokens
+        ):
             values["input_tokens"] = int(outcome.usage.input_tokens)
         if outcome.usage.output_tokens is not None and outcome.usage.output_tokens > 0:
             values["output_tokens"] = int(outcome.usage.output_tokens)

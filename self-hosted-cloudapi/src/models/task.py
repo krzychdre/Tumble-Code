@@ -13,6 +13,7 @@ from sqlalchemy import (
     BigInteger,
     Index,
     LargeBinary,
+    false,
 )
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
@@ -194,7 +195,7 @@ class TaskMessage(Base):
     message_data = Column(Text, nullable=False)
     # True while a live bridge message is still streaming (partial=True), so a
     # late longer partial can never overwrite an already finalized row.
-    is_partial = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_partial = Column(Boolean, nullable=False, default=False, server_default=false())
     # ClineMessage.ts of the stored message. Lets the live bridge upsert a
     # streaming message in place (created → partial updates → final) instead of
     # appending duplicate rows. Nullable for legacy/backfilled rows.

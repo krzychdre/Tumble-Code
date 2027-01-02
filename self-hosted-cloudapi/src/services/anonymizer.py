@@ -226,6 +226,9 @@ _BARE_PAIR_RE = re.compile(
 # ran over all the blank lines below it), and the name is taken whole by a
 # possessive run once a lookahead has seen the keyword in it (two greedy runs
 # around the keyword backtracked quadratically over a long name).
+_STRONG_ENV_NAME_RE = re.compile(
+    r"(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)"
+)
 _ENV_LINE_RE = re.compile(
     r"""(?m)^([^\S\n]*(?:export\s+)?"""
     r"""(?=[A-Z0-9_]*?(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|_KEY\b|CREDENTIALS?))"""
@@ -519,10 +522,15 @@ class Anonymizer:
             text = pattern.sub(counted("secret", SECRET), text)
 
         def env_line(m: re.Match) -> str:
-            if _PLACEHOLDER_RE.match(m.group(3)):
+            prefix, val = m.group(1), m.group(3)
+            if _PLACEHOLDER_RE.match(val):
                 return m.group(0)
-            self._count("secret", m.group(3), SECRET)
-            return f"{m.group(1)}{m.group(2)}{SECRET}{m.group(4)}"
+            # Generic *_KEY env names (e.g. SORT_KEY=created_at) only redact
+            # when the value actually looks like a secret.
+            if not _STRONG_ENV_NAME_RE.search(prefix) and not _looks_secret(val):
+                return m.group(0)
+            self._count("secret", val, SECRET)
+            return f"{prefix}{m.group(2)}{SECRET}{m.group(4)}"
 
         def quoted(m: re.Match) -> str:
             if _PLACEHOLDER_RE.match(m.group(3)) or not _looks_secret(m.group(3)):

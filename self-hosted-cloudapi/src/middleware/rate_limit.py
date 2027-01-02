@@ -54,45 +54,63 @@ class BoundedMemoryStorage(MemoryStorage):
 
     def _prune_if_needed(self) -> None:
         now = time.monotonic()
-        storage_len = len(self.storage) if isinstance(self.storage, dict) else 0
         if (
             len(self.events) <= self._max_keys
-            and storage_len <= self._max_keys
+            and len(self.storage) <= self._max_keys
             and now - self._last_prune < 60
         ):
             return
-        self._last_prune = now
         with self._prune_lock:
+            now = time.monotonic()
+            if (
+                len(self.events) <= self._max_keys
+                and len(self.storage) <= self._max_keys
+                and now - self._last_prune < 60
+            ):
+                return
+            self._last_prune = now
             now_wall = time.time()
-            empty = []
-            for key, deque in self.events.items():
-                while deque and deque[0] <= now_wall:
-                    deque.popleft()
-                if not deque:
-                    empty.append(key)
-            for key in empty:
-                self.events.pop(key, None)
+
+            # MemoryStorage.events stores list[Entry] (newest first) with .expiry.
+            for key in list(self.events.keys()):
+                key_lock = self.locks.get(key)
+                if key_lock is not None:
+                    with key_lock:
+                        kept = [
+                            e for e in self.events.get(key, ()) if e.expiry > now_wall
+                        ]
+                        if kept:
+                            self.events[key] = kept
+                        else:
+                            self.events.pop(key, None)
+                            self.locks.pop(key, None)
+                else:
+                    self.events.pop(key, None)
             if len(self.events) > self._max_keys:
                 excess = len(self.events) - self._max_keys
                 for key in list(self.events.keys())[:excess]:
                     self.events.pop(key, None)
-            # Also drop empty entries from base storage dicts if present.
-            for store in (
-                getattr(self, "storage", None),
-                getattr(self, "expirations", None),
-            ):
-                if isinstance(store, dict) and len(store) > self._max_keys:
-                    excess = len(store) - self._max_keys
-                    for key in list(store.keys())[:excess]:
-                        store.pop(key, None)
+                    self.locks.pop(key, None)
 
-    def acquire_moving_window_entry(self, *args: Any, **kwargs: Any) -> bool:
-        self._prune_if_needed()
-        return super().acquire_moving_window_entry(*args, **kwargs)
+            for key in list(self.expirations.keys()):
+                if self.expirations[key] <= now_wall:
+                    self.storage.pop(key, None)
+                    self.expirations.pop(key, None)
+                    self.locks.pop(key, None)
+            if len(self.storage) > self._max_keys:
+                excess = len(self.storage) - self._max_keys
+                for key in list(self.storage.keys())[:excess]:
+                    self.storage.pop(key, None)
+                    self.expirations.pop(key, None)
+                    self.locks.pop(key, None)
 
-    def incr(self, *args: Any, **kwargs: Any) -> int:
+    def acquire_entry(self, key: str, limit: int, expiry: int, amount: int = 1) -> bool:
         self._prune_if_needed()
-        return super().incr(*args, **kwargs)
+        return super().acquire_entry(key, limit, expiry, amount)
+
+    def incr(self, key: str, expiry: float, amount: int = 1) -> int:
+        self._prune_if_needed()
+        return super().incr(key, expiry, amount)
 
 
 def make_limiter(requests_per_minute: int) -> Limiter:
@@ -104,8 +122,12 @@ def make_limiter(requests_per_minute: int) -> Limiter:
         # each time is still one route.
         key_style="endpoint",
     )
-    active._storage = BoundedMemoryStorage()
-    active._limiter.storage = active._storage
+    old_storage = active._storage
+    if old_storage is not None and getattr(old_storage, "timer", None) is not None:
+        old_storage.timer.cancel()
+    bounded = BoundedMemoryStorage()
+    active._storage = bounded
+    active._limiter.storage = bounded
     return active
 
 
@@ -184,14 +206,20 @@ def route_endpoint(app: Any, scope: Scope) -> Optional[Callable[..., Any]]:
         _route_cache.move_to_end(cache_key)
         return _route_cache[cache_key]
     endpoint: Optional[Callable[..., Any]] = None
+    matched_template: Optional[str] = None
     for route in iter_route_contexts(app.router.routes):
         match, _ = route.matches(scope)
         if match == Match.FULL:
             endpoint = route.endpoint
+            matched_template = getattr(route, "path", None)
             break
-    # Cache only matched static routes (no path parameters) to avoid unbounded
-    # memory from URLs like /shared/<random-token> or /app/tasks/<uuid>.
-    if endpoint is not None and "{" not in path:
+    # Cache only matched static route templates (no path parameters) to avoid
+    # cache thrashing / unbounded memory from URLs like /shared/<random-token>.
+    if (
+        endpoint is not None
+        and isinstance(matched_template, str)
+        and "{" not in matched_template
+    ):
         if len(_route_cache) >= _ROUTE_CACHE_MAX:
             _route_cache.popitem(last=False)
         _route_cache[cache_key] = endpoint

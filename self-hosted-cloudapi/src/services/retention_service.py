@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import delete, func, literal, select
+from sqlalchemy import delete, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.error_report import ErrorReport
@@ -352,12 +352,7 @@ async def _delete_in_batches(
             ).all()
             if not rows:
                 return
-            await db.execute(
-                delete(model).where(
-                    pk_cols[0] == rows[0][0],
-                    pk_cols[1].in_([r[1] for r in rows]),
-                )
-            )
+            await db.execute(delete(model).where(tuple_(*pk_cols).in_(rows)))
         if len(ids if len(pk_cols) == 1 else rows) < DELETE_BATCH_SIZE:
             return
 
@@ -415,21 +410,10 @@ async def apply_sweep(
 async def sweep_all_enabled(db: AsyncSession, now: Optional[datetime] = None) -> int:
     """Run the sweep for every user who has switched retention on.
 
-    Returns the number of policies processed. Each user runs inside a
-    SAVEPOINT (``begin_nested``) rather than the bare loop transaction, for
-    two reasons:
-
-    - On PostgreSQL an error poisons the whole transaction, and the caller
-      commits once per cycle — without savepoints, one failing user would
-      make the sweep silently do nothing for everyone.
-    - A user that fails *mid-delete* must not leak its half-finished work
-      into that commit either; rolling back to the savepoint drops all of
-      it, so a failed user keeps exactly what it started with.
-
-    A savepoint over a commit-per-user: one fsync per cycle instead of one
-    per user, and the whole cycle still lands as a single commit, which is
-    the natural unit for a scheduled sweep — retention rounds must not
-    partially persist just because the process died at an unlucky moment.
+    Returns the number of policies processed. Each user commits independently
+    and rolls back on failure so one failing user never poisons or blocks the
+    others, and long sweeps do not hold a single huge transaction open across
+    all accounts.
     """
     result = await db.execute(
         select(RetentionPolicy.user_id).where(RetentionPolicy.enabled == True)  # noqa: E712

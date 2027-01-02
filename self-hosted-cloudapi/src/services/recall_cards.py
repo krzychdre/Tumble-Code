@@ -64,8 +64,10 @@ async def mark_dirty(db: AsyncSession, task_id: str) -> None:
     insert = dialect_insert(db)
     await db.execute(
         insert(RecallDirty)
-        .values(task_id=task_id, dirty_at=now)
-        .on_conflict_do_update(index_elements=["task_id"], set_={"dirty_at": now})
+        .values(task_id=task_id, dirty_at=now, attempts=0)
+        .on_conflict_do_update(
+            index_elements=["task_id"], set_={"dirty_at": now, "attempts": 0}
+        )
     )
 
 

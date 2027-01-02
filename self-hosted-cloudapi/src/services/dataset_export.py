@@ -378,6 +378,12 @@ class _TaskRenderer:
                         trained.append(producer.id)
                         continue
             for item in converted:
+                if (
+                    item["role"] == "assistant"
+                    and messages
+                    and messages[-1]["role"] == "assistant"
+                ):
+                    continue
                 messages.append(
                     {**item, "weight": 0} if item["role"] == "assistant" else item
                 )

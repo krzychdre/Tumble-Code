@@ -132,25 +132,26 @@ def missing_parameters(schema: dict, args: dict) -> list[str]:
     optional ones nullable; leaving out a nullable one is how weak models and
     the extension both treat "not given", so only a non-nullable one counts.
     """
-    required = schema.get("required") if isinstance(schema, dict) else None
-    properties = schema.get("properties") if isinstance(schema, dict) else None
-    if not isinstance(required, list):
+    if not isinstance(schema, dict):
         return []
+    required = schema.get("required")
+    properties = schema.get("properties")
     missing = []
-    for name in required:
-        if not isinstance(name, str):
-            continue
-        prop = properties.get(name) if isinstance(properties, dict) else None
-        val = args.get(name)
-        if val is None and not _allows_null(prop):
-            missing.append(name)
-        elif (
-            isinstance(prop, dict)
-            and prop.get("type") == "string"
-            and isinstance(val, str)
-            and val == ""
-        ):
-            missing.append(name)
+    if isinstance(required, list):
+        for name in required:
+            if not isinstance(name, str):
+                continue
+            prop = properties.get(name) if isinstance(properties, dict) else None
+            val = args.get(name)
+            if val is None and not _allows_null(prop):
+                missing.append(name)
+            elif (
+                isinstance(prop, dict)
+                and prop.get("type") == "string"
+                and isinstance(val, str)
+                and val == ""
+            ):
+                missing.append(name)
     if isinstance(properties, dict):
         for name, prop in properties.items():
             if name not in args or args[name] is None or not isinstance(prop, dict):
