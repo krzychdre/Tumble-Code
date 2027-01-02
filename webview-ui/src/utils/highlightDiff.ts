@@ -1,7 +1,41 @@
 import { ReactNode } from "react"
+import type { ShikiTransformer } from "shiki"
 import { getHighlighter, type ShikiThemeName } from "./highlighter"
 import { toJsxRuntime } from "hast-util-to-jsx-runtime"
 import { Fragment, jsx, jsxs } from "react/jsx-runtime"
+
+type HastRoot = ReturnType<Awaited<ReturnType<typeof getHighlighter>>["codeToHast"]>
+type HastElement = Extract<HastRoot["children"][number], { type: "element" }>
+
+function getCodeElement(hast: HastRoot): HastElement | undefined {
+	const preNode = hast.children[0]
+	if (preNode?.type !== "element") {
+		return undefined
+	}
+	const codeNode = preNode.children[0]
+	return codeNode?.type === "element" ? codeNode : undefined
+}
+
+function createLineTransformer(lang: string, includeDataLine: boolean): ShikiTransformer {
+	return {
+		pre(node) {
+			node.properties.style = "padding:0;margin:0;background:none;"
+			return node
+		},
+		code(node) {
+			node.properties.class = `hljs language-${lang}`
+			return node
+		},
+		...(includeDataLine
+			? {
+					line(node, line) {
+						node.properties["data-line"] = line
+						return node
+					},
+				}
+			: {}),
+	}
+}
 
 /**
  * Highlight two pieces of code (old and new) in a single pass and return
@@ -29,30 +63,14 @@ export async function highlightHunks(
 
 			try {
 				// Use Shiki's line transformer to get per-line highlighting
-				const hast: any = highlighter.codeToHast(text, {
+				const hast = highlighter.codeToHast(text, {
 					lang,
 					theme: shikiTheme,
-					transformers: [
-						{
-							pre(node: any) {
-								node.properties.style = "padding:0;margin:0;background:none;"
-								return node
-							},
-							code(node: any) {
-								node.properties.class = `hljs language-${lang}`
-								return node
-							},
-							line(node: any, line: number) {
-								// Add a line marker to help with extraction
-								node.properties["data-line"] = line
-								return node
-							},
-						},
-					],
+					transformers: [createLineTransformer(lang, true)],
 				})
 
 				// Extract the <code> element's children (which should be line elements)
-				const codeEl = hast?.children?.[0]?.children?.[0]
+				const codeEl = getCodeElement(hast)
 				if (!codeEl || !codeEl.children) {
 					return textLines.map((line) => line || "")
 				}
@@ -61,7 +79,13 @@ export async function highlightHunks(
 				const highlightedLines: ReactNode[] = []
 
 				for (const lineNode of codeEl.children) {
-					if (lineNode.tagName === "span" && lineNode.properties?.className?.includes("line")) {
+					const className = lineNode.type === "element" ? lineNode.properties?.className : undefined
+					const isLineSpan =
+						lineNode.type === "element" &&
+						lineNode.tagName === "span" &&
+						Array.isArray(className) &&
+						className.includes("line")
+					if (isLineSpan) {
 						// This is a line span from Shiki
 						const reactNode = toJsxRuntime(
 							{ type: "element", tagName: "span", properties: {}, children: lineNode.children || [] },
@@ -78,24 +102,13 @@ export async function highlightHunks(
 						if (!line.trim()) return line
 
 						try {
-							const lineHast: any = highlighter.codeToHast(line, {
+							const lineHast = highlighter.codeToHast(line, {
 								lang,
 								theme: shikiTheme,
-								transformers: [
-									{
-										pre(node: any) {
-											node.properties.style = "padding:0;margin:0;background:none;"
-											return node
-										},
-										code(node: any) {
-											node.properties.class = `hljs language-${lang}`
-											return node
-										},
-									},
-								],
+								transformers: [createLineTransformer(lang, false)],
 							})
 
-							const lineCodeEl = lineHast?.children?.[0]?.children?.[0]
+							const lineCodeEl = getCodeElement(lineHast)
 							if (!lineCodeEl || !lineCodeEl.children) {
 								return line
 							}

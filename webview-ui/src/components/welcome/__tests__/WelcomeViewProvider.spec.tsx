@@ -55,14 +55,16 @@ vi.mock("@src/utils/validate", () => ({
 }))
 
 const renderWelcomeViewProvider = (extensionState: Record<string, unknown> = {}) => {
-	const useExtensionStateMock = vi.spyOn(ExtensionStateContext, "useExtensionState")
-	useExtensionStateMock.mockReturnValue({
+	const state = {
 		apiConfiguration: { apiProvider: "anthropic", apiKey: "fake" },
 		currentApiConfigName: "default",
 		setApiConfiguration: vi.fn(),
 		uriScheme: "vscode",
 		...extensionState,
-	} as any)
+	} as any
+	const useExtensionSelectorMock = vi
+		.spyOn(ExtensionStateContext, "useExtensionSelector")
+		.mockImplementation((selector: any) => selector(state))
 
 	render(
 		<ExtensionStateContextProvider>
@@ -70,7 +72,7 @@ const renderWelcomeViewProvider = (extensionState: Record<string, unknown> = {})
 		</ExtensionStateContextProvider>,
 	)
 
-	return useExtensionStateMock
+	return useExtensionSelectorMock
 }
 
 describe("WelcomeViewProvider", () => {

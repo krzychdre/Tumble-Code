@@ -716,7 +716,7 @@ describe("ApiOptions", () => {
 		})
 
 		expect(screen.getByTestId("unavailable-provider-message")).toHaveTextContent(
-			"Provider “future-provider” is not supported by this version. Its saved settings were preserved",
+			"settings:providers.unsupportedProviderMessage",
 		)
 		expect(screen.queryByTestId("litellm-provider")).not.toBeInTheDocument()
 	})

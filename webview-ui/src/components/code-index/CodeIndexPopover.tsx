@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react"
 import type { IndexingStatus, ExtensionMessage } from "@tumble-code/types"
 
 import { vscode } from "@src/utils/vscode"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { Popover, PopoverContent, StandardTooltip, LabeledCheckbox } from "@src/components/ui"
 import { useRooPortal } from "@src/components/ui/hooks/useRooPortal"
@@ -31,7 +31,10 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 	indexingStatus: externalIndexingStatus,
 }) => {
 	const { t } = useAppTranslation()
-	const { codebaseIndexConfig, codebaseIndexModels, cwd, apiConfiguration } = useExtensionState()
+	const codebaseIndexConfig = useExtensionSelector((s) => s.codebaseIndexConfig)
+	const codebaseIndexModels = useExtensionSelector((s) => s.codebaseIndexModels)
+	const cwd = useExtensionSelector((s) => s.cwd)
+	const apiConfiguration = useExtensionSelector((s) => s.apiConfiguration)
 	const [open, setOpen] = useState(false)
 	// The disclosure flags live here, not in the groups: the popover content unmounts on close.
 	const [isAdvancedSettingsOpen, setIsAdvancedSettingsOpen] = useState(false)

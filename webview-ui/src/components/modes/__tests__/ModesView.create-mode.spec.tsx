@@ -7,7 +7,7 @@ import { TOOL_GROUPS } from "@tumble-code/types"
 import type { ToolGroup } from "@tumble-code/types"
 
 import ModesView from "../ModesView"
-import { ExtensionStateContext } from "@src/context/ExtensionStateContext"
+import { TestExtensionStateProvider } from "@src/context/__tests__/TestExtensionStateProvider"
 import { vscode } from "@src/utils/vscode"
 import { defaultModeSlug } from "@shared/modes"
 
@@ -38,9 +38,9 @@ const baseState = {
 
 const renderModesView = (state: Record<string, unknown> = {}) =>
 	render(
-		<ExtensionStateContext.Provider value={{ ...baseState, ...state } as any}>
+		<TestExtensionStateProvider value={{ ...baseState, ...state }}>
 			<ModesView onSelectApiConfiguration={vi.fn()} />
-		</ExtensionStateContext.Provider>,
+		</TestExtensionStateProvider>,
 	)
 
 const postMessage = () => vi.mocked(vscode.postMessage)

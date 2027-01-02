@@ -192,9 +192,19 @@ export type ImmediateSettingsKey =
 	  }[SavedSettingsKey]
 	| (typeof IMMEDIATE_ONLY_SETTINGS)[number]
 
+/**
+ * Buffered keys that apply immediately via their own host messages rather than
+ * `updateSettings`: kept in the Save buffer so controls bind via `useSetting`,
+ * without marking Save dirty or being echoed in the Save payload.
+ */
+const BUFFERED_IMMEDIATE_OWN_MESSAGE_KEYS = [
+	"enhancementApiConfigId",
+] as const satisfies readonly (keyof ExtensionState)[]
+
 /** The keys the Save buffer holds: the saved settings plus those sent by their own messages. */
 export const BUFFERED_KEYS = Object.freeze([
 	...SAVED_SETTINGS_KEYS,
+	...BUFFERED_IMMEDIATE_OWN_MESSAGE_KEYS,
 	"debug",
 	"apiConfiguration",
 ] as const satisfies readonly (keyof ExtensionState)[])
@@ -225,6 +235,9 @@ export const pickCachedSettings = (state: Partial<ExtensionState>): CachedSettin
 
 /** Whether `key` applies immediately to the host and should not mark the Save buffer dirty. */
 export const isImmediateSetting = (key: BufferedKey): boolean => {
+	if ((BUFFERED_IMMEDIATE_OWN_MESSAGE_KEYS as readonly string[]).includes(key)) {
+		return true
+	}
 	const row = (SETTINGS_SCHEMA as Partial<Record<BufferedKey, SettingRow<BufferableSettingsKey>>>)[key]
 	return row?.apply === "immediate"
 }
@@ -235,6 +248,9 @@ export const isSettingChange = <K extends BufferedKey>(
 	previous: CachedSettings[K],
 	next: CachedSettings[K],
 ): boolean => {
+	if (key === "enhancementApiConfigId") {
+		return !clearableString.equals(previous as string | undefined, next as string | undefined)
+	}
 	const row = (SETTINGS_SCHEMA as Partial<Record<BufferedKey, SettingRow<BufferableSettingsKey>>>)[key]
 	const equals = row?.equals as ((a: unknown, b: unknown) => boolean) | undefined
 	return !(equals ? equals(previous, next) : Object.is(previous, next))

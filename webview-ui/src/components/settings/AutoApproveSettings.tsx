@@ -18,7 +18,7 @@ import { AutoApproveToggle } from "./AutoApproveToggle"
 import { AutoApproveModeSelector } from "./AutoApproveModeSelector"
 import { MaxLimitInputs } from "./MaxLimitInputs"
 import { SettingsCard, checkboxDescription, settingDescription } from "./SettingsCard"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useExtensionSelector } from "@/context/ExtensionStateContext"
 import { useAutoApprovalState } from "@/hooks/useAutoApprovalState"
 import { useAutoApprovalToggles } from "@/hooks/useAutoApprovalToggles"
 
@@ -52,12 +52,10 @@ export const AutoApproveSettings = (props: AutoApproveSettingsProps) => {
 	const [deniedCommands, setDeniedCommands] = useSetting("deniedCommands")
 	const [commandInput, setCommandInput] = useState("")
 	const [deniedCommandInput, setDeniedCommandInput] = useState("")
-	const {
-		autoApprovalEnabled,
-		setAutoApprovalEnabled,
-		autoApprovalMode = SETTINGS_DEFAULTS.autoApprovalMode,
-		setAutoApprovalMode,
-	} = useExtensionState()
+	const autoApprovalEnabled = useExtensionSelector((s) => s.autoApprovalEnabled)
+	const setAutoApprovalEnabled = useExtensionSelector((s) => s.setAutoApprovalEnabled)
+	const autoApprovalMode = useExtensionSelector((s) => s.autoApprovalMode) ?? SETTINGS_DEFAULTS.autoApprovalMode
+	const setAutoApprovalMode = useExtensionSelector((s) => s.setAutoApprovalMode)
 
 	const handleModeChange = (mode: typeof autoApprovalMode) => {
 		setAutoApprovalMode(mode)

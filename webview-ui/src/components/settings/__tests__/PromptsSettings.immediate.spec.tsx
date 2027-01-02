@@ -98,7 +98,7 @@ describe("PromptsSettings immediate writes (WEB-3)", () => {
 		])
 
 		mockPostMessage.mockClear()
-		fireEvent.change(screen.getByTestId("select--"), { target: { value: "-" } })
+		fireEvent.change(screen.getByTestId("select-p1"), { target: { value: "-" } })
 		expect(mockSetEnhancementApiConfigId).toHaveBeenCalledWith("")
 		expect(mockPostMessage.mock.calls.map(([message]) => message)).toEqual([
 			{ type: "enhancementApiConfigId", text: "" },

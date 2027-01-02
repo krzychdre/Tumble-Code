@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from "@/utils/test-utils"
 import userEvent from "@testing-library/user-event"
 
 import ModesView from "../ModesView"
-import { ExtensionStateContext } from "@src/context/ExtensionStateContext"
+import { TestExtensionStateProvider } from "@src/context/__tests__/TestExtensionStateProvider"
 import { vscode } from "@src/utils/vscode"
 
 vi.mock("@src/utils/vscode", () => ({
@@ -59,9 +59,9 @@ const baseState = {
 }
 
 const view = (state: Record<string, unknown> = {}, onSelectApiConfiguration = vi.fn()) => (
-	<ExtensionStateContext.Provider value={{ ...baseState, ...state } as any}>
+	<TestExtensionStateProvider value={{ ...baseState, ...state }}>
 		<ModesView onSelectApiConfiguration={onSelectApiConfiguration} />
-	</ExtensionStateContext.Provider>
+	</TestExtensionStateProvider>
 )
 
 const renderView = (state: Record<string, unknown> = {}) => render(view(state))
