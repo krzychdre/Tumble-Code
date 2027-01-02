@@ -188,7 +188,24 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 	const prevApiConfigName = useRef(currentApiConfigName)
 	const pendingRenameRef = useRef<{ oldName: string; newName: string } | null>(null)
+	const pendingRenameTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	const confirmDialogHandler = useRef<(() => void) | undefined>(undefined)
+
+	const clearPendingRename = useCallback(() => {
+		pendingRenameRef.current = null
+		if (pendingRenameTimerRef.current !== undefined) {
+			clearTimeout(pendingRenameTimerRef.current)
+			pendingRenameTimerRef.current = undefined
+		}
+	}, [])
+
+	useEffect(() => clearPendingRename, [clearPendingRename])
+
+	useEffect(() => {
+		if (extensionState.storageErrorMessage) {
+			clearPendingRename()
+		}
+	}, [extensionState.storageErrorMessage, clearPendingRename])
 
 	const {
 		store: draftStore,
@@ -211,7 +228,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		}
 
 		const pendingRename = pendingRenameRef.current
-		pendingRenameRef.current = null
+		clearPendingRename()
 		if (
 			pendingRename &&
 			prevApiConfigName.current === pendingRename.oldName &&
@@ -223,7 +240,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 		mergeFromState(extensionState)
 		prevApiConfigName.current = currentApiConfigName
-	}, [currentApiConfigName, extensionState, mergeFromState])
+	}, [currentApiConfigName, extensionState, mergeFromState, clearPendingRename])
 
 	// Bust the cache when settings are imported, once per import. The host
 	// clears settingsImportedAt with `undefined` right after the import push,
@@ -271,10 +288,12 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 	const onConfirmDialogResult = useCallback(
 		(confirm: boolean) => {
+			const handler = confirmDialogHandler.current
+			confirmDialogHandler.current = undefined
 			if (confirm) {
 				// Discard changes: revert the buffer to the live state and clear the flag
 				resetToState(extensionState)
-				confirmDialogHandler.current?.() // Execute the pending action (e.g., tab switch)
+				handler?.() // Execute the pending action (e.g., tab switch)
 			}
 			// If confirm is false (Cancel), do nothing, dialog closes automatically
 		},
@@ -284,12 +303,13 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	// Handle tab changes with unsaved changes check
 	const handleTabChange = useCallback(
 		(newTab: SectionName) => {
+			clearPendingRename()
 			if (contentRef.current) {
 				scrollPositions.current[activeTab] = contentRef.current.scrollTop
 			}
 			setActiveTab(newTab)
 		},
-		[activeTab],
+		[activeTab, clearPendingRename],
 	)
 
 	useLayoutEffect(() => {
@@ -562,7 +582,12 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 													}
 												}}
 												onRenameConfig={(oldName: string, newName: string) => {
+													clearPendingRename()
 													pendingRenameRef.current = { oldName, newName }
+													pendingRenameTimerRef.current = setTimeout(() => {
+														pendingRenameTimerRef.current = undefined
+														pendingRenameRef.current = null
+													}, 5000)
 													vscode.postMessage({
 														type: "renameApiConfiguration",
 														values: { oldName, newName },
@@ -573,7 +598,8 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 														vscode.postMessage({
 															type: "upsertApiConfiguration",
 															text: configName,
-															apiConfiguration,
+															apiConfiguration:
+																draftStore.getState().apiConfiguration ?? {},
 														}),
 													)
 												}

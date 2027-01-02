@@ -78,4 +78,16 @@ describe("checkExistKey", () => {
 		}
 		expect(checkExistKey(config)).toBe(false)
 	})
+
+	it("should treat empty string keys as unconfigured", () => {
+		const config: ProviderSettings = {
+			apiKey: "",
+			openRouterApiKey: "",
+			awsRegion: "",
+			vertexProjectId: "",
+			ollamaModelId: "",
+			lmStudioModelId: "",
+		}
+		expect(checkExistKey(config)).toBe(false)
+	})
 })

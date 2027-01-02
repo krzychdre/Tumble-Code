@@ -78,11 +78,40 @@ const subscribeRehypeKatex = (listener: () => void) => {
 }
 
 const getRehypeKatex = () => rehypeKatex
+const noopSubscribe = () => () => {}
+const getUndefined = () => undefined
+
+const remarkNormalizeCodeLang = () => (tree: any) => {
+	visit(tree, "code", (node: any) => {
+		if (!node.lang) {
+			node.lang = "text"
+		} else if (node.lang.includes(".")) {
+			node.lang = node.lang.split(".").slice(-1)[0]
+		}
+	})
+}
+
+const STATIC_REMARK_PLUGINS: any[] = [
+	// singleTilde: false so a single "~" around text (e.g. "1~3", "~10") is not
+	// rendered as strikethrough; only "~~text~~" is. Matches VS Code's markdown. (#154)
+	[remarkGfm, { singleTilde: false }],
+	// "$$...$$" stays with remark-math; "$...$" follows Pandoc's rule so prices stay text.
+	[remarkMath, { singleDollarTextMath: false }],
+	remarkSingleDollarMath,
+	remarkDisplayMathParagraphs,
+	remarkGithubAlerts,
+	remarkNormalizeCodeLang,
+]
+
+const EMPTY_REHYPE_PLUGINS: any[] = []
 
 // remark-math only recognises "$" delimiters, so markdown without "$" has no math.
 const useRehypeKatex = (markdown: string) => {
-	const plugin = useSyncExternalStore(subscribeRehypeKatex, getRehypeKatex)
 	const mayContainMath = markdown.includes("$")
+	const plugin = useSyncExternalStore(
+		mayContainMath ? subscribeRehypeKatex : noopSubscribe,
+		mayContainMath ? getRehypeKatex : getUndefined,
+	)
 
 	useEffect(() => {
 		if (mayContainMath && !plugin) {
@@ -146,7 +175,7 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 					// then drop the now-leading slash before the drive letter.
 					// Markdown percent-encodes backslashes (C:\Users arrives as
 					// C:%5CUsers), so decode before classifying the path.
-					let filePath = decodeFilePath(href.replace(/^file:\/\//, ""))
+					let filePath = decodeFilePath(href.replace(/^file:(\/\/)?/i, ""))
 					if (/^\/[a-zA-Z]:[\\/]/.test(filePath)) {
 						filePath = filePath.slice(1)
 					}
@@ -156,7 +185,7 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 					let values = undefined
 					if (match) {
 						filePath = match[1]
-						values = { line: parseInt(match[2]) }
+						values = { line: parseInt(match[2], 10) }
 					}
 
 					filePath = toOpenFileLinkText(filePath)
@@ -245,33 +274,18 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 		[],
 	)
 
+	const rehypePlugins = useMemo(
+		() => (rehypeKatexPlugin ? [rehypeKatexPlugin as any] : EMPTY_REHYPE_PLUGINS),
+		[rehypeKatexPlugin],
+	)
+
 	return (
 		// The look comes from the `.markdown-block` rules in the content-blocks
 		// section of index.css.
 		<div className="markdown-block">
 			<ReactMarkdown
-				remarkPlugins={[
-					// singleTilde: false so a single "~" around text (e.g. "1~3", "~10") is not
-					// rendered as strikethrough; only "~~text~~" is. Matches VS Code's markdown. (#154)
-					[remarkGfm, { singleTilde: false }],
-					// "$$...$$" stays with remark-math; "$...$" follows Pandoc's rule so prices stay text.
-					[remarkMath, { singleDollarTextMath: false }],
-					remarkSingleDollarMath,
-					remarkDisplayMathParagraphs,
-					remarkGithubAlerts,
-					() => {
-						return (tree: any) => {
-							visit(tree, "code", (node: any) => {
-								if (!node.lang) {
-									node.lang = "text"
-								} else if (node.lang.includes(".")) {
-									node.lang = node.lang.split(".").slice(-1)[0]
-								}
-							})
-						}
-					},
-				]}
-				rehypePlugins={rehypeKatexPlugin ? [rehypeKatexPlugin as any] : []}
+				remarkPlugins={STATIC_REMARK_PLUGINS}
+				rehypePlugins={rehypePlugins}
 				// Keeps file:// and "name.ext:line" hrefs for the click handler above.
 				urlTransform={markdownUrlTransform}
 				components={components}>

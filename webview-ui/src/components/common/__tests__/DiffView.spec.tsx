@@ -94,4 +94,36 @@ describe("DiffView unchanged-line folds", () => {
 
 		expect(screen.getByText("chat:diffView.hiddenLines:18")).toBeInTheDocument()
 	})
+
+	it("renders highlighted lines using precomputed indices and updates on theme switch", async () => {
+		const { highlightHunks } = await import("@src/utils/highlightDiff")
+		const mockHighlight = vi.mocked(highlightHunks)
+		mockHighlight.mockResolvedValue({
+			oldLines: [<span key="old-0">OLD_HL</span>],
+			newLines: [<span key="new-0">NEW_HL</span>, <span key="new-1">CTX_HL</span>],
+		})
+
+		try {
+			document.body.className = "vscode-dark"
+			render(<DiffView source={patch(["@@ -1,2 +1,2 @@", "-a", "+b", " c"])} filePath="f.ts" />)
+
+			expect(await screen.findByText("OLD_HL")).toBeInTheDocument()
+			expect(screen.getByText("NEW_HL")).toBeInTheDocument()
+			expect(screen.getByText("CTX_HL")).toBeInTheDocument()
+
+			document.body.className = "vscode-light"
+			await screen.findByText("NEW_HL")
+			expect(mockHighlight).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.any(String),
+				"typescript",
+				"light",
+				0,
+				"f.ts",
+			)
+		} finally {
+			document.body.className = ""
+			mockHighlight.mockRejectedValue(new Error("no highlighter in tests"))
+		}
+	})
 })

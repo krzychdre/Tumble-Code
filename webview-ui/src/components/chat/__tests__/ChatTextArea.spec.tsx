@@ -103,9 +103,10 @@ describe("ChatTextArea", () => {
 			const execCommand = vi.fn().mockReturnValue(true)
 			Object.defineProperty(document, "execCommand", { value: execCommand, writable: true })
 			const setInputValue = vi.fn()
-			const { textarea } = renderArea({ inputValue: "Original prompt", setInputValue })
+			const { container, textarea } = renderArea({ inputValue: "Original prompt", setInputValue })
 			textarea.select = vi.fn()
 
+			fireEvent.click(buttonWithIcon(container, "lucide-wand-sparkles")!)
 			postFromHost({ type: "enhancedPrompt", text: "Enhanced test prompt" })
 
 			expect(textarea.select).toHaveBeenCalled()
@@ -113,14 +114,37 @@ describe("ChatTextArea", () => {
 			expect(setInputValue).not.toHaveBeenCalled()
 		})
 
+		it("falls back to setInputValue when execCommand returns false", () => {
+			const execCommand = vi.fn().mockReturnValue(false)
+			Object.defineProperty(document, "execCommand", { value: execCommand, writable: true })
+			const setInputValue = vi.fn()
+			const { container, textarea } = renderArea({ inputValue: "Original prompt", setInputValue })
+			textarea.select = vi.fn()
+
+			fireEvent.click(buttonWithIcon(container, "lucide-wand-sparkles")!)
+			postFromHost({ type: "enhancedPrompt", text: "Enhanced test prompt" })
+
+			expect(setInputValue).toHaveBeenCalledWith("Enhanced test prompt")
+		})
+
 		it("falls back to setInputValue without execCommand", () => {
 			Object.defineProperty(document, "execCommand", { value: undefined, writable: true })
+			const setInputValue = vi.fn()
+			const { container } = renderArea({ inputValue: "Original prompt", setInputValue })
+
+			fireEvent.click(buttonWithIcon(container, "lucide-wand-sparkles")!)
+			postFromHost({ type: "enhancedPrompt", text: "Enhanced test prompt" })
+
+			expect(setInputValue).toHaveBeenCalledWith("Enhanced test prompt")
+		})
+
+		it("ignores enhancedPrompt when this instance did not initiate enhancement", () => {
 			const setInputValue = vi.fn()
 			renderArea({ inputValue: "Original prompt", setInputValue })
 
 			postFromHost({ type: "enhancedPrompt", text: "Enhanced test prompt" })
 
-			expect(setInputValue).toHaveBeenCalledWith("Enhanced test prompt")
+			expect(setInputValue).not.toHaveBeenCalled()
 		})
 	})
 

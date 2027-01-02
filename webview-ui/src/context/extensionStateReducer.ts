@@ -222,11 +222,12 @@ export const mergeExtensionState = (
 	if (
 		newState.clineMessagesSeq !== undefined &&
 		prevState.clineMessagesSeq !== undefined &&
-		newState.clineMessagesSeq <= prevState.clineMessagesSeq &&
-		newState.clineMessages !== undefined
+		newState.clineMessagesSeq <= prevState.clineMessagesSeq
 	) {
-		rest.clineMessages = prevState.clineMessages
 		rest.clineMessagesSeq = prevState.clineMessagesSeq
+		if (newState.clineMessages !== undefined) {
+			rest.clineMessages = prevState.clineMessages
+		}
 	}
 
 	// Note that we completely replace the previous apiConfiguration and customSupportPrompts objects
@@ -322,7 +323,10 @@ export function applyExtensionMessage(prev: ExtensionStore, message: ExtensionMe
 			}
 		}
 		case "messageUpdated": {
-			const clineMessage = message.clineMessage!
+			const clineMessage = message.clineMessage
+			if (!clineMessage) {
+				return prev
+			}
 			return updateExtensionState(prev, (prevState) => {
 				// Updates from a non-current task (a watched parallel
 				// subagent's live tail) are consumed by the subagent

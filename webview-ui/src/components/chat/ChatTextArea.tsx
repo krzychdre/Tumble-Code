@@ -83,15 +83,21 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		// Declared before the message handler below, which uses it: the React Compiler skips a component
 		// that reads a value above its declaration.
 		const textAreaRef = useRef<HTMLTextAreaElement | null>(null)
+		const isEnhancingRef = useRef(false)
 		const [isEnhancingPrompt, setIsEnhancingPrompt] = useState(false)
 
-		// Handle the enhanced prompt response.
+		// Handle the enhanced prompt response scoped to the instance that requested it.
 		useEffect(() => {
 			const messageHandler = (message: ExtensionMessage) => {
 				if (message.type === "enhancedPrompt") {
+					if (!isEnhancingRef.current) {
+						return
+					}
+					isEnhancingRef.current = false
 					if (message.text && textAreaRef.current) {
 						try {
 							// Use execCommand to replace text while preserving undo history
+							let inserted = false
 							if (document.execCommand) {
 								// Use native browser methods to preserve undo stack
 								const textarea = textAreaRef.current
@@ -101,8 +107,9 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 								// Select all text first
 								textarea.select()
-								document.execCommand("insertText", false, message.text)
-							} else {
+								inserted = document.execCommand("insertText", false, message.text)
+							}
+							if (!inserted) {
 								setInputValue(message.text)
 							}
 						} catch {
@@ -135,6 +142,7 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			const trimmedInput = inputValue.trim()
 
 			if (trimmedInput) {
+				isEnhancingRef.current = true
 				setIsEnhancingPrompt(true)
 				vscode.postMessage({ type: "enhancePrompt" as const, text: trimmedInput })
 			} else {
@@ -178,6 +186,13 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 				const isComposing = event.nativeEvent?.isComposing ?? false
 
+				// Handle ESC to cancel in edit mode only after the mention menu has declined it
+				if (isEditMode && event.key === "Escape" && !isComposing) {
+					event.preventDefault()
+					onCancel?.()
+					return
+				}
+
 				// Handle prompt history navigation using custom hook
 				if (handleHistoryNavigation(event, showContextMenu, isComposing)) {
 					return
@@ -215,6 +230,8 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				handleHistoryNavigation,
 				resetHistoryNavigation,
 				enterBehavior,
+				isEditMode,
+				onCancel,
 			],
 		)
 
@@ -552,15 +569,7 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 									updateHighlights()
 								}}
 								onFocus={() => setIsFocused(true)}
-								onKeyDown={(e) => {
-									// Handle ESC to cancel in edit mode
-									if (isEditMode && e.key === "Escape" && !e.nativeEvent?.isComposing) {
-										e.preventDefault()
-										onCancel?.()
-										return
-									}
-									handleKeyDown(e)
-								}}
+								onKeyDown={handleKeyDown}
 								onKeyUp={handleKeyUp}
 								onBlur={handleBlur}
 								onPaste={handlePaste}

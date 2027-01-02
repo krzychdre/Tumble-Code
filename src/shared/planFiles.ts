@@ -11,10 +11,30 @@
  */
 
 /**
- * Split a path into segments, normalizing both `/` and `\` separators.
+ * Split a path into normalized segments, resolving `.` and `..` and handling
+ * both `/` and `\` separators.
  */
 function splitSegments(p: string): string[] {
-	return p.split(/[/\\]/).filter((s) => s.length > 0)
+	const isRooted = p.startsWith("/") || p.startsWith("\\")
+	const normalized: string[] = []
+
+	for (const seg of p.split(/[/\\]/)) {
+		if (seg.length === 0 || seg === ".") {
+			continue
+		}
+		if (seg === "..") {
+			const last = normalized[normalized.length - 1]
+			if (last !== undefined && last !== ".." && !/^[a-zA-Z]:$/.test(last)) {
+				normalized.pop()
+			} else if (!isRooted && !(last !== undefined && /^[a-zA-Z]:$/.test(last))) {
+				normalized.push("..")
+			}
+			continue
+		}
+		normalized.push(seg)
+	}
+
+	return normalized
 }
 
 /**

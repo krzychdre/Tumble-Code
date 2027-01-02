@@ -87,10 +87,12 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 	)
 
 	const onConfirmDialogResult = (confirm: boolean) => {
+		const handler = confirmDialogHandler.current
+		confirmDialogHandler.current = null
 		if (confirm) {
 			// Discard changes: Reset to initial settings
 			discardChanges()
-			confirmDialogHandler.current?.() // Execute the pending action (e.g., close popover)
+			handler?.() // Execute the pending action (e.g., close popover)
 		}
 		setDiscardDialogShow(false)
 	}
@@ -103,7 +105,7 @@ export const CodeIndexPopover: React.FC<CodeIndexPopoverProps> = ({
 	}, [checkUnsavedChanges])
 
 	// Use the shared ESC key handler hook - respects unsaved changes logic
-	useEscapeKey(open, handlePopoverClose)
+	useEscapeKey(open && !isDiscardDialogShow, handlePopoverClose)
 
 	// Fetch OpenRouter model providers for embedding model
 	const { data: openRouterEmbeddingProviders } = useOpenRouterModelProviders(

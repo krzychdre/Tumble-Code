@@ -240,12 +240,39 @@ export const PlanReviewSurface: React.FC<PlanReviewSurfaceProps> = ({
 		)
 	}, [annotations, filePath, onDraftsChanged])
 
+	const keyedDiffSegments = useMemo(() => {
+		const seen = new Map<string, number>()
+		return diffSegments.map((segment) => {
+			const content = segment.kind === "removed" ? segment.text : segment.markdown
+			const base = `${segment.kind}:${content.slice(0, 48)}:${content.length}`
+			const count = (seen.get(base) ?? 0) + 1
+			seen.set(base, count)
+			return { key: `${base}:${count}`, segment }
+		})
+	}, [diffSegments])
+
+	// Clear any pending chip timer on unmount.
+	useEffect(() => {
+		return () => {
+			if (chipTimerRef.current) {
+				clearTimeout(chipTimerRef.current)
+				chipTimerRef.current = null
+			}
+		}
+	}, [])
+
 	// External reset: the host consumed the drafts (e.g. Approve sent them).
 	const lastResetRef = useRef(resetSignal)
 	useEffect(() => {
 		if (resetSignal !== lastResetRef.current) {
 			lastResetRef.current = resetSignal
+			if (chipTimerRef.current) {
+				clearTimeout(chipTimerRef.current)
+				chipTimerRef.current = null
+			}
 			setAnnotations([])
+			setEditor(null)
+			setChip(null)
 		}
 	}, [resetSignal])
 
@@ -261,7 +288,7 @@ export const PlanReviewSurface: React.FC<PlanReviewSurfaceProps> = ({
 		return () => ro.disconnect()
 	}, [])
 
-	// Re-run highlights when annotations change.
+	// Re-run highlights when annotations or markdown change.
 	useLayoutEffect(() => {
 		const container = markdownRef.current
 		if (!container) return
@@ -270,7 +297,7 @@ export const PlanReviewSurface: React.FC<PlanReviewSurfaceProps> = ({
 			highlightAnnotations(container, annotations)
 		}
 		return () => clearHighlights()
-	}, [annotations])
+	}, [annotations, markdown])
 
 	// Inject the CSS highlight rule once.
 	useLayoutEffect(() => {
@@ -409,10 +436,10 @@ export const PlanReviewSurface: React.FC<PlanReviewSurfaceProps> = ({
 					className="flex-1 overflow-y-auto p-4 relative"
 					onMouseUp={handleMouseUp}
 					style={{ position: "relative" }}>
-					{diffSegments.map((segment, i) =>
+					{keyedDiffSegments.map(({ key, segment }) =>
 						segment.kind === "removed" ? (
 							<div
-								key={i}
+								key={key}
 								data-testid="plan-diff-removed"
 								title={t("chat:planReview.removedContent")}
 								className="my-2 px-2 py-1 text-xs text-vscode-descriptionForeground whitespace-pre-wrap line-through"
@@ -426,7 +453,7 @@ export const PlanReviewSurface: React.FC<PlanReviewSurfaceProps> = ({
 							</div>
 						) : segment.kind === "changed" ? (
 							<div
-								key={i}
+								key={key}
 								data-testid="plan-diff-changed"
 								className="my-1 px-2"
 								style={{
@@ -438,7 +465,7 @@ export const PlanReviewSurface: React.FC<PlanReviewSurfaceProps> = ({
 								<MarkdownBlock markdown={segment.markdown} />
 							</div>
 						) : (
-							<MarkdownBlock key={i} markdown={segment.markdown} />
+							<MarkdownBlock key={key} markdown={segment.markdown} />
 						),
 					)}
 

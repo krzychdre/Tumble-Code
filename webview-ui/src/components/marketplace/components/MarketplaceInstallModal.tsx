@@ -60,23 +60,30 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 }) => {
 	const { t } = useAppTranslation()
 	const [scope, setScope] = useState<"project" | "global">(hasWorkspace ? "project" : "global")
+	const effectiveScope: "project" | "global" = hasWorkspace ? scope : "global"
 	const [selectedMethodIndex, setSelectedMethodIndex] = useState(0)
 	const [parameterValues, setParameterValues] = useState<Record<string, string>>(() =>
 		item ? parameterValuesFor(item, 0, {}) : {},
 	)
 	const [validationError, setValidationError] = useState<string | null>(null)
 	const [installationComplete, setInstallationComplete] = useState(false)
+	const [isInstalling, setIsInstalling] = useState(false)
 
-	// Another item starts over on its first method.
+	// Another item or reopening starts over cleanly on the first method.
 	const [prevItem, setPrevItem] = useState(item)
-	if (item !== prevItem) {
+	const [prevIsOpen, setPrevIsOpen] = useState(isOpen)
+	if (item !== prevItem || (isOpen && !prevIsOpen)) {
 		setPrevItem(item)
+		setPrevIsOpen(isOpen)
 		if (item) {
 			setSelectedMethodIndex(0)
 			setParameterValues(parameterValuesFor(item, 0, {}))
 			setValidationError(null)
 			setInstallationComplete(false)
+			setIsInstalling(false)
 		}
+	} else if (isOpen !== prevIsOpen) {
+		setPrevIsOpen(isOpen)
 	}
 
 	// Check if item has multiple installation methods
@@ -116,10 +123,13 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 		return Array.from(new Set(allPrereqs))
 	}, [item, selectedMethodIndex])
 
-	// Listen for installation result messages
+	// Listen for installation result messages only while the modal is open
 	useEffect(() => {
+		if (!isOpen) return
+
 		const handleMessage = (message: ExtensionMessage) => {
 			if (message.type === "marketplaceInstallResult" && message.slug === item?.id) {
+				setIsInstalling(false)
 				if (message.success) {
 					// Installation succeeded - show success state
 					setInstallationComplete(true)
@@ -138,7 +148,7 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 		}
 
 		return onExtensionMessage("marketplaceInstallResult", handleMessage)
-	}, [item?.id])
+	}, [isOpen, item?.id])
 
 	const handleInstall = () => {
 		if (!item) return
@@ -163,16 +173,19 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 			}
 		}
 
+		// Preserve user-supplied _selectedIndex if the item defines a parameter with that key.
+		if (hasMultipleMethods && !Object.hasOwn(finalParameters, "_selectedIndex")) {
+			finalParameters._selectedIndex = selectedMethodIndex
+		}
+
+		setIsInstalling(true)
 		// Send install message with parameters
 		vscode.postMessage({
 			type: "installMarketplaceItem",
 			mpItem: item,
 			mpInstallOptions: {
-				target: scope,
-				parameters: {
-					...finalParameters,
-					_selectedIndex: hasMultipleMethods ? selectedMethodIndex : undefined,
-				},
+				target: effectiveScope,
+				parameters: finalParameters,
 			},
 		})
 
@@ -270,7 +283,7 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 										type="radio"
 										name="scope"
 										value="project"
-										checked={scope === "project"}
+										checked={effectiveScope === "project"}
 										onChange={() => setScope("project")}
 										disabled={!hasWorkspace}
 									/>
@@ -283,7 +296,7 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 										type="radio"
 										name="scope"
 										value="global"
-										checked={scope === "global"}
+										checked={effectiveScope === "global"}
 										onChange={() => setScope("global")}
 									/>
 									<span>{t("marketplace:install.global")}</span>
@@ -335,26 +348,29 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 										{t("marketplace:install.configurationDescription")}
 									</div>
 								</div>
-								{effectiveParameters.map((param) => (
-									<div key={param.key} className="space-y-1">
-										<label htmlFor={param.key} className="text-sm">
-											{param.name}
-											{param.optional ? " (optional)" : ""}
-										</label>
-										<Input
-											id={param.key}
-											type="text"
-											placeholder={param.placeholder}
-											value={parameterValues[param.key] || ""}
-											onChange={(e) =>
-												setParameterValues((prev) => ({
-													...prev,
-													[param.key]: e.target.value,
-												}))
-											}
-										/>
-									</div>
-								))}
+								{effectiveParameters.map((param) => {
+									const paramId = `marketplace-param-${item.id}-${param.key}`
+									return (
+										<div key={param.key} className="space-y-1">
+											<label htmlFor={paramId} className="text-sm">
+												{param.name}
+												{param.optional ? " (optional)" : ""}
+											</label>
+											<Input
+												id={paramId}
+												type="text"
+												placeholder={param.placeholder}
+												value={parameterValues[param.key] || ""}
+												onChange={(e) =>
+													setParameterValues((prev) => ({
+														...prev,
+														[param.key]: e.target.value,
+													}))
+												}
+											/>
+										</div>
+									)
+								})}
 							</div>
 						)}
 						{/* Validation Error */}
@@ -390,7 +406,9 @@ export const MarketplaceInstallModal: React.FC<MarketplaceInstallModalProps> = (
 							<Button variant="outline" onClick={onClose}>
 								{t("common:answers.cancel")}
 							</Button>
-							<Button onClick={handleInstall}>{t("marketplace:install.button")}</Button>
+							<Button onClick={handleInstall} disabled={isInstalling}>
+								{t("marketplace:install.button")}
+							</Button>
 						</>
 					)}
 				</DialogFooter>

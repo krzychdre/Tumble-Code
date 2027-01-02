@@ -1,6 +1,12 @@
 import type { ExtensionState, ProviderSettings } from "@tumble-code/types"
 
-import { type BufferedKey, type CachedSettings, isImmediateSetting, isSettingChange, pickCachedSettings } from "./schema"
+import {
+	type BufferedKey,
+	type CachedSettings,
+	isImmediateSetting,
+	isSettingChange,
+	pickCachedSettings,
+} from "./schema"
 
 /** Semantic equality for provider fields synced by the forms themselves. */
 const areValuesEqual = (a: unknown, b: unknown): boolean => {
@@ -140,7 +146,12 @@ export function createSettingsDraftStore(initial: CachedSettings): SettingsDraft
 				isEdit,
 			)
 		},
-		mergeFromState: (fromState) => commit({ ...state, ...pickCachedSettings(fromState) }, false),
+		mergeFromState: (fromState) => {
+			if (dirty) {
+				return
+			}
+			commit({ ...state, ...pickCachedSettings(fromState) }, false)
+		},
 		resetToState: (fromState) => commit(pickCachedSettings(fromState), false),
 		setScope: (nextScope) => {
 			scope = nextScope

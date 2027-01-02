@@ -3,7 +3,7 @@ import { useDeepCompareEffect } from "react-use"
 
 import type { AudioType, ClineAsk, ClineMessage, ClineSayTool, HistoryItem } from "@tumble-code/types"
 
-import { findLast } from "@tumble-code/core/browser"
+import { findLast, safeJsonParse } from "@tumble-code/core/browser"
 
 import { isTaskBusy as deriveTaskBusy } from "./taskBusy"
 
@@ -90,9 +90,19 @@ export function useAskButtons({
 	)
 
 	const clineAskRef = useRef(clineAsk)
+	const playSoundRef = useRef(playSound)
+	const currentTaskIdRef = useRef(currentTaskItem?.id)
+	const messageQueueLengthRef = useRef(messageQueueLength)
+	const setPrimaryButtonRef = useRef(setPrimaryButton)
+	const setSecondaryButtonRef = useRef(setSecondaryButton)
 	useEffect(() => {
 		clineAskRef.current = clineAsk
-	}, [clineAsk])
+		playSoundRef.current = playSound
+		currentTaskIdRef.current = currentTaskItem?.id
+		messageQueueLengthRef.current = messageQueueLength
+		setPrimaryButtonRef.current = setPrimaryButton
+		setSecondaryButtonRef.current = setSecondaryButton
+	}, [clineAsk, playSound, currentTaskItem?.id, messageQueueLength, setPrimaryButton, setSecondaryButton])
 
 	// UI layout depends on the last 2 messages (since it relies on the content
 	// of these messages, we are deep comparing) i.e. the button state after
@@ -122,7 +132,7 @@ export function useAskButtons({
 			// (task id unchanged from the previous run) and whether the last
 			// message advanced. Used below to distinguish a genuinely new
 			// completion_result from one loaded wholesale by rehydration.
-			const taskId = currentTaskItem?.id
+			const taskId = currentTaskIdRef.current
 			const taskJustSwitched = taskId !== prevTaskIdRef.current
 			const lastMessageAdvanced = lastMessage.ts !== prevLastMessageTsRef.current
 			prevTaskIdRef.current = taskId
@@ -136,24 +146,28 @@ export function useAskButtons({
 					// stamped on the message atomically with addToClineMessages, so the
 					// webview never needs to show -- and then clear -- approval buttons.
 					if (lastMessage.isAnswered) {
+						setClineAsk(undefined)
+						setEnableButtons(false)
+						setPrimaryButtonRef.current(undefined, undefined)
+						setSecondaryButtonRef.current(undefined, undefined)
 						break
 					}
 					switch (lastMessage.ask) {
 						case "api_req_failed":
-							playSound("progress_loop")
+							playSoundRef.current("progress_loop")
 							setSendingDisabled(true)
 							setClineAsk("api_req_failed")
 							setEnableButtons(true)
-							setPrimaryButton("retry", "chat:retry.title")
-							setSecondaryButton("startNewTask", "chat:startNewTask.title")
+							setPrimaryButtonRef.current("retry", "chat:retry.title")
+							setSecondaryButtonRef.current("startNewTask", "chat:startNewTask.title")
 							break
 						case "mistake_limit_reached":
-							playSound("progress_loop")
+							playSoundRef.current("progress_loop")
 							setSendingDisabled(false)
 							setClineAsk("mistake_limit_reached")
 							setEnableButtons(true)
-							setPrimaryButton("proceedAnyways", "chat:proceedAnyways.title")
-							setSecondaryButton("startNewTask", "chat:startNewTask.title")
+							setPrimaryButtonRef.current("proceedAnyways", "chat:proceedAnyways.title")
+							setSecondaryButtonRef.current("startNewTask", "chat:startNewTask.title")
 							break
 						case "followup":
 							setSendingDisabled(isPartial)
@@ -163,52 +177,67 @@ export function useAskButtons({
 							// We have no buttons for this tool, so no problem having them "enabled"
 							// to workaround this issue.  See #1358.
 							setEnableButtons(true)
-							setPrimaryButton(undefined, undefined)
-							setSecondaryButton(undefined, undefined)
+							setPrimaryButtonRef.current(undefined, undefined)
+							setSecondaryButtonRef.current(undefined, undefined)
 							break
 						case "tool": {
 							setSendingDisabled(isPartial)
 							setClineAsk("tool")
 							setEnableButtons(!isPartial)
-							const tool = JSON.parse(lastMessage.text || "{}") as ClineSayTool
+							const parsedTool = safeJsonParse<ClineSayTool>(lastMessage.text, {} as ClineSayTool)
+							const tool = (
+								parsedTool && typeof parsedTool === "object" ? parsedTool : {}
+							) as Partial<ClineSayTool>
 							switch (tool.tool) {
 								case "editedExistingFile":
 								case "appliedDiff":
 								case "newFileCreated":
 									if (tool.batchDiffs && Array.isArray(tool.batchDiffs)) {
-										setPrimaryButton("edit-batch.approve", "chat:edit-batch.approve.title")
-										setSecondaryButton("edit-batch.deny", "chat:edit-batch.deny.title")
+										setPrimaryButtonRef.current(
+											"edit-batch.approve",
+											"chat:edit-batch.approve.title",
+										)
+										setSecondaryButtonRef.current("edit-batch.deny", "chat:edit-batch.deny.title")
 									} else {
-										setPrimaryButton("save", "chat:save.title")
-										setSecondaryButton("reject", "chat:reject.title")
+										setPrimaryButtonRef.current("save", "chat:save.title")
+										setSecondaryButtonRef.current("reject", "chat:reject.title")
 									}
 									break
 								case "finishTask":
-									setPrimaryButton("completeSubtaskAndReturn", "chat:completeSubtaskAndReturn")
-									setSecondaryButton(undefined, undefined)
+									setPrimaryButtonRef.current(
+										"completeSubtaskAndReturn",
+										"chat:completeSubtaskAndReturn",
+									)
+									setSecondaryButtonRef.current(undefined, undefined)
 									break
 								case "readFile":
 									if (tool.batchFiles && Array.isArray(tool.batchFiles)) {
-										setPrimaryButton("read-batch.approve", "chat:read-batch.approve.title")
-										setSecondaryButton("read-batch.deny", "chat:read-batch.deny.title")
+										setPrimaryButtonRef.current(
+											"read-batch.approve",
+											"chat:read-batch.approve.title",
+										)
+										setSecondaryButtonRef.current("read-batch.deny", "chat:read-batch.deny.title")
 									} else {
-										setPrimaryButton("approve", "chat:approve.title")
-										setSecondaryButton("reject", "chat:reject.title")
+										setPrimaryButtonRef.current("approve", "chat:approve.title")
+										setSecondaryButtonRef.current("reject", "chat:reject.title")
 									}
 									break
 								case "listFilesTopLevel":
 								case "listFilesRecursive":
 									if (tool.batchDirs && Array.isArray(tool.batchDirs)) {
-										setPrimaryButton("list-batch.approve", "chat:list-batch.approve.title")
-										setSecondaryButton("list-batch.deny", "chat:list-batch.deny.title")
+										setPrimaryButtonRef.current(
+											"list-batch.approve",
+											"chat:list-batch.approve.title",
+										)
+										setSecondaryButtonRef.current("list-batch.deny", "chat:list-batch.deny.title")
 									} else {
-										setPrimaryButton("approve", "chat:approve.title")
-										setSecondaryButton("reject", "chat:reject.title")
+										setPrimaryButtonRef.current("approve", "chat:approve.title")
+										setSecondaryButtonRef.current("reject", "chat:reject.title")
 									}
 									break
 								default:
-									setPrimaryButton("approve", "chat:approve.title")
-									setSecondaryButton("reject", "chat:reject.title")
+									setPrimaryButtonRef.current("approve", "chat:approve.title")
+									setSecondaryButtonRef.current("reject", "chat:reject.title")
 									break
 							}
 							break
@@ -217,22 +246,22 @@ export function useAskButtons({
 							setSendingDisabled(isPartial)
 							setClineAsk("command")
 							setEnableButtons(!isPartial)
-							setPrimaryButton("runCommand", "chat:runCommand.title")
-							setSecondaryButton("reject", "chat:reject.title")
+							setPrimaryButtonRef.current("runCommand", "chat:runCommand.title")
+							setSecondaryButtonRef.current("reject", "chat:reject.title")
 							break
 						case "command_output":
 							setSendingDisabled(false)
 							setClineAsk("command_output")
 							setEnableButtons(true)
-							setPrimaryButton("proceedWhileRunning", "chat:proceedWhileRunning.title")
-							setSecondaryButton("killCommand", "chat:killCommand.title")
+							setPrimaryButtonRef.current("proceedWhileRunning", "chat:proceedWhileRunning.title")
+							setSecondaryButtonRef.current("killCommand", "chat:killCommand.title")
 							break
 						case "use_mcp_server":
 							setSendingDisabled(isPartial)
 							setClineAsk("use_mcp_server")
 							setEnableButtons(!isPartial)
-							setPrimaryButton("approve", "chat:approve.title")
-							setSecondaryButton("reject", "chat:reject.title")
+							setPrimaryButtonRef.current("approve", "chat:approve.title")
+							setSecondaryButtonRef.current("reject", "chat:reject.title")
 							break
 						case "completion_result": {
 							// Extension waiting for feedback, but we can just present a new task button.
@@ -247,14 +276,14 @@ export function useAskButtons({
 							// so taskJustSwitched || !lastMessageAdvanced covers both rehydration
 							// shapes and suppresses the spurious sound.
 							const isNewCompletion = !taskJustSwitched && lastMessageAdvanced
-							if (!isPartial && messageQueueLength === 0 && isNewCompletion) {
-								playSound("celebration")
+							if (!isPartial && messageQueueLengthRef.current === 0 && isNewCompletion) {
+								playSoundRef.current("celebration")
 							}
 							setSendingDisabled(isPartial)
 							setClineAsk("completion_result")
 							setEnableButtons(!isPartial)
-							setPrimaryButton("startNewTask", "chat:startNewTask.title")
-							setSecondaryButton(undefined, undefined)
+							setPrimaryButtonRef.current("startNewTask", "chat:startNewTask.title")
+							setSecondaryButtonRef.current(undefined, undefined)
 							break
 						}
 						case "resume_task":
@@ -262,15 +291,15 @@ export function useAskButtons({
 							setClineAsk("resume_task")
 							setEnableButtons(true)
 							// A finished subtask shows "Start New Task" instead (isFinishedSubtaskResume).
-							setPrimaryButton("resumeTask", "chat:resumeTask.title")
-							setSecondaryButton("terminate", "chat:terminate.title")
+							setPrimaryButtonRef.current("resumeTask", "chat:resumeTask.title")
+							setSecondaryButtonRef.current("terminate", "chat:terminate.title")
 							break
 						case "resume_completed_task":
 							setSendingDisabled(false)
 							setClineAsk("resume_completed_task")
 							setEnableButtons(true)
-							setPrimaryButton("startNewTask", "chat:startNewTask.title")
-							setSecondaryButton(undefined, undefined)
+							setPrimaryButtonRef.current("startNewTask", "chat:startNewTask.title")
+							setSecondaryButtonRef.current(undefined, undefined)
 							break
 					}
 					break
@@ -293,8 +322,8 @@ export function useAskButtons({
 							// handlers (handleSendMessage, handlePrimaryButtonClick, etc.).
 							setClineAsk(undefined)
 							setEnableButtons(false)
-							setPrimaryButton(undefined, undefined)
-							setSecondaryButton(undefined, undefined)
+							setPrimaryButtonRef.current(undefined, undefined)
+							setSecondaryButtonRef.current(undefined, undefined)
 							break
 					}
 					break
@@ -358,7 +387,8 @@ export function useAskButtons({
 				lastApiReqStarted.text !== undefined &&
 				lastApiReqStarted.say === "api_req_started"
 			) {
-				const cost = JSON.parse(lastApiReqStarted.text).cost
+				const parsed = safeJsonParse<{ cost?: unknown }>(lastApiReqStarted.text, {})
+				const cost = parsed && typeof parsed === "object" ? parsed.cost : undefined
 
 				if (cost === undefined) {
 					return true // API request has not finished yet.

@@ -470,14 +470,39 @@ describe("SettingsView provider profiles", () => {
 		expect(saveButton()).toBeEnabled()
 	})
 
-	it("a loaded profile (new currentApiConfigName) replaces the Save buffer and clears the unsaved flag", () => {
+	it("a loaded profile (new currentApiConfigName) replaces the Save buffer when clean", () => {
 		const { pushState } = renderView()
-		fireEvent.click(screen.getByTestId("edit-model"))
 
 		pushState({ currentApiConfigName: "other", apiConfiguration: { apiProvider: "openai", apiModelId: "gpt" } })
 
 		expect(screen.getByTestId("model-id").textContent).toBe("gpt")
 		expect(saveButton()).toBeDisabled()
+	})
+
+	it("an external profile switch does not silently wipe unsaved edits", () => {
+		const { pushState } = renderView()
+		fireEvent.click(screen.getByTestId("edit-model"))
+
+		pushState({ currentApiConfigName: "other", apiConfiguration: { apiProvider: "openai", apiModelId: "gpt" } })
+
+		expect(screen.getByTestId("model-id").textContent).toBe("user-edit")
+		expect(saveButton()).toBeEnabled()
+	})
+
+	it("upsert-profile after discard posts the reverted live apiConfiguration", async () => {
+		renderView()
+		fireEvent.click(screen.getByTestId("edit-model"))
+		fireEvent.click(screen.getByText("upsert-profile"))
+
+		fireEvent.click(await screen.findByText("settings:unsavedChangesDialog.discardButton"))
+
+		expect(messagesOfType("upsertApiConfiguration")).toEqual([
+			{
+				type: "upsertApiConfiguration",
+				text: "new-profile",
+				apiConfiguration: { apiProvider: "anthropic", apiModelId: "live-model" },
+			},
+		])
 	})
 
 	// The Modes tab has its own profile picker; a loaded profile overwrites the
@@ -539,9 +564,8 @@ describe("SettingsView settings import signal (settingsImportedAt)", () => {
 		expect(saveButton()).toBeEnabled()
 	})
 
-	it("resets the Save buffer once for each new import", () => {
+	it("resets the Save buffer once for each new import when clean, and keeps unsaved edits when dirty", () => {
 		const { pushState } = renderView()
-		fireEvent.click(screen.getByTestId("edit-model"))
 
 		pushState({ settingsImportedAt: 1000, apiConfiguration: { apiProvider: "openai", apiModelId: "first" } })
 		expect(screen.getByTestId("model-id").textContent).toBe("first")
@@ -549,8 +573,8 @@ describe("SettingsView settings import signal (settingsImportedAt)", () => {
 
 		fireEvent.click(screen.getByTestId("edit-model"))
 		pushState({ settingsImportedAt: 2000, apiConfiguration: { apiProvider: "openai", apiModelId: "second" } })
-		expect(screen.getByTestId("model-id").textContent).toBe("second")
-		expect(saveButton()).toBeDisabled()
+		expect(screen.getByTestId("model-id").textContent).toBe("user-edit")
+		expect(saveButton()).toBeEnabled()
 	})
 })
 

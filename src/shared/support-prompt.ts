@@ -21,8 +21,7 @@ export const createPrompt = (template: string, params: PromptParams): string => 
 		if (key === "diagnosticText") {
 			const diagnostics = params["diagnostics"]
 			return generateDiagnosticText(Array.isArray(diagnostics) ? diagnostics : undefined)
-			// eslint-disable-next-line no-prototype-builtins
-		} else if (params.hasOwnProperty(key)) {
+		} else if (Object.hasOwn(params, key)) {
 			// Ensure the value is treated as a string for replacement
 			const value = params[key]
 			if (typeof value === "string") {

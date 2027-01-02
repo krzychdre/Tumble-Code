@@ -260,9 +260,15 @@ describe("CodeBlock", () => {
 		vi.useFakeTimers()
 		let source = "a"
 		const { rerender } = render(<CodeBlock source={source} language="typescript" />)
+		// Flush the initial highlight before streaming starts.
+		await act(async () => {
+			await Promise.resolve()
+		})
 		// 20 tokens, 10 ms apart.
 		for (let i = 0; i < 20; i++) {
-			vi.advanceTimersByTime(10)
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(10)
+			})
 			source += "b"
 			rerender(<CodeBlock source={source} language="typescript" />)
 		}
@@ -299,5 +305,29 @@ describe("CodeBlock", () => {
 		fireEvent.click(toggle())
 		expect(scroller.style.maxHeight).toBe("500px")
 		vi.useRealTimers()
+	})
+
+	it("shares a single MutationObserver across multiple CodeBlock instances", () => {
+		const observeSpy = vi.fn()
+		const disconnectSpy = vi.fn()
+		const OriginalObserver = globalThis.MutationObserver
+		globalThis.MutationObserver = vi.fn().mockImplementation(function () {
+			return { observe: observeSpy, disconnect: disconnectSpy }
+		}) as unknown as typeof MutationObserver
+
+		try {
+			const { unmount } = render(
+				<>
+					<CodeBlock source="const a = 1" language="typescript" />
+					<CodeBlock source="const b = 2" language="typescript" />
+					<CodeBlock source="const c = 3" language="typescript" />
+				</>,
+			)
+			expect(observeSpy).toHaveBeenCalledTimes(1)
+			unmount()
+			expect(disconnectSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			globalThis.MutationObserver = OriginalObserver
+		}
 	})
 })

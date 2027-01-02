@@ -127,7 +127,7 @@ describe("useTaskSearch", () => {
 		expect((result.current.tasks[0] as any).highlight).toBe("<mark>Create a React component</mark>")
 	})
 
-	it("restores previous sort when clearing search", () => {
+	it("switches to mostRelevant on first search and restores previous sort when clearing search", () => {
 		const { result } = renderHook(() => useTaskSearch())
 
 		act(() => {
@@ -135,11 +135,6 @@ describe("useTaskSearch", () => {
 		})
 
 		expect(result.current.sortOption).toBe("mostExpensive")
-
-		// Clear lastNonRelevantSort to enable the auto-switch behavior
-		act(() => {
-			result.current.setLastNonRelevantSort(null)
-		})
 
 		act(() => {
 			result.current.setSearchQuery("test")

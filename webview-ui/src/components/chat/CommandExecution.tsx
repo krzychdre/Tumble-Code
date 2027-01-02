@@ -1,4 +1,4 @@
-import { useCallback, useState, useMemo } from "react"
+import { useCallback, useEffect, useState, useMemo } from "react"
 import { t } from "i18next"
 import { ChevronDown, OctagonX } from "lucide-react"
 
@@ -22,8 +22,21 @@ import { useExtensionMessage } from "@src/utils/extensionBus"
 // Module-level cache of the most recent status for each executionId. Populated
 // by every onMessage handler so that a CommandExecution component that mounts
 // after the "started" event was already delivered can recover the status from
-// the cache rather than staying stuck at null.
+// the cache rather than staying stuck at null. Bounded by size and reset on task switch.
+const STATUS_CACHE_MAX_ENTRIES = 200
 const statusCache = new Map<string, CommandExecutionStatus>()
+let lastStatusCacheTaskTs: number | undefined
+
+const setStatusCacheEntry = (executionId: string, data: CommandExecutionStatus) => {
+	statusCache.delete(executionId)
+	if (statusCache.size >= STATUS_CACHE_MAX_ENTRIES) {
+		const oldest = statusCache.keys().next().value
+		if (oldest !== undefined) {
+			statusCache.delete(oldest)
+		}
+	}
+	statusCache.set(executionId, data)
+}
 
 interface CommandPattern {
 	pattern: string
@@ -55,6 +68,15 @@ export const CommandExecution = ({
 	onToggleExpand,
 }: CommandExecutionProps) => {
 	// P1: narrow slices.
+	const taskTs = useExtensionSelector((s) => s.clineMessages?.[0]?.ts)
+	useEffect(() => {
+		if (taskTs !== undefined && lastStatusCacheTaskTs !== undefined && taskTs !== lastStatusCacheTaskTs) {
+			statusCache.clear()
+		}
+		if (taskTs !== undefined) {
+			lastStatusCacheTaskTs = taskTs
+		}
+	}, [taskTs])
 	const allowedCommands = useExtensionSelector((s) => s.allowedCommands)
 	const deniedCommands = useExtensionSelector((s) => s.deniedCommands)
 	const setAllowedCommands = useExtensionSelector((s) => s.setAllowedCommands)
@@ -65,7 +87,11 @@ export const CommandExecution = ({
 	const [streamingOutput, setStreamingOutput] = useState("")
 	// Initialize from the module-level cache so that components mounting after
 	// the "started" event was delivered still show the running indicator.
-	const [status, setStatus] = useState<CommandExecutionStatus | null>(() => statusCache.get(executionId) ?? null)
+	const [status, setStatus] = useState<CommandExecutionStatus | null>(() =>
+		taskTs === undefined || lastStatusCacheTaskTs === undefined || taskTs === lastStatusCacheTaskTs
+			? (statusCache.get(executionId) ?? null)
+			: null,
+	)
 	// Abort reaches the open task's terminal, not a subagent's (see ReadOnlyRowsContext).
 	const readOnly = useReadOnlyRows()
 
@@ -166,7 +192,7 @@ export const CommandExecution = ({
 							// Cache the started status so a component that mounts
 							// after this event (e.g. after auto-approval causes a
 							// fast remount) can recover the running indicator.
-							statusCache.set(executionId, data)
+							setStatusCacheEntry(executionId, data)
 							setStatus(data)
 							break
 						case "exited":

@@ -32,10 +32,12 @@ export function highlightFzfMatch(
 	const parts: { text: string; highlight: boolean }[] = []
 	let lastIndex = 0
 
-	// Sort positions to ensure we process them in order
-	positions.sort((a, b) => a - b)
+	// Copy, bounds-check, sort, and deduplicate positions without mutating caller input.
+	const validPositions = Array.from(
+		new Set(positions.filter((pos) => Number.isInteger(pos) && pos >= 0 && pos < text.length)),
+	).sort((a, b) => a - b)
 
-	positions.forEach((pos) => {
+	validPositions.forEach((pos) => {
 		// Add non-highlighted text before this position
 		if (pos > lastIndex) {
 			parts.push({
@@ -61,11 +63,13 @@ export function highlightFzfMatch(
 		})
 	}
 
+	const escapedClassName = escapeHtml(highlightClassName)
+
 	// Build final string
 	return parts
 		.map((part) => {
 			const escapedText = escapeHtml(part.text)
-			return part.highlight ? `<span class="${highlightClassName}">${escapedText}</span>` : escapedText
+			return part.highlight ? `<span class="${escapedClassName}">${escapedText}</span>` : escapedText
 		})
 		.join("")
 }

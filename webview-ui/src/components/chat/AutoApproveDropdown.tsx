@@ -99,24 +99,48 @@ export const AutoApproveDropdown = ({ disabled = false, triggerClassName = "" }:
 		],
 	)
 
+	const handleSetAll = React.useCallback(
+		(value: boolean) => {
+			const updatedSettings = Object.fromEntries(
+				Object.keys(autoApproveSettingsConfig).map((key) => [key, value]),
+			) as Partial<Record<AutoApproveSetting, boolean>>
+			vscode.postMessage({ type: "updateSettings", updatedSettings })
+
+			setAlwaysAllowReadOnly(value)
+			setAlwaysAllowWrite(value)
+			setAlwaysAllowExecute(value)
+			setAlwaysAllowMcp(value)
+			setAlwaysAllowModeSwitch(value)
+			setAlwaysAllowSubtasks(value)
+			setAlwaysApprovePlan(value)
+			setAlwaysAllowFollowupQuestions(value)
+
+			if (value && !autoApprovalEnabled) {
+				setAutoApprovalEnabled(true)
+				vscode.postMessage({ type: "autoApprovalEnabled", bool: true })
+			}
+		},
+		[
+			autoApprovalEnabled,
+			setAlwaysAllowReadOnly,
+			setAlwaysAllowWrite,
+			setAlwaysAllowExecute,
+			setAlwaysAllowMcp,
+			setAlwaysAllowModeSwitch,
+			setAlwaysAllowSubtasks,
+			setAlwaysApprovePlan,
+			setAlwaysAllowFollowupQuestions,
+			setAutoApprovalEnabled,
+		],
+	)
+
 	const handleSelectAll = React.useCallback(() => {
-		// Enable all options
-		Object.keys(autoApproveSettingsConfig).forEach((key) => {
-			onAutoApproveToggle(key as AutoApproveSetting, true)
-		})
-		// Enable master auto-approval
-		if (!autoApprovalEnabled) {
-			setAutoApprovalEnabled(true)
-			vscode.postMessage({ type: "autoApprovalEnabled", bool: true })
-		}
-	}, [onAutoApproveToggle, autoApprovalEnabled, setAutoApprovalEnabled])
+		handleSetAll(true)
+	}, [handleSetAll])
 
 	const handleSelectNone = React.useCallback(() => {
-		// Disable all options
-		Object.keys(autoApproveSettingsConfig).forEach((key) => {
-			onAutoApproveToggle(key as AutoApproveSetting, false)
-		})
-	}, [onAutoApproveToggle])
+		handleSetAll(false)
+	}, [handleSetAll])
 
 	const handleOpenSettings = React.useCallback(
 		() =>
@@ -237,10 +261,13 @@ export const AutoApproveDropdown = ({ disabled = false, triggerClassName = "" }:
 							<h4 className="m-0 font-bold text-base text-vscode-foreground">
 								{t("chat:autoApprove.title")}
 							</h4>
-							<Settings
-								className="inline mb-0.5 mr-1 size-4 cursor-pointer text-vscode-descriptionForeground hover:text-vscode-foreground"
+							<button
+								type="button"
+								aria-label={t("settings:header.title")}
 								onClick={handleOpenSettings}
-							/>
+								className="inline-flex items-center justify-center p-0.5 mb-0.5 mr-1 bg-transparent border-0 rounded-control cursor-pointer text-vscode-descriptionForeground hover:text-vscode-foreground focus-ring">
+								<Settings className="size-4" aria-hidden="true" />
+							</button>
 						</div>
 						<p className="m-0 text-xs text-vscode-descriptionForeground">
 							{t("chat:autoApprove.description")}

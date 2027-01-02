@@ -78,24 +78,30 @@ export function useMentionMenu({
 	// Ref to store the search timeout.
 	const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-	useEffect(() => {
-		return () => {
-			if (searchTimeoutRef.current) {
-				clearTimeout(searchTimeoutRef.current)
-			}
+	const clearSearchTimeout = useCallback(() => {
+		if (searchTimeoutRef.current) {
+			clearTimeout(searchTimeoutRef.current)
+			searchTimeoutRef.current = null
 		}
 	}, [])
 
+	useEffect(() => {
+		return () => {
+			clearSearchTimeout()
+		}
+	}, [clearSearchTimeout])
+
 	const hideMenu = useCallback(() => {
+		clearSearchTimeout()
 		setShowContextMenu(false)
 		setSelectedType(null)
-	}, [])
+	}, [clearSearchTimeout])
 
 	// Commit and file search results.
 	useEffect(() => {
 		const messageHandler = (message: ExtensionMessage) => {
 			if (message.type === "commitSearchResults") {
-				const commits = (message.commits as NonNullable<ExtensionMessage["commits"]>).map((commit: any) => ({
+				const commits = (message.commits ?? []).map((commit: any) => ({
 					type: ContextMenuOptionType.Git,
 					value: commit.hash,
 					label: commit.subject,
@@ -105,8 +111,8 @@ export function useMentionMenu({
 
 				setGitCommits(commits)
 			} else if (message.type === "fileSearchResults") {
-				setSearchLoading(false)
 				if (message.requestId === searchRequestId) {
+					setSearchLoading(false)
 					setFileSearchResults((message.results as SearchResult[] | undefined) || [])
 				}
 			}
@@ -240,7 +246,8 @@ export function useMentionMenu({
 				)
 
 				setInputValue(newValue)
-				const newCursorPosition = newValue.indexOf(" ", mentionIndex + insertValue.length) + 1
+				const spaceIndex = newValue.indexOf(" ", mentionIndex + insertValue.length)
+				const newCursorPosition = spaceIndex === -1 ? newValue.length : spaceIndex + 1
 				setCursorPosition(newCursorPosition)
 				setIntendedCursorPosition(newCursorPosition)
 
@@ -325,13 +332,13 @@ export function useMentionMenu({
 	const handleMentionBackspace = useCallback(
 		(event: React.KeyboardEvent<HTMLTextAreaElement>) => {
 			const charBeforeCursor = inputValue[cursorPosition - 1]
-			const charAfterCursor = inputValue[cursorPosition + 1]
+			const charAfterCursor = inputValue[cursorPosition]
 
 			const charBeforeIsWhitespace =
-				charBeforeCursor === " " || charBeforeCursor === "\n" || charBeforeCursor === "\r\n"
+				charBeforeCursor === " " || charBeforeCursor === "\n" || charBeforeCursor === "\r"
 
 			const charAfterIsWhitespace =
-				charAfterCursor === " " || charAfterCursor === "\n" || charAfterCursor === "\r\n"
+				charAfterCursor === " " || charAfterCursor === "\n" || charAfterCursor === "\r"
 
 			// Checks if char before cursor is whitespace after a mention.
 			if (
@@ -379,61 +386,66 @@ export function useMentionMenu({
 	)
 
 	/** Opens, filters or closes the menu for the new textarea value, and starts the searches it needs. */
-	const updateMenuForInput = useCallback((newValue: string, newCursorPosition: number) => {
-		const showMenu = shouldShowContextMenu(newValue, newCursorPosition)
-		setShowContextMenu(showMenu)
+	const updateMenuForInput = useCallback(
+		(newValue: string, newCursorPosition: number) => {
+			const showMenu = shouldShowContextMenu(newValue, newCursorPosition)
+			setShowContextMenu(showMenu)
 
-		if (showMenu) {
-			if (newValue.startsWith("/") && !newValue.includes(" ")) {
-				// Handle slash command - request fresh commands
-				const query = newValue
-				setSearchQuery(query)
-				setSelectedMenuIndex(FIRST_COMMAND_INDEX)
-				// Request commands fresh each time slash menu is shown
-				vscode.postMessage({ type: "requestCommands" })
-			} else {
-				// Existing @ mention handling.
-				const lastAtIndex = newValue.lastIndexOf("@", newCursorPosition - 1)
-				const query = newValue.slice(lastAtIndex + 1, newCursorPosition)
-				setSearchQuery(query)
-
-				// Send file search request if query is not empty.
-				if (query.length > 0) {
-					setSelectedMenuIndex(0)
-
-					// Don't clear results until we have new ones. This
-					// prevents flickering.
-
-					// Clear any existing timeout.
-					if (searchTimeoutRef.current) {
-						clearTimeout(searchTimeoutRef.current)
-					}
-
-					// Set a timeout to debounce the search requests.
-					searchTimeoutRef.current = setTimeout(() => {
-						// Generate a request ID for this search.
-						const reqId = Math.random().toString(36).substring(2, 9)
-						setSearchRequestId(reqId)
-						setSearchLoading(true)
-
-						// Send message to extension to search files.
-						vscode.postMessage({
-							type: "searchFiles",
-							query: unescapeSpaces(query),
-							requestId: reqId,
-						})
-					}, 200) // 200ms debounce.
+			if (showMenu) {
+				if (newValue.startsWith("/") && !newValue.includes(" ")) {
+					clearSearchTimeout()
+					// Handle slash command - request fresh commands
+					const query = newValue
+					setSearchQuery(query)
+					setSelectedMenuIndex(FIRST_COMMAND_INDEX)
+					// Request commands fresh each time slash menu is shown
+					vscode.postMessage({ type: "requestCommands" })
 				} else {
-					setSelectedMenuIndex(EMPTY_MENTION_DEFAULT_INDEX)
+					// Existing @ mention handling.
+					const lastAtIndex = newValue.lastIndexOf("@", newCursorPosition - 1)
+					const query = newValue.slice(lastAtIndex + 1, newCursorPosition)
+					setSearchQuery(query)
+
+					// Send file search request if query is not empty.
+					if (query.length > 0) {
+						setSelectedMenuIndex(0)
+
+						// Don't clear results until we have new ones. This
+						// prevents flickering.
+
+						// Clear any existing timeout.
+						clearSearchTimeout()
+
+						// Set a timeout to debounce the search requests.
+						searchTimeoutRef.current = setTimeout(() => {
+							searchTimeoutRef.current = null
+							// Generate a request ID for this search.
+							const reqId = Math.random().toString(36).substring(2, 9)
+							setSearchRequestId(reqId)
+							setSearchLoading(true)
+
+							// Send message to extension to search files.
+							vscode.postMessage({
+								type: "searchFiles",
+								query: unescapeSpaces(query),
+								requestId: reqId,
+							})
+						}, 200) // 200ms debounce.
+					} else {
+						clearSearchTimeout()
+						setSelectedMenuIndex(EMPTY_MENTION_DEFAULT_INDEX)
+					}
 				}
+			} else {
+				clearSearchTimeout()
+				setSelectedType(null)
+				setSearchQuery("")
+				setSelectedMenuIndex(-1)
+				setFileSearchResults([]) // Clear file search results.
 			}
-		} else {
-			setSelectedType(null)
-			setSearchQuery("")
-			setSelectedMenuIndex(-1)
-			setFileSearchResults([]) // Clear file search results.
-		}
-	}, [])
+		},
+		[clearSearchTimeout],
+	)
 
 	/** Textarea blur: hide the menu unless the user clicked on it. */
 	const handleMenuBlur = useCallback(() => {

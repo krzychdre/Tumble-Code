@@ -6,6 +6,7 @@ import { normalizeLanguage } from "@src/utils/highlighter"
 import { getLanguageFromPath } from "@src/utils/getLanguageFromPath"
 import { highlightHunks } from "@src/utils/highlightDiff"
 import { buildDiffRenderRows, mergedLineNumber } from "@src/utils/diffFolds"
+import { useShikiTheme } from "./useShikiTheme"
 
 interface DiffViewProps {
 	source: string
@@ -19,8 +20,36 @@ interface Hunk {
 	lines: DiffLine[]
 	oldText: string
 	newText: string
+	oldLineIndices: number[]
+	newLineIndices: number[]
 	highlightedOldLines?: React.ReactNode[]
 	highlightedNewLines?: React.ReactNode[]
+}
+
+const buildHunk = (lines: DiffLine[]): Hunk => {
+	const oldLines: string[] = []
+	const newLines: string[] = []
+	const oldLineIndices: number[] = []
+	const newLineIndices: number[] = []
+
+	for (const hunkLine of lines) {
+		oldLineIndices.push(oldLines.length)
+		newLineIndices.push(newLines.length)
+		if (hunkLine.type === "deletion" || hunkLine.type === "context") {
+			oldLines.push(hunkLine.content)
+		}
+		if (hunkLine.type === "addition" || hunkLine.type === "context") {
+			newLines.push(hunkLine.content)
+		}
+	}
+
+	return {
+		lines: [...lines],
+		oldText: oldLines.join("\n"),
+		newText: newLines.join("\n"),
+		oldLineIndices,
+		newLineIndices,
+	}
 }
 
 /**
@@ -37,11 +66,8 @@ const DiffView = memo(({ source, filePath }: DiffViewProps) => {
 	// Determine language from file path
 	const normalizedLang = useMemo(() => normalizeLanguage(getLanguageFromPath(filePath || "") || "txt"), [filePath])
 
-	const isLightTheme = useMemo(() => {
-		if (typeof document === "undefined") return false
-		const cls = document.body.className
-		return /\bvscode-light\b|\bvscode-high-contrast-light\b/i.test(cls)
-	}, [])
+	const shikiTheme = useShikiTheme()
+	const isLightTheme = shikiTheme === "github-light"
 
 	// Disable syntax highlighting for large diffs (performance optimization)
 	const shouldHighlight = useMemo(() => {
@@ -60,23 +86,7 @@ const DiffView = memo(({ source, filePath }: DiffViewProps) => {
 			if (line.type === "gap") {
 				// Finish current hunk if it has content
 				if (currentHunk.length > 0) {
-					const oldLines: string[] = []
-					const newLines: string[] = []
-
-					for (const hunkLine of currentHunk) {
-						if (hunkLine.type === "deletion" || hunkLine.type === "context") {
-							oldLines.push(hunkLine.content)
-						}
-						if (hunkLine.type === "addition" || hunkLine.type === "context") {
-							newLines.push(hunkLine.content)
-						}
-					}
-
-					result.push({
-						lines: [...currentHunk],
-						oldText: oldLines.join("\n"),
-						newText: newLines.join("\n"),
-					})
+					result.push(buildHunk(currentHunk))
 				}
 
 				// Start new hunk with the gap
@@ -88,23 +98,7 @@ const DiffView = memo(({ source, filePath }: DiffViewProps) => {
 
 		// Add the last hunk if it has content
 		if (currentHunk.length > 0 && currentHunk.some((line) => line.type !== "gap")) {
-			const oldLines: string[] = []
-			const newLines: string[] = []
-
-			for (const hunkLine of currentHunk) {
-				if (hunkLine.type === "deletion" || hunkLine.type === "context") {
-					oldLines.push(hunkLine.content)
-				}
-				if (hunkLine.type === "addition" || hunkLine.type === "context") {
-					newLines.push(hunkLine.content)
-				}
-			}
-
-			result.push({
-				lines: [...currentHunk],
-				oldText: oldLines.join("\n"),
-				newText: newLines.join("\n"),
-			})
+			result.push(buildHunk(currentHunk))
 		}
 
 		return result
@@ -120,10 +114,13 @@ const DiffView = memo(({ source, filePath }: DiffViewProps) => {
 			return
 		}
 
+		let cancelled = false
+
 		const processHunks = async () => {
 			const processed: Hunk[] = []
 
 			for (let i = 0; i < hunks.length; i++) {
+				if (cancelled) return
 				const hunk = hunks[i]
 				try {
 					const highlighted = await highlightHunks(
@@ -134,44 +131,46 @@ const DiffView = memo(({ source, filePath }: DiffViewProps) => {
 						i,
 						filePath,
 					)
+					if (cancelled) return
 					processed.push({
 						...hunk,
 						highlightedOldLines: highlighted.oldLines,
 						highlightedNewLines: highlighted.newLines,
 					})
 				} catch {
+					if (cancelled) return
 					// Fall back to unhighlighted on error
 					processed.push(hunk)
 				}
 			}
 
-			setProcessedHunks(processed)
+			if (!cancelled) {
+				setProcessedHunks(processed)
+			}
 		}
 
 		processHunks()
+
+		return () => {
+			cancelled = true
+		}
 	}, [hunks, shouldHighlight, normalizedLang, isLightTheme, filePath])
 
-	// Render helper that uses precomputed highlighting
+	// Render helper that uses precomputed O(1) line indices
 	const renderContent = (line: DiffLine, hunk: Hunk, lineIndexInHunk: number): React.ReactNode => {
 		if (!shouldHighlight || !hunk.highlightedOldLines || !hunk.highlightedNewLines) {
 			return line.content
 		}
 
-		// Find the line index within the old/new text for this hunk
-		const hunkLinesBeforeThis = hunk.lines.slice(0, lineIndexInHunk).filter((l) => l.type !== "gap")
+		const oldLineIndex = hunk.oldLineIndices[lineIndexInHunk]
+		const newLineIndex = hunk.newLineIndices[lineIndexInHunk]
 
 		if (line.type === "deletion") {
-			// Count deletions and context lines before this line
-			const oldLineIndex = hunkLinesBeforeThis.filter((l) => l.type === "deletion" || l.type === "context").length
 			return hunk.highlightedOldLines[oldLineIndex] || line.content
 		} else if (line.type === "addition") {
-			// Count additions and context lines before this line
-			const newLineIndex = hunkLinesBeforeThis.filter((l) => l.type === "addition" || l.type === "context").length
 			return hunk.highlightedNewLines[newLineIndex] || line.content
 		} else if (line.type === "context") {
 			// For context lines, prefer new-side highlighting, fall back to old-side
-			const newLineIndex = hunkLinesBeforeThis.filter((l) => l.type === "addition" || l.type === "context").length
-			const oldLineIndex = hunkLinesBeforeThis.filter((l) => l.type === "deletion" || l.type === "context").length
 			return hunk.highlightedNewLines[newLineIndex] || hunk.highlightedOldLines[oldLineIndex] || line.content
 		}
 

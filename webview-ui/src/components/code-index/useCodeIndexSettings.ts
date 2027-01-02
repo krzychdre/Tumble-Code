@@ -13,6 +13,10 @@ export type CodeIndexSaveStatus = "idle" | "saving" | "saved" | "error"
 
 /** How long the error line of a failed save stays visible. */
 const SAVE_ERROR_VISIBLE_MS = 5000
+/** How long the "saved" confirmation stays visible after a successful save. */
+const SAVE_SUCCESS_VISIBLE_MS = 2000
+
+const SECRET_FIELDS = new Set<string>(["codeIndexQdrantApiKey", ...EMBEDDER_SECRETS.map((s) => s.field)])
 
 // Default settings template
 const getDefaultSettings = (): LocalCodeIndexSettings => ({
@@ -96,54 +100,70 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 			}
 			setInitialSettings(settings)
 			setCurrentSettings(settings)
+			clearedSecretsRef.current.clear()
 
 			// Request secret status to check if secrets exist
 			vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
 		}
 	}, [codebaseIndexConfig])
 
-	// Use a ref to capture current settings for the save handler
-	const currentSettingsRef = useRef(currentSettings)
+	// Track the exact snapshot submitted on save so concurrent edits made while
+	// saving are not marked as saved or overwritten when the response arrives.
+	const submittedSettingsRef = useRef<LocalCodeIndexSettings | null>(null)
+	// Track secrets explicitly cleared by the user so an in-flight secret status
+	// push does not immediately restore the placeholder.
+	const clearedSecretsRef = useRef<Set<string>>(new Set())
+	const saveStatusRef = useRef<CodeIndexSaveStatus>(saveStatus)
 	useEffect(() => {
-		currentSettingsRef.current = currentSettings
-	}, [currentSettings])
+		saveStatusRef.current = saveStatus
+	}, [saveStatus])
 
-	// Hides the error of a failed save after SAVE_ERROR_VISIBLE_MS. A new save cancels it, so the
-	// old timer cannot reset a running save to "idle".
-	const saveErrorTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-	const clearSaveErrorTimer = () => {
-		if (saveErrorTimerRef.current !== undefined) {
-			clearTimeout(saveErrorTimerRef.current)
-			saveErrorTimerRef.current = undefined
+	// Clears save feedback ("saved" / "error") after a short delay. A new save
+	// cancels it so an old timer cannot reset a running save to "idle".
+	const saveStatusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+	const clearSaveStatusTimer = () => {
+		if (saveStatusTimerRef.current !== undefined) {
+			clearTimeout(saveStatusTimerRef.current)
+			saveStatusTimerRef.current = undefined
 		}
 	}
-	useEffect(() => clearSaveErrorTimer, [])
+	useEffect(() => clearSaveStatusTimer, [])
 
 	// Listen for save responses
 	useEffect(() => {
 		const handleMessage = (message: ExtensionMessage) => {
 			if (message.type === "codeIndexSettingsSaved") {
+				const submitted = submittedSettingsRef.current
+				submittedSettingsRef.current = null
 				if (message.success) {
+					if (submitted) {
+						// Clear the "cleared secret" tracker for secrets that were saved as empty.
+						for (const field of SECRET_FIELDS) {
+							if ((submitted as unknown as Record<string, unknown>)[field] === "") {
+								clearedSecretsRef.current.delete(field)
+							}
+						}
+						// Only advance initialSettings to what was actually submitted so
+						// any concurrent edits made during the save remain unsaved.
+						setInitialSettings(submitted)
+					}
 					setSaveStatus("saved")
-					// Update initial settings to match current settings after successful save
-					// This ensures hasUnsavedChanges becomes false
-					const savedSettings = { ...currentSettingsRef.current }
-					setInitialSettings(savedSettings)
-					// Also update current settings to maintain consistency
-					setCurrentSettings(savedSettings)
+					clearSaveStatusTimer()
+					saveStatusTimerRef.current = setTimeout(() => {
+						saveStatusTimerRef.current = undefined
+						setSaveStatus("idle")
+					}, SAVE_SUCCESS_VISIBLE_MS)
+
 					// Request secret status to ensure we have the latest state
 					// This is important to maintain placeholder display after save
-
 					vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
-
-					setSaveStatus("idle")
 				} else {
 					setSaveStatus("error")
 					setSaveError(message.error || t("settings:codeIndex.saveError"))
 					// Clear error message after 5 seconds
-					clearSaveErrorTimer()
-					saveErrorTimerRef.current = setTimeout(() => {
-						saveErrorTimerRef.current = undefined
+					clearSaveStatusTimer()
+					saveStatusTimerRef.current = setTimeout(() => {
+						saveStatusTimerRef.current = undefined
 						setSaveStatus("idle")
 						setSaveError(null)
 					}, SAVE_ERROR_VISIBLE_MS)
@@ -158,11 +178,17 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 	useEffect(() => {
 		const handleMessage = (message: ExtensionMessage) => {
 			if (message.type === "codeIndexSecretStatus") {
+				if (!message.values) {
+					return
+				}
 				// Update settings to show placeholders for existing secrets
 				const secretStatus = message.values as NonNullable<ExtensionMessage["values"]>
 
 				// Update both current and initial settings based on what secrets exist
-				const updateWithSecrets = (prev: LocalCodeIndexSettings): LocalCodeIndexSettings => {
+				const updateWithSecrets = (
+					prev: LocalCodeIndexSettings,
+					respectCleared: boolean,
+				): LocalCodeIndexSettings => {
 					const updated = { ...prev }
 
 					// Only update to placeholder if the field is currently empty or already a placeholder
@@ -172,6 +198,9 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 						...EMBEDDER_SECRETS,
 					]
 					for (const { field, statusFlag } of secrets) {
+						if (respectCleared && clearedSecretsRef.current.has(field)) {
+							continue
+						}
 						if (!prev[field] || prev[field] === SECRET_PLACEHOLDER) {
 							;(updated as Record<string, unknown>)[field] = secretStatus[statusFlag]
 								? SECRET_PLACEHOLDER
@@ -184,15 +213,16 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 
 				// Only update settings if we're not in the middle of saving
 				// After save is complete (saved status), we still want to update to maintain consistency
-				if (saveStatus === "idle" || saveStatus === "saved") {
-					setCurrentSettings(updateWithSecrets)
-					setInitialSettings(updateWithSecrets)
+				const status = saveStatusRef.current
+				if (status === "idle" || status === "saved") {
+					setCurrentSettings((prev) => updateWithSecrets(prev, true))
+					setInitialSettings((prev) => updateWithSecrets(prev, false))
 				}
 			}
 		}
 
 		return onExtensionMessage("codeIndexSecretStatus", handleMessage)
-	}, [saveStatus])
+	}, [])
 
 	// Generic comparison function that detects changes between initial and current settings
 	const hasUnsavedChanges = useMemo(() => {
@@ -224,6 +254,13 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 	}, [currentSettings, initialSettings])
 
 	const updateSetting = (key: keyof LocalCodeIndexSettings, value: any) => {
+		if (SECRET_FIELDS.has(key)) {
+			if (value === "") {
+				clearedSecretsRef.current.add(key)
+			} else if (value !== SECRET_PLACEHOLDER) {
+				clearedSecretsRef.current.delete(key)
+			}
+		}
 		setCurrentSettings((prev) => ({ ...prev, [key]: value }))
 		// Clear validation error for this field when user starts typing
 		if (formErrors[key]) {
@@ -281,7 +318,8 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 			return
 		}
 
-		clearSaveErrorTimer()
+		clearSaveStatusTimer()
+		submittedSettingsRef.current = { ...currentSettings }
 		setSaveStatus("saving")
 		setSaveError(null)
 
@@ -314,6 +352,7 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 
 	/** Drops the edits and the validation errors: back to the settings as loaded. */
 	const discardChanges = () => {
+		clearedSecretsRef.current.clear()
 		setCurrentSettings(initialSettings)
 		setFormErrors({}) // Clear any validation errors
 	}
