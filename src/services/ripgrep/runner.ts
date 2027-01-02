@@ -19,6 +19,12 @@ export const RIPGREP_DEFAULT_TIMEOUT_MS = 30_000
 /** Upper bound on the stderr text kept for error messages. */
 const MAX_STDERR_LENGTH = 8_192
 
+/** Upper bound on a single buffered stdout line so minified blobs cannot grow memory unboundedly. */
+const MAX_PENDING_LINE_LENGTH = 256 * 1024
+
+/** Escalate SIGTERM to SIGKILL if a stopped ripgrep process has not exited after this delay. */
+const SIGKILL_ESCALATION_MS = 1_500
+
 export interface RunRipgrepOptions {
 	rgPath: string
 	args: string[]
@@ -64,10 +70,13 @@ export function runRipgrep({
 		const stdoutDecoder = new StringDecoder("utf8")
 		const stderrDecoder = new StringDecoder("utf8")
 		let pending = ""
+		let droppingOversizedLine = false
 		let stderr = ""
 		let settled = false
+		let exited = false
 		let stopReason: "limit" | "timeout" | "abort" | undefined
 		let timer: ReturnType<typeof setTimeout> | undefined
+		let killTimer: ReturnType<typeof setTimeout> | undefined
 
 		const result = (exitCode: number | null): RunRipgrepResult => ({
 			lines,
@@ -86,6 +95,13 @@ export function runRipgrep({
 
 		const rgProcess = childProcess.spawn(rgPath, args)
 
+		const clearKillTimer = () => {
+			if (killTimer) {
+				clearTimeout(killTimer)
+				killTimer = undefined
+			}
+		}
+
 		const cleanup = () => {
 			if (timer) clearTimeout(timer)
 			signal?.removeEventListener("abort", onAbort)
@@ -98,19 +114,23 @@ export function runRipgrep({
 				stop("limit")
 				return false
 			}
-			lines.push(line)
+			lines.push(line.length > MAX_PENDING_LINE_LENGTH ? line.slice(0, MAX_PENDING_LINE_LENGTH) : line)
 			return true
 		}
 
 		const finish = (exitCode: number | null) => {
 			if (settled) return
 			if (!stopReason) {
-				pending += stdoutDecoder.end()
+				if (!droppingOversizedLine) {
+					pending += stdoutDecoder.end()
+					if (pending) {
+						addLine(pending)
+					}
+				} else {
+					stdoutDecoder.end()
+				}
 				if (stderr.length < MAX_STDERR_LENGTH) {
 					stderr = (stderr + stderrDecoder.end()).slice(0, MAX_STDERR_LENGTH)
-				}
-				if (pending) {
-					addLine(pending)
 				}
 			}
 			pending = ""
@@ -131,7 +151,22 @@ export function runRipgrep({
 		function stop(reason: "limit" | "timeout" | "abort") {
 			if (settled || stopReason) return
 			stopReason = reason
+			rgProcess.stdout?.destroy()
+			rgProcess.stderr?.destroy()
 			rgProcess.kill()
+			if (!exited && (rgProcess.exitCode === null || rgProcess.exitCode === undefined)) {
+				killTimer = setTimeout(() => {
+					killTimer = undefined
+					if (!exited && (rgProcess.exitCode === null || rgProcess.exitCode === undefined)) {
+						try {
+							rgProcess.kill("SIGKILL")
+						} catch {
+							// Process may have exited between check and kill.
+						}
+					}
+				}, SIGKILL_ESCALATION_MS)
+				killTimer.unref?.()
+			}
 			finish(null)
 		}
 
@@ -148,11 +183,26 @@ export function runRipgrep({
 
 		rgProcess.stdout.on("data", (data: Buffer | string) => {
 			if (settled) return
-			pending += typeof data === "string" ? data : stdoutDecoder.write(data)
+			let chunk = typeof data === "string" ? data : stdoutDecoder.write(data)
+			if (droppingOversizedLine) {
+				const newlineIdx = chunk.indexOf("\n")
+				if (newlineIdx === -1) {
+					return
+				}
+				droppingOversizedLine = false
+				chunk = chunk.slice(newlineIdx + 1)
+			}
+			pending += chunk
 			const parts = pending.split("\n")
 			pending = parts.pop() ?? ""
 			for (const part of parts) {
 				if (!addLine(part)) return
+			}
+			if (pending.length > MAX_PENDING_LINE_LENGTH) {
+				const truncated = pending.slice(0, MAX_PENDING_LINE_LENGTH)
+				pending = ""
+				droppingOversizedLine = true
+				addLine(truncated)
 			}
 		})
 
@@ -163,9 +213,20 @@ export function runRipgrep({
 			}
 		})
 
-		rgProcess.on("close", (code: number | null) => finish(code))
+		rgProcess.on("exit", () => {
+			exited = true
+			clearKillTimer()
+		})
+
+		rgProcess.on("close", (code: number | null) => {
+			exited = true
+			clearKillTimer()
+			finish(code)
+		})
 
 		rgProcess.on("error", (error: Error) => {
+			exited = true
+			clearKillTimer()
 			if (settled) return
 			settled = true
 			cleanup()

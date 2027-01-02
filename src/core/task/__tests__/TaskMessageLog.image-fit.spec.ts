@@ -8,6 +8,23 @@ import { runFitImageWorker } from "../../images/fitImagePool"
 import { scaleImage } from "../../images/scaleImage"
 import { threeFrameGif } from "../../tools/helpers/__tests__/gifFixture"
 
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@tumble-code/core/fs")>()
+	return {
+		...actual,
+		writeFileAtomic: vi.fn().mockResolvedValue(undefined),
+		safeWriteJson: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
+vi.mock("fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("fs/promises")>()
+	return {
+		...actual,
+		mkdir: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
 vi.mock("../../task-persistence", () => ({
 	saveApiMessages: vi.fn().mockResolvedValue(undefined),
 	readApiMessages: vi.fn().mockResolvedValue([]),

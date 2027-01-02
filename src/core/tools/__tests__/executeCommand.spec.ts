@@ -500,4 +500,61 @@ describe("executeCommand", () => {
 			expect(mockTerminalInstance.getCurrentWorkingDirectory).toHaveBeenCalled()
 		})
 	})
+
+	describe("commandExecutionStatus output throttling", () => {
+		it("throttles output status posts and flushes the final chunk on completion", async () => {
+			vitest.useFakeTimers()
+			try {
+				const process = new Promise<void>(() => {}) as any
+				process.continue = vitest.fn()
+				process.abort = vitest.fn()
+
+				let callbacks!: RooTerminalCallbacks
+				mockTerminal.runCommand.mockImplementation((_command: string, cb: RooTerminalCallbacks) => {
+					callbacks = cb
+					return process
+				})
+				vitest.mocked(Terminal.compressTerminalOutput).mockImplementation((s: string) => s)
+
+				const executionPromise = executeCommandInTerminal(mockTask, {
+					executionId: "throttle-exec",
+					command: "echo burst",
+					terminalShellIntegrationDisabled: false,
+				})
+				await vitest.waitFor(() => expect(callbacks).toBeDefined())
+
+				const outputPosts = () =>
+					mockProvider.postMessageToWebview.mock.calls
+						.map(([msg]: [{ type: string; text?: string }]) => msg)
+						.filter((msg: { type: string; text?: string }) => msg.type === "commandExecutionStatus")
+						.map(
+							(msg: { type: string; text?: string }) =>
+								JSON.parse(msg.text!) as { status: string; output?: string },
+						)
+						.filter((payload: { status: string; output?: string }) => payload.status === "output")
+
+				// Burst of 10 output chunks inside a single throttle interval.
+				for (let i = 1; i <= 10; i++) {
+					callbacks.onLine(`line ${i}\n`, process)
+				}
+
+				// Leading chunk emitted immediately; remaining 9 coalesced.
+				expect(outputPosts()).toHaveLength(1)
+				expect(outputPosts()[0].output).toBe("line 1\n")
+
+				// Completing flushes the final output before exited.
+				callbacks.onShellExecutionComplete({ exitCode: 0 }, process)
+				expect(outputPosts()).toHaveLength(2)
+				expect(outputPosts()[1].output).toContain("line 10\n")
+
+				// Avoid leaving open timer/promise hanging.
+				await callbacks.onCompleted("all done", process)
+				mockProvider.postMessageToWebview.mockClear()
+				// Resolve promise by ignoring it (test only checks callback behavior).
+				void executionPromise
+			} finally {
+				vitest.useRealTimers()
+			}
+		})
+	})
 })

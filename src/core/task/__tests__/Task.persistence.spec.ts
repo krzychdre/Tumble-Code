@@ -20,6 +20,8 @@ const {
 	mockReadTaskMessages,
 	mockTaskMetadata,
 	mockPWaitFor,
+	mockWriteFileAtomic,
+	mockSafeWriteJson,
 } = vi.hoisted(() => ({
 	mockSaveApiMessages: vi.fn().mockResolvedValue(undefined),
 	mockSaveTaskMessages: vi.fn().mockResolvedValue(undefined),
@@ -37,7 +39,18 @@ const {
 		},
 	}),
 	mockPWaitFor: vi.fn().mockResolvedValue(undefined),
+	mockWriteFileAtomic: vi.fn().mockResolvedValue(undefined),
+	mockSafeWriteJson: vi.fn().mockResolvedValue(undefined),
 }))
+
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@tumble-code/core/fs")>()
+	return {
+		...actual,
+		writeFileAtomic: mockWriteFileAtomic,
+		safeWriteJson: mockSafeWriteJson,
+	}
+})
 
 // ─── Module mocks ────────────────────────────────────────────────────────────
 
@@ -274,22 +287,26 @@ describe("Task persistence", () => {
 		mockProvider.postStateToWebview = vi.fn().mockResolvedValue(undefined)
 		mockProvider.postStateToWebviewWithoutTaskHistory = vi.fn().mockResolvedValue(undefined)
 		mockProvider.updateTaskHistory = vi.fn().mockResolvedValue(undefined)
+		// Clear any initialization writes (e.g. CustomModesManager creating custom_modes.yaml).
+		mockWriteFileAtomic.mockClear()
 	})
 
 	const newTask = () =>
 		new Task({ provider: mockProvider, apiConfiguration: mockApiConfig, task: "test task", startTask: false })
 
 	describe("retrySaveApiConversationHistory", () => {
-		it("saves a copy of the history, not the live array", async () => {
-			mockSaveApiMessages.mockResolvedValueOnce(undefined)
+		it("snapshots the history synchronously via JSON.stringify so later mutations do not alter the write", async () => {
+			mockWriteFileAtomic.mockResolvedValueOnce(undefined)
 			const task = newTask()
 			task.apiConversationHistory.push({ role: "user", content: [{ type: "text", text: "snapshot test" }] })
 
 			expect(await task.retrySaveApiConversationHistory()).toBe(true)
 
-			const [{ messages }] = mockSaveApiMessages.mock.calls[0]
-			expect(messages).not.toBe(task.apiConversationHistory)
-			expect(messages).toEqual(task.apiConversationHistory)
+			const apiCall = mockWriteFileAtomic.mock.calls.find((args) =>
+				String(args[0]).endsWith("api_conversation_history.json"),
+			)
+			expect(apiCall).toBeDefined()
+			expect(JSON.parse(apiCall![1] as string)).toEqual(task.apiConversationHistory)
 		})
 
 		it.each([
@@ -300,17 +317,25 @@ describe("Task persistence", () => {
 			async ({ failures, saved, attempts }) => {
 				vi.useFakeTimers()
 				try {
-					for (let i = 0; i < failures; i++) {
-						mockSaveApiMessages.mockRejectedValueOnce(new Error(`fail ${i + 1}`))
-					}
 					const task = newTask()
+					let apiCalls = 0
+					mockWriteFileAtomic.mockImplementation(async (filePath: string) => {
+						if (filePath.endsWith("api_conversation_history.json")) {
+							apiCalls++
+							if (apiCalls <= failures) {
+								throw new Error(`fail ${apiCalls}`)
+							}
+						}
+					})
 
 					const pending = task.retrySaveApiConversationHistory()
 					await vi.runAllTimersAsync()
 
 					expect(await pending).toBe(saved)
-					expect(mockSaveApiMessages).toHaveBeenCalledTimes(attempts)
+					expect(apiCalls).toBe(attempts)
 				} finally {
+					mockWriteFileAtomic.mockReset()
+					mockWriteFileAtomic.mockResolvedValue(undefined)
 					vi.useRealTimers()
 				}
 			},
@@ -318,27 +343,37 @@ describe("Task persistence", () => {
 	})
 
 	describe("saveClineMessages", () => {
-		it("saves a copy of the messages, not the live array", async () => {
-			mockSaveTaskMessages.mockResolvedValueOnce(undefined)
+		it("snapshots the messages synchronously via JSON.stringify", async () => {
+			mockWriteFileAtomic.mockResolvedValueOnce(undefined)
 			const task = newTask()
 			task.clineMessages.push({ type: "say", say: "text", text: "snapshot test", ts: Date.now() })
 
 			expect(await task.history.saveClineMessages()).toBe(true)
 
-			const [{ messages }] = mockSaveTaskMessages.mock.calls[0]
-			expect(messages).not.toBe(task.clineMessages)
-			expect(messages).toEqual(task.clineMessages)
+			const uiCall = mockWriteFileAtomic.mock.calls.find((args) => String(args[0]).endsWith("ui_messages.json"))
+			expect(uiCall).toBeDefined()
+			expect(JSON.parse(uiCall![1] as string)).toEqual(task.clineMessages)
 		})
 
 		it("returns false when the write fails", async () => {
-			mockSaveTaskMessages.mockRejectedValueOnce(new Error("write error"))
+			mockWriteFileAtomic.mockImplementation(async (filePath: string) => {
+				if (filePath.endsWith("ui_messages.json")) {
+					throw new Error("write error")
+				}
+			})
 
 			expect(await newTask().history.saveClineMessages()).toBe(false)
+			mockWriteFileAtomic.mockReset()
+			mockWriteFileAtomic.mockResolvedValue(undefined)
 		})
 	})
 
 	it("keeps the pending tool results when flushing them fails to save", async () => {
-		mockSaveApiMessages.mockRejectedValueOnce(new Error("disk full"))
+		mockWriteFileAtomic.mockImplementation(async (filePath: string) => {
+			if (filePath.endsWith("api_conversation_history.json")) {
+				throw new Error("disk full")
+			}
+		})
 		const task = newTask()
 		task.assistantMessageSavedToHistory = true
 		const pending = { type: "tool_result" as const, tool_use_id: "tool-fail", content: "kept" }
@@ -346,5 +381,7 @@ describe("Task persistence", () => {
 
 		expect(await task.flushPendingToolResultsToHistory()).toBe(false)
 		expect(task.userMessageContent).toEqual([pending])
+		mockWriteFileAtomic.mockReset()
+		mockWriteFileAtomic.mockResolvedValue(undefined)
 	})
 })

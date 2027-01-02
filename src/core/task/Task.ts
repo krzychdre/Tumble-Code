@@ -1289,6 +1289,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 			// A held partial message post and its timer go with the task.
 			this.history.dropHeldPartialPost()
+			this.tokenTracking.dispose()
 
 			// Delegate most cleanup to lifecycle module
 			this.lifecycle.dispose()

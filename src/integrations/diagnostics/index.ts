@@ -1,17 +1,60 @@
 import * as vscode from "vscode"
 import * as path from "path"
-import deepEqual from "fast-deep-equal"
+
+function rangeKey(range: vscode.Range | undefined): string {
+	const start = range?.start
+	const end = range?.end
+	return `${start?.line ?? ""}:${start?.character ?? ""}-${end?.line ?? ""}:${end?.character ?? ""}`
+}
+
+function diagnosticKey(diag: vscode.Diagnostic): string {
+	const code =
+		diag.code == null
+			? null
+			: typeof diag.code === "object"
+				? [diag.code.value, diag.code.target?.toString() ?? ""]
+				: diag.code
+	const related =
+		diag.relatedInformation?.map((info) => [
+			info.location?.uri?.toString() ?? "",
+			rangeKey(info.location?.range),
+			info.message,
+		]) ?? null
+	return JSON.stringify([
+		diag.severity,
+		rangeKey(diag.range),
+		diag.source ?? "",
+		code,
+		diag.message,
+		diag.tags ?? null,
+		related,
+	])
+}
 
 export function getNewDiagnostics(
 	oldDiagnostics: [vscode.Uri, vscode.Diagnostic[]][],
 	newDiagnostics: [vscode.Uri, vscode.Diagnostic[]][],
 ): [vscode.Uri, vscode.Diagnostic[]][] {
 	const newProblems: [vscode.Uri, vscode.Diagnostic[]][] = []
-	const oldMap = new Map(oldDiagnostics)
+	const oldMap = new Map<string, Set<string>>()
+
+	for (const [uri, diags] of oldDiagnostics) {
+		const uriKey = uri.toString()
+		let seen = oldMap.get(uriKey)
+		if (!seen) {
+			seen = new Set<string>()
+			oldMap.set(uriKey, seen)
+		}
+		for (const diag of diags) {
+			seen.add(diagnosticKey(diag))
+		}
+	}
 
 	for (const [uri, newDiags] of newDiagnostics) {
-		const oldDiags = oldMap.get(uri) || []
-		const newProblemsForUri = newDiags.filter((newDiag) => !oldDiags.some((oldDiag) => deepEqual(oldDiag, newDiag)))
+		const oldKeys = oldMap.get(uri.toString())
+		const newProblemsForUri = oldKeys
+			? newDiags.filter((newDiag) => !oldKeys.has(diagnosticKey(newDiag)))
+			: newDiags
 
 		if (newProblemsForUri.length > 0) {
 			newProblems.push([uri, newProblemsForUri])

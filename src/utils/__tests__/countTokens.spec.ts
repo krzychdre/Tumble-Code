@@ -3,12 +3,13 @@
 import type { Anthropic } from "@anthropic-ai/sdk"
 import { logger } from "../logging"
 
-const { execMock, poolFactoryMock, tiktokenMock, tiktokenPerBlockMock } = vi.hoisted(() => {
+const { execMock, terminateMock, poolFactoryMock, tiktokenMock, tiktokenPerBlockMock } = vi.hoisted(() => {
 	const execMock = vi.fn()
-	const poolFactoryMock = vi.fn(() => ({ exec: execMock }))
+	const terminateMock = vi.fn().mockResolvedValue(undefined)
+	const poolFactoryMock = vi.fn(() => ({ exec: execMock, terminate: terminateMock }))
 	const tiktokenMock = vi.fn()
 	const tiktokenPerBlockMock = vi.fn()
-	return { execMock, poolFactoryMock, tiktokenMock, tiktokenPerBlockMock }
+	return { execMock, terminateMock, poolFactoryMock, tiktokenMock, tiktokenPerBlockMock }
 })
 
 vi.mock("workerpool", () => ({
@@ -42,6 +43,8 @@ async function loadCountTokens() {
 describe("countTokens worker pool", () => {
 	beforeEach(() => {
 		execMock.mockReset()
+		terminateMock.mockReset()
+		terminateMock.mockResolvedValue(undefined)
 		poolFactoryMock.mockClear()
 		tiktokenMock.mockReset()
 		tiktokenMock.mockResolvedValue(7)
@@ -75,6 +78,7 @@ describe("countTokens worker pool", () => {
 		expect(execMock).toHaveBeenCalledTimes(3)
 		expect(tiktokenMock).toHaveBeenCalledTimes(1)
 		expect(poolFactoryMock).toHaveBeenCalledTimes(1)
+		expect(terminateMock).not.toHaveBeenCalled()
 	})
 
 	it("survives repeated queue-full bursts without ever disabling the pool", async () => {
@@ -103,6 +107,20 @@ describe("countTokens worker pool", () => {
 		expect(execMock).toHaveBeenCalledTimes(1)
 		expect(tiktokenMock).toHaveBeenCalledTimes(2)
 		expect(poolFactoryMock).toHaveBeenCalledTimes(1)
+		expect(terminateMock).toHaveBeenCalledTimes(1)
+		expect(terminateMock).toHaveBeenCalledWith(true)
+	})
+
+	it("terminates the pool when terminateCountTokensPool is called", async () => {
+		const { countTokens, terminateCountTokensPool } = await loadCountTokens()
+		execMock.mockResolvedValue({ success: true, count: 42 })
+
+		await expect(countTokens(content)).resolves.toBe(42)
+		await terminateCountTokensPool()
+		await terminateCountTokensPool()
+
+		expect(terminateMock).toHaveBeenCalledTimes(1)
+		expect(terminateMock).toHaveBeenCalledWith(true)
 	})
 
 	it("counts inline without touching the pool when useWorker is false", async () => {

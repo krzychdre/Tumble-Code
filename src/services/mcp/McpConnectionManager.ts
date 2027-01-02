@@ -85,6 +85,8 @@ export class McpConnectionManager {
 	private sanitizedNameRegistry: Map<string, string> = new Map()
 	/** File watchers per server, keyed by `fileWatcherKey(source, name)`. */
 	private fileWatchers: Map<string, FSWatcher[]> = new Map()
+	/** Debounce timers for file-watcher-triggered server restarts, keyed by `fileWatcherKey(source, name)`. */
+	private fileWatcherTimers: Map<string, NodeJS.Timeout> = new Map()
 	private disposed = false
 
 	constructor(private readonly deps: McpConnectionManagerDeps) {}
@@ -512,13 +514,17 @@ export class McpConnectionManager {
 			: this.connections.filter((conn) => conn.server.name === name)
 
 		for (const connection of connections) {
-			try {
-				if (connection.type === "connected") {
+			if (connection.type === "connected") {
+				try {
 					await connection.transport.close()
-					await connection.client.close()
+				} catch (error) {
+					logger.error(`Failed to close transport for ${name}:`, error)
 				}
-			} catch (error) {
-				logger.error(`Failed to close transport for ${name}:`, error)
+				try {
+					await connection.client.close()
+				} catch (error) {
+					logger.error(`Failed to close client for ${name}:`, error)
+				}
 			}
 		}
 
@@ -675,6 +681,27 @@ export class McpConnectionManager {
 		}
 	}
 
+	private scheduleWatcherRestart(key: string, name: string, source: McpConfigSource, changedPath: string): void {
+		if (this.disposed) {
+			return
+		}
+		const existingTimer = this.fileWatcherTimers.get(key)
+		if (existingTimer) {
+			clearTimeout(existingTimer)
+		}
+		const timer = setTimeout(() => {
+			this.fileWatcherTimers.delete(key)
+			if (this.disposed) {
+				return
+			}
+			this.restartConnection(name, source).catch((error) => {
+				logger.error(`Failed to restart server ${name} after change in ${changedPath}:`, error)
+			})
+		}, FILE_WATCHER_DEBOUNCE_MS)
+		timer.unref?.()
+		this.fileWatcherTimers.set(key, timer)
+	}
+
 	private setupFileWatcher(name: string, config: McpServerConfig, source: McpConfigSource = "global") {
 		// Replace any watchers this server already has, so a reconnect never
 		// leaves two watchers that each restart the server.
@@ -687,18 +714,15 @@ export class McpConnectionManager {
 			// Setup watchers for custom watchPaths if defined
 			if (config.watchPaths && config.watchPaths.length > 0) {
 				const watchPathsWatcher = chokidar.watch(config.watchPaths, {
-					// persistent: true,
-					// ignoreInitial: true,
-					// awaitWriteFinish: true,
+					ignoreInitial: true,
+					awaitWriteFinish: true,
 				})
 
-				watchPathsWatcher.on("change", async (changedPath) => {
-					try {
-						// Pass the source from the config to restartConnection
-						await this.restartConnection(name, source)
-					} catch (error) {
-						logger.error(`Failed to restart server ${name} after change in ${changedPath}:`, error)
-					}
+				watchPathsWatcher.on("change", (changedPath) => {
+					this.scheduleWatcherRestart(key, name, source, changedPath)
+				})
+				watchPathsWatcher.on("error", (error) => {
+					logger.error(`File watcher error for server ${name}:`, error)
 				})
 
 				watchers.push(watchPathsWatcher)
@@ -709,18 +733,15 @@ export class McpConnectionManager {
 			if (filePath) {
 				// we use chokidar instead of onDidSaveTextDocument because it doesn't require the file to be open in the editor
 				const indexJsWatcher = chokidar.watch(filePath, {
-					// persistent: true,
-					// ignoreInitial: true,
-					// awaitWriteFinish: true, // This helps with atomic writes
+					ignoreInitial: true,
+					awaitWriteFinish: true,
 				})
 
-				indexJsWatcher.on("change", async () => {
-					try {
-						// Pass the source from the config to restartConnection
-						await this.restartConnection(name, source)
-					} catch (error) {
-						logger.error(`Failed to restart server ${name} after change in ${filePath}:`, error)
-					}
+				indexJsWatcher.on("change", () => {
+					this.scheduleWatcherRestart(key, name, source, filePath)
+				})
+				indexJsWatcher.on("error", (error) => {
+					logger.error(`File watcher error for server ${name}:`, error)
 				})
 
 				watchers.push(indexJsWatcher)
@@ -738,9 +759,18 @@ export class McpConnectionManager {
 		const sources = source ? [source] : (["global", "project"] as const)
 		for (const s of sources) {
 			const key = fileWatcherKey(s, serverName)
+			const timer = this.fileWatcherTimers.get(key)
+			if (timer) {
+				clearTimeout(timer)
+				this.fileWatcherTimers.delete(key)
+			}
 			const watchers = this.fileWatchers.get(key)
 			if (watchers) {
-				watchers.forEach((watcher) => watcher.close())
+				watchers.forEach((watcher) => {
+					watcher
+						.close()
+						.catch((error) => logMcpError(`Failed to close file watcher for ${serverName}`, error))
+				})
 				this.fileWatchers.delete(key)
 			}
 		}
@@ -753,7 +783,14 @@ export class McpConnectionManager {
 	async dispose(): Promise<void> {
 		this.disposed = true
 
-		this.fileWatchers.forEach((watchers) => watchers.forEach((watcher) => watcher.close()))
+		this.fileWatcherTimers.forEach((timer) => clearTimeout(timer))
+		this.fileWatcherTimers.clear()
+
+		this.fileWatchers.forEach((watchers) =>
+			watchers.forEach((watcher) => {
+				watcher.close().catch((error) => logMcpError("Failed to close file watcher", error))
+			}),
+		)
 		this.fileWatchers.clear()
 
 		for (const connection of this.connections) {
@@ -767,6 +804,8 @@ export class McpConnectionManager {
 		this.connections = []
 	}
 }
+
+const FILE_WATCHER_DEBOUNCE_MS = 300
 
 function fileWatcherKey(source: McpConfigSource, name: string): string {
 	return `${source}:${name}`

@@ -17,6 +17,23 @@ vi.mock("@tumble-code/telemetry", () => ({
 	TelemetryService: { instance: { capture: vi.fn() } },
 }))
 
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@tumble-code/core/fs")>()
+	return {
+		...actual,
+		writeFileAtomic: vi.fn().mockResolvedValue(undefined),
+		safeWriteJson: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
+vi.mock("fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("fs/promises")>()
+	return {
+		...actual,
+		mkdir: vi.fn().mockResolvedValue(undefined),
+	}
+})
+
 vi.mock("../../task-persistence", () => ({
 	saveTaskMessages: vi.fn().mockResolvedValue(undefined),
 	readTaskMessages: vi.fn().mockResolvedValue([]),

@@ -295,6 +295,19 @@ describe("RooIgnoreController", () => {
 			expect(controller.commandMayReadIgnored("grep -r token .")).toBe(true)
 		})
 
+		it("matches pathological multi-star globs without backtracking hangs", () => {
+			mockTree({ "": [`${"a".repeat(60)}c`, "secrets/"] })
+			const start = Date.now()
+			const pattern = `${"a*".repeat(15)}b`
+			expect(controller.validateCommand(`cat ${pattern}`)).toBeUndefined()
+			expect(Date.now() - start).toBeLessThan(200)
+		})
+
+		it("aborts glob expansion conservatively past the match budget", () => {
+			mockTree({ "": Array.from({ length: 1_200 }, (_, index) => `file_${index}.txt`) })
+			expect(controller.commandMayReadIgnored("cat file_*.txt")).toBe(true)
+		})
+
 		it("never asks without a .rooignore", async () => {
 			await loadWith(undefined)
 			expect(controller.commandMayReadIgnored("grep -r password .")).toBe(false)
