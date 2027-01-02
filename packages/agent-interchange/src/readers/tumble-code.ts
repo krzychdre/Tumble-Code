@@ -1,7 +1,9 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 
-import { isDirectory, isSafeId, listDirectories, samePath, tumbleTaskRoots } from "../locate.js"
+import { filterVisibleApiConversationMessages, isSafeTaskId, readApiConversationHistory } from "@tumble-code/core"
+
+import { isDirectory, listDirectories, samePath, tumbleTaskRoots } from "../locate.js"
 import { normalizeContent, oneLine } from "../normalize.js"
 import type { InterchangeMessage, ListOptions, ReadOptions, Session, SessionSummary } from "../types.js"
 
@@ -112,7 +114,7 @@ export function listTumbleSessions(options: ListOptions & TumbleStoreOptions = {
 }
 
 export function findTumbleTaskDir(id: string, storageRoots?: string[]): string | undefined {
-	if (!isSafeId(id)) {
+	if (!isSafeTaskId(id)) {
 		return undefined
 	}
 
@@ -143,45 +145,14 @@ export async function readTumbleSession(
 		return undefined
 	}
 
-	const rawHistory = readJsonFile<unknown>(path.join(dir, "api_conversation_history.json"))
-	const history = Array.isArray(rawHistory) ? (rawHistory as ApiMessageFile[]) : []
-
-	const presentCondenseIds = new Set<string>()
-	const presentTruncationIds = new Set<string>()
-
-	for (const entry of history) {
-		if (!entry || typeof entry !== "object") {
-			continue
-		}
-
-		if (entry.isSummary && typeof entry.condenseId === "string" && entry.condenseId) {
-			presentCondenseIds.add(entry.condenseId)
-		}
-
-		if (entry.isTruncationMarker && typeof entry.truncationId === "string" && entry.truncationId) {
-			presentTruncationIds.add(entry.truncationId)
-		}
-	}
+	const historyResult = await readApiConversationHistory<ApiMessageFile>(
+		path.join(dir, "api_conversation_history.json"),
+	)
+	const history = historyResult.ok ? filterVisibleApiConversationMessages(historyResult.messages) : []
 
 	const messages: InterchangeMessage[] = []
 
 	for (const entry of history) {
-		if (!entry || typeof entry !== "object") {
-			continue
-		}
-
-		if (entry.isTruncationMarker) {
-			continue
-		}
-
-		if (typeof entry.condenseParent === "string" && presentCondenseIds.has(entry.condenseParent)) {
-			continue
-		}
-
-		if (typeof entry.truncationParent === "string" && presentTruncationIds.has(entry.truncationParent)) {
-			continue
-		}
-
 		const role = entry.role === "assistant" ? "assistant" : entry.role === "user" ? "user" : undefined
 
 		if (!role) {

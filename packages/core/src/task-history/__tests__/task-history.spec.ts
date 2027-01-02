@@ -2,7 +2,14 @@ import * as fs from "fs/promises"
 import * as os from "os"
 import * as path from "path"
 
-import { readTaskSessionsFromStoragePath } from "../index.js"
+import {
+	extractRooCustomStoragePath,
+	filterVisibleApiConversationMessages,
+	isSafeTaskId,
+	readApiConversationHistory,
+	readRooCustomStoragePathSync,
+	readTaskSessionsFromStoragePath,
+} from "../index.js"
 
 describe("readTaskSessionsFromStoragePath", () => {
 	let tempDir: string
@@ -146,5 +153,146 @@ describe("readTaskSessionsFromStoragePath", () => {
 		)
 
 		await expect(readTaskSessionsFromStoragePath(tempDir)).resolves.toEqual([])
+	})
+
+	it("ignores unsafe directory names and index entries", async () => {
+		const tasksDir = path.join(tempDir, "tasks")
+		await fs.mkdir(path.join(tasksDir, "_internal"), { recursive: true })
+		await fs.mkdir(path.join(tasksDir, ".hidden"), { recursive: true })
+		await fs.mkdir(path.join(tasksDir, "safe-1"), { recursive: true })
+		await fs.writeFile(
+			path.join(tasksDir, "_index.json"),
+			JSON.stringify({
+				entries: [
+					{ id: "../escape", task: "Traversal", ts: 999 },
+					{ id: ".hidden", task: "Hidden", ts: 888 },
+					{ id: "safe-1", task: "Safe Task", ts: 100 },
+				],
+			}),
+		)
+
+		const sessions = await readTaskSessionsFromStoragePath(tempDir)
+		expect(sessions.map((s) => s.id)).toEqual(["safe-1"])
+	})
+})
+
+describe("isSafeTaskId", () => {
+	it.each(["0190c6d5-8b5a-7c3e-9f00-112233445566", "1700000000000", "task-123", "abc.def_1"])("accepts %j", (id) => {
+		expect(isSafeTaskId(id)).toBe(true)
+	})
+
+	it.each([".", "..", ".hidden", "_private", "../escape", "a/b", "a\\b", "", "x".repeat(129), 42, null, undefined])(
+		"rejects %j",
+		(id) => {
+			expect(isSafeTaskId(id)).toBe(false)
+		},
+	)
+})
+
+describe("extractRooCustomStoragePath and readRooCustomStoragePathSync", () => {
+	let tempDir: string
+
+	beforeEach(async () => {
+		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "roo-custom-storage-"))
+	})
+
+	afterEach(async () => {
+		await fs.rm(tempDir, { recursive: true, force: true })
+	})
+
+	it("prefers vscode.settings.customStoragePath and trims whitespace", () => {
+		expect(
+			extractRooCustomStoragePath({
+				customStoragePath: "/top-level",
+				vscode: { settings: { customStoragePath: " /nested " } },
+			}),
+		).toBe("/nested")
+	})
+
+	it("falls back to top-level customStoragePath when nested value is absent or blank", () => {
+		expect(
+			extractRooCustomStoragePath({
+				customStoragePath: " /top-level ",
+				vscode: { settings: { customStoragePath: "   " } },
+			}),
+		).toBe("/top-level")
+		expect(extractRooCustomStoragePath({ customStoragePath: "/only-top" })).toBe("/only-top")
+	})
+
+	it("returns undefined for missing, malformed, or unset settings", async () => {
+		expect(extractRooCustomStoragePath(null)).toBeUndefined()
+		expect(extractRooCustomStoragePath({})).toBeUndefined()
+		expect(extractRooCustomStoragePath({ customStoragePath: 123 })).toBeUndefined()
+		expect(readRooCustomStoragePathSync(path.join(tempDir, "missing.json"))).toBeUndefined()
+
+		const badFile = path.join(tempDir, "bad.json")
+		await fs.writeFile(badFile, "{not json")
+		expect(readRooCustomStoragePathSync(badFile)).toBeUndefined()
+
+		const goodFile = path.join(tempDir, "settings.json")
+		await fs.writeFile(goodFile, JSON.stringify({ customStoragePath: " /from-disk " }))
+		expect(readRooCustomStoragePathSync(goodFile)).toBe("/from-disk")
+	})
+})
+
+describe("readApiConversationHistory", () => {
+	let tempDir: string
+
+	beforeEach(async () => {
+		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "api-history-"))
+	})
+
+	afterEach(async () => {
+		await fs.rm(tempDir, { recursive: true, force: true })
+	})
+
+	it("returns messages for a valid JSON array", async () => {
+		const file = path.join(tempDir, "api_conversation_history.json")
+		await fs.writeFile(file, JSON.stringify([{ role: "user", content: "hello" }]))
+
+		await expect(readApiConversationHistory(file)).resolves.toEqual({
+			ok: true,
+			messages: [{ role: "user", content: "hello" }],
+		})
+	})
+
+	it("reports missing files, invalid JSON, and non-array payloads separately", async () => {
+		await expect(readApiConversationHistory(path.join(tempDir, "missing.json"))).resolves.toMatchObject({
+			ok: false,
+			reason: "missing",
+		})
+
+		const badJson = path.join(tempDir, "bad.json")
+		await fs.writeFile(badJson, "{oops")
+		await expect(readApiConversationHistory(badJson)).resolves.toMatchObject({
+			ok: false,
+			reason: "invalid-json",
+		})
+
+		const nonArray = path.join(tempDir, "object.json")
+		await fs.writeFile(nonArray, JSON.stringify({ corrupt: true }))
+		await expect(readApiConversationHistory(nonArray)).resolves.toEqual({
+			ok: false,
+			reason: "not-array",
+			valueType: "object",
+		})
+	})
+})
+
+describe("filterVisibleApiConversationMessages", () => {
+	it("drops non-objects, truncation markers, and messages with present condense/truncation parents", () => {
+		const messages = [
+			null as unknown as Record<string, unknown>,
+			{ role: "user", content: "hidden condense", condenseParent: "c-1" },
+			{ role: "user", content: "orphan condense", condenseParent: "c-missing" },
+			{ role: "assistant", content: "summary", isSummary: true, condenseId: "c-1" },
+			{ role: "user", content: "hidden truncation", truncationParent: "t-1" },
+			{ role: "user", content: "orphan truncation", truncationParent: "t-missing" },
+			{ role: "assistant", content: "marker", isTruncationMarker: true, truncationId: "t-1" },
+			{ role: "assistant", content: "latest" },
+		]
+
+		const visible = filterVisibleApiConversationMessages(messages)
+		expect(visible.map((m) => m.content)).toEqual(["orphan condense", "summary", "orphan truncation", "latest"])
 	})
 })

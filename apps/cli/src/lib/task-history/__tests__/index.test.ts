@@ -70,6 +70,22 @@ describe("task history workspace helpers", () => {
 		expect(result).toEqual([{ id: "s1", task: "Custom storage task", ts: 42, workspace: "/workspace/project" }])
 	})
 
+	it("falls back to top-level settings.customStoragePath when vscode.settings.customStoragePath is absent", async () => {
+		vi.mocked(loadSettings).mockResolvedValue({
+			customStoragePath: " /configured/top-level-storage ",
+		} as never)
+		vi.mocked(readTaskSessionsFromStoragePath).mockResolvedValue([
+			{ id: "s2", task: "Top-level custom storage task", ts: 43, workspace: "/workspace/project" },
+		])
+
+		const result = await readWorkspaceTaskSessions("/workspace/project")
+
+		expect(readTaskSessionsFromStoragePath).toHaveBeenCalledWith("/configured/top-level-storage")
+		expect(result).toEqual([
+			{ id: "s2", task: "Top-level custom storage task", ts: 43, workspace: "/workspace/project" },
+		])
+	})
+
 	it("resolves explicit session id only when it exists in current workspace sessions", () => {
 		const sessions = [
 			{ id: "a", task: "A", ts: 10, workspace: "/workspace/project" },
