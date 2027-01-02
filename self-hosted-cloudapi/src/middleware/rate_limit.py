@@ -43,14 +43,35 @@ _ROUTE_CACHE_MAX = 512
 _SKIP_PREFIXES = ("/static/", "/bridge/")
 
 
+class _NoopTimer:
+    """Replaces ``MemoryStorage.timer`` so background expiry never races pruning."""
+
+    def cancel(self) -> None:
+        pass
+
+    def is_alive(self) -> bool:
+        return True
+
+
 class BoundedMemoryStorage(MemoryStorage):
-    """``MemoryStorage`` with bounded key cardinality and empty-key cleanup."""
+    """``MemoryStorage`` with bounded key cardinality and empty-key cleanup.
+
+    Parent ``MemoryStorage`` runs an unguarded daemon ``threading.Timer`` that
+    mutates ``events``, ``storage``, ``expirations``, and ``locks`` without
+    holding ``_prune_lock``. We cancel that timer and install a no-op stub so
+    ``MemoryStorage.__schedule_expiry`` never restarts it; all pruning happens
+    exclusively under ``_prune_lock``.
+    """
 
     def __init__(self, max_keys: int = _MAX_RATE_KEYS, **options: Any) -> None:
         self._max_keys = max_keys
         self._last_prune = time.monotonic()
         self._prune_lock = threading.RLock()
         super().__init__(**options)
+        old_timer = getattr(self, "timer", None)
+        if old_timer is not None:
+            old_timer.cancel()
+        self.timer = _NoopTimer()  # type: ignore[assignment]
 
     def _prune_if_needed(self) -> None:
         now = time.monotonic()
@@ -93,7 +114,8 @@ class BoundedMemoryStorage(MemoryStorage):
                     self.locks.pop(key, None)
 
             for key in list(self.expirations.keys()):
-                if self.expirations[key] <= now_wall:
+                exp = self.expirations.get(key)
+                if exp is not None and exp <= now_wall:
                     self.storage.pop(key, None)
                     self.expirations.pop(key, None)
                     self.locks.pop(key, None)
@@ -105,12 +127,18 @@ class BoundedMemoryStorage(MemoryStorage):
                     self.locks.pop(key, None)
 
     def acquire_entry(self, key: str, limit: int, expiry: int, amount: int = 1) -> bool:
-        self._prune_if_needed()
-        return super().acquire_entry(key, limit, expiry, amount)
+        with self._prune_lock:
+            self._prune_if_needed()
+            return super().acquire_entry(key, limit, expiry, amount)
 
     def incr(self, key: str, expiry: float, amount: int = 1) -> int:
-        self._prune_if_needed()
-        return super().incr(key, expiry, amount)
+        with self._prune_lock:
+            self._prune_if_needed()
+            return super().incr(key, expiry, amount)
+
+    def reset(self) -> int | None:
+        with self._prune_lock:
+            return super().reset()
 
 
 def make_limiter(requests_per_minute: int) -> Limiter:

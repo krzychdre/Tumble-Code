@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, AsyncIterator, Optional
@@ -379,14 +380,26 @@ class _TaskRenderer:
                         continue
             for item in converted:
                 if (
+                    messages
+                    and messages[-1]["role"] == item["role"]
+                    and item["role"] == "user"
+                    and isinstance(messages[-1].get("content"), str)
+                    and isinstance(item.get("content"), str)
+                ):
+                    messages[-1] = {
+                        **messages[-1],
+                        "content": messages[-1]["content"] + "\n\n" + item["content"],
+                    }
+                elif (
                     item["role"] == "assistant"
                     and messages
                     and messages[-1]["role"] == "assistant"
                 ):
                     continue
-                messages.append(
-                    {**item, "weight": 0} if item["role"] == "assistant" else item
-                )
+                else:
+                    messages.append(
+                        {**item, "weight": 0} if item["role"] == "assistant" else item
+                    )
         if self.selected(last):
             if not messages or messages[-1]["role"] != "assistant":
                 messages.append({**self.answer(last), "weight": 1})
@@ -503,6 +516,26 @@ def task_samples(
     )
 
 
+def _sanitize_non_finite(value: Any) -> Any:
+    """Replace NaN/Infinity floats with ``None`` so JSONL output is strictly valid."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, list):
+        return [_sanitize_non_finite(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _sanitize_non_finite(v) for k, v in value.items()}
+    return value
+
+
+def _dump_sample(sample: dict) -> str:
+    try:
+        return json.dumps(sample, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        return json.dumps(
+            _sanitize_non_finite(sample), ensure_ascii=False, allow_nan=False
+        )
+
+
 async def export_lines(
     db: AsyncSession,
     user_id: str,
@@ -513,14 +546,18 @@ async def export_lines(
     if options.anonymize and anonymizer is None:
         anonymizer = await build_anonymizer(db, user_id)
     since = period_start(options.period, zone=options.zone)
+    ids = await task_ids(db, user_id, options)
+    await db.rollback()
     emitted = 0
-    for task_id in await task_ids(db, user_id, options):
+    for task_id in ids:
         exchanges = await load_task(db, user_id, task_id)
+        await db.rollback()
         samples = await anyio.to_thread.run_sync(
             task_samples, exchanges, options, anonymizer, since
         )
         for sample in samples:
-            yield json.dumps(sample, ensure_ascii=False) + "\n"
+            line = await anyio.to_thread.run_sync(_dump_sample, sample)
+            yield line + "\n"
             emitted += 1
             if options.limit and emitted >= options.limit:
                 return

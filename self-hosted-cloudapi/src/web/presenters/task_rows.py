@@ -109,6 +109,7 @@ def _list_row(
     live: dict[str, str],
     *,
     list_only: bool = False,
+    is_owner: bool = True,
 ) -> dict:
     """View-model for one row of the task list.
 
@@ -138,9 +139,9 @@ def _list_row(
         # "vscode" or "cli"; the row shows a badge for the CLI only. A row
         # not yet flushed has no column default applied.
         "client": task.client_kind or CLIENT_VSCODE,
-        "pinned": task.pinned_at is not None,
-        "tags": parse_tags(task.tags),
-        "git_branch": task.git_branch,
+        "pinned": False if (list_only or not is_owner) else task.pinned_at is not None,
+        "tags": [] if (list_only or not is_owner) else parse_tags(task.tags),
+        "git_branch": None if list_only else task.git_branch,
         "child_count": len(kids),
         # What "include their subtasks" adds to a bulk delete: the whole
         # subtree, because that is what the delete removes, not only the
@@ -148,7 +149,8 @@ def _list_row(
         "descendant_count": subtree_size(tree, task.id),
         "is_subtask": task.parent_task_id is not None,
         "children": [
-            _list_row(kid, tree, nest, live, list_only=list_only) for kid in kids
+            _list_row(kid, tree, nest, live, list_only=list_only, is_owner=is_owner)
+            for kid in kids
         ]
         if nest
         else [],

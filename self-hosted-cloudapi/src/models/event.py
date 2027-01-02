@@ -126,6 +126,16 @@ class UsageRollup(Base):
     """
 
     __tablename__ = "usage_rollup"
+    __table_args__ = (
+        # Serves organization metrics/scorecard queries scoped by event_type
+        # and quarter range without scanning unrelated quarters or orgs.
+        Index(
+            "ix_usage_rollup_org_event_quarter",
+            "organization_id",
+            "event_type",
+            "quarter",
+        ),
+    )
 
     # The event's user. The primary key's order serves the pages' reads: one
     # user's rows of one type over a range of quarters. A deleted user's rows

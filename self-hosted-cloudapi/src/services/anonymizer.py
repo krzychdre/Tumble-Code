@@ -180,9 +180,9 @@ _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_
 _BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}")
 _KEY_SHAPES = [
     re.compile(r"\bsk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{16,}"),
-    re.compile(r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),
-    re.compile(r"\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{20,}"),
+    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}"),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
@@ -192,8 +192,13 @@ _KEY_SHAPES = [
     re.compile(r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"),
 ]
 _BASIC_AUTH_RE = re.compile(r"\b(Authorization\s*:\s*Basic\s+)[A-Za-z0-9+/=]{8,}", re.I)
+_AUTH_SCHEME_RE = re.compile(
+    r"\b(Authorization\s*:\s*(?:Token|ApiKey|Digest|Bot|Negotiate)\s+)\S+",
+    re.I,
+)
+_COOKIE_HEADER_RE = re.compile(r"(?im)\b((?:Set-)?Cookie\s*:\s*)[^\r\n\"']+")
 _SECRET_KEY_NAME = (
-    r"(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|auth[-_]?token|"
+    r"(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|"
     r"secret[-_]?key|client[-_]?secret|secret|password|passwd|pwd|token|private[-_]?key|access[-_]?key)"
 )
 _SECRET_FIELD_RE = re.compile(rf"^{_SECRET_KEY_NAME}$", re.IGNORECASE)
@@ -210,9 +215,9 @@ _SCHEMA_TYPE_WORDS = frozenset(
         "undefined",
     }
 )
-# key: "value" / key = 'value' / "key": "value"
+# key: "value" / key = 'value' / "key": "value" / \"key\": \"value\"
 _QUOTED_PAIR_RE = re.compile(
-    rf"""(["']?\b{_SECRET_KEY_NAME}["']?\s*[:=]\s*)(["'])([^"'\s]{{6,}})(\2)""",
+    rf"""((?:\\?["'])?\b{_SECRET_KEY_NAME}(?:\\?["'])?\s*[:=]\s*)(\\?["'])([^"'\\\s]{{6,}})(\2)""",
     re.IGNORECASE,
 )
 # key: value / key=value without quotes: only a value that looks like a secret.
@@ -227,15 +232,16 @@ _BARE_PAIR_RE = re.compile(
 # possessive run once a lookahead has seen the keyword in it (two greedy runs
 # around the keyword backtracked quadratically over a long name).
 _STRONG_ENV_NAME_RE = re.compile(
-    r"(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)"
+    r"(?:SECRET|TOKEN|PASSWORD|PASSWD|_PWD\b|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)"
 )
 _ENV_LINE_RE = re.compile(
     r"""(?m)^([^\S\n]*(?:export\s+)?"""
-    r"""(?=[A-Z0-9_]*?(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|_KEY\b|CREDENTIALS?))"""
+    r"""(?=[A-Z0-9_]*?(?:SECRET|TOKEN|PASSWORD|PASSWD|_PWD\b|DB_PASS|API_?KEY|PRIVATE_KEY|ACCESS_KEY|_KEY\b|CREDENTIALS?))"""
     r"""[A-Z0-9_]++\s*=\s*)(["']?)([^\s"'#()\[\]{}$]+)(\2)(?=\s|$)"""
 )
 _URL_CREDENTIALS_RE = re.compile(
-    r"(?<![a-zA-Z0-9+.-])([a-z][a-z0-9+.-]{0,31}://)([^/\s:@\"']+):([^/\s@\"']+)@",
+    r"(?<![a-zA-Z0-9+.-])([a-z][a-z0-9+.-]{0,31}://)"
+    r"(?:([^/\s:@\"']+):([^/\s@\"']*)|([^/\s:@\"']+))@",
     re.IGNORECASE,
 )
 _URL_KEY_PARAM_RE = re.compile(
@@ -518,6 +524,20 @@ class Anonymizer:
             )[1],
             text,
         )
+        text = _AUTH_SCHEME_RE.sub(
+            lambda m: (
+                self._count("secret", m.group(0), f"{m.group(1)}{SECRET}"),
+                f"{m.group(1)}{SECRET}",
+            )[1],
+            text,
+        )
+        text = _COOKIE_HEADER_RE.sub(
+            lambda m: (
+                self._count("secret", m.group(0), f"{m.group(1)}{SECRET}"),
+                f"{m.group(1)}{SECRET}",
+            )[1],
+            text,
+        )
         for pattern in _KEY_SHAPES:
             text = pattern.sub(counted("secret", SECRET), text)
 
@@ -545,8 +565,22 @@ class Anonymizer:
             return f"{m.group(1)}{SECRET}"
 
         def url_credentials(m: re.Match) -> str:
-            self._count("secret", m.group(0), f"{m.group(1)}user:{SECRET}@")
-            return f"{m.group(1)}user:{SECRET}@"
+            scheme, user, password, single = m.groups()
+            if single is not None:
+                # Preserve conventional ssh/git clone user ``git@host``.
+                if single.lower() == "git":
+                    return m.group(0)
+                if not _looks_secret(single):
+                    return m.group(0)
+                replacement = f"{scheme}{SECRET}@"
+            else:
+                if password == "" and user.lower() == "git":
+                    return m.group(0)
+                replacement = (
+                    f"{scheme}user:{SECRET}@" if password else f"{scheme}{SECRET}:@"
+                )
+            self._count("secret", m.group(0), replacement)
+            return replacement
 
         def url_param(m: re.Match) -> str:
             self._count("secret", m.group(0), f"{m.group(1)}{SECRET}")
@@ -813,6 +847,11 @@ def _replace_private_keys(text: str, replace: Callable[[str], str]) -> str:
     while (begin := _PRIVATE_KEY_BEGIN_RE.search(text, pos)) is not None:
         end = _PRIVATE_KEY_END_RE.search(text, begin.end())
         if end is None:
+            # Unclosed private key block: redact from BEGIN through EOF so key
+            # material never leaks when output was truncated mid-key.
+            out.append(text[pos : begin.start()])
+            out.append(replace(text[begin.start() :]))
+            pos = len(text)
             break
         out.append(text[pos : begin.start()])
         out.append(replace(text[begin.start() : end.end()]))

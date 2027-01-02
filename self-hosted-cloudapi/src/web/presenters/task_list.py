@@ -480,6 +480,10 @@ def task_search_clause(
         Task.title.icontains(query, autoescape=True),
         Task.prompt_excerpt.icontains(query, autoescape=True),
         Task.workspace_path.icontains(query, autoescape=True),
+        # Owner-private metadata stays searchable here (strictly owner-scoped)
+        # instead of being baked into shared SessionCard rows.
+        Task.tags.icontains(query, autoescape=True),
+        Task.note.icontains(query, autoescape=True),
         Task.project_id.in_(
             select(Project.id).where(
                 visible_to(user_id),
@@ -1000,7 +1004,7 @@ async def team_list_page(
             else verdict_by_org.get(task.organization_id, TeamTaskVerdict.NONE)
         )
         list_only = verdict is TeamTaskVerdict.LIST_ONLY
-        row = _list_row(task, {}, False, {}, list_only=list_only)
+        row = _list_row(task, {}, False, {}, list_only=list_only, is_owner=is_owner)
         row["author"] = author_label(author, user_id)
         row["org_name"] = org_names.get(task.organization_id, "")
         row["is_owner"] = is_owner

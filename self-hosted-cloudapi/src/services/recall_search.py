@@ -29,11 +29,18 @@ from src.models.recall import RecallLog, SessionCard
 from src.models.task import TaskMessage
 from src.models.user import User
 from src.services.anonymizer import redact_secrets
+from src.services.organizations import membership_of
 from src.services.recall_text import SIMPLE, query_words, tsquery, words
 from src.services.session_quality import (
     KIND_COMPLETION,
     KIND_COMPLETION_REPLY,
     KIND_INTERVENTION,
+)
+from src.services.task_access import (
+    TeamTaskVerdict,
+    org_feed_verdict,
+    org_settings_for,
+    task_view_access_by_id,
 )
 from src.services.task_summary import strip_task_wrappers
 
@@ -55,22 +62,47 @@ class BadQuery(Exception):
     pass
 
 
-def visible(user_id: str, project: Project, wide: bool):
+async def _org_team_verdict(
+    db: AsyncSession, user_id: str, project: Project
+) -> TeamTaskVerdict | None:
+    """Resolve the organization feed verdict for ``project``; ``None`` for personal."""
+    if project.organization_id is None:
+        return None
+    membership = await membership_of(db, project.organization_id, user_id)
+    if membership is None:
+        return TeamTaskVerdict.NONE
+    org_settings = await org_settings_for(db, project.organization_id)
+    return org_feed_verdict(membership.role, org_settings)
+
+
+def visible(
+    user_id: str,
+    project: Project,
+    wide: bool,
+    *,
+    team_verdict: TeamTaskVerdict | None = None,
+):
     """The cards ``user_id`` working in ``project`` may see. ``wide`` asks for
     other projects too, which only an ``organization`` project gets.
+
+    When ``team_verdict`` is provided (always done by ``search`` and ``read``
+    for org projects), anything other than ``TeamTaskVerdict.READ`` restricts
+    results strictly to ``SessionCard.author_id == user_id``.
 
     The projects are named by a subquery, not a join: joined, the planner
     drives the search from the projects table into the word index even for
     one project, and a common word then reads most of the tenant."""
     tenant = SessionCard.tenant_id == project.tenant_id
+    owner_only = team_verdict is not None and team_verdict is not TeamTaskVerdict.READ
     if wide and project.recall_scope == SCOPE_ORGANIZATION:
         shared = select(Project.id).where(
             Project.tenant_id == project.tenant_id,
             Project.recall_scope == SCOPE_ORGANIZATION,
         )
-        return and_(tenant, SessionCard.project_id.in_(shared))
+        clause = and_(tenant, SessionCard.project_id.in_(shared))
+        return and_(clause, SessionCard.author_id == user_id) if owner_only else clause
     same = and_(tenant, SessionCard.project_id == project.id)
-    if project.recall_scope == SCOPE_OWNER:
+    if project.recall_scope == SCOPE_OWNER or owner_only:
         return and_(same, SessionCard.author_id == user_id)
     return same
 
@@ -134,6 +166,7 @@ async def search(
         * func.power(0.5, (now_ms - clamped_last_ts) / HALF_LIFE_MS)
         * case((SessionCard.is_subtask, SUBTASK_WEIGHT), else_=1.0)
     )
+    team_verdict = await _org_team_verdict(db, user_id, project)
     # Two steps: the most recent matching cards, then the best of those. A
     # common word matches most of a tenant; ranking every match would read
     # them all, while the newest CANDIDATES come straight off the recency
@@ -141,7 +174,7 @@ async def search(
     candidates = (
         select(SessionCard.task_id)
         .where(
-            visible(user_id, project, wide),
+            visible(user_id, project, wide, team_verdict=team_verdict),
             SessionCard.search_vector.op("@@")(ts_query),
         )
         .order_by(SessionCard.last_ts.desc())
@@ -206,13 +239,14 @@ async def read(
 ) -> Page | None:
     """One page of a session the reader may see; None when it is not one."""
     started = time.monotonic()
+    team_verdict = await _org_team_verdict(db, user_id, project)
     row = (
         await db.execute(
             select(SessionCard, Project.name, User)
             .join(Project, Project.id == SessionCard.project_id)
             .join(User, User.id == SessionCard.author_id, isouter=True)
             .where(
-                visible(user_id, project, wide=True),
+                visible(user_id, project, wide=True, team_verdict=team_verdict),
                 SessionCard.task_id == session_id,
             )
         )
@@ -220,6 +254,10 @@ async def read(
     if row is None:
         return None
     card, name, author = row
+    if card.author_id != user_id:
+        access = await task_view_access_by_id(db, card.task_id, user_id)
+        if not access.can_read_body:
+            return None
     full = card.body if part == "summary" else await _conversation(db, session_id)
     page = full[offset : offset + PAGE_CHARS]
     end = offset + len(page)

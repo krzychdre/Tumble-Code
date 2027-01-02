@@ -285,14 +285,17 @@ async def plan_sweep(
                 TelemetryEvent.id, TelemetryEvent.properties, measure_size
             ).where(*_telemetry_filters(user_id, event_cutoff))
         )
-        plan.event_count, plan.event_bytes = counted.one()
+        tel_count, tel_bytes = counted.one()
+        plan.event_count += tel_count
+        plan.event_bytes += tel_bytes
         counted = await db.execute(
             _count_and_size(ErrorReport.id, ErrorReport.payload, measure_size).where(
                 *_report_filters(user_id, event_cutoff)
             )
         )
-        plan.report_count, report_bytes = counted.one()
-        plan.event_count += plan.report_count
+        report_count, report_bytes = counted.one()
+        plan.report_count += report_count
+        plan.event_count += report_count
         plan.event_bytes += report_bytes
 
     return plan

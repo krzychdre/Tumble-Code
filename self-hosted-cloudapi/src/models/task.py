@@ -186,6 +186,8 @@ class Task(Base, TimestampMixin):
         # per visible project; it leads with project_id, so it also serves
         # every lookup by project.
         Index("ix_tasks_project_user", "project_id", "user_id"),
+        # Project detail page session feed ordered newest first.
+        Index("ix_tasks_project_updated", "project_id", "updated_at"),
         # The list's model picker reads a user's labels from the index alone.
         Index("ix_tasks_user_models", "user_id", "models"),
         Index("ix_tasks_user_workspace", "user_id", "workspace_path"),

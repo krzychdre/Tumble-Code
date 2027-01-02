@@ -139,8 +139,13 @@ async def compute_model_scorecard(
                 ),
             )
             .where(
-                func.coalesce(UsageRollup.organization_id, Task.organization_id)
-                == organization_id,
+                or_(
+                    UsageRollup.organization_id == organization_id,
+                    and_(
+                        UsageRollup.organization_id.is_(None),
+                        Task.organization_id == organization_id,
+                    ),
+                ),
                 or_(
                     Task.id.is_not(None),
                     ~exists(
