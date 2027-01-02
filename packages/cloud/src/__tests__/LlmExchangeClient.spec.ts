@@ -178,7 +178,6 @@ describe("LlmExchangeClient", () => {
 			const pB = client.resolveRecordingEnabled()
 			expect(mockFetch).toHaveBeenCalledTimes(3)
 
-			// User B resolves false first; wait — test User A resolving true after User B starts AND after User B finishes
 			reqB.resolve(ok({ enabled: false }))
 			expect(await pB).toBe(false)
 			expect(client.getRecordingState()).toBe(false)
@@ -211,6 +210,40 @@ describe("LlmExchangeClient", () => {
 			reqOrg2.resolve(ok({ enabled: false }))
 			expect(await Promise.all([pOrg2a, pOrg2b, pOrg2c])).toEqual([false, false, false])
 			expect(client.getRecordingState()).toBe(false)
+
+			// Case 4: A -> B -> A epoch guard — stale pre-switch request for A cannot overwrite new A's flag
+			now += 5 * 60_000
+			currentUser = { id: "user-a", organizationId: "org-1" }
+			currentToken = "token-a-1"
+			const reqA1 = deferred()
+			const reqA2 = deferred()
+			mockFetch.mockReturnValueOnce(reqA1.promise).mockReturnValueOnce(reqA2.promise)
+
+			const pA1 = client.resolveRecordingEnabled()
+			currentUser = { id: "user-b", organizationId: "org-1" }
+			currentToken = "token-b"
+			expect(client.getRecordingState()).toBeUndefined()
+			currentUser = { id: "user-a", organizationId: "org-1" }
+			currentToken = "token-a-2"
+			const pA2 = client.resolveRecordingEnabled()
+
+			reqA1.resolve(ok({ enabled: true }))
+			expect(await pA1).toBe(false)
+			expect(client.getRecordingState()).toBeUndefined()
+
+			reqA2.resolve(ok({ enabled: false }))
+			expect(await pA2).toBe(false)
+			expect(client.getRecordingState()).toBe(false)
+		})
+
+		it("returns false safely if authService throws after fetchRecordingFlag finishes", async () => {
+			mockFetch.mockResolvedValueOnce(ok({ enabled: true }))
+			authService.isAuthenticated
+				.mockImplementationOnce(() => true)
+				.mockImplementation(() => {
+					throw new Error("auth unavailable")
+				})
+			expect(await client.resolveRecordingEnabled()).toBe(false)
 		})
 	})
 

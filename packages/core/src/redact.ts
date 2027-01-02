@@ -54,13 +54,41 @@ const BROAD_SECRET_WORDS = new Set(["password", "passwd", "pwd", "credential", "
 const SECRET_ENV_NAME_RE = /(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)/
 
 const MAX_JSON_ESCAPE_DEPTH = 8
-const DIGEST_AUTH_PREFIX_RE = /\bAuthorization/gi
+const DIGEST_AUTH_PREFIX_RE = /Authorization/gi
 const DIGEST_PARAM_NAME_RE = /[A-Za-z0-9_-]+/y
-const COOKIE_HEADER_PREFIX_RE = /\b((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)/gi
+const COOKIE_HEADER_PREFIX_RE = /((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)/gi
 const AUTH_SCHEME_VALUE_RE = /(?:Token|ApiKey|Bot|Negotiate)[^\S\r\n]+/iy
 const DIGEST_SCHEME_RE = /Digest[^\S\r\n]+/iy
 const SECRET_PAIR_KEY_RE =
-	/\b(authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)/gi
+	/(authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)/gi
+
+function isWordCharCode(code: number): boolean {
+	return (
+		(code >= 48 && code <= 57) || // 0-9
+		(code >= 65 && code <= 90) || // A-Z
+		(code >= 97 && code <= 122) || // a-z
+		code === 95 // _
+	)
+}
+
+/**
+ * True when `index` starts a header/key boundary: start-of-string, non-word
+ * character, or immediately after an unescaped JSON `\r` / `\n` escape (an odd
+ * number of backslashes before `r` or `n`).
+ */
+function hasPrefixBoundary(text: string, index: number): boolean {
+	if (index <= 0) {
+		return true
+	}
+	const prev = text.charCodeAt(index - 1)
+	if (!isWordCharCode(prev)) {
+		return true
+	}
+	if (prev === 110 || prev === 114) {
+		return countBackslashesBefore(text, index - 1) % 2 === 1
+	}
+	return false
+}
 
 /** Returns true if every character is standard base64 (`[A-Za-z0-9+/=\r\n]`). */
 function isStandardBase64Chars(text: string, startIndex = 0): boolean {
@@ -378,6 +406,10 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 							break
 						}
 					}
+					if (bs % 2 === 1 && (text[i] === "r" || text[i] === "n")) {
+						i -= 1
+						break
+					}
 					bs = 0
 					i++
 				}
@@ -432,6 +464,10 @@ function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote
 								break
 							}
 						}
+						if (bs % 2 === 1 && (text[i] === "r" || text[i] === "n")) {
+							i -= 1
+							break
+						}
 						bs = 0
 						i++
 					}
@@ -458,6 +494,9 @@ function replaceDigestAuth(text: string): string {
 	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
 		if (!header) {
 			continue
@@ -503,6 +542,9 @@ function replaceAuthSchemeHeaders(text: string): string {
 	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
 		if (!header) {
 			continue
@@ -548,7 +590,7 @@ function replaceAuthSchemeHeaders(text: string): string {
 				break
 			}
 			if (bs > 0) {
-				if (ch === '"' || ch === "'") {
+				if (outerQuote === null && (ch === '"' || ch === "'")) {
 					i -= bs
 					break
 				}
@@ -581,6 +623,9 @@ function replaceCookieHeaders(text: string): string {
 	COOKIE_HEADER_PREFIX_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = COOKIE_HEADER_PREFIX_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
 		const [outerQuote, outerDepth] = tracker.contextAt(match.index)
 		const valStart = match.index + match[0].length
 		let i = valStart
@@ -626,18 +671,36 @@ function replaceSecretPairs(text: string): string {
 	const out: string[] = []
 	let emitPos = 0
 	const n = text.length
+	const tracker = new QuoteTracker(text)
 	SECRET_PAIR_KEY_RE.lastIndex = 0
 	let match: RegExpExecArray | null
 	while ((match = SECRET_PAIR_KEY_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
 		const header = parseKeyValueHeader(text, match.index + match[0].length)
 		if (!header) {
 			continue
 		}
 		const valStart = header.valStart
+		const keyWord = match[1]!.toLowerCase()
+		// Avoid double-redacting auth scheme prefixes (e.g. `Authorization: ApiKey [redacted]`,
+		// `Authorization: Digest; ok`) before scanning the value, preventing O(n^2) rescans.
+		if (keyWord === "authorization") {
+			const leadingToken =
+				text
+					.slice(valStart, Math.min(n, valStart + 32))
+					.split(/[\s;,"'\\]/, 1)[0]
+					?.toLowerCase() ?? ""
+			if (AUTH_SCHEME_WORDS.has(leadingToken)) {
+				continue
+			}
+		}
 		let valEnd = valStart
 		if (header.valQuote) {
 			const quoteChar = header.valQuote.quoteChar
 			const depth = trailingOnes(header.valQuote.bs)
+			tracker.advanceTo(valStart)
 			let i = valStart
 			let bs = 0
 			while (i < n) {
@@ -662,29 +725,38 @@ function replaceSecretPairs(text: string): string {
 			}
 			valEnd = i
 		} else {
+			const [outerQuote, outerDepth] = tracker.contextAt(match.index)
 			let i = valStart
+			let bs = 0
 			while (i < n) {
 				const ch = text[i]!
-				if (
-					ch === "\r" ||
-					ch === "\n" ||
-					ch === " " ||
-					ch === "\t" ||
-					ch === '"' ||
-					ch === "'" ||
-					ch === "," ||
-					ch === "}" ||
-					ch === "&"
-				) {
+				if (ch === "\r" || ch === "\n") {
 					break
 				}
 				if (ch === "\\") {
-					const next = text[i + 1]
-					if (next === undefined || next === '"' || next === "'" || next === "\r" || next === "\n") {
+					bs++
+					i++
+					continue
+				}
+				if (outerQuote !== null && ch === outerQuote) {
+					const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+					if (isClose) {
+						i -= backup
 						break
 					}
-					i += 2
-					continue
+				}
+				if (
+					bs === 0 &&
+					(ch === " " || ch === "\t" || ch === '"' || ch === "'" || ch === "," || ch === "}" || ch === "&")
+				) {
+					break
+				}
+				if (bs > 0) {
+					if (outerQuote === null && (ch === '"' || ch === "'")) {
+						i -= bs
+						break
+					}
+					bs = 0
 				}
 				i++
 			}
@@ -693,13 +765,7 @@ function replaceSecretPairs(text: string): string {
 		if (valEnd - valStart < 4) {
 			continue
 		}
-		const keyWord = match[1]!.toLowerCase()
 		const val = text.slice(valStart, valEnd)
-		const firstWord = (val.split(/\s/, 1)[0] ?? "").toLowerCase()
-		// Avoid double-redacting auth scheme prefixes (e.g. `Authorization: ApiKey [redacted]`).
-		if (keyWord === "authorization" && AUTH_SCHEME_WORDS.has(firstWord)) {
-			continue
-		}
 		const isBroadWord = BROAD_SECRET_WORDS.has(keyWord)
 		// Avoid corrupting TypeScript/prose declarations like `password: string` or `"token": "required"`.
 		if ((!header.valQuote || isBroadWord) && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
@@ -714,6 +780,7 @@ function replaceSecretPairs(text: string): string {
 		out.push(text.slice(emitPos, valStart), REDACTED)
 		emitPos = valEnd
 		SECRET_PAIR_KEY_RE.lastIndex = valEnd
+		tracker.skipTo(valEnd)
 	}
 	if (out.length === 0) {
 		return text
