@@ -284,7 +284,7 @@ export class LmStudioHandler extends BaseProvider implements SingleCompletionHan
 
 /** The `{ id, info }` that `LmStudioHandler.getModel()` reports, without building a handler. */
 export function resolveLmStudioModel(options: ApiHandlerOptions): { id: string; info: ModelInfo } {
-	const models = getModelsFromCache("lmstudio")
+	const models = getModelsFromCache("lmstudio", normalizeLmStudioBaseUrl(options.lmStudioBaseUrl))
 	const info =
 		models && options.lmStudioModelId && models[options.lmStudioModelId]
 			? models[options.lmStudioModelId]

@@ -10,13 +10,14 @@ import type { ApiStream } from "./stream"
  * by every handler that speaks the Anthropic protocol (Anthropic, MiniMax,
  * Anthropic on Vertex) so the event mapping and the cost live in one place.
  *
- * Usage chunks pass the raw counts through as they arrive (message_start with
- * input and cache tokens, each message_delta with its output tokens). When
- * any token was reported, a last usage chunk carries the total cost priced
- * with `costInfo`. message_delta output_tokens is cumulative for the whole
- * response (it already includes the provisional count from message_start), so
- * it replaces the running total instead of adding to it; Math.max keeps a
- * missing or zero value from lowering the count.
+ * Usage chunks pass input and cache counts from `message_start` and emit only
+ * the incremental `outputTokens` delta for each `message_delta` (so summing
+ * usage chunks never double-counts the provisional `message_start` count or
+ * prior deltas). When any token was reported, a last usage chunk carries the
+ * total cost priced with `costInfo`. Because `message_delta` `output_tokens`
+ * is cumulative for the whole response, the running total advances with
+ * `Math.max` so a missing or zero value never lowers the count or produces a
+ * negative delta.
  *
  * Each thinking block also goes out whole as a `thinking_block` chunk when it
  * ends (its text and the signature from signature_delta), and each

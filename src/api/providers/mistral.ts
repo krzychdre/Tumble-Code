@@ -22,6 +22,7 @@ import { ApiStream } from "../transform/stream"
 
 import { BaseProvider } from "./base-provider"
 import { handleProviderError } from "./utils/error-handler"
+import { createRequestAbortController } from "./utils/request-abort"
 import type {
 	CompletionResult,
 	CompletionUsage,
@@ -137,18 +138,34 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			promptCacheKey: metadata?.taskId,
 		}
 
+		const timeoutController = createRequestAbortController(metadata?.signal)
+		let timedOut = false
+		const timer = setTimeout(() => {
+			timedOut = true
+			timeoutController.abort(
+				new DOMException(`Mistral request timed out after ${this.timeoutMs}ms`, "TimeoutError"),
+			)
+		}, this.timeoutMs)
+
 		let response
 		try {
-			// The task's signal: Stop closes the HTTP request.
-			response = await this.client.chat.stream(
-				requestOptions,
-				metadata?.signal ? { fetchOptions: { signal: metadata.signal } } : undefined,
-			)
+			// Chain metadata.signal with this.timeoutMs: @mistralai/mistralai@3.5 skips
+			// conf.timeoutMs whenever fetchOptions.signal is provided.
+			response = await this.client.chat.stream(requestOptions, {
+				fetchOptions: { signal: timeoutController.signal },
+			})
 		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error)
+			const effectiveError = timedOut
+				? Object.assign(new Error(`Mistral request timed out after ${this.timeoutMs}ms`), {
+						name: "TimeoutError",
+					})
+				: error
+			const errorMessage = effectiveError instanceof Error ? effectiveError.message : String(effectiveError)
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model, "createMessage")
 			TelemetryService.instance.captureException(apiError)
-			throw handleProviderError(error, this.providerName)
+			throw handleProviderError(effectiveError, this.providerName)
+		} finally {
+			clearTimeout(timer)
 		}
 
 		// Keep only the last usage: some servers repeat the cumulative usage

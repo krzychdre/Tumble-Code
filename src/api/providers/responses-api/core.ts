@@ -92,6 +92,7 @@ const PROCESSED_EVENT_TYPES = new Set<string>([
 	"response.reasoning_summary.delta",
 	"response.reasoning_summary_text.delta",
 	"response.refusal.delta",
+	"response.refusal.done",
 	"response.output_item.added",
 	"response.output_item.done",
 	"response.done",
@@ -113,7 +114,6 @@ const IGNORED_SSE_EVENT_TYPES = new Set<string>([
 	"response.reasoning_text.done",
 	"response.reasoning_summary.done",
 	"response.reasoning_summary_text.done",
-	"response.refusal.done",
 	"response.audio.delta",
 	"response.audio.done",
 	"response.audio_transcript.done",
@@ -702,12 +702,15 @@ export class ResponsesApiCore {
 			event?.type === "response.tool_call_arguments.delta" ||
 			event?.type === "response.function_call_arguments.delta"
 		) {
-			const explicitCallId = event.call_id || event.tool_call_id || event.id
+			const explicitCallId = event.call_id || event.tool_call_id
+			const lookupId = explicitCallId || event.id
 			const tracked =
 				(typeof event.item_id === "string" ? this.openToolCalls.get(event.item_id) : undefined) ??
 				(typeof event.output_index === "number" ? this.openToolCalls.get(event.output_index) : undefined) ??
-				(typeof explicitCallId === "string" ? this.openToolCalls.get(explicitCallId) : undefined)
-			const callId = explicitCallId || tracked?.callId || this.pendingToolCallId
+				(typeof lookupId === "string" ? this.openToolCalls.get(lookupId) : undefined)
+			// Prefer tracked.callId over event.id so a delta sending id: "fc_..." alongside
+			// item_id does not swap in an item ID for the tool call_id.
+			const callId = explicitCallId || tracked?.callId || event.id || this.pendingToolCallId
 			const name = event.name || event.function_name || tracked?.name || this.pendingToolCallName
 			const index =
 				event.index ?? tracked?.index ?? (typeof event.output_index === "number" ? event.output_index : 0)
@@ -879,11 +882,16 @@ export class ResponsesApiCore {
 			} else if (typeof event?.response?.finish_reason === "string") {
 				yield { type: "finish_reason", finishReason: event.response.finish_reason }
 			} else {
+				const isToolCallItem = (item: unknown): boolean => {
+					if (typeof item !== "object" || item === null || !("type" in item)) {
+						return false
+					}
+					const { type } = item as { type?: unknown }
+					return type === "function_call" || type === "tool_call"
+				}
 				const hasToolCall =
-					Array.isArray(event?.response?.output) &&
-					event.response.output.some(
-						(item: any) => item?.type === "function_call" || item?.type === "tool_call",
-					)
+					this.streamedToolCallIds.size > 0 ||
+					(Array.isArray(event?.response?.output) && event.response.output.some(isToolCallItem))
 				yield { type: "finish_reason", finishReason: hasToolCall ? "tool_calls" : "stop" }
 			}
 

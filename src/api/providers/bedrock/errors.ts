@@ -32,6 +32,7 @@ const BEDROCK_ERROR_TYPES: Record<string, BedrockErrorDefinition> = {
 		patterns: [
 			"accessdenied",
 			"access denied",
+			"model access is denied",
 			"don't have access",
 			"do not have access",
 			"no access",
@@ -62,6 +63,8 @@ Please verify:
 		patterns: [
 			"throttl",
 			"rate limit",
+			"rate-limit",
+			"rate-limited",
 			"rate_limit",
 			"rate exceeded",
 			"limit exceeded",

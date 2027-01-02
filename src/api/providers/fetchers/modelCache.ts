@@ -30,6 +30,17 @@ const modelRecordSchema = z.record(z.string(), modelInfoSchema)
 // This prevents race conditions where multiple calls might overwrite each other's results
 type CacheableModelSourceId = GetModelsOptions["provider"]
 
+// Default base URLs map to the provider-only cache key so callers that omit baseUrl
+// (such as runtime-provider-registry.ts) share the cache written by handlers using the
+// provider's default endpoint, while custom endpoints stay isolated per normalized baseUrl.
+const DEFAULT_PROVIDER_BASE_URLS: Partial<Record<CacheableModelSourceId | ProviderName, string>> = {
+	openrouter: "https://openrouter.ai/api/v1",
+	litellm: "http://localhost:4000",
+	ollama: "http://localhost:11434",
+	lmstudio: "http://localhost:1234",
+	deepseek: "https://api.deepseek.com",
+}
+
 function normalizeBaseUrlForCache(baseUrl?: string): string | undefined {
 	const trimmed = baseUrl?.trim().replace(/\/+$/, "")
 	return trimmed ? trimmed : undefined
@@ -37,7 +48,7 @@ function normalizeBaseUrlForCache(baseUrl?: string): string | undefined {
 
 function getCacheKey(provider: CacheableModelSourceId | ProviderName, baseUrl?: string): string {
 	const normalized = normalizeBaseUrlForCache(baseUrl)
-	if (!normalized) {
+	if (!normalized || normalized === DEFAULT_PROVIDER_BASE_URLS[provider]) {
 		return provider
 	}
 	const digest = crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 12)

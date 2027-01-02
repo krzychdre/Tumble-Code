@@ -619,7 +619,10 @@ export class NativeOllamaHandler extends BaseProvider implements SingleCompletio
 	}
 
 	override getModel(): { id: string; info: ModelInfo } {
-		const models = { ...(getModelsFromCache("ollama") ?? {}), ...this.models }
+		const models = {
+			...(getModelsFromCache("ollama", normalizeOllamaBaseUrl(this.options.ollamaBaseUrl)) ?? {}),
+			...this.models,
+		}
 		return resolveOllamaModel(this.options, models)
 	}
 

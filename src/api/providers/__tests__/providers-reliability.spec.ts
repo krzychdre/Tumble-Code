@@ -652,5 +652,86 @@ describe("Wave 1 provider reliability regressions", () => {
 			expect(handler.getModel().info.inputPrice).toBe(baseInfo.inputPrice)
 			expect(handler.getModel().id).toBe("arn:aws:bedrock:us-east-1:123456789012:prompt-router/my-router")
 		})
+
+		it("MistralHandler enforces timeoutMs even when metadata.signal is provided", async () => {
+			vi.useFakeTimers()
+			try {
+				const { MistralHandler } = await import("../mistral")
+				const handler = new MistralHandler({ mistralApiKey: "key", apiModelId: "mistral-large-latest" })
+				;(handler as any).timeoutMs = 50
+				let capturedSignal: AbortSignal | undefined
+				const streamSpy = vi.fn().mockImplementation(
+					(_req: unknown, opts?: { fetchOptions?: { signal?: AbortSignal } }) =>
+						new Promise((_resolve, reject) => {
+							capturedSignal = opts?.fetchOptions?.signal
+							capturedSignal?.addEventListener("abort", () => {
+								reject(new DOMException("aborted", "AbortError"))
+							})
+						}),
+				)
+				;(handler as any).client = { chat: { stream: streamSpy } }
+
+				const taskController = new AbortController()
+				const promise = collect(
+					handler.createMessage("sys", [], { taskId: "t", signal: taskController.signal }),
+				)
+				const expectation = expect(promise).rejects.toThrow(/Mistral request timed out after 50ms/)
+				await vi.advanceTimersByTimeAsync(60)
+				await expectation
+				expect(capturedSignal?.aborted).toBe(true)
+			} finally {
+				vi.useRealTimers()
+			}
+		})
+
+		it("ResponsesApiCore resets sawRefusal on response.refusal.done in SSE fallback, prefers tracked callId over event.id, and emits tool_calls when streamed without response.output", async () => {
+			const core = createCore()
+			core.startResponse()
+
+			const sseBody = new ReadableStream<Uint8Array>({
+				start(controller) {
+					const encoder = new TextEncoder()
+					const send = (payload: unknown) =>
+						controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+					send({ type: "response.refusal.delta", delta: "First " })
+					send({ type: "response.refusal.delta", delta: "refusal" })
+					send({ type: "response.refusal.done" })
+					send({ type: "response.refusal.delta", delta: "Second refusal" })
+					controller.close()
+				},
+			})
+			const sseChunks = await collect(
+				(core as any).readSse(sseBody, "m", mockModelInfo, new AbortController().signal),
+			)
+			expect(sseChunks).toEqual([
+				{ type: "text", text: `${REFUSAL_TEXT_PREFIX}First ` },
+				{ type: "text", text: "refusal" },
+				{ type: "text", text: `${REFUSAL_TEXT_PREFIX}Second refusal` },
+			])
+
+			core.startResponse()
+			const toolChunks: any[] = []
+			for (const e of [
+				{
+					type: "response.output_item.added",
+					output_index: 0,
+					item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "read_file" },
+				},
+				{
+					type: "response.function_call_arguments.delta",
+					id: "fc_1",
+					item_id: "fc_1",
+					output_index: 0,
+					delta: '{"path":"a"}',
+				},
+				{ type: "response.completed", response: {} },
+			]) {
+				toolChunks.push(...(await collect(core.processEvent(e, mockModelInfo))))
+			}
+			expect(toolChunks).toEqual([
+				{ type: "tool_call_partial", index: 0, id: "call_1", name: "read_file", arguments: '{"path":"a"}' },
+				{ type: "finish_reason", finishReason: "tool_calls" },
+			])
+		})
 	})
 })

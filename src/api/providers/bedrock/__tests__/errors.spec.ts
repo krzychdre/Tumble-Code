@@ -27,6 +27,8 @@ describe("getBedrockErrorType", () => {
 		],
 		["Bedrock busy message", awsError("Bedrock is unable to process your request"), "THROTTLING"],
 		["please wait message", awsError("Please wait and try again"), "THROTTLING"],
+		["hyphenated rate-limit", awsError("Request rate-limited by upstream"), "THROTTLING"],
+		["model access is denied", awsError("Model access is denied for account"), "ACCESS_DENIED"],
 		["quota before throttling", awsError("Service quota exceeded for model requests"), "SERVICE_QUOTA_EXCEEDED"],
 		["model not ready", awsError("Model is not ready, please try again later"), "MODEL_NOT_READY"],
 		["token limit before throttling", awsError("Token limit exceeded"), "TOO_MANY_TOKENS"],
