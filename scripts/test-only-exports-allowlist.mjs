@@ -44,6 +44,7 @@ export const allowlist = [
 	"packages/types/src/events.ts: taskEventSchema",
 	"packages/types/src/followup.ts: suggestionItemSchema",
 	"packages/types/src/provider-settings.ts: providerSettingsSchemaDiscriminated",
+	"packages/types/src/marketplace.ts: marketplaceSourcesSchema",
 
 	// Provider registry derived tables asserted by characterization specs
 	// against the descriptor list (provider-registry, provider-model-id).

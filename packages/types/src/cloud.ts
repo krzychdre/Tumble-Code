@@ -231,8 +231,6 @@ export const cloudTaskShareStatusSchema = z.object({
 	expired: z.boolean(),
 })
 
-export type CloudTaskShareStatus = z.infer<typeof cloudTaskShareStatusSchema>
-
 export const cloudTaskQualitySchema = z.object({
 	grade: z.string(),
 	gradeLabel: z.string(),
@@ -248,8 +246,6 @@ export const cloudTaskQualitySchema = z.object({
 	repeatedWork: z.number(),
 	completed: z.boolean(),
 })
-
-export type CloudTaskQuality = z.infer<typeof cloudTaskQualitySchema>
 
 export const cloudTaskSummarySchema = z.object({
 	id: z.string(),
@@ -367,8 +363,6 @@ export const cloudTaskMessageItemSchema = z.object({
 	durationMs: z.number(),
 	data: z.unknown(),
 })
-
-export type CloudTaskMessageItem = z.infer<typeof cloudTaskMessageItemSchema>
 
 export const cloudTaskMessagesResponseSchema = z.object({
 	taskId: z.string(),

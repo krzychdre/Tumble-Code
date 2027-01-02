@@ -379,7 +379,15 @@ describe("getCurrentGitBranchAndCommit", () => {
 		const outside = path.join(workspace, "secret-sha")
 		await fs.writeFile(outside, `${SHA_A}\n`)
 
-		await fs.symlink(outside, path.join(workspace, ".git", "HEAD"))
+		try {
+			await fs.symlink(outside, path.join(workspace, ".git", "HEAD"))
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code
+			if (code === "EPERM" || code === "ENOTSUP") {
+				return
+			}
+			throw error
+		}
 		expect(await getCurrentGitBranchAndCommit(workspace)).toEqual({})
 
 		await fs.unlink(path.join(workspace, ".git", "HEAD"))
