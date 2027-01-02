@@ -141,6 +141,11 @@ async function readPromptAndSession(
 		process.exit(1)
 	}
 
+	if (flagOptions.ephemeral && (isResumeRequested || flagOptions.resume)) {
+		console.error("[CLI] Error: cannot use --ephemeral with --session-id, --continue or --resume")
+		process.exit(1)
+	}
+
 	if (isResumeRequested && prompt) {
 		console.error("[CLI] Error: cannot use prompt or --prompt-file with --session-id/--continue")
 		console.error("[CLI] Usage: tumble [--session-id <session-id> | --continue] [options]")
@@ -463,6 +468,8 @@ async function runTui({
 		// The model learns from the system prompt what reaches the user.
 		extensionHostOptions.display = graphics.protocol ? "images" : "text"
 
+		let activeHost: ExtensionHost | null = null
+
 		const instance = render(
 			createElement(
 				GraphicsContext.Provider,
@@ -487,7 +494,11 @@ async function runTui({
 						openResumePicker: flagOptions.resume,
 						startProviderSettings,
 						version: VERSION,
-						createExtensionHost: (opts: ExtensionHostOptions) => new ExtensionHost(opts),
+						createExtensionHost: (opts: ExtensionHostOptions) => {
+							const host = new ExtensionHost(opts)
+							activeHost = host
+							return host
+						},
 					}),
 				),
 			),
@@ -524,8 +535,11 @@ async function runTui({
 			onCleanup: async () => {
 				instance.unmount()
 				// Give the unmount effects (host dispose, transcript
-				// detach) a tick to run before the process goes away.
+				// detach) a tick to run before the process goes away, then
+				// await idempotent host disposal so ephemeral storage cleanup
+				// completes before exit.
 				await new Promise((resolve) => setImmediate(resolve))
+				await activeHost?.dispose()
 
 				if (crash) {
 					process.stderr.write(formatCrashReport(crash.error, { source: crash.source, ...crashHintOptions }))

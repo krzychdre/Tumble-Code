@@ -4,7 +4,7 @@ import * as path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { stripOneTag } from "../briefing.js"
-import { canonicalPath, antigravityDir, samePath } from "../locate.js"
+import { antigravityDir, canonicalPath, isSafeId, samePath } from "../locate.js"
 import { parseLine, readHeadLines, readTailLines, streamJsonl } from "../jsonl.js"
 import { oneLine } from "../normalize.js"
 import { extractTagContents } from "../tools.js"
@@ -100,7 +100,7 @@ function resolveBaseDir(options?: AntigravityStoreOptions): string {
 }
 
 export function findAntigravityTranscriptFile(id: string, options?: AntigravityStoreOptions): string | undefined {
-	if (!/^[A-Za-z0-9._-]+$/.test(id)) {
+	if (!isSafeId(id)) {
 		return undefined
 	}
 
@@ -121,7 +121,7 @@ export async function readAntigravitySession(
 	id: string,
 	options: ReadOptions & AntigravityStoreOptions = {},
 ): Promise<Session | undefined> {
-	if (!/^[A-Za-z0-9._-]+$/.test(id)) {
+	if (!isSafeId(id)) {
 		return undefined
 	}
 

@@ -229,10 +229,10 @@ async function withHostAndSignalHandlers<T>(
 	hostOptions: ListHostOptions,
 	fn: (host: ExtensionHost) => Promise<T>,
 ): Promise<T> {
-	const host = await createListHost(options, hostOptions)
+	let host: ExtensionHost | undefined
 
 	const shutdown = async (exitCode: number) => {
-		await host.dispose()
+		await host?.dispose()
 		process.exit(exitCode)
 	}
 
@@ -243,11 +243,12 @@ async function withHostAndSignalHandlers<T>(
 	process.on("SIGTERM", onSigterm)
 
 	try {
+		host = await createListHost(options, hostOptions)
 		return await fn(host)
 	} finally {
 		process.off("SIGINT", onSigint)
 		process.off("SIGTERM", onSigterm)
-		await host.dispose()
+		await host?.dispose()
 	}
 }
 

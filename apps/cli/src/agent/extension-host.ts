@@ -225,6 +225,9 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	// they had before, restored on dispose.
 	private previousEnv = new Map<string, string | undefined>()
 
+	// Idempotent disposal guard: concurrent and repeated dispose() calls share one pass.
+	private disposePromise: Promise<void> | null = null
+
 	// MCP server failures already printed (see takeNewMcpFailures).
 	private reportedMcpFailures = new Set<string>()
 
@@ -473,103 +476,110 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		const bundlePath = path.join(this.options.extensionPath, "extension.js")
 
 		if (!fs.existsSync(bundlePath)) {
-			this.restoreConsole()
+			await this.dispose()
 			throw new Error(`Extension bundle not found at: ${bundlePath}`)
 		}
 
-		// The integration suite's scripted model (see fake-ai-module.ts), the
-		// session's override in place of whatever the flags and the profiles say.
-		const fakeAiSettings = await loadFakeAiProviderSettings()
-
-		if (fakeAiSettings) {
-			this.options.providerOverride = fakeAiSettings
-		}
-
-		let storageDir: string | undefined
-
-		if (this.options.ephemeral) {
-			this.ephemeralStorageDir = await createEphemeralStorageDir()
-			storageDir = this.ephemeralStorageDir
-		}
-
-		// The extension takes ripgrep from ROO_RIPGREP_PATH first: the
-		// @vscode/ripgrep platform package is not under the CLI root with pnpm.
-		const ripgrepPath = await resolveRipgrepPath()
-
-		if (ripgrepPath) {
-			this.setProcessEnv(CLI_RUNTIME_ENV.ripgrepPath, ripgrepPath)
-		}
-
-		// Create VSCode API mock.
-		this.vscode = createVSCodeAPI(this.options.extensionPath, this.options.workspacePath, undefined, {
-			appRoot: CLI_PACKAGE_ROOT,
-			storageDir,
-			openExternal: (url) => this.openExternalUrl(url),
-		})
-		setCliRuntimeGlobals({ vscode: this.vscode, extensionHost: this })
-
-		// Before activate(): markWebviewReady's settings arrive too late for the
-		// cloud URL (the extension syncs it once and gets no change event).
-		if (this.options.cloudApiUrl) {
-			setRuntimeConfig("tumble-code", "cloudApiUrl", this.options.cloudApiUrl)
-		}
-
-		// Set up module resolution.
-		const require = createRequire(import.meta.url)
-		const Module = require("module")
-		const originalResolve = Module._resolveFilename
-
-		Module._resolveFilename = function (request: string, parent: unknown, isMain: boolean, options: unknown) {
-			if (request === "vscode") return "vscode-mock"
-			return originalResolve.call(this, request, parent, isMain, options)
-		}
-
-		require.cache["vscode-mock"] = {
-			id: "vscode-mock",
-			filename: "vscode-mock",
-			loaded: true,
-			exports: this.vscode,
-			children: [],
-			paths: [],
-			path: "",
-			isPreloading: false,
-			parent: null,
-			require: require,
-		} as unknown as NodeJS.Module
-
-		// The hook stays until dispose: the extension also requires "vscode"
-		// lazily after activation (the cloud package's importVscode, on
-		// sign-in), and Node's resolve cache does not remember a module that
-		// was only ever served from require.cache.
-		this.restoreModuleResolution = () => {
-			Module._resolveFilename = originalResolve
-		}
-
 		try {
-			this.extensionModule = require(bundlePath) as ExtensionModule
+			// The integration suite's scripted model (see fake-ai-module.ts), the
+			// session's override in place of whatever the flags and the profiles say.
+			const fakeAiSettings = await loadFakeAiProviderSettings()
+
+			if (fakeAiSettings) {
+				this.options.providerOverride = fakeAiSettings
+			}
+
+			let storageDir: string | undefined
+
+			if (this.options.ephemeral) {
+				this.ephemeralStorageDir = await createEphemeralStorageDir()
+				storageDir = this.ephemeralStorageDir
+			}
+
+			// The extension takes ripgrep from ROO_RIPGREP_PATH first: the
+			// @vscode/ripgrep platform package is not under the CLI root with pnpm.
+			const ripgrepPath = await resolveRipgrepPath()
+
+			if (ripgrepPath) {
+				this.setProcessEnv(CLI_RUNTIME_ENV.ripgrepPath, ripgrepPath)
+			}
+
+			// Create VSCode API mock.
+			this.vscode = createVSCodeAPI(this.options.extensionPath, this.options.workspacePath, undefined, {
+				appRoot: CLI_PACKAGE_ROOT,
+				storageDir,
+				openExternal: (url) => this.openExternalUrl(url),
+			})
+			setCliRuntimeGlobals({ vscode: this.vscode, extensionHost: this })
+
+			// Before activate(): markWebviewReady's settings arrive too late for the
+			// cloud URL (the extension syncs it once and gets no change event).
+			if (this.options.cloudApiUrl) {
+				setRuntimeConfig("tumble-code", "cloudApiUrl", this.options.cloudApiUrl)
+			}
+
+			// Set up module resolution.
+			const require = createRequire(import.meta.url)
+			const Module = require("module")
+			const originalResolve = Module._resolveFilename
+
+			Module._resolveFilename = function (request: string, parent: unknown, isMain: boolean, options: unknown) {
+				if (request === "vscode") return "vscode-mock"
+				return originalResolve.call(this, request, parent, isMain, options)
+			}
+
+			require.cache["vscode-mock"] = {
+				id: "vscode-mock",
+				filename: "vscode-mock",
+				loaded: true,
+				exports: this.vscode,
+				children: [],
+				paths: [],
+				path: "",
+				isPreloading: false,
+				parent: null,
+				require: require,
+			} as unknown as NodeJS.Module
+
+			// The hook stays until dispose: the extension also requires "vscode"
+			// lazily after activation (the cloud package's importVscode, on
+			// sign-in), and Node's resolve cache does not remember a module that
+			// was only ever served from require.cache.
+			this.restoreModuleResolution = () => {
+				Module._resolveFilename = originalResolve
+			}
+
+			try {
+				this.extensionModule = require(bundlePath) as ExtensionModule
+			} catch (error) {
+				this.restoreModuleResolution()
+				this.restoreModuleResolution = null
+
+				throw new Error(
+					`Failed to load extension bundle: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			}
+
+			try {
+				await this.extensionModule.activate(this.vscode.context)
+			} catch (error) {
+				throw new Error(
+					`Failed to activate extension: ${error instanceof Error ? error.message : String(error)}`,
+				)
+			}
+
+			// Set up message listener - forward all messages to client.
+			this.messageListener = (message: ExtensionMessage) => {
+				this.reportMcpFailures(message)
+				this.client.handleMessage(message)
+			}
+			this.on("extensionWebviewMessage", this.messageListener)
+
+			await pWaitFor(() => this.isReady, { interval: 100, timeout: 10_000 })
 		} catch (error) {
-			this.restoreModuleResolution()
-			this.restoreModuleResolution = null
-
-			throw new Error(
-				`Failed to load extension bundle: ${error instanceof Error ? error.message : String(error)}`,
-			)
+			await this.dispose()
+			throw error
 		}
-
-		try {
-			await this.extensionModule.activate(this.vscode.context)
-		} catch (error) {
-			throw new Error(`Failed to activate extension: ${error instanceof Error ? error.message : String(error)}`)
-		}
-
-		// Set up message listener - forward all messages to client.
-		this.messageListener = (message: ExtensionMessage) => {
-			this.reportMcpFailures(message)
-			this.client.handleMessage(message)
-		}
-		this.on("extensionWebviewMessage", this.messageListener)
-
-		await pWaitFor(() => this.isReady, { interval: 100, timeout: 10_000 })
 	}
 
 	/**
@@ -728,9 +738,17 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 				reject(error)
 			}
 
+			const startErrorHandler = (message: ExtensionMessage) => {
+				if (message.type === "taskStartError") {
+					cleanup()
+					reject(new Error(message.error || "Failed to start task"))
+				}
+			}
+
 			const cleanup = () => {
 				this.client.off("taskCompleted", completeHandler)
 				this.client.off("error", errorHandler)
+				this.off("extensionWebviewMessage", startErrorHandler)
 
 				if (deliveryHandler) {
 					this.client.off("delivery", deliveryHandler)
@@ -788,28 +806,45 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 
 			this.client.once("taskCompleted", completeHandler)
 			this.client.once("error", errorHandler)
+			this.on("extensionWebviewMessage", startErrorHandler)
 		})
 	}
 
 	public async runTask(prompt: string, taskId?: string): Promise<void> {
+		if (!this.isReady) {
+			throw new Error("You cannot send messages to the extension before it is ready")
+		}
+		const completion = this.waitForTaskCompletion()
 		this.sendToExtension({ type: "newTask", text: prompt, taskId })
-		return this.waitForTaskCompletion()
+		return completion
 	}
 
 	public async resumeTask(taskId: string): Promise<void> {
+		if (!this.isReady) {
+			throw new Error("You cannot send messages to the extension before it is ready")
+		}
 		// Print mode and the JSON output show what the task does from here on,
 		// not its history.
 		this.printer?.beginHistoryReplay()
 		this.client.beginHistoryReplay()
+		const completion = this.waitForTaskCompletion()
 		this.sendToExtension({ type: "showTaskWithId", text: taskId })
-		return this.waitForTaskCompletion()
+		return completion
 	}
 
 	// ==========================================================================
 	// Cleanup
 	// ==========================================================================
 
-	async dispose(): Promise<void> {
+	dispose(): Promise<void> {
+		if (!this.disposePromise) {
+			this.disposePromise = this.performDispose()
+		}
+
+		return this.disposePromise
+	}
+
+	private async performDispose(): Promise<void> {
 		// Clear managers.
 		this.askDispatcher.clear()
 

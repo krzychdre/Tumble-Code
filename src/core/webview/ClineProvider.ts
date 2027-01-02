@@ -1271,8 +1271,10 @@ export class ClineProvider
 	 * Deletes a task from the history with its checkpoints and task folder,
 	 * and (by default) its subtasks recursively.
 	 */
-	deleteTaskWithId(id: string, cascadeSubtasks: boolean = true): Promise<void> {
-		return this.taskHistory.deleteTaskWithId(id, cascadeSubtasks)
+	deleteTaskWithId(id: string, cascadeSubtasks: boolean = true, options?: { postState?: boolean }): Promise<void> {
+		return options
+			? this.taskHistory.deleteTaskWithId(id, cascadeSubtasks, options)
+			: this.taskHistory.deleteTaskWithId(id, cascadeSubtasks)
 	}
 
 	deleteTaskFromState(id: string): Promise<void> {

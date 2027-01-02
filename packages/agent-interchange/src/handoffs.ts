@@ -6,7 +6,7 @@ import * as path from "node:path"
 import { writeFileAtomic } from "@tumble-code/core/fs"
 
 import { renderBriefing } from "./briefing.js"
-import { handoffDir, samePath } from "./locate.js"
+import { handoffDir, isSafeId, samePath } from "./locate.js"
 import { escapeMarkdownTableCell } from "./markdown.js"
 import { oneLine } from "./normalize.js"
 import { AGENT_LABELS, type AgentKind, type Session } from "./types.js"
@@ -218,7 +218,7 @@ export function listHandoffs(filter: { cwd?: string; status?: HandoffStatus; to?
 }
 
 export function readHandoff(id: string): Handoff | undefined {
-	if (!/^[A-Za-z0-9._-]+$/.test(id)) {
+	if (!isSafeId(id)) {
 		return undefined
 	}
 
@@ -230,7 +230,7 @@ export async function updateHandoff(
 	update: UpdateHandoffOptions,
 	io: HandoffIo = defaultIo,
 ): Promise<HandoffUpdateResult | undefined> {
-	if (!/^[A-Za-z0-9._-]+$/.test(id)) return undefined
+	if (!isSafeId(id)) return undefined
 	const file = path.join(handoffDir(), `${id}.md`)
 	if (!readBaseHandoffFile(file)) return undefined
 

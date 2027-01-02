@@ -265,6 +265,46 @@ describe("ExtensionHost", () => {
 				await host.dispose()
 			}
 		})
+
+		it("rolls back console, module hook, globals, env, and ephemeral storage when activate throws", async () => {
+			const originalLog = console.log
+			const prevRuntimeEnv = process.env.ROO_CLI_RUNTIME
+			const failingDir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-host-fail-"))
+			fs.writeFileSync(
+				path.join(failingDir, "extension.js"),
+				'exports.activate = async () => { throw new Error("boom activate") }\n',
+			)
+			const rmMock = vi.spyOn(fs.promises, "rm").mockResolvedValue(undefined)
+			const shim = await import("@tumble-code/vscode-shim")
+			vi.mocked(shim.createVSCodeAPI).mockReturnValue({ context: {} } as never)
+
+			const host = createTestHost({ extensionPath: failingDir, ephemeral: true })
+
+			try {
+				await expect(host.activate()).rejects.toThrow("Failed to activate extension: boom activate")
+
+				expect(console.log).toBe(originalLog)
+				expect(clearCliRuntimeGlobals).toHaveBeenCalled()
+				expect(process.env.ROO_CLI_RUNTIME).toBe(prevRuntimeEnv)
+				expect(rmMock).toHaveBeenCalledWith("/tmp/roo-cli-test-ephemeral", { recursive: true, force: true })
+				expect(getPrivate(host, "restoreModuleResolution")).toBeNull()
+			} finally {
+				rmMock.mockRestore()
+				fs.rmSync(failingDir, { recursive: true, force: true })
+			}
+		})
+
+		it("makes dispose idempotent across concurrent and repeated calls", async () => {
+			const deactivate = vi.fn(async () => {})
+			const host = createTestHost()
+			setPrivate(host, "extensionModule", { activate: async () => {}, deactivate })
+
+			await Promise.all([host.dispose(), host.dispose()])
+			await host.dispose()
+
+			expect(deactivate).toHaveBeenCalledTimes(1)
+			expect(clearCliRuntimeGlobals).toHaveBeenCalledTimes(1)
+		})
 	})
 
 	describe("constructor", () => {
@@ -1135,6 +1175,40 @@ describe("ExtensionHost", () => {
 
 			await expect(taskPromise).rejects.toThrow("ask handler exploded")
 		}, 5000)
+	})
+
+	describe("taskStartError handling", () => {
+		it("rejects runTask when the extension emits taskStartError", async () => {
+			const host = createTestHost()
+			host.markWebviewReady()
+			host.on("webviewMessage", (msg: WebviewMessage) => {
+				if (msg.type === "newTask") {
+					host.emit("extensionWebviewMessage", {
+						type: "taskStartError",
+						text: msg.taskId,
+						error: "invalid task configuration",
+					} as ExtensionMessage)
+				}
+			})
+
+			await expect(host.runTask("test prompt", "t-1")).rejects.toThrow("invalid task configuration")
+		})
+
+		it("rejects resumeTask when the extension emits taskStartError", async () => {
+			const host = createTestHost()
+			host.markWebviewReady()
+			host.on("webviewMessage", (msg: WebviewMessage) => {
+				if (msg.type === "showTaskWithId") {
+					host.emit("extensionWebviewMessage", {
+						type: "taskStartError",
+						text: msg.text,
+						error: "Task not found",
+					} as ExtensionMessage)
+				}
+			})
+
+			await expect(host.resumeTask("missing-id")).rejects.toThrow("Task not found")
+		})
 	})
 
 	// --exit-on-error reads the client's delivery stream (D11 step 3): a

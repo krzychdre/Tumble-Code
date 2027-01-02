@@ -1,7 +1,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 
-import { claudeProjectDirs, claudeProjectDirsForCwd, samePath } from "../locate.js"
+import { claudeProjectDirs, claudeProjectDirsForCwd, isSafeId, samePath } from "../locate.js"
 import { parseLine, readHeadLines, readTailLines, streamJsonl } from "../jsonl.js"
 import { normalizeContent, oneLine, textOf } from "../normalize.js"
 import type { InterchangeMessage, ListOptions, ReadOptions, Session, SessionSummary } from "../types.js"
@@ -94,7 +94,7 @@ export function claudeProjectCwd(projectDir: string): string | undefined {
 }
 
 export function findClaudeSessionFile(id: string): string | undefined {
-	if (!/^[A-Za-z0-9._-]+$/.test(id)) {
+	if (!isSafeId(id)) {
 		return undefined
 	}
 
