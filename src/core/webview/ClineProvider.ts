@@ -311,9 +311,7 @@ export class ClineProvider
 		this.taskSessions = new TaskSessionController(this as unknown as TaskSessionHost)
 		this.statePusher = new WebviewStatePusher({
 			getStateToPostToWebview: async (options) => {
-				const state = await this.getStateToPostToWebview(
-					options as { includeTaskHistory: TaskHistoryInclusion },
-				)
+				const state = await this.getStateToPostToWebview(options)
 				// Every state the pusher builds is posted: note its map as the one the view holds.
 				this.runningTasksInView = state.runningTasks!
 				return state
@@ -1220,10 +1218,17 @@ export class ClineProvider
 		await fetchAndPostMarketplaceData(this.marketplaceManager, (message) => this.postMessageToWebview(message))
 	}
 
-	getStateToPostToWebview(options?: { includeTaskHistory?: boolean }): Promise<ExtensionState>
-	getStateToPostToWebview(options: { includeTaskHistory: TaskHistoryInclusion }): Promise<WebviewStatePush>
-	getStateToPostToWebview(options: { includeTaskHistory?: TaskHistoryInclusion } = {}): Promise<WebviewStatePush> {
-		return this.stateBuilder.getStateToPostToWebview(options as { includeTaskHistory: TaskHistoryInclusion })
+	getStateToPostToWebview(options?: { includeTaskHistory?: boolean; incremental?: boolean }): Promise<ExtensionState>
+	getStateToPostToWebview(options: {
+		includeTaskHistory: TaskHistoryInclusion
+		incremental?: boolean
+	}): Promise<WebviewStatePush>
+	getStateToPostToWebview(
+		options: { includeTaskHistory?: TaskHistoryInclusion; incremental?: boolean } = {},
+	): Promise<WebviewStatePush> {
+		return this.stateBuilder.getStateToPostToWebview(
+			options as { includeTaskHistory: TaskHistoryInclusion; incremental?: boolean },
+		)
 	}
 
 	public getWebview(): vscode.Webview | undefined {

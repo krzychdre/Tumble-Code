@@ -24,6 +24,7 @@ import { ClineProvider } from "./core/webview/ClineProvider"
 import { panelRegistry } from "./core/webview/panelRegistry"
 import { flushPendingClineMessageSaves } from "./core/task/TaskMessageLog"
 import { terminateFitImagePool } from "./core/images/fitImagePool"
+import { terminateCountTokensPool } from "./utils/countTokens"
 import { DIFF_VIEW_URI_SCHEME } from "./integrations/editor/DiffViewProvider"
 import { Terminal } from "./integrations/terminal/Terminal"
 import { TerminalRegistry } from "./integrations/terminal/TerminalRegistry"
@@ -358,6 +359,13 @@ export async function deactivate() {
 	} catch (error) {
 		logger.error(
 			`Failed to terminate fitImage worker pool: ${error instanceof Error ? error.message : String(error)}`,
+		)
+	}
+	try {
+		await terminateCountTokensPool()
+	} catch (error) {
+		logger.error(
+			`Failed to terminate countTokens worker pool: ${error instanceof Error ? error.message : String(error)}`,
 		)
 	}
 	if (TelemetryService.hasInstance()) {
