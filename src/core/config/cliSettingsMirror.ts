@@ -127,7 +127,7 @@ export function buildVscodeSection(contextProxy: Pick<ContextProxy, "getValue" |
 }
 
 function isDeepEqual(a: unknown, b: unknown): boolean {
-	if (Object.is(a, b)) {
+	if (a === b || Object.is(a, b)) {
 		return true
 	}
 	if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
@@ -143,7 +143,7 @@ function isDeepEqual(a: unknown, b: unknown): boolean {
 			return false
 		}
 		for (let i = 0; i < a.length; i++) {
-			if (!isDeepEqual(a[i], b[i])) {
+			if (!isDeepEqual(a[i] === undefined ? null : a[i], b[i] === undefined ? null : b[i])) {
 				return false
 			}
 		}
@@ -151,8 +151,8 @@ function isDeepEqual(a: unknown, b: unknown): boolean {
 	}
 	const aRecord = a as Record<string, unknown>
 	const bRecord = b as Record<string, unknown>
-	const aKeys = Object.keys(aRecord)
-	const bKeys = Object.keys(bRecord)
+	const aKeys = Object.keys(aRecord).filter((key) => aRecord[key] !== undefined)
+	const bKeys = Object.keys(bRecord).filter((key) => bRecord[key] !== undefined)
 	if (aKeys.length !== bKeys.length) {
 		return false
 	}

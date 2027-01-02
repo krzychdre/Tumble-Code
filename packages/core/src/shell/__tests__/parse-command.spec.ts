@@ -540,6 +540,30 @@ describe("parseCommand", () => {
 			const input = "echo $((1 + $'\\''$(echo PWNED)\\'))"
 			const result = parseCommand(input)
 			expect(result.commands).toContain("echo PWNED")
+			expect(result.uncertainty).not.toBeNull()
+		})
+
+		it.each([
+			[
+				"ANSI-C quote in $((...))",
+				"echo $((1 + $'$(echo EXEC_IN_ARITH_ANSIC >&2)'))",
+				"echo EXEC_IN_ARITH_ANSIC >&2",
+			],
+			[
+				'ANSI-C quote in "$((...))"',
+				"echo \"$((1 + $'$(echo EXEC_IN_ARITH_DQ_ARITH_ANSIC >&2)'))\"",
+				"echo EXEC_IN_ARITH_DQ_ARITH_ANSIC >&2",
+			],
+			["ANSI-C quote in ((...))", "(( 1 + $'$(echo EXEC_ARITH_CMD >&2)' ))", "echo EXEC_ARITH_CMD >&2"],
+			[
+				"single quote in $((...))",
+				"echo $((1 + '$(echo EXEC_IN_ARITH_PLAIN_SQ >&2)'))",
+				"echo EXEC_IN_ARITH_PLAIN_SQ >&2",
+			],
+		])("marks uncertainty and extracts substitution for %s", (_label, input, expectedInner) => {
+			const result = parseCommand(input)
+			expect(result.uncertainty).not.toBeNull()
+			expect(result.commands).toContain(expectedInner)
 		})
 
 		it('handles $"..." locale quoting inside ${...} and $((...))', () => {

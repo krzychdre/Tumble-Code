@@ -146,6 +146,22 @@ describe("writeVscodeSection", () => {
 		expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs)
 	})
 
+	it("skips writing when only undefined-valued keys or -0/+0 differ", async () => {
+		await fs.writeFile(
+			file,
+			JSON.stringify({
+				vscode: { codeIndexSecrets: {}, settings: { autoCondenseContextPercent: 0 } },
+			}),
+		)
+		const { mtimeMs } = await fs.stat(file)
+		await new Promise((resolve) => setTimeout(resolve, 20))
+		await writeVscodeSection(file, {
+			settings: { autoCondenseContextPercent: -0, customInstructions: undefined },
+			codeIndexSecrets: {},
+		})
+		expect((await fs.stat(file)).mtimeMs).toBe(mtimeMs)
+	})
+
 	it("replaces only the vscode section and leaves an unchanged file alone", async () => {
 		await fs.writeFile(file, JSON.stringify({ provider: "openai", model: "GLM", vscode: section(1) }))
 

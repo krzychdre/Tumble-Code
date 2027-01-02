@@ -614,12 +614,26 @@ class ShellScanner {
 			if (c === "\\") {
 				this.pos += 2
 			} else if (c === "$" && this.src[this.pos + 1] === "'") {
+				// Bash still expands substitutions inside $'...' in arithmetic contexts.
+				this.markUncertain("ANSI-C quote inside arithmetic expansion")
+				const bodyStart = this.pos + 2
 				this.consumeAnsiC()
+				const bodyEnd = this.src[this.pos - 1] === "'" ? this.pos - 1 : this.pos
+				const nested = new ShellScanner(this.src.slice(bodyStart, bodyEnd), this.depth + 1)
+				nested.scanExpandingText()
+				this.adopt(nested)
 			} else if (c === "$" && this.src[this.pos + 1] === '"') {
 				this.consumeDoubleQuoted(scratch)
 			} else if (c === "'") {
-				const end = this.src.indexOf("'", this.pos + 1)
+				// Bash still expands substitutions inside '...' in arithmetic contexts.
+				this.markUncertain("single quote inside arithmetic expansion")
+				const bodyStart = this.pos + 1
+				const end = this.src.indexOf("'", bodyStart)
+				const bodyEnd = end === -1 ? this.src.length : end
 				this.pos = end === -1 ? this.src.length : end + 1
+				const nested = new ShellScanner(this.src.slice(bodyStart, bodyEnd), this.depth + 1)
+				nested.scanExpandingText()
+				this.adopt(nested)
 			} else if (c === '"') {
 				this.consumeDoubleQuoted(scratch)
 			} else if (c === "$") {

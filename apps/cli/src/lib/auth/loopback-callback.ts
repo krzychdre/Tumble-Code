@@ -245,7 +245,9 @@ export async function startLoopbackListener({
 		finishReply(200, ...RECEIVED_PAGE)
 		server.close()
 		server.closeIdleConnections()
-		server.closeAllConnections?.()
+		const forceCloseTimer = setTimeout(() => server.closeAllConnections?.(), 250)
+		forceCloseTimer.unref()
+		server.once("close", () => clearTimeout(forceCloseTimer))
 	}
 
 	const fail = (error: Error) => {
