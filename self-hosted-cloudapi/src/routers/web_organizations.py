@@ -345,7 +345,7 @@ async def save_organization_settings(
     await db.commit()
     return RedirectResponse(
         url=safe_local_redirect(
-            f"/app/organizations/{quote(org_id, safe='')}/settings?saved=1",
+            f"/app/organizations/{quote(org_snapshot['id'], safe='')}/settings?saved=1",
             "/app/organizations",
         ),
         status_code=303,

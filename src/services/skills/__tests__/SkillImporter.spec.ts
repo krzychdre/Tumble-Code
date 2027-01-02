@@ -104,7 +104,7 @@ describe("parseSkillSourceUrl", () => {
 		expect(() => parseSkillSourceUrl("/tmp/my-skill")).toThrow()
 		expect(parseSkillSourceUrl("/tmp/my-skill", { allowLocal: true })).toMatchObject({
 			kind: "local",
-			localPath: "/tmp/my-skill",
+			localPath: path.resolve("/tmp/my-skill"),
 		})
 	})
 })
