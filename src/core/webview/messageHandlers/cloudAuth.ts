@@ -66,12 +66,12 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 			const updated = await CloudService.instance.updateUserSettings(updatedSettings)
 			if (!updated) {
 				logger.warn(`Failed to update cloud settings for task sync (enabled=${enabled}); reverting UI state`)
-				await provider.postStateToWebview()
+				await provider.postStateToWebviewWithoutClineMessages()
 				vscode.window.showErrorMessage("Failed to update task sync setting.")
 			}
 		} catch (error) {
 			logger.error(`Failed to update cloud settings for task sync: ${error}`)
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 			vscode.window.showErrorMessage("Failed to update task sync setting.")
 		}
 	},
@@ -104,7 +104,7 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 		try {
 			await waitForCloudStart()
 			await CloudService.instance.logout()
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 			await provider.postMessageToWebview({ type: "cloudAuthResult", text: "rooCloudSignOut", success: true })
 		} catch (error) {
 			logger.error(`AuthService#logout failed: ${error}`)
@@ -131,7 +131,7 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 				.waitForCallback()
 				.then(async () => {
 					vscode.window.showInformationMessage(t("common:info.chatGptPlanSignedIn"))
-					await provider.postStateToWebview()
+					await provider.postStateToWebviewWithoutClineMessages()
 				})
 				.catch((error) => {
 					logger.error(`OpenAI Codex OAuth callback failed: ${error}`)
@@ -155,7 +155,7 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 			} else {
 				vscode.window.showWarningMessage(t("common:warnings.chatGptPlanRevocationUnconfirmed"))
 			}
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 		} catch (error) {
 			logger.error(`OpenAI Codex sign out failed: ${error}`)
 			vscode.window.showErrorMessage("OpenAI Codex sign out failed.")
@@ -195,7 +195,7 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 				organizationId === "null" ? null : organizationId,
 			)
 
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 			await provider.postMessageToWebview({ type: "cloudAuthResult", text: "rooCloudManualUrl", success: true })
 		} catch (error) {
 			logger.error(`ManualUrl#handleAuthCallback failed: ${error}`)
@@ -222,7 +222,7 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 			await CloudService.instance.switchOrganization(organizationId)
 
 			// Refresh the state to update UI
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 
 			// Send success response back to webview
 			await provider.postMessageToWebview({

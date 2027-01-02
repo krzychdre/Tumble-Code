@@ -22,11 +22,13 @@ import { cloudAuthHandlers } from "../cloudAuth"
 
 function makeContext() {
 	const postMessageToWebview = vi.fn().mockResolvedValue(undefined)
-	const postStateToWebview = vi.fn().mockResolvedValue(undefined)
+	const postStateToWebviewWithoutClineMessages = vi.fn().mockResolvedValue(undefined)
 	return {
-		ctx: { provider: { postMessageToWebview, postStateToWebview } } as unknown as HandlerContext,
+		ctx: {
+			provider: { postMessageToWebview, postStateToWebviewWithoutClineMessages },
+		} as unknown as HandlerContext,
 		postMessageToWebview,
-		postStateToWebview,
+		postStateToWebviewWithoutClineMessages,
 	}
 }
 
@@ -138,34 +140,34 @@ describe("cloud sign-in handlers", () => {
 	it("taskSyncEnabled does not revert or show error when updateUserSettings succeeds", async () => {
 		const vscode = await import("vscode")
 		cloud.updateUserSettings.mockResolvedValueOnce(true)
-		const { ctx, postStateToWebview } = makeContext()
+		const { ctx, postStateToWebviewWithoutClineMessages } = makeContext()
 
 		await cloudAuthHandlers.taskSyncEnabled!(ctx, { type: "taskSyncEnabled", bool: true })
 
 		expect(cloud.updateUserSettings).toHaveBeenCalledWith({ taskSyncEnabled: true })
-		expect(postStateToWebview).not.toHaveBeenCalled()
+		expect(postStateToWebviewWithoutClineMessages).not.toHaveBeenCalled()
 		expect(vscode.window.showErrorMessage).not.toHaveBeenCalled()
 	})
 
-	it("taskSyncEnabled calls postStateToWebview and shows error when updateUserSettings returns false", async () => {
+	it("taskSyncEnabled calls postStateToWebviewWithoutClineMessages and shows error when updateUserSettings returns false", async () => {
 		const vscode = await import("vscode")
 		cloud.updateUserSettings.mockResolvedValueOnce(false)
-		const { ctx, postStateToWebview } = makeContext()
+		const { ctx, postStateToWebviewWithoutClineMessages } = makeContext()
 
 		await cloudAuthHandlers.taskSyncEnabled!(ctx, { type: "taskSyncEnabled", bool: false })
 
-		expect(postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Failed to update task sync setting.")
 	})
 
-	it("taskSyncEnabled calls postStateToWebview and shows error when updateUserSettings throws", async () => {
+	it("taskSyncEnabled calls postStateToWebviewWithoutClineMessages and shows error when updateUserSettings throws", async () => {
 		const vscode = await import("vscode")
 		cloud.updateUserSettings.mockRejectedValueOnce(new Error("network down"))
-		const { ctx, postStateToWebview } = makeContext()
+		const { ctx, postStateToWebviewWithoutClineMessages } = makeContext()
 
 		await cloudAuthHandlers.taskSyncEnabled!(ctx, { type: "taskSyncEnabled", bool: true })
 
-		expect(postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("Failed to update task sync setting.")
 	})
 })

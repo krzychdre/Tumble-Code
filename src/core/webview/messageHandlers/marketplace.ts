@@ -16,7 +16,7 @@ export const marketplaceHandlers: DomainHandlerMap<"marketplace"> = {
 					search: message.filters.search,
 					tags: message.filters.tags,
 				})
-				await provider.postStateToWebview()
+				await provider.postStateToWebviewWithoutClineMessages()
 			} catch (error) {
 				logger.error("Marketplace: Error filtering items:", error)
 				vscode.window.showErrorMessage("Failed to filter marketplace items")
@@ -38,7 +38,7 @@ export const marketplaceHandlers: DomainHandlerMap<"marketplace"> = {
 					message.mpItem,
 					message.mpInstallOptions,
 				)
-				await provider.postStateToWebview()
+				await provider.postStateToWebviewWithoutClineMessages()
 				logger.info(`Marketplace item installed and config file opened: ${configFilePath}`)
 
 				// Send success message to webview
@@ -65,7 +65,7 @@ export const marketplaceHandlers: DomainHandlerMap<"marketplace"> = {
 		if (marketplaceManager && message.mpItem && message.mpInstallOptions) {
 			try {
 				await marketplaceManager.removeInstalledMarketplaceItem(message.mpItem, message.mpInstallOptions)
-				await provider.postStateToWebview()
+				await provider.postStateToWebviewWithoutClineMessages()
 
 				// Send success message to webview
 				provider.postMessageToWebview({
@@ -184,7 +184,7 @@ export const marketplaceHandlers: DomainHandlerMap<"marketplace"> = {
 			}
 
 			await provider.fetchMarketplaceData()
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 
 			provider.postMessageToWebview({
 				type: "skillImportResult",

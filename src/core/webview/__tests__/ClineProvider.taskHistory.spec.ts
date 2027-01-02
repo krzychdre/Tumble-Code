@@ -669,7 +669,15 @@ describe("ClineProvider Task History Synchronization", () => {
 				["task-1", 4, "five"],
 			])
 			const state = added[0].state
-			for (const key of ["clineMessages", "clineMessagesSeq", "taskHistory"]) {
+			for (const key of [
+				"clineMessages",
+				"clineMessagesSeq",
+				"taskHistory",
+				"mcpServers",
+				"codebaseIndexModels",
+				"customSoundUris",
+				"openAiCodexIsAuthenticated",
+			]) {
 				expect(state, key).not.toHaveProperty(key)
 			}
 			// The rest of the state still travels with every message (todos, mode, settings).

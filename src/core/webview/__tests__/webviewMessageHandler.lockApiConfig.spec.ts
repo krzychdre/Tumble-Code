@@ -12,7 +12,7 @@ describe("webviewMessageHandler - lockApiConfigAcrossModes", () => {
 			}
 		}
 		getState: ReturnType<typeof vi.fn>
-		postStateToWebview: ReturnType<typeof vi.fn>
+		postStateToWebviewWithoutClineMessages: ReturnType<typeof vi.fn>
 		providerSettingsManager: {
 			setModeConfig: ReturnType<typeof vi.fn>
 		}
@@ -39,7 +39,7 @@ describe("webviewMessageHandler - lockApiConfigAcrossModes", () => {
 				listApiConfigMeta: [{ name: "test-config", id: "config-123" }],
 				customModes: [],
 			}),
-			postStateToWebview: vi.fn(),
+			postStateToWebviewWithoutClineMessages: vi.fn(),
 			providerSettingsManager: {
 				setModeConfig: vi.fn(),
 			},
@@ -60,7 +60,7 @@ describe("webviewMessageHandler - lockApiConfigAcrossModes", () => {
 
 		expect(mockProvider.context.workspaceState.update).toHaveBeenCalledWith("lockApiConfigAcrossModes", bool)
 		expect(mockProvider.providerSettingsManager.setModeConfig).not.toHaveBeenCalled()
-		expect(mockProvider.postStateToWebview).toHaveBeenCalled()
+		expect(mockProvider.postStateToWebviewWithoutClineMessages).toHaveBeenCalled()
 	})
 
 	it("locking a mode binds the shown profile to it before recording the lock", async () => {
@@ -76,7 +76,7 @@ describe("webviewMessageHandler - lockApiConfigAcrossModes", () => {
 			ask: true,
 			code: true,
 		})
-		expect(mockProvider.postStateToWebview).toHaveBeenCalled()
+		expect(mockProvider.postStateToWebviewWithoutClineMessages).toHaveBeenCalled()
 	})
 
 	it("unlocking a mode drops only its lock and keeps its binding", async () => {
