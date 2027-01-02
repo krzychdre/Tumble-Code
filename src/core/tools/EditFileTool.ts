@@ -103,6 +103,55 @@ function countRegexMatches(content: string, regex: RegExp): number {
 	return Array.from(content.matchAll(stable)).length
 }
 
+export type MatchReplaceResult =
+	| { ok: true; content: string }
+	| { ok: false; reason: "no_match" }
+	| { ok: false; reason: "exact_count_mismatch"; exactOccurrences: number }
+	| { ok: false; reason: "fuzzy_count_mismatch"; wsOccurrences: number; tokenOccurrences: number }
+
+/**
+ * Pure 3-tier replacement matcher for LF-normalized text:
+ *   1. exact literal match
+ *   2. whitespace-tolerant regex
+ *   3. token-based regex
+ */
+export function matchAndReplace(
+	contentLF: string,
+	oldLF: string,
+	newLF: string,
+	expectedReplacements: number,
+): MatchReplaceResult {
+	// Strategy 1: exact literal match
+	const exactOccurrences = countOccurrences(contentLF, oldLF)
+	if (exactOccurrences === expectedReplacements) {
+		return { ok: true, content: replaceLiteral(contentLF, oldLF, newLF, { all: true }) }
+	}
+
+	// Strategy 2: whitespace-tolerant regex
+	const wsRegex = buildWhitespaceTolerantRegex(oldLF)
+	const wsOccurrences = countRegexMatches(contentLF, wsRegex)
+	if (wsOccurrences === expectedReplacements) {
+		return { ok: true, content: contentLF.replace(wsRegex, () => newLF) }
+	}
+
+	// Strategy 3: token-based regex
+	const tokenRegex = buildTokenRegex(oldLF)
+	const tokenOccurrences = countRegexMatches(contentLF, tokenRegex)
+	if (tokenOccurrences === expectedReplacements) {
+		return { ok: true, content: contentLF.replace(tokenRegex, () => newLF) }
+	}
+
+	if (exactOccurrences === 0 && wsOccurrences === 0 && tokenOccurrences === 0) {
+		return { ok: false, reason: "no_match" }
+	}
+
+	if (exactOccurrences > 0) {
+		return { ok: false, reason: "exact_count_mismatch", exactOccurrences }
+	}
+
+	return { ok: false, reason: "fuzzy_count_mismatch", wsOccurrences, tokenOccurrences }
+}
+
 export class EditFileTool extends BaseTool<"edit_file"> {
 	readonly name = "edit_file" as const
 
@@ -158,6 +207,22 @@ export class EditFileTool extends BaseTool<"edit_file"> {
 			}
 		}
 
+		const failEdit = async (
+			relPath: string,
+			formattedError: string,
+			options?: { sayError?: boolean },
+		): Promise<void> => {
+			task.consecutiveMistakeCount++
+			task.didToolFailInCurrentTurn = true
+			await finalizePartialToolAskIfNeeded(relPath)
+			if (options?.sayError) {
+				await task.say("error", formattedError)
+			}
+			await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
+			task.recordToolError("edit_file", formattedError)
+			pushToolResult(formattedError)
+		}
+
 		try {
 			// Validate required parameters
 			if (!file_path) {
@@ -210,26 +275,16 @@ export class EditFileTool extends BaseTool<"edit_file"> {
 					// Normalize line endings to LF for matching
 					currentContentLF = normalizeToLF(currentContent)
 				} catch (error) {
-					task.consecutiveMistakeCount++
-					task.didToolFailInCurrentTurn = true
 					const errorDetails = error instanceof Error ? error.message : String(error)
 					const formattedError = `Failed to read file: ${absolutePath}\n\n<error_details>\nRead error: ${errorDetails}\n\nRecovery suggestions:\n1. Verify the file exists and is readable\n2. Check file permissions\n3. If the file may have changed, use read_file to confirm its current contents\n</error_details>`
-					await finalizePartialToolAskIfNeeded(relPath)
-					await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
-					task.recordToolError("edit_file", formattedError)
-					pushToolResult(formattedError)
+					await failEdit(relPath, formattedError)
 					return
 				}
 
 				// Check if trying to create a file that already exists
 				if (old_string === "") {
-					task.consecutiveMistakeCount++
-					task.didToolFailInCurrentTurn = true
 					const formattedError = `File already exists: ${absolutePath}\n\n<error_details>\nYou provided an empty old_string, which indicates file creation, but the target file already exists.\n\nRecovery suggestions:\n1. To modify an existing file, provide a non-empty old_string that matches the current file contents\n2. Use read_file to confirm the exact text to match\n3. If you intended to overwrite the entire file, use write_to_file instead\n</error_details>`
-					await finalizePartialToolAskIfNeeded(relPath)
-					await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
-					task.recordToolError("edit_file", formattedError)
-					pushToolResult(formattedError)
+					await failEdit(relPath, formattedError)
 					return
 				}
 			} else {
@@ -239,15 +294,9 @@ export class EditFileTool extends BaseTool<"edit_file"> {
 					isNewFile = true
 				} else {
 					// Trying to replace in non-existent file
-					task.consecutiveMistakeCount++
-					task.didToolFailInCurrentTurn = true
 					const formattedError = `File does not exist at path: ${absolutePath}\n\n<error_details>\nThe specified file could not be found, so the replacement could not be performed.\n\nRecovery suggestions:\n1. Verify the file path is correct\n2. If you intended to create a new file, set old_string to an empty string\n3. Use list_files or read_file to confirm the correct path\n</error_details>`
 					// Match apply_diff behavior: surface missing file via the generic error channel.
-					await finalizePartialToolAskIfNeeded(relPath)
-					await task.say("error", formattedError)
-					await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
-					task.recordToolError("edit_file", formattedError)
-					pushToolResult(formattedError)
+					await failEdit(relPath, formattedError, { sayError: true })
 					return
 				}
 			}
@@ -260,70 +309,26 @@ export class EditFileTool extends BaseTool<"edit_file"> {
 			if (!isNewFile && currentContentLF !== null) {
 				// Validate that old_string and new_string are different (normalized for EOL)
 				if (oldLF === newLF) {
-					task.consecutiveMistakeCount++
-					task.didToolFailInCurrentTurn = true
 					const formattedError = `No changes to apply for file: ${absolutePath}\n\n<error_details>\nThe provided old_string and new_string are identical (after normalizing line endings), so there is nothing to change.\n\nRecovery suggestions:\n1. Update new_string to the intended replacement text\n2. If you intended to verify file state only, use read_file instead\n</error_details>`
-					await finalizePartialToolAskIfNeeded(relPath)
-					await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
-					task.recordToolError("edit_file", formattedError)
-					pushToolResult(formattedError)
+					await failEdit(relPath, formattedError)
 					return
 				}
 
-				const wsRegex = buildWhitespaceTolerantRegex(oldLF)
-				const tokenRegex = buildTokenRegex(oldLF)
-
-				// Strategy 1: exact literal match
-				const exactOccurrences = countOccurrences(currentContentLF, oldLF)
-				if (exactOccurrences === expectedReplacements) {
-					// Apply literal replacement on LF-normalized content
-					currentContentLF = replaceLiteral(currentContentLF, oldLF, newLF, { all: true })
+				const matchResult = matchAndReplace(currentContentLF, oldLF, newLF, expectedReplacements)
+				if (matchResult.ok) {
+					currentContentLF = matchResult.content
+				} else if (matchResult.reason === "no_match") {
+					const formattedError = `No match found in file: ${absolutePath}\n\n<error_details>\nThe provided old_string could not be found using exact, whitespace-tolerant, or token-based matching.\n\nRecovery suggestions:\n1. Use read_file to confirm the file's current contents\n2. Ensure old_string matches exactly (including whitespace/indentation and line endings)\n3. Provide more surrounding context in old_string to make the match unique\n4. If the file has changed since you constructed old_string, re-read and retry\n</error_details>`
+					await failEdit(relPath, formattedError)
+					return
+				} else if (matchResult.reason === "exact_count_mismatch") {
+					const formattedError = `Occurrence count mismatch in file: ${absolutePath}\n\n<error_details>\nExpected ${expectedReplacements} occurrence(s) but found ${matchResult.exactOccurrences} exact match(es).\n\nRecovery suggestions:\n1. Provide a more specific old_string so it matches exactly once\n2. If you intend to replace all occurrences, set expected_replacements to ${matchResult.exactOccurrences}\n3. Use read_file to confirm the exact text and counts\n</error_details>`
+					await failEdit(relPath, formattedError)
+					return
 				} else {
-					// Strategy 2: whitespace-tolerant regex
-					const wsOccurrences = countRegexMatches(currentContentLF, wsRegex)
-					if (wsOccurrences === expectedReplacements) {
-						currentContentLF = currentContentLF.replace(wsRegex, () => newLF)
-					} else {
-						// Strategy 3: token-based regex
-						const tokenOccurrences = countRegexMatches(currentContentLF, tokenRegex)
-						if (tokenOccurrences === expectedReplacements) {
-							currentContentLF = currentContentLF.replace(tokenRegex, () => newLF)
-						} else {
-							// Error reporting
-							const anyMatches = exactOccurrences > 0 || wsOccurrences > 0 || tokenOccurrences > 0
-							if (!anyMatches) {
-								task.consecutiveMistakeCount++
-								task.didToolFailInCurrentTurn = true
-								const formattedError = `No match found in file: ${absolutePath}\n\n<error_details>\nThe provided old_string could not be found using exact, whitespace-tolerant, or token-based matching.\n\nRecovery suggestions:\n1. Use read_file to confirm the file's current contents\n2. Ensure old_string matches exactly (including whitespace/indentation and line endings)\n3. Provide more surrounding context in old_string to make the match unique\n4. If the file has changed since you constructed old_string, re-read and retry\n</error_details>`
-								await finalizePartialToolAskIfNeeded(relPath)
-								await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
-								task.recordToolError("edit_file", formattedError)
-								pushToolResult(formattedError)
-								return
-							}
-
-							// If exact matching finds occurrences but doesn't match expected, keep the existing message
-							if (exactOccurrences > 0) {
-								task.consecutiveMistakeCount++
-								task.didToolFailInCurrentTurn = true
-								const formattedError = `Occurrence count mismatch in file: ${absolutePath}\n\n<error_details>\nExpected ${expectedReplacements} occurrence(s) but found ${exactOccurrences} exact match(es).\n\nRecovery suggestions:\n1. Provide a more specific old_string so it matches exactly once\n2. If you intend to replace all occurrences, set expected_replacements to ${exactOccurrences}\n3. Use read_file to confirm the exact text and counts\n</error_details>`
-								await finalizePartialToolAskIfNeeded(relPath)
-								await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
-								task.recordToolError("edit_file", formattedError)
-								pushToolResult(formattedError)
-								return
-							}
-
-							task.consecutiveMistakeCount++
-							task.didToolFailInCurrentTurn = true
-							const formattedError = `Occurrence count mismatch in file: ${absolutePath}\n\n<error_details>\nExpected ${expectedReplacements} occurrence(s), but matching found ${wsOccurrences} (whitespace-tolerant) and ${tokenOccurrences} (token-based).\n\nRecovery suggestions:\n1. Provide more surrounding context in old_string to make the match unique\n2. If multiple replacements are intended, adjust expected_replacements to the intended count\n3. Use read_file to confirm the current file contents and refine the match\n</error_details>`
-							await finalizePartialToolAskIfNeeded(relPath)
-							await recordFailureForPathAndMaybeEscalate(relPath, formattedError)
-							task.recordToolError("edit_file", formattedError)
-							pushToolResult(formattedError)
-							return
-						}
-					}
+					const formattedError = `Occurrence count mismatch in file: ${absolutePath}\n\n<error_details>\nExpected ${expectedReplacements} occurrence(s), but matching found ${matchResult.wsOccurrences} (whitespace-tolerant) and ${matchResult.tokenOccurrences} (token-based).\n\nRecovery suggestions:\n1. Provide more surrounding context in old_string to make the match unique\n2. If multiple replacements are intended, adjust expected_replacements to the intended count\n3. Use read_file to confirm the current file contents and refine the match\n</error_details>`
+					await failEdit(relPath, formattedError)
+					return
 				}
 			}
 
