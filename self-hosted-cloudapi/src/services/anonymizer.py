@@ -196,9 +196,11 @@ _AUTH_SCHEME_RE = re.compile(
     r"\b(Authorization\s*:\s*(?:Token|ApiKey|Bot|Negotiate)\s+)\S+",
     re.I,
 )
-_DIGEST_AUTH_PREFIX_RE = re.compile(r"\b(Authorization\s*:\s*Digest\s+)", re.I)
+_DIGEST_AUTH_PREFIX_RE = re.compile(
+    r"\b(Authorization[^\S\r\n]*:[^\S\r\n]*Digest[^\S\r\n]+)", re.I
+)
 _DIGEST_PARAM_NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
-_COOKIE_HEADER_PREFIX_RE = re.compile(r"(?i)\b((?:Set-)?Cookie\s*:\s*)")
+_COOKIE_HEADER_PREFIX_RE = re.compile(r"(?i)\b((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)")
 _SECRET_KEY_NAME = (
     r"(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|"
     r"secret[-_]?key|client[-_]?secret|secret|password|passwd|pwd|token|private[-_]?key|access[-_]?key)"
@@ -876,6 +878,23 @@ def _replace_private_keys(text: str, replace: Callable[[str], str]) -> str:
     return "".join(out)
 
 
+_MAX_JSON_ESCAPE_DEPTH = 8
+
+
+def _trailing_ones(n: int) -> int:
+    """Number of trailing 1-bits in ``n`` (capped to avoid huge bitshifts)."""
+    d = 0
+    while (n & 1) and d < _MAX_JSON_ESCAPE_DEPTH:
+        d += 1
+        n >>= 1
+    return d
+
+
+def _close_params(depth: int) -> tuple[int, int]:
+    """Return ``(modulus, remainder)`` matching an unescaped quote at ``depth``."""
+    return 1 << (depth + 1), (1 << depth) - 1
+
+
 def _count_backslashes_before(text: str, index: int) -> int:
     count = 0
     pos = index - 1
@@ -885,33 +904,99 @@ def _count_backslashes_before(text: str, index: int) -> int:
     return count
 
 
-def _enclosing_quote_context(text: str, start: int) -> tuple[str | None, int]:
-    """Return ``(outer_quote_char, outer_backslash_count)`` right before ``start``."""
-    if start > 0 and text[start - 1] in ('"', "'"):
-        ch = text[start - 1]
-        return ch, _count_backslashes_before(text, start - 1)
-    return None, 0
+def _is_json_like_opener(text: str, before_pos: int) -> bool:
+    """True when the quote opening at ``before_pos`` looks like a JSON string value."""
+    pos = before_pos - 1
+    while pos >= 0 and text[pos] in (" ", "\t"):
+        pos -= 1
+    return pos >= 0 and text[pos] in (":", ",", "[", "{", "=")
 
 
-def _is_outer_close(ch: str, bs: int, outer_quote: str | None, outer_bs: int) -> bool:
+class _QuoteTracker:
+    """Monotonic O(n) tracker of enclosing ``"`` JSON-string nesting depth."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._pos = 0
+        self._bs = 0
+        # Entries are (depth_d, is_json_like).
+        self._stack: list[tuple[int, bool]] = []
+
+    def advance_to(self, target: int) -> None:
+        text = self._text
+        i = self._pos
+        bs = self._bs
+        stack = self._stack
+        while i < target:
+            ch = text[i]
+            if ch in ("\r", "\n"):
+                stack.clear()
+                bs = 0
+            elif ch == "\\":
+                bs += 1
+            elif ch == '"':
+                if stack:
+                    top_d, _ = stack[-1]
+                    mod, rem = _close_params(top_d)
+                    if bs % mod == rem:
+                        stack.pop()
+                    elif top_d + 1 < _MAX_JSON_ESCAPE_DEPTH:
+                        in_mod, in_rem = _close_params(top_d + 1)
+                        if bs % in_mod == in_rem:
+                            stack.append(
+                                (top_d + 1, _is_json_like_opener(text, i - bs))
+                            )
+                else:
+                    stack.append(
+                        (_trailing_ones(bs), _is_json_like_opener(text, i - bs))
+                    )
+                bs = 0
+            else:
+                bs = 0
+            i += 1
+        self._pos = i
+        self._bs = bs
+
+    def skip_to(self, target: int) -> None:
+        """Advance cursor past a redacted slice without re-parsing inner quotes."""
+        self._pos = target
+        self._bs = 0
+
+    def context_at(self, start: int) -> tuple[str | None, int]:
+        """Return ``(outer_quote_char, outer_depth)`` for a header starting at ``start``."""
+        self.advance_to(start)
+        if start > 0 and self._text[start - 1] == "'":
+            return "'", 0
+        if start > 0 and self._text[start - 1] == '"':
+            return '"', _trailing_ones(_count_backslashes_before(self._text, start - 1))
+        if self._stack and self._stack[-1][1]:
+            return '"', self._stack[-1][0]
+        return None, -1
+
+
+def _is_outer_close(
+    ch: str, bs: int, outer_quote: str | None, outer_depth: int
+) -> tuple[bool, int]:
+    """Return ``(is_close, backup_backslashes)`` for ``ch`` preceded by ``bs`` backslashes."""
     if outer_quote is None or ch != outer_quote:
-        return False
+        return False, 0
     if outer_quote == "'":
-        return bs % 2 == 0
-    if outer_bs == 0:
-        return bs % 2 == 0
-    return bs == 0 or bs % 4 == 1
+        return (bs % 2 == 0), 0
+    mod, rem = _close_params(outer_depth)
+    if bs % mod == rem:
+        return True, rem
+    return False, 0
 
 
 def _is_inner_quote_delimiter(
-    bs: int, quote_char: str, outer_quote: str | None, outer_bs: int
+    bs: int, quote_char: str, outer_quote: str | None, outer_depth: int
 ) -> bool:
     if quote_char == "'":
         return bs % 2 == 0
     if outer_quote == '"':
-        if outer_bs == 0:
-            return bs % 4 == 1
-        return bs % 4 == 3
+        inner_depth = outer_depth + 1
+        mod, rem = _close_params(inner_depth)
+        return bs % mod == rem
     return bs % 2 == 0
 
 
@@ -920,31 +1005,38 @@ def _scan_quoted_digest_value(
     start: int,
     quote_char: str,
     outer_quote: str | None,
-    outer_bs: int,
+    outer_depth: int,
 ) -> int:
     """Return index just past the closing quote of a Digest quoted-string value."""
     n = len(text)
     i = start
+    bs = 0
     while i < n:
         ch = text[i]
         if ch in ("\r", "\n"):
             return i
+        if ch == "\\":
+            bs += 1
+            i += 1
+            continue
         if ch == quote_char or (outer_quote is not None and ch == outer_quote):
-            bs = _count_backslashes_before(text, i)
-            if _is_outer_close(ch, bs, outer_quote, outer_bs):
-                return i
+            is_close, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
+            if is_close:
+                return i - backup
             if ch == quote_char and _is_inner_quote_delimiter(
-                bs, quote_char, outer_quote, outer_bs
+                bs, quote_char, outer_quote, outer_depth
             ):
                 return i + 1
+        bs = 0
         i += 1
     return n
 
 
-def _scan_digest_params_end(text: str, start: int, match_start: int) -> int:
+def _scan_digest_params_end(
+    text: str, start: int, outer_quote: str | None, outer_depth: int
+) -> int:
     """Scan a Digest Authorization parameter list linearly and return its end index."""
     n = len(text)
-    outer_quote, outer_bs = _enclosing_quote_context(text, match_start)
     i = start
     parsed_any = False
     while i < n:
@@ -953,18 +1045,28 @@ def _scan_digest_params_end(text: str, start: int, match_start: int) -> int:
         if i >= n or text[i] in ("\r", "\n"):
             break
         if outer_quote is not None and text[i] == outer_quote:
-            bs = _count_backslashes_before(text, i)
-            if _is_outer_close(text[i], bs, outer_quote, outer_bs):
+            is_close, backup = _is_outer_close(text[i], 0, outer_quote, outer_depth)
+            if is_close:
+                i -= backup
                 break
         name_match = _DIGEST_PARAM_NAME_RE.match(text, i)
         if name_match is None:
             if not parsed_any:
                 # Fallback single non-whitespace token (e.g. Authorization: Digest <tok>).
+                bs = 0
                 while i < n and text[i] not in (" ", "\t", "\r", "\n"):
+                    if text[i] == "\\":
+                        bs += 1
+                        i += 1
+                        continue
                     if outer_quote is not None and text[i] == outer_quote:
-                        bs = _count_backslashes_before(text, i)
-                        if _is_outer_close(text[i], bs, outer_quote, outer_bs):
+                        is_close, backup = _is_outer_close(
+                            text[i], bs, outer_quote, outer_depth
+                        )
+                        if is_close:
+                            i -= backup
                             break
+                    bs = 0
                     i += 1
                 parsed_any = i > start
             break
@@ -983,17 +1085,31 @@ def _scan_digest_params_end(text: str, start: int, match_start: int) -> int:
                     i += 1
                 if i < n and text[i] in ('"', "'"):
                     q = text[i]
-                    if _is_outer_close(q, i - bs_start, outer_quote, outer_bs):
-                        i = bs_start
+                    is_close, backup = _is_outer_close(
+                        q, i - bs_start, outer_quote, outer_depth
+                    )
+                    if is_close:
+                        i -= backup
                         break
-                    i = _scan_quoted_digest_value(text, i + 1, q, outer_quote, outer_bs)
+                    i = _scan_quoted_digest_value(
+                        text, i + 1, q, outer_quote, outer_depth
+                    )
                 else:
                     i = bs_start
+                    bs = 0
                     while i < n and text[i] not in (",", " ", "\t", "\r", "\n", ";"):
+                        if text[i] == "\\":
+                            bs += 1
+                            i += 1
+                            continue
                         if outer_quote is not None and text[i] == outer_quote:
-                            bs = _count_backslashes_before(text, i)
-                            if _is_outer_close(text[i], bs, outer_quote, outer_bs):
+                            is_close, backup = _is_outer_close(
+                                text[i], bs, outer_quote, outer_depth
+                            )
+                            if is_close:
+                                i -= backup
                                 break
+                        bs = 0
                         i += 1
         ws_pos = i
         while ws_pos < n and text[ws_pos] in (" ", "\t"):
@@ -1008,14 +1124,18 @@ def _scan_digest_params_end(text: str, start: int, match_start: int) -> int:
 def _replace_digest_auth(text: str, replace: Callable[[str, str], str]) -> str:
     out: list[str] = []
     pos = 0
+    tracker = _QuoteTracker(text)
     while (match := _DIGEST_AUTH_PREFIX_RE.search(text, pos)) is not None:
-        end = _scan_digest_params_end(text, match.end(), match.start())
+        outer_quote, outer_depth = tracker.context_at(match.start())
+        end = _scan_digest_params_end(text, match.end(), outer_quote, outer_depth)
         if end <= match.end():
             pos = match.end()
+            tracker.skip_to(pos)
             continue
         out.append(text[pos : match.start()])
         out.append(replace(text[match.start() : end], match.group(1)))
         pos = end
+        tracker.skip_to(pos)
     if not out:
         return text
     out.append(text[pos:])
@@ -1026,27 +1146,34 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
     out: list[str] = []
     pos = 0
     n = len(text)
+    tracker = _QuoteTracker(text)
     while (match := _COOKIE_HEADER_PREFIX_RE.search(text, pos)) is not None:
-        outer_quote, outer_bs = _enclosing_quote_context(text, match.start())
+        outer_quote, outer_depth = tracker.context_at(match.start())
         i = match.end()
+        bs = 0
         while i < n:
             ch = text[i]
             if ch in ("\r", "\n"):
                 break
+            if ch == "\\":
+                bs += 1
+                i += 1
+                continue
             if outer_quote is not None and ch == outer_quote:
-                bs = _count_backslashes_before(text, i)
-                if _is_outer_close(ch, bs, outer_quote, outer_bs):
-                    # Back up over any escaped backslashes belonging solely to outer close.
-                    if outer_bs == 1 and bs == 1:
-                        i -= 1
+                is_close, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
+                if is_close:
+                    i -= backup
                     break
+            bs = 0
             i += 1
         if i <= match.end():
             pos = match.end()
+            tracker.skip_to(pos)
             continue
         out.append(text[pos : match.start()])
         out.append(replace(text[match.start() : i], match.group(1)))
         pos = i
+        tracker.skip_to(pos)
     if not out:
         return text
     out.append(text[pos:])

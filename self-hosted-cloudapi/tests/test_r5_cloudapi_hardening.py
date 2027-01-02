@@ -502,6 +502,104 @@ def test_anonymizer_preserves_ssh_git_clone_url():
     assert redact_secrets(url) == url
 
 
+def test_anonymizer_exact_digest_cookie_nesting_and_midstring_json():
+    # 2x json.dumps Digest with escaped inner quote (bs=7 inside value).
+    d2 = json.dumps(
+        json.dumps(r'Authorization: Digest username="a\"b", response="6629fa"')
+    )
+    assert redact_secrets(d2) == json.dumps(
+        json.dumps("Authorization: Digest [REDACTED_SECRET]")
+    )
+
+    # 3x json.dumps Digest and Cookie (outer_bs == 3, d_outer == 2).
+    d3 = json.dumps(
+        json.dumps(
+            json.dumps(r'Authorization: Digest username="a\"b", response="6629fa"')
+        )
+    )
+    assert redact_secrets(d3) == json.dumps(
+        json.dumps(json.dumps("Authorization: Digest [REDACTED_SECRET]"))
+    )
+    c3 = json.dumps(json.dumps(json.dumps('Cookie: session="abc"')))
+    assert redact_secrets(c3) == json.dumps(
+        json.dumps(json.dumps("Cookie: [REDACTED_SECRET]"))
+    )
+
+    # outer_bs == 2 (literal \\ before raw opening quote) -> d_outer == 0.
+    c_bs2 = r'\\"Cookie: session=abc"'
+    assert redact_secrets(c_bs2) == r'\\"Cookie: [REDACTED_SECRET]"'
+    d_bs2 = r'\\"Authorization: Digest username=\"Mufasa\", response=\"6629fa\""'
+    assert redact_secrets(d_bs2) == r'\\"Authorization: Digest [REDACTED_SECRET]"'
+
+    # 2x json.dumps Cookie ending in literal backslash (bs == 5 -> backup 1).
+    c2_bs = json.dumps(json.dumps("Cookie: session=abc\\"))
+    assert redact_secrets(c2_bs) == json.dumps(json.dumps("Cookie: [REDACTED_SECRET]"))
+
+    # Mid-string Cookie and Digest inside JSON objects preserve sibling keys & valid JSON.
+    m_cookie = r'{"log": "sent Cookie: session=\"abc123def\"", "next": "keep_me"}'
+    r_cookie = redact_secrets(m_cookie)
+    assert r_cookie == '{"log": "sent Cookie: [REDACTED_SECRET]", "next": "keep_me"}'
+    assert json.loads(r_cookie)["next"] == "keep_me"
+
+    m_digest = r'{"cmd": "Header: Authorization: Digest username=\"Mufasa\", response=\"6629fa\"", "next": "keep_me"}'
+    r_digest = redact_secrets(m_digest)
+    assert (
+        r_digest
+        == '{"cmd": "Header: Authorization: Digest [REDACTED_SECRET]", "next": "keep_me"}'
+    )
+    assert json.loads(r_digest)["next"] == "keep_me"
+
+    # Nested JSON string with mid-string Cookie stays valid double-encoded JSON.
+    m_nested = json.dumps(m_cookie)
+    r_nested = redact_secrets(m_nested)
+    assert json.loads(json.loads(r_nested))["next"] == "keep_me"
+
+    # Empty headers followed by CRLF/LF must NOT cross into the next header line.
+    for empty in (
+        "Cookie: \r\nX-Other: keep_me",
+        "Set-Cookie: \nX-Other: keep_me",
+        "Authorization: Digest\r\nHost: example.com",
+    ):
+        assert redact_secrets(empty) == empty
+
+
+def test_anonymizer_url_edge_cases_and_linearity():
+    assert redact_secrets("https://:@example.org/api") == "https://:@example.org/api"
+    assert redact_secrets("http://[::1]:8080/api") == "http://[::1]:8080/api"
+    assert (
+        redact_secrets("https://example.org/@user/profile")
+        == "https://example.org/@user/profile"
+    )
+    assert (
+        redact_secrets("https://:myemptyuserpass@example.org/api")
+        == f"https://:{SECRET}@example.org/api"
+    )
+
+    # Linearity sanity check: many mid-string headers and long backslash runs.
+    many_headers = ",".join(f'{{"k": "Cookie: s=\\"abc{i}\\""}}' for i in range(500))
+    long_bs = 'Authorization: Digest username="' + ("\\" * 20_000) + '", response="zz"'
+    t0 = time.monotonic()
+    res_many = redact_secrets(many_headers)
+    res_bs = redact_secrets(long_bs)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 1.0, f"header redaction too slow: {elapsed:.2f}s"
+    assert "abc499" not in res_many
+    assert SECRET in res_bs
+
+
+def test_bounded_memory_storage_noop_timer_start():
+    store = BoundedMemoryStorage(max_keys=5)
+    store.timer.start()
+    store.timer.cancel()
+    assert store.timer.is_alive() is True
+    store.incr("a", expiry=60)
+    assert store.get("a") == 1
+    store.decr("a", amount=1)
+    assert store.get("a") == 0
+    store.clear("a")
+    assert store.get_moving_window("a", limit=5, expiry=60)[1] == 0
+
+
 # --- R5-B #6/#11: NaN/Infinity/RecursionError, NUL strip, empty call.id ------
 
 
@@ -549,9 +647,19 @@ def test_strip_nul_and_empty_call_id_issue():
     assert INVALID_TOOL_CALL in issues
 
 
-async def test_exchange_ingest_strips_nul_across_lookups(db_session):
+async def test_exchange_ingest_strips_nul_across_lookups(db_session, monkeypatch):
     from src.schemas.llm_exchange import LlmExchangeOutcomeRequest, LlmExchangeRequest
+    from src.services import exchange_ingest
     from src.services.exchange_ingest import record_exchange, record_outcome
+
+    bound_calls: list[tuple] = []
+    real_bind = exchange_ingest.bind_recorded_folder
+
+    async def _spy_bind(db, uid, oid, ws_path, tid, parent_tid):
+        bound_calls.append((ws_path, tid, parent_tid))
+        return await real_bind(db, uid, oid, ws_path, tid, parent_tid)
+
+    monkeypatch.setattr(exchange_ingest, "bind_recorded_folder", _spy_bind)
 
     await _seed_user(db_session, "nul_u")
     await db_session.commit()
@@ -560,6 +668,8 @@ async def test_exchange_ingest_strips_nul_across_lookups(db_session):
         "id": "ex\x00base",
         "taskId": "task\x00nul",
         "baseId": "\x00",
+        "workspacePath": "/tmp/ws\x00dir",
+        "parentTaskId": "parent\x00id",
         "sequence": 0,
         "retryAttempt": 0,
         "modelId": "m1",
@@ -578,7 +688,7 @@ async def test_exchange_ingest_strips_nul_across_lookups(db_session):
     assert await record_exchange(db_session, "nul_u", None, raw_snap, req) is True
     # Duplicate check with NUL returns False cleanly.
     assert await record_exchange(db_session, "nul_u", None, raw_snap, req) is False
-    # base_id="\x00" becomes None (snapshot), not "".
+    # base_id="\x00" becomes None (snapshot), not "", and workspacePath is stripped.
     stored = await db_session.scalar(
         select(LlmExchange).where(
             LlmExchange.user_id == "nul_u", LlmExchange.id == "exbase"
@@ -587,6 +697,8 @@ async def test_exchange_ingest_strips_nul_across_lookups(db_session):
     assert stored is not None
     assert stored.base_id is None
     assert stored.task_id == "tasknul"
+    assert stored.workspace_path == "/tmp/wsdir"
+    assert bound_calls == [("/tmp/wsdir", "tasknul", "parentid")]
     # base_exists matches stripped id and task_id.
     assert (
         await base_exists(

@@ -400,7 +400,9 @@ async def record_exchange(
             org_id,
             values["workspace_path"],
             task_id,
-            exchange.parent_task_id,
+            (_strip_nul(exchange.parent_task_id) or None)
+            if exchange.parent_task_id
+            else None,
         )
     return True
 
