@@ -57,7 +57,11 @@ export function markerFor(key: string): string | undefined {
 	return id ? `${MARKER_OPEN}${id}${MARKER_CLOSE}` : undefined
 }
 
-/** Forget every image; for tests. */
+/**
+ * Forget every registered image. Call on explicit clear or task-reset paths
+ * (not on intra-task reprints like Ctrl+O, which reuse the cached sequences),
+ * and between tests.
+ */
 export function resetInlineImages(): void {
 	images.clear()
 	idsByKey.clear()

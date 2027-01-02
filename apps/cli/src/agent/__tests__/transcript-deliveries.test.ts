@@ -168,4 +168,35 @@ describe("DeliveryReader", () => {
 		expect(reader.hasTranscript).toBe(false)
 		expect(reader.transcript).toEqual([])
 	})
+
+	it("stores hashes instead of raw text and reasoning for finalized messages", () => {
+		const reader = new DeliveryReader()
+		const longText = "x".repeat(4096)
+		const longReasoning = "r".repeat(2048)
+
+		reader.read(push({ ts: 1, type: "say", say: "text", text: longText, reasoning: longReasoning, partial: false }))
+
+		const delivered = (
+			reader as unknown as { delivered: Map<number, { text?: string; reasoning?: string; textHash?: string }> }
+		).delivered
+		const entry = delivered.get(1)
+		expect(entry?.text).toBeUndefined()
+		expect(entry?.reasoning).toBeUndefined()
+		expect(entry?.textHash).toBeTruthy()
+
+		// Identical replay is still suppressed.
+		expect(
+			reader.read(
+				push({ ts: 1, type: "say", say: "text", text: longText, reasoning: longReasoning, partial: false }),
+			),
+		).toEqual([])
+
+		// A same-length modification is still detected.
+		const changed = `${"x".repeat(4095)}y`
+		expect(
+			reader.read(
+				push({ ts: 1, type: "say", say: "text", text: changed, reasoning: longReasoning, partial: false }),
+			),
+		).toHaveLength(1)
+	})
 })

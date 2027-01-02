@@ -115,4 +115,19 @@ describe("TranscriptPrinter", () => {
 
 		expect(output()).toBe("\n[command output] \x1b[31mred\x1b[0m done\n")
 	})
+
+	it("clears retained row text once a row is finalized", () => {
+		const { printer } = createPrinter()
+
+		printer.apply([add(row("1", "text", "Hello world", true))])
+		const printed = (printer as unknown as { printed: Map<string, { text: string; final: boolean }> }).printed
+		expect(printed.get("1")).toEqual({ text: "Hello world", final: false })
+
+		printer.apply([add(row("1", "text", "Hello world!", false))])
+		expect(printed.get("1")).toEqual({ text: "", final: true })
+
+		// Finalized one-shot rows also drop their text immediately.
+		printer.apply([add(row("2", "error", "Fatal error"))])
+		expect(printed.get("2")).toEqual({ text: "", final: true })
+	})
 })

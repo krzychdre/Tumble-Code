@@ -137,7 +137,7 @@ export class TranscriptPrinter implements TranscriptSink {
 		if (row.originalType === "error" && row.role === "assistant") {
 			if (!this.printed.has(row.id)) {
 				this.out.outputError("\n[error]", row.content || "Unknown error")
-				this.printed.set(row.id, { text: row.content, final: true })
+				this.printed.set(row.id, { text: "", final: true })
 			}
 			return
 		}
@@ -145,7 +145,7 @@ export class TranscriptPrinter implements TranscriptSink {
 		if (row.originalType === "api_req_retry_delayed") {
 			if (!this.printed.has(row.id)) {
 				this.out.outputError("[retry]", row.content)
-				this.printed.set(row.id, { text: row.content, final: true })
+				this.printed.set(row.id, { text: "", final: true })
 			}
 			return
 		}
@@ -153,7 +153,7 @@ export class TranscriptPrinter implements TranscriptSink {
 		if (row.toolName === "attempt_completion" && row.originalType === "completion_result") {
 			if (!this.printed.has(row.id)) {
 				this.out.output("\n[task complete]", this.completionTextPrinted ? undefined : completionAskText(row))
-				this.printed.set(row.id, { text: row.content, final: true })
+				this.printed.set(row.id, { text: "", final: true })
 			}
 			return
 		}
@@ -189,6 +189,7 @@ export class TranscriptPrinter implements TranscriptSink {
 				this.out.writeRaw("\n")
 				this.streamingId = null
 				previous.final = true
+				previous.text = ""
 			}
 			return
 		}
@@ -196,7 +197,10 @@ export class TranscriptPrinter implements TranscriptSink {
 		if (previous && previous.text.startsWith(text)) {
 			// Nothing new for a row written further up (a replayed or older
 			// delivery); a finalization only closes it.
-			previous.final = !partial
+			if (!partial) {
+				previous.final = true
+				previous.text = ""
+			}
 			return
 		}
 
@@ -211,6 +215,6 @@ export class TranscriptPrinter implements TranscriptSink {
 			this.out.output(`\n${header}`, text)
 		}
 
-		this.printed.set(row.id, { text, final: !partial })
+		this.printed.set(row.id, { text: partial ? text : "", final: !partial })
 	}
 }

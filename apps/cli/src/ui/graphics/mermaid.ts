@@ -1,8 +1,10 @@
-import { renderMermaidASCII, renderMermaidSVG } from "beautiful-mermaid"
+import { createRequire } from "module"
+import { fileURLToPath } from "node:url"
 import stringWidth from "string-width"
 
-import * as theme from "../theme.js"
+import { debugLog } from "@tumble-code/core/cli"
 
+import { foregroundFor } from "./color.js"
 import type { PixelSize } from "./imageEncoding.js"
 
 /**
@@ -15,11 +17,37 @@ import type { PixelSize } from "./imageEncoding.js"
  * kinds throw, and the answer keeps showing the code.
  */
 
-/** Text colour for a diagram on `background`: the theme's on dark, near black on light. */
-export function foregroundFor(background: string): string {
-	const [r, g, b] = [1, 3, 5].map((start) => parseInt(background.slice(start, start + 2), 16) / 255)
-	const luminance = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-	return luminance < 0.5 ? theme.text : "#27272A"
+type BeautifulMermaid = {
+	renderMermaidSVG: typeof import("beautiful-mermaid").renderMermaidSVG
+	renderMermaidASCII: typeof import("beautiful-mermaid").renderMermaidASCII
+}
+
+let mermaidEngine: BeautifulMermaid | null | undefined
+
+/**
+ * Load `beautiful-mermaid` synchronously on the first diagram render rather
+ * than at CLI startup (mirroring `math.ts`).
+ *
+ * `beautiful-mermaid` is ESM-only (no `require` export condition), so we
+ * resolve its entry URL via `import.meta.resolve` and load it through
+ * `createRequire` (supported natively in Node 22.12+). If loading fails on an
+ * older runtime, callers fall back to showing the diagram source.
+ */
+function getMermaid(): BeautifulMermaid | null {
+	if (mermaidEngine === undefined) {
+		try {
+			const load = createRequire(import.meta.url)
+			const resolved = import.meta.resolve("beautiful-mermaid")
+			mermaidEngine = load(fileURLToPath(resolved)) as BeautifulMermaid
+		} catch (error) {
+			debugLog(
+				"[CLI] beautiful-mermaid could not be loaded",
+				error instanceof Error ? error.message : String(error),
+			)
+			mermaidEngine = null
+		}
+	}
+	return mermaidEngine
 }
 
 /**
@@ -27,9 +55,13 @@ export function foregroundFor(background: string): string {
  * size in pixels, or undefined when it does not parse.
  */
 export function renderMermaidImage(source: string, background: string): { svg: string; size: PixelSize } | undefined {
+	const mermaid = getMermaid()
+	if (!mermaid) {
+		return undefined
+	}
 	try {
 		const svg = resolveSvgColors(
-			renderMermaidSVG(source, { bg: background, fg: foregroundFor(background), transparent: true }),
+			mermaid.renderMermaidSVG(source, { bg: background, fg: foregroundFor(background), transparent: true }),
 		)
 		const width = Number(svg.match(/<svg[^>]*\swidth="([\d.]+)"/)?.[1])
 		const height = Number(svg.match(/<svg[^>]*\sheight="([\d.]+)"/)?.[1])
@@ -44,8 +76,12 @@ export function renderMermaidImage(source: string, background: string): { svg: s
  * or is wider than `columns`: the terminal would wrap every row and scramble it.
  */
 export function renderMermaidText(source: string, columns: number): string | undefined {
+	const mermaid = getMermaid()
+	if (!mermaid) {
+		return undefined
+	}
 	try {
-		const text = renderMermaidASCII(source, { colorMode: "none" }).replace(/\s+$/gm, "")
+		const text = mermaid.renderMermaidASCII(source, { colorMode: "none" }).replace(/\s+$/gm, "")
 		const widest = Math.max(...text.split("\n").map((line) => stringWidth(line)))
 		return text.trim() !== "" && widest <= columns ? text : undefined
 	} catch {

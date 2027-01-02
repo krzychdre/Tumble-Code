@@ -211,4 +211,118 @@ describe("JsonEventEmitter result emission", () => {
 		const result = lines().find((line) => line.type === "result")
 		expect(result?.cost).toMatchObject({ totalCost: 0.2, inputTokens: 40, outputTokens: 4 })
 	})
+
+	it("retains only lightweight cost fields instead of full ClineMessage objects", () => {
+		const { stdout } = createMockStdout()
+		const emitter = new JsonEventEmitter({ mode: "stream-json", stdout })
+
+		emitMessage(emitter, {
+			ts: 600,
+			type: "say",
+			say: "api_req_started",
+			partial: false,
+			text: JSON.stringify({
+				request: "huge-prompt-body".repeat(100),
+				cost: 0.5,
+				tokensIn: 120,
+				tokensOut: 30,
+				cacheWrites: 10,
+				cacheReads: 5,
+			}),
+		} as ClineMessage)
+
+		const costMessages = (emitter as unknown as { costMessages: Map<number, Record<string, unknown>> }).costMessages
+		expect(costMessages.get(600)).toEqual({
+			ts: 600,
+			cost: 0.5,
+			tokensIn: 120,
+			tokensOut: 30,
+			cacheWrites: 10,
+			cacheReads: 5,
+		})
+	})
+
+	it("clears seenMessageIds and costMessages when starting a new task from NO_TASK", () => {
+		const { stdout } = createMockStdout()
+		const emitter = new JsonEventEmitter({ mode: "stream-json", stdout })
+
+		emitMessage(emitter, {
+			ts: 700,
+			type: "say",
+			say: "api_req_started",
+			partial: false,
+			text: JSON.stringify({ cost: 1, tokensIn: 10, tokensOut: 1 }),
+		} as ClineMessage)
+
+		const seen = (emitter as unknown as { seenMessageIds: Set<number> }).seenMessageIds
+		const costs = (emitter as unknown as { costMessages: Map<number, unknown> }).costMessages
+		expect(seen.size).toBe(1)
+		expect(costs.size).toBe(1)
+
+		;(
+			emitter as unknown as {
+				handleStateChange: (event: { previousState: AgentStateInfo; currentState: AgentStateInfo }) => void
+			}
+		).handleStateChange({
+			previousState: {
+				state: AgentLoopState.NO_TASK,
+				isWaitingForInput: false,
+				isRunning: false,
+				isStreaming: false,
+			},
+			currentState: {
+				state: AgentLoopState.RUNNING,
+				isWaitingForInput: false,
+				isRunning: true,
+				isStreaming: false,
+			},
+		})
+
+		expect(seen.size).toBe(0)
+		expect(costs.size).toBe(0)
+	})
+
+	it("swallows EPIPE errors without rejecting flush and stops further writes", async () => {
+		let writes = 0
+		const stdout = new Writable({
+			write(_chunk, _encoding, callback) {
+				writes += 1
+				const err = Object.assign(new Error("broken pipe"), { code: "EPIPE" })
+				callback(err)
+			},
+		}) as unknown as NodeJS.WriteStream
+
+		const emitter = new JsonEventEmitter({ mode: "stream-json", stdout })
+		emitMessage(emitter, { ts: 800, type: "say", say: "text", partial: false, text: "first" } as ClineMessage)
+		await expect(emitter.flush()).resolves.toBeUndefined()
+
+		emitMessage(emitter, { ts: 801, type: "say", say: "text", partial: false, text: "second" } as ClineMessage)
+		await expect(emitter.flush()).resolves.toBeUndefined()
+		expect(writes).toBe(1)
+	})
+
+	it("waits for drain backpressure before resolving flush", async () => {
+		let drained = false
+		const stdout = new Writable({
+			highWaterMark: 1,
+			write(_chunk, _encoding, callback) {
+				setTimeout(() => callback(), 20)
+			},
+		}) as unknown as NodeJS.WriteStream
+		stdout.once("drain", () => {
+			drained = true
+		})
+
+		const emitter = new JsonEventEmitter({ mode: "stream-json", stdout })
+		emitMessage(emitter, {
+			ts: 900,
+			type: "say",
+			say: "text",
+			partial: false,
+			text: "backpressure payload",
+		} as ClineMessage)
+
+		await emitter.flush()
+		expect(drained).toBe(true)
+	})
 })

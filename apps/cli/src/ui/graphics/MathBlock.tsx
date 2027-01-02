@@ -8,7 +8,7 @@ import { texToUnicode } from "../utils/texToUnicode.js"
 import { GraphicsContext, useImageProtocol } from "./GraphicsContext.js"
 import { InlineImage } from "./InlineImage.js"
 import { renderMathImage } from "./math.js"
-import { foregroundFor } from "./mermaid.js"
+import { foregroundFor } from "./color.js"
 
 /** The background a formula is drawn for when the terminal did not report its own. */
 const DEFAULT_BACKGROUND = "#000000"

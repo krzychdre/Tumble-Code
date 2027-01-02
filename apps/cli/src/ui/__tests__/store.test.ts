@@ -464,4 +464,35 @@ describe("useCLIStore", () => {
 			expect(useCLIStore.getState().lastApiReqInfo).toBeNull()
 		})
 	})
+
+	describe("pendingStreamUpdates cleanup", () => {
+		it("cancels queued partial updates on reset and resetForTaskSwitch", async () => {
+			vi.useFakeTimers()
+			try {
+				const initialMsg = { id: "s1", role: "assistant" as const, content: "hel", partial: true }
+				useCLIStore.getState().addMessage(initialMsg)
+				useCLIStore.getState().addMessage({ ...initialMsg, content: "hello world" })
+
+				useCLIStore.getState().resetForTaskSwitch()
+				expect(useCLIStore.getState().messages).toEqual([])
+
+				// Re-add a message with the same id; the stale queued update must NOT overwrite it.
+				const nextMsg = { id: "s1", role: "assistant" as const, content: "new task", partial: true }
+				useCLIStore.getState().addMessage(nextMsg)
+				vi.advanceTimersByTime(200)
+				expect(useCLIStore.getState().messages).toEqual([nextMsg])
+
+				// Same check for reset().
+				useCLIStore.getState().addMessage({ ...nextMsg, content: "stale update" })
+				useCLIStore.getState().reset()
+				expect(useCLIStore.getState().messages).toEqual([])
+				const afterReset = { id: "s1", role: "assistant" as const, content: "fresh", partial: true }
+				useCLIStore.getState().addMessage(afterReset)
+				vi.advanceTimersByTime(200)
+				expect(useCLIStore.getState().messages).toEqual([afterReset])
+			} finally {
+				vi.useRealTimers()
+			}
+		})
+	})
 })
