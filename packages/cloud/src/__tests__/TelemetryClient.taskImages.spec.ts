@@ -171,6 +171,30 @@ describe("TelemetryClient: task images", () => {
 		expect(imageCalls()).toHaveLength(0)
 	})
 
+	it("uploads images during backfillMessages even when task sync is disabled", async () => {
+		settingsService.isTaskSyncEnabled.mockReturnValue(false)
+		await client.backfillMessages([message("![a](monitoring/chart.png)", { ts: 10 })], "task-sync-off")
+
+		await uploadsSettled()
+		expect(imageCalls()).toHaveLength(1)
+	})
+
+	it("uses the explicit workspacePath for backfillMessages and image resolution", async () => {
+		const otherWorkspace = await mkdtemp(path.join(os.tmpdir(), "telemetry-images-other-"))
+		try {
+			await writeFile(path.join(otherWorkspace, "other.png"), PNG)
+			await client.backfillMessages([message("![other](other.png)", { ts: 11 })], "task-other-ws", otherWorkspace)
+
+			await uploadsSettled()
+			const backfillCall = mockFetch.mock.calls.find(([url]) => String(url).includes("/backfill"))
+			expect((backfillCall![1].body as FormData).get("workspacePath")).toBe(otherWorkspace)
+			expect(imageCalls()).toHaveLength(1)
+			expect((imageCalls()[0]![1].body as FormData).get("path")).toBe("other.png")
+		} finally {
+			await rm(otherWorkspace, { recursive: true, force: true })
+		}
+	})
+
 	it("logs a refused upload once and does not resend it, but tries again after a server error", async () => {
 		const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
 		mockFetch.mockImplementation(async (url: string) =>

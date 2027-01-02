@@ -203,6 +203,112 @@ describe("BridgeOrchestrator reconnect re-arm (R11)", () => {
 		await vi.advanceTimersByTimeAsync(600_000)
 		expect(socket.connectCalls).toBe(0)
 	})
+
+	it("does not recursively schedule another re-arm without a new reconnect_failed", async () => {
+		const orch = build({ reconnectRearmDelayMs: 5_000, random: () => 1 })
+		await orch.start()
+		const manager = (socket as any).io as FakeEmitter
+		socket.connected = false
+
+		manager.fire("reconnect_failed")
+		await vi.advanceTimersByTimeAsync(5_000)
+		expect(socket.connectCalls).toBe(1)
+
+		// Without a second reconnect_failed, no further connect() calls are scheduled.
+		await vi.advanceTimersByTimeAsync(600_000)
+		expect(socket.connectCalls).toBe(1)
+	})
+
+	it("stops the heartbeat on socket disconnect", async () => {
+		const orch = build()
+		await orch.start()
+		socket.fire("connect")
+
+		// One heartbeat fires while connected.
+		await vi.advanceTimersByTimeAsync(20_000)
+		expect(socket.emitted.filter((e) => e.event === "extension:heartbeat")).toHaveLength(1)
+
+		socket.active = true
+		socket.fire("disconnect", "transport close")
+		await vi.advanceTimersByTimeAsync(60_000)
+		expect(socket.emitted.filter((e) => e.event === "extension:heartbeat")).toHaveLength(1)
+	})
+
+	it("auth callback updates userId from fresh config and omits stale token on error", async () => {
+		const getBridgeConfig = vi
+			.fn()
+			.mockResolvedValueOnce({ ...CONFIG, userId: "user-1", token: "tok-expired" })
+			.mockResolvedValueOnce({ ...CONFIG, userId: "user-2", token: "tok-fresh" })
+			.mockRejectedValueOnce(new Error("refresh failed"))
+
+		const orch = new BridgeOrchestrator({
+			getBridgeConfig,
+			provider,
+			events: bus as unknown as any,
+			workspacePath: "/work",
+			clientKind: "vscode",
+			snapshot: vi.fn(async () => ({ mode: "code", isRunning: true })),
+			liveTasks: () => [],
+			secretValues: () => [],
+			ioFactory: ioFactory as any,
+			log: (...args: unknown[]) => logs.push(args.join(" ")),
+		})
+		await orch.start()
+
+		const authCb = ioFactory.mock.calls[0]![1].auth as (
+			cb: (data: Record<string, unknown>) => void,
+		) => Promise<void>
+
+		// Success refreshes both token and userId used by register().
+		const cb1 = vi.fn()
+		await authCb(cb1)
+		expect(cb1).toHaveBeenCalledWith({ token: "tok-fresh" })
+		socket.fire("connect")
+		expect(socket.emitted.find((e) => e.event === "extension:register")?.data.userId).toBe("user-2")
+
+		// Error must not fall back to the expired initial config.token.
+		const cb2 = vi.fn()
+		await authCb(cb2)
+		expect(cb2).toHaveBeenCalledWith({})
+	})
+
+	it("auth callback sends empty object when stopped while getBridgeConfig is in flight", async () => {
+		let resolveRefresh!: (cfg: typeof CONFIG) => void
+		const getBridgeConfig = vi
+			.fn()
+			.mockResolvedValueOnce(CONFIG)
+			.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						resolveRefresh = resolve
+					}),
+			)
+
+		const orch = new BridgeOrchestrator({
+			getBridgeConfig,
+			provider,
+			events: bus as unknown as any,
+			workspacePath: "/work",
+			clientKind: "vscode",
+			snapshot: vi.fn(async () => ({ mode: "code", isRunning: true })),
+			liveTasks: () => [],
+			secretValues: () => [],
+			ioFactory: ioFactory as any,
+			log: (...args: unknown[]) => logs.push(args.join(" ")),
+		})
+		await orch.start()
+
+		const authCb = ioFactory.mock.calls[0]![1].auth as (
+			cb: (data: Record<string, unknown>) => void,
+		) => Promise<void>
+		const cb = vi.fn()
+		const pending = authCb(cb)
+		await orch.stop()
+		resolveRefresh({ ...CONFIG, userId: "user-stale", token: "tok-stale" })
+		await pending
+
+		expect(cb).toHaveBeenCalledWith({})
+	})
 })
 
 describe("bridgeRetryDelayMs jitter (R11)", () => {

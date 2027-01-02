@@ -74,7 +74,7 @@ describe("RetryQueue keeps no credentials", () => {
 		expect(received).toHaveLength(1)
 		expect(received[0]?.authorization).toBe("Bearer fresh-token")
 		expect(received[0]?.["content-type"]).toBe("application/json")
-		expect(storage.data.get(STORAGE_KEY)).toEqual([])
+		expect(storage.data.get(STORAGE_KEY)).toEqual({ requests: [] })
 	})
 
 	it("drops the token a queue written by an older version kept, on load", async () => {

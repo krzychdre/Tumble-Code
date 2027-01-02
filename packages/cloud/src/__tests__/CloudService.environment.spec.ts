@@ -122,10 +122,11 @@ describe("CloudService environment resolution (characterization)", () => {
 		const retryQueue = vi.mocked(CloudTelemetryClient).mock.calls[0]![3] as RetryQueue
 		await retryQueue.enqueue("https://example.test/x", { method: "POST" }, "telemetry")
 
-		expect(workspaceState.update).toHaveBeenCalledWith(
-			"roo.retryQueue",
-			expect.arrayContaining([expect.objectContaining({ url: "https://example.test/x", type: "telemetry" })]),
-		)
+		expect(workspaceState.update).toHaveBeenCalledWith("roo.retryQueue", {
+			requests: expect.arrayContaining([
+				expect.objectContaining({ url: "https://example.test/x", type: "telemetry" }),
+			]),
+		})
 		retryQueue.dispose()
 	})
 })
