@@ -33,6 +33,8 @@
  * message happened to end its history.
  */
 
+import { createHash } from "crypto"
+
 import type { ClineMessage, ExtensionMessage } from "@tumble-code/types"
 
 /** One message as the extension delivered it. */
@@ -76,26 +78,59 @@ export function deliveriesOf(message: ExtensionMessage): Delivery[] {
  * What a delivery can change in place, as consumers read it: the text (a
  * stream growing, a price in api_req_started), the partial flag, the
  * reasoning, and a condensing cost (not in the text).
+ *
+ * Active partials retain raw strings to avoid re-hashing growing chunks on
+ * every update; finalized messages retain only lengths and SHA-256 digests so
+ * long sessions do not pin full message bodies in this map (PERF-W12).
  */
 interface DeliveredContent {
-	text: string | undefined
 	partial: boolean
-	reasoning: string | undefined
 	condenseCost: number | undefined
+	text?: string
+	reasoning?: string
+	textLength?: number
+	textHash?: string
+	reasoningLength?: number
+	reasoningHash?: string
+}
+
+function hashString(value: string): string {
+	return createHash("sha256").update(value).digest("base64url")
 }
 
 function contentOf(message: ClineMessage): DeliveredContent {
+	const partial = message.partial === true
+	const condenseCost = message.contextCondense?.cost
+	if (partial) {
+		return {
+			partial: true,
+			text: message.text,
+			reasoning: message.reasoning,
+			condenseCost,
+		}
+	}
 	return {
-		text: message.text,
-		partial: message.partial === true,
-		reasoning: message.reasoning,
-		condenseCost: message.contextCondense?.cost,
+		partial: false,
+		textLength: message.text?.length,
+		textHash: message.text !== undefined ? hashString(message.text) : undefined,
+		reasoningLength: message.reasoning?.length,
+		reasoningHash: message.reasoning !== undefined ? hashString(message.reasoning) : undefined,
+		condenseCost,
 	}
 }
 
 function sameContent(a: DeliveredContent, b: DeliveredContent): boolean {
+	if (a.partial !== b.partial || a.condenseCost !== b.condenseCost) {
+		return false
+	}
+	if (a.partial) {
+		return a.text === b.text && a.reasoning === b.reasoning
+	}
 	return (
-		a.text === b.text && a.partial === b.partial && a.reasoning === b.reasoning && a.condenseCost === b.condenseCost
+		a.textLength === b.textLength &&
+		a.reasoningLength === b.reasoningLength &&
+		a.textHash === b.textHash &&
+		a.reasoningHash === b.reasoningHash
 	)
 }
 

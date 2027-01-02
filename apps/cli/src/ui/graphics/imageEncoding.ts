@@ -1,7 +1,25 @@
-import { Resvg } from "@resvg/resvg-js"
-import { image2sixel } from "sixel"
+import { createRequire } from "module"
 
 import type { ImageProtocol, TerminalGraphics } from "./terminalProbe.js"
+
+type ResvgConstructor = typeof import("@resvg/resvg-js").Resvg
+type Image2Sixel = typeof import("sixel").image2sixel
+
+const loadModule = createRequire(import.meta.url)
+let resvgConstructor: ResvgConstructor | undefined
+let sixelEncoder: Image2Sixel | undefined
+
+/** Load `@resvg/resvg-js` lazily on first image/diagram rasterization (PERF-W6). */
+function getResvg(): ResvgConstructor {
+	resvgConstructor ??= (loadModule("@resvg/resvg-js") as typeof import("@resvg/resvg-js")).Resvg
+	return resvgConstructor
+}
+
+/** Load `sixel` lazily on first sixel image encoding (PERF-W6). */
+function getImage2Sixel(): Image2Sixel {
+	sixelEncoder ??= (loadModule("sixel") as typeof import("sixel")).image2sixel
+	return sixelEncoder
+}
 
 /**
  * From an image (an SVG document or the bytes of a PNG, JPEG, GIF or WebP
@@ -81,6 +99,7 @@ export interface Raster extends PixelSize {
 
 /** Render `svg` at `width` pixels (the height follows the aspect ratio). */
 export function rasterizeSvg(svg: string, width: number): Raster {
+	const Resvg = getResvg()
 	const rendered = new Resvg(svg, {
 		fitTo: { mode: "width", value: width },
 		font: { loadSystemFonts: true, defaultFontFamily: "DejaVu Sans" },
@@ -158,7 +177,7 @@ export function encodeImage(
 			return `\x1b]1337;File=${args}:${data}\x07`
 		}
 		case "sixel":
-			return image2sixel(
+			return getImage2Sixel()(
 				flattenOnto(raster.pixels, background),
 				raster.width,
 				raster.height,

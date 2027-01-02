@@ -20,6 +20,7 @@ import type { ProfileSwitch } from "../../agent/extension-host.js"
 
 import { useCLIStore } from "../store.js"
 import { useUIStateStore } from "../stores/uiStateStore.js"
+import { resetInlineImages } from "../graphics/inlineImages.js"
 import { CLEAR_TERMINAL } from "../utils/clearTerminal.js"
 import {
 	defaultExportPath,
@@ -111,6 +112,7 @@ export function useTaskSubmit({
 	 */
 	const resetConversation = useCallback(() => {
 		useCLIStore.getState().reset()
+		resetInlineImages()
 
 		resetTranscript()
 

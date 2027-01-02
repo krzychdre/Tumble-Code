@@ -54,6 +54,14 @@ interface PendingStreamUpdate {
 const pendingStreamUpdates: Map<string, PendingStreamUpdate> = new Map()
 let streamingDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
+function clearPendingStreamUpdates(): void {
+	if (streamingDebounceTimer) {
+		clearTimeout(streamingDebounceTimer)
+		streamingDebounceTimer = null
+	}
+	pendingStreamUpdates.clear()
+}
+
 /**
  * Apply every queued partial update right now and drop the debounce timer.
  *
@@ -333,15 +341,18 @@ export const useCLIStore = create<CLIState & CLIActions>((set, get) => ({
 	setComplete: (complete) => set({ isComplete: complete }),
 	setHasStartedTask: (started) => set({ hasStartedTask: started }),
 	setError: (error) => set({ error }),
-	reset: () =>
+	reset: () => {
+		clearPendingStreamUpdates()
 		set((state) => ({
 			...initialState,
 			mcpServers: state.mcpServers,
 			cloudStatus: state.cloudStatus,
 			codeIndexStatus: state.codeIndexStatus,
 			profiles: state.profiles,
-		})),
-	resetForTaskSwitch: () =>
+		}))
+	},
+	resetForTaskSwitch: () => {
+		clearPendingStreamUpdates()
 		set((state) => ({
 			// Clear task-specific state
 			messages: [],
@@ -369,7 +380,8 @@ export const useCLIStore = create<CLIState & CLIActions>((set, get) => ({
 			routerModels: state.routerModels,
 			apiConfiguration: state.apiConfiguration,
 			mcpServers: state.mcpServers,
-		})),
+		}))
+	},
 	setIsResumingTask: (isResuming) => set({ isResumingTask: isResuming }),
 	// The core re-delivers `api_req_started` under the same ts when it adds the
 	// request's cost, and a state push replays every earlier one, so only a

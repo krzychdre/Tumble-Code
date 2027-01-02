@@ -9,6 +9,7 @@ import type {
 } from "../components/autocomplete/index.js"
 import { useCLIStore } from "../store.js"
 import { useUIStateStore } from "../stores/uiStateStore.js"
+import { resetInlineImages } from "../graphics/inlineImages.js"
 import { modeSwitchNotice } from "../utils/modeSwitchNotice.js"
 
 export interface UsePickerHandlersOptions {
@@ -113,7 +114,8 @@ export function usePickerHandlers({
 					useCLIStore.getState().setIsResumingTask(true)
 					// Track which task we're switching to
 					setCurrentTaskId(historyItem.id)
-					// Forget the old task's bookkeeping across the switch
+					// Forget the old task's bookkeeping and cached inline images across the switch
+					resetInlineImages()
 					resetTranscript()
 
 					// Send message to resume the selected task
