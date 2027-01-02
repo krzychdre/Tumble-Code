@@ -11,6 +11,7 @@ foreign were deliberately indistinguishable before, and must stay so.
 """
 
 from typing import Optional, TypedDict
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, Request
@@ -76,6 +77,16 @@ def is_phone(request: Request) -> bool:
     """A phone browser: "Mobi" is in the user agent of every phone browser and
     of no tablet or desktop one."""
     return "Mobi" in request.headers.get("user-agent", "")
+
+
+def safe_local_redirect(path: str, fallback: str = "/app") -> str:
+    """Ensure a redirect target stays strictly same-origin and relative."""
+    if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+        return fallback
+    parts = urlsplit(path)
+    if parts.scheme or parts.netloc:
+        return fallback
+    return path
 
 
 def _bridge_summary(user_id: str) -> dict:

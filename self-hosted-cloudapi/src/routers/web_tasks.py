@@ -5,6 +5,7 @@ static/render.js from the embedded ClineMessage[] JSON.
 """
 
 import logging
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -24,6 +25,7 @@ from src.routers.web_page import (
     render_page,
     require_web_page,
     is_phone,
+    safe_local_redirect,
 )
 from src.routers.task_images import TS_MAX, TS_MIN, image_response, serve_task_image
 from src.services.client_kind import CLIENT_LABELS
@@ -514,7 +516,10 @@ async def delete_task(
     if await _subtree_delete_blocked(
         web["db"], web["user"]["user_id"], task_id, include_subtasks=include_subtasks
     ):
-        return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+        return RedirectResponse(
+            url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+            status_code=303,
+        )
     await delete_tasks(
         web["db"],
         [task_id],
@@ -553,10 +558,16 @@ async def share_task_page(
         else:
             code = "failed"
         return RedirectResponse(
-            url=f"/app/tasks/{task_id}?share_error={code}", status_code=303
+            url=safe_local_redirect(
+                f"/app/tasks/{quote(task_id, safe='')}?share_error={code}"
+            ),
+            status_code=303,
         )
     await db.commit()
-    return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+    return RedirectResponse(
+        url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+        status_code=303,
+    )
 
 
 @router.post("/app/tasks/{task_id}/unshare")
@@ -571,7 +582,10 @@ async def unshare_task_page(
     (middleware/csrf.py). Redirects back to the task page.
     """
     await unshare_task(web["db"], task_id, web["user"]["user_id"])
-    return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+    return RedirectResponse(
+        url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+        status_code=303,
+    )
 
 
 @router.post("/app/tasks/{task_id}/recall")
@@ -590,7 +604,10 @@ async def toggle_task_recall(
     await db.flush()
     await rebuild_card(db, task_id)
     await db.commit()
-    return RedirectResponse(url=f"/app/tasks/{task_id}", status_code=303)
+    return RedirectResponse(
+        url=safe_local_redirect(f"/app/tasks/{quote(task_id, safe='')}"),
+        status_code=303,
+    )
 
 
 @router.post("/app/tasks/bulk-delete")

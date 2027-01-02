@@ -438,9 +438,11 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 			})
 			return
 		}
-		const targetUrl = validateCloudUrl(
-			`${getTumbleCodeApiUrl().replace(/\/+$/, "")}/app/tasks/${encodeURIComponent(taskId)}`,
-		)
+		let baseUrl = getTumbleCodeApiUrl()
+		while (baseUrl.endsWith("/")) {
+			baseUrl = baseUrl.slice(0, -1)
+		}
+		const targetUrl = validateCloudUrl(`${baseUrl}/app/tasks/${encodeURIComponent(taskId)}`)
 		if (!targetUrl) {
 			await provider.postMessageToWebview({
 				type: "cloudTaskActionResult",
