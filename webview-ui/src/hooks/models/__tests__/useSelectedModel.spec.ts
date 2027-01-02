@@ -102,6 +102,19 @@ describe("useSelectedModel", () => {
 	})
 
 	// Owner decision 5: the configured id is kept (requests send it as is) and flagged as unknown.
+	it("OpenRouter passes openRouterBaseUrl to useOpenRouterModelProviders", () => {
+		select({
+			apiProvider: "openrouter",
+			openRouterModelId: "vendor/model",
+			openRouterBaseUrl: "https://proxy.openrouter.example/v1",
+		})
+
+		expect(mockUseOpenRouterModelProviders).toHaveBeenLastCalledWith(
+			"vendor/model",
+			"https://proxy.openrouter.example/v1",
+		)
+	})
+
 	it("OpenRouter: an unlisted model with a chosen endpoint shows the endpoint's info and is flagged", () => {
 		const endpoint: ModelInfo = { maxTokens: 8192, contextWindow: 16384, supportsPromptCache: true }
 		providerModels({ models: { "listed/model": { maxTokens: 1, contextWindow: 2, supportsPromptCache: false } } })

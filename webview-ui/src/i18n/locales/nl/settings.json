@@ -733,7 +733,7 @@
 		"googleCloud": "Je moet een geldig Google Cloud Project-ID en regio opgeven.",
 		"modelId": "Je moet een geldig model-ID opgeven.",
 		"modelSelector": "Je moet een geldige modelselector opgeven.",
-		"openAi": "Je moet een geldige basis-URL, API-sleutel en model-ID opgeven.",
+		"openAi": "Je moet een geldige basis-URL en model-ID opgeven.",
 		"arn": {
 			"regionMismatch": "Waarschuwing: De regio in je ARN ({{arnRegion}}) komt niet overeen met je geselecteerde regio ({{region}}). Dit kan toegangsfouten veroorzaken. De provider gebruikt de regio uit de ARN."
 		},

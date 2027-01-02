@@ -219,7 +219,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Initialize global state if not already set.
 	if (!context.globalState.get("allowedCommands")) {
-		context.globalState.update("allowedCommands", defaultCommands)
+		await context.globalState.update("allowedCommands", defaultCommands)
 	}
 
 	const contextProxy = await ContextProxy.getInstance(context)
@@ -564,7 +564,9 @@ export async function deactivate() {
 	}
 
 	await McpServerManager.cleanup()
-	TelemetryService.instance.shutdown()
+	if (TelemetryService.hasInstance()) {
+		await TelemetryService.instance.shutdown()
+	}
 	Terminal.setTerminalProfile(undefined)
 	TerminalRegistry.cleanup()
 	// Cached tree-sitter parsers and queries live in WASM memory the GC never frees.

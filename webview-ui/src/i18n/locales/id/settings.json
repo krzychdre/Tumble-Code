@@ -733,7 +733,7 @@
 		"googleCloud": "Kamu harus menyediakan Google Cloud Project ID dan Region yang valid.",
 		"modelId": "Kamu harus menyediakan model ID yang valid.",
 		"modelSelector": "Kamu harus menyediakan model selector yang valid.",
-		"openAi": "Kamu harus menyediakan base URL, API key, dan model ID yang valid.",
+		"openAi": "Kamu harus menyediakan base URL dan model ID yang valid.",
 		"arn": {
 			"regionMismatch": "Peringatan: Region di ARN kamu ({{arnRegion}}) tidak cocok dengan region yang kamu pilih ({{region}}). Ini dapat menyebabkan masalah akses. Provider akan menggunakan region dari ARN."
 		},

@@ -733,7 +733,7 @@
 		"googleCloud": "유효한 Google Cloud 프로젝트 ID와 리전을 입력해야 합니다.",
 		"modelId": "유효한 모델 ID를 입력해야 합니다.",
 		"modelSelector": "유효한 모델 선택기를 입력해야 합니다.",
-		"openAi": "유효한 기본 URL, API 키, 모델 ID를 입력해야 합니다.",
+		"openAi": "유효한 기본 URL과 모델 ID를 입력해야 합니다.",
 		"arn": {
 			"regionMismatch": "경고: ARN의 리전({{arnRegion}})이 선택한 리전({{region}})과 일치하지 않습니다. 접근 문제가 발생할 수 있습니다. 제공자는 ARN의 리전을 사용합니다."
 		},

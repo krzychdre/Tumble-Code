@@ -50,3 +50,76 @@ describe("TelemetryService provider", () => {
 		expect(client.setProvider).not.toHaveBeenCalled()
 	})
 })
+
+describe("TelemetryService lifecycle", () => {
+	afterEach(() => {
+		TelemetryService.resetInstance()
+	})
+
+	it("reports whether a singleton instance exists", () => {
+		TelemetryService.resetInstance()
+		expect(TelemetryService.hasInstance()).toBe(false)
+
+		TelemetryService.createInstance()
+		expect(TelemetryService.hasInstance()).toBe(true)
+
+		TelemetryService.resetInstance()
+		expect(TelemetryService.hasInstance()).toBe(false)
+	})
+
+	it("awaits shutdown on all registered clients", async () => {
+		let resolved = 0
+		const makeAsyncClient = (): TelemetryClient => ({
+			...makeClient(),
+			shutdown: vi.fn(
+				() =>
+					new Promise<void>((resolve) => {
+						setTimeout(() => {
+							resolved++
+							resolve()
+						}, 10)
+					}),
+			),
+		})
+
+		const first = makeAsyncClient()
+		const second = makeAsyncClient()
+		const service = new TelemetryService([first, second])
+
+		await service.shutdown()
+
+		expect(first.shutdown).toHaveBeenCalledTimes(1)
+		expect(second.shutdown).toHaveBeenCalledTimes(1)
+		expect(resolved).toBe(2)
+	})
+
+	it("resolves even when a client shutdown rejects or throws", async () => {
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+		try {
+			const failingAsync: TelemetryClient = {
+				...makeClient(),
+				shutdown: vi.fn().mockRejectedValue(new Error("async boom")),
+			}
+			const failingSync: TelemetryClient = {
+				...makeClient(),
+				shutdown: vi.fn(() => {
+					throw new Error("sync boom")
+				}),
+			}
+			const healthy: TelemetryClient = {
+				...makeClient(),
+				shutdown: vi.fn().mockResolvedValue(undefined),
+			}
+
+			const service = new TelemetryService([failingAsync, failingSync, healthy])
+			await expect(service.shutdown()).resolves.toBeUndefined()
+
+			expect(failingAsync.shutdown).toHaveBeenCalledTimes(1)
+			expect(failingSync.shutdown).toHaveBeenCalledTimes(1)
+			expect(healthy.shutdown).toHaveBeenCalledTimes(1)
+			expect(errorSpy).toHaveBeenCalledTimes(2)
+		} finally {
+			errorSpy.mockRestore()
+		}
+	})
+})

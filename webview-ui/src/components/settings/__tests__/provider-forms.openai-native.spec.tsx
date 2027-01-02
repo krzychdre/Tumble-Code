@@ -148,6 +148,40 @@ describe("OpenAI native form (characterization)", () => {
 			expect(setApiConfigurationField.mock.calls).toEqual([["openAiNativeBaseUrl", ""]])
 			expect(container.querySelector('input[type="url"]')).toBeNull()
 		})
+
+		it("syncs checkbox state when switching profiles", () => {
+			const { container, rerender } = renderForm({
+				id: "profile-a",
+				openAiNativeBaseUrl: "https://proxy.example/v1",
+			} as any)
+			expect(baseUrlCheckbox()).toBeChecked()
+			expect(container.querySelector('input[type="url"]')).toHaveValue("https://proxy.example/v1")
+
+			rerender(
+				<>
+					{renderProviderForm("openai-native", {
+						apiConfiguration: {
+							apiProvider: "openai-native",
+							id: "profile-b",
+							openAiNativeBaseUrl: "",
+						} as any,
+						setApiConfigurationField: vi.fn(),
+						uriScheme: "vscode",
+						simplifySettings: false,
+						routerModels: undefined,
+						refetchRouterModels: vi.fn(),
+						organizationAllowList: { allowAll: true, providers: {} },
+						modelValidationError: undefined,
+						selectedModelId: "test-model",
+						selectedModelInfo: undefined,
+						openAiCodexIsAuthenticated: false,
+					})}
+				</>,
+			)
+
+			expect(baseUrlCheckbox()).not.toBeChecked()
+			expect(container.querySelector('input[type="url"]')).toBeNull()
+		})
 	})
 
 	it("typing the API key writes openAiNativeApiKey only", () => {
@@ -204,6 +238,14 @@ describe("OpenAI native form (characterization)", () => {
 			openTierDropdown()
 			fireEvent.click(screen.getByRole("option", { name: "Standard" }))
 			expect(setApiConfigurationField.mock.calls).toEqual([["openAiNativeServiceTier", "default"]])
+		})
+
+		it("falls back to baseOption when stored tier is not available on the selected model", () => {
+			renderForm(
+				{ openAiNativeServiceTier: "priority" },
+				modelInfo([{ name: "flex", contextWindow: 1, inputPrice: 1 }]),
+			)
+			expect(screen.getByTestId("openai-service-tier")).toHaveTextContent("Standard")
 		})
 	})
 })

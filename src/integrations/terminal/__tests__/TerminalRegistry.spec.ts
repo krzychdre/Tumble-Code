@@ -375,4 +375,18 @@ describe("TerminalRegistry", () => {
 			expect(terminal.taskId).toBeUndefined()
 		})
 	})
+
+	describe("cleanup", () => {
+		it("clears terminals and resets initialization so initialize can run again", () => {
+			TerminalRegistry["isInitialized"] = false
+			TerminalRegistry.initialize()
+			TerminalRegistry.createTerminal("/test/path", "execa")
+
+			TerminalRegistry.cleanup()
+
+			expect(TerminalRegistry["terminals"]).toEqual([])
+			expect(() => TerminalRegistry.initialize()).not.toThrow()
+			TerminalRegistry.cleanup()
+		})
+	})
 })

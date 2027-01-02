@@ -98,7 +98,7 @@ export const OpenAICompatible = ({
 			</LabeledCheckbox>
 			<div>
 				<LabeledCheckbox
-					checked={apiConfiguration?.includeMaxTokens ?? true}
+					checked={apiConfiguration?.includeMaxTokens ?? false}
 					onCheckedChange={handleInputChange("includeMaxTokens", noTransform)}>
 					{t("settings:includeMaxOutputTokens")}
 				</LabeledCheckbox>

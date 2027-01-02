@@ -304,6 +304,40 @@ describe("executeCommandTool", () => {
 				isCmdExeFallback: true,
 			})
 		})
+
+		it("routes non-ShellIntegrationError failures to handleError instead of shell_integration_warning", async () => {
+			const unexpectedError = new Error("disk full")
+			vitest.mocked(TerminalRegistry.getOrCreateTerminal).mockRejectedValueOnce(unexpectedError)
+			mockCline.supersedePendingAsk = vitest.fn()
+
+			await executeCommandTool.handle(mockCline as unknown as Task, mockToolUse, {
+				askApproval: mockAskApproval as unknown as AskApproval,
+				handleError: mockHandleError as unknown as HandleError,
+				pushToolResult: mockPushToolResult as unknown as PushToolResult,
+			})
+
+			expect(mockCline.say).not.toHaveBeenCalledWith("shell_integration_warning")
+			expect(mockHandleError).toHaveBeenCalledWith("executing command", unexpectedError, "execute_command")
+			expect(mockPushToolResult).not.toHaveBeenCalled()
+		})
+
+		it("shows shell_integration_warning for submitted ShellIntegrationError", async () => {
+			const shellError = new executeCommandModule.ShellIntegrationError("stream missing", true)
+			vitest.mocked(TerminalRegistry.getOrCreateTerminal).mockRejectedValueOnce(shellError)
+			mockCline.supersedePendingAsk = vitest.fn()
+
+			await executeCommandTool.handle(mockCline as unknown as Task, mockToolUse, {
+				askApproval: mockAskApproval as unknown as AskApproval,
+				handleError: mockHandleError as unknown as HandleError,
+				pushToolResult: mockPushToolResult as unknown as PushToolResult,
+			})
+
+			expect(mockCline.say).toHaveBeenCalledWith("shell_integration_warning")
+			expect(mockHandleError).not.toHaveBeenCalled()
+			expect(mockPushToolResult).toHaveBeenCalledWith(
+				expect.stringContaining("shell integration did not report its output"),
+			)
+		})
 	})
 
 	describe("Command execution timeout configuration", () => {

@@ -160,7 +160,7 @@ describe("OpenAICompatible Component - includeMaxTokens checkbox", () => {
 			expect(checkboxInput).not.toBeChecked()
 		})
 
-		it("should default to checked when includeMaxTokens is undefined", () => {
+		it("should default to unchecked when includeMaxTokens is undefined", () => {
 			const apiConfiguration: Partial<ProviderSettings> = {
 				// includeMaxTokens is not defined
 			}
@@ -174,10 +174,10 @@ describe("OpenAICompatible Component - includeMaxTokens checkbox", () => {
 			)
 
 			const checkboxInput = screen.getByTestId("checkbox-input-settings:includemaxoutputtokens")
-			expect(checkboxInput).toBeChecked()
+			expect(checkboxInput).not.toBeChecked()
 		})
 
-		it("should default to checked when includeMaxTokens is null", () => {
+		it("should default to unchecked when includeMaxTokens is null", () => {
 			const apiConfiguration: Partial<ProviderSettings> = {
 				includeMaxTokens: null as any,
 			}
@@ -191,7 +191,7 @@ describe("OpenAICompatible Component - includeMaxTokens checkbox", () => {
 			)
 
 			const checkboxInput = screen.getByTestId("checkbox-input-settings:includemaxoutputtokens")
-			expect(checkboxInput).toBeChecked()
+			expect(checkboxInput).not.toBeChecked()
 		})
 	})
 

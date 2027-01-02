@@ -733,7 +733,7 @@
 		"googleCloud": "Heu de proporcionar un ID de projecte i regió de Google Cloud vàlids.",
 		"modelId": "Heu de proporcionar un ID de model vàlid.",
 		"modelSelector": "Heu de proporcionar un selector de model vàlid.",
-		"openAi": "Heu de proporcionar una URL base, clau API i ID de model vàlids.",
+		"openAi": "Heu de proporcionar una URL base i un ID de model vàlids.",
 		"arn": {
 			"regionMismatch": "Avís: La regió del vostre ARN ({{arnRegion}}) no coincideix amb la regió seleccionada ({{region}}). Això pot causar problemes d'accés. El proveïdor utilitzarà la regió de l'ARN."
 		},
