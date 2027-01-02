@@ -1,8 +1,10 @@
+import { createHash } from "crypto"
 import { promisify } from "util"
 import { gzip as gzipCallback } from "zlib"
 
 import {
 	type AuthService,
+	type LlmBlobRef,
 	type LlmExchange,
 	type LlmExchangeOutcome,
 	LLM_EXCHANGE_MAX_COMPRESSED_BYTES,
@@ -22,6 +24,12 @@ const RECORDING_FLAG_FAILURE_TTL_MS = 60_000
 /** Waits before the second and third attempt of an upload. */
 const RETRY_DELAYS_MS = [2_000, 8_000]
 const REQUEST_TIMEOUT_MS = 60_000
+/** Max remembered (originalSha -> redactedSha) blob hash mappings across chain turns. */
+const MAX_REDACTED_BLOB_HASH_MAP = 5_000
+
+function sha256Hex(text: string): string {
+	return createHash("sha256").update(text).digest("hex")
+}
 
 interface RecordingFlag {
 	identityKey: string
@@ -50,6 +58,8 @@ export class LlmExchangeClient {
 	private pendingFlag: Promise<boolean> | undefined
 	private readonly sleep: (ms: number) => Promise<void>
 	private readonly now: () => number
+	/** Maps `${taskId}\0${originalSha}` -> `redactedSha` for blobs modified by redaction. */
+	private readonly redactedBlobHashes = new Map<string, string>()
 
 	constructor(
 		private readonly authService: AuthService,
@@ -161,8 +171,126 @@ export class LlmExchangeClient {
 		return this.post("llm-exchanges/outcome", parsed.data)
 	}
 
+	private rememberRedactedHash(taskId: string, originalSha: string, redactedSha: string): void {
+		const key = `${taskId}\0${originalSha}`
+		this.redactedBlobHashes.delete(key)
+		this.redactedBlobHashes.set(key, redactedSha)
+		if (this.redactedBlobHashes.size > MAX_REDACTED_BLOB_HASH_MAP) {
+			const oldest = this.redactedBlobHashes.keys().next().value
+			if (oldest !== undefined) {
+				this.redactedBlobHashes.delete(oldest)
+			}
+		}
+	}
+
+	/**
+	 * Recomputes SHA-256 digests and wire body metadata after secret redaction so the
+	 * server never rejects redacted exchanges with BlobHashMismatch (HTTP 422). When no
+	 * secrets were redacted, the original hashes and byte counts are preserved untouched.
+	 */
+	private rehashRedactedExchange(original: LlmExchange, redacted: LlmExchange): LlmExchange {
+		const taskId = redacted.taskId
+
+		const fixBlob = (origBlob: LlmBlobRef, redBlob: LlmBlobRef): { blob: LlmBlobRef; changed: boolean } => {
+			if (typeof redBlob.text === "string") {
+				if (redBlob.text !== origBlob.text) {
+					const newSha = sha256Hex(redBlob.text)
+					if (newSha !== origBlob.sha256) {
+						this.rememberRedactedHash(taskId, origBlob.sha256, newSha)
+					}
+					return { blob: { ...redBlob, sha256: newSha }, changed: true }
+				}
+				return { blob: redBlob, changed: false }
+			}
+			const remapped = this.redactedBlobHashes.get(`${taskId}\0${redBlob.sha256}`)
+			if (remapped && remapped !== redBlob.sha256) {
+				return { blob: { ...redBlob, sha256: remapped }, changed: true }
+			}
+			return { blob: redBlob, changed: false }
+		}
+
+		const system = fixBlob(original.request.system, redacted.request.system)
+		const tools = fixBlob(original.request.tools, redacted.request.tools)
+
+		let wire = redacted.request.wire
+		if (wire && original.request.wire) {
+			const origWire = original.request.wire
+			let wireFieldsChanged = false
+			let fields = wire.fields
+			if (wire.fields && origWire.fields) {
+				let updatedFields: typeof wire.fields | undefined
+				for (let i = 0; i < wire.fields.length; i++) {
+					const redField = wire.fields[i]!
+					const origField = origWire.fields[i]
+					if (redField.kind === "blob" && origField?.kind === "blob") {
+						const fixed = fixBlob(origField.blob, redField.blob)
+						if (fixed.changed) {
+							wireFieldsChanged = true
+							updatedFields ??= wire.fields.slice()
+							updatedFields[i] = { ...redField, blob: fixed.blob }
+						}
+					} else if (redField !== origField) {
+						wireFieldsChanged = true
+					}
+				}
+				if (updatedFields) {
+					fields = updatedFields
+				}
+			}
+
+			if (wireFieldsChanged) {
+				let bodySha256 = wire.bodySha256
+				let bodyBytes = wire.bodyBytes
+				if (fields && fields.every((f) => f.kind !== "array" || f.delta.keep === 0)) {
+					try {
+						const reconstructed: Record<string, unknown> = {}
+						let complete = true
+						for (const field of fields) {
+							if (field.kind === "value") {
+								reconstructed[field.key] = field.value
+							} else if (field.kind === "array") {
+								reconstructed[field.key] = field.delta.append
+							} else if (field.blob.text !== undefined) {
+								reconstructed[field.key] = JSON.parse(field.blob.text)
+							} else {
+								complete = false
+								break
+							}
+						}
+						if (complete) {
+							const json = JSON.stringify(reconstructed)
+							bodySha256 = sha256Hex(json)
+							bodyBytes = Buffer.byteLength(json, "utf8")
+						}
+					} catch {
+						// Leave original body metadata if a redacted blob is no longer valid JSON.
+					}
+				}
+				wire = { ...wire, fields, bodySha256, bodyBytes }
+			}
+		}
+
+		if (!system.changed && !tools.changed && wire === redacted.request.wire) {
+			return redacted
+		}
+		return {
+			...redacted,
+			request: {
+				...redacted.request,
+				system: system.blob,
+				tools: tools.blob,
+				...(wire ? { wire } : {}),
+			},
+		}
+	}
+
 	private async post(path: string, payload: unknown): Promise<boolean> {
-		const body = await gzip(Buffer.from(JSON.stringify(redactSecrets(payload, this.secretValues())), "utf8"))
+		const redacted = redactSecrets(payload, this.secretValues())
+		const finalPayload =
+			path === "llm-exchanges"
+				? this.rehashRedactedExchange(payload as LlmExchange, redacted as LlmExchange)
+				: redacted
+		const body = await gzip(Buffer.from(JSON.stringify(finalPayload), "utf8"))
 		if (body.byteLength > LLM_EXCHANGE_MAX_COMPRESSED_BYTES) {
 			this.log(`[LlmExchangeClient] ${path}: ${body.byteLength} bytes compressed, above the server's limit`)
 			return false

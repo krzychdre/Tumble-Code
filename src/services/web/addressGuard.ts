@@ -69,8 +69,14 @@ function blockedIPv4Reason(octets: number[]): string | undefined {
 	if (a === 172 && b >= 16 && b <= 31) {
 		return "172.16.0.0/12 is a private network range"
 	}
+	if (a === 192 && b === 0 && octets[2] === 0) {
+		return "192.0.0.0/24 is an IETF protocol assignment reserved range"
+	}
 	if (a === 192 && b === 168) {
 		return "192.168.0.0/16 is a private network range"
+	}
+	if (a === 198 && (b === 18 || b === 19)) {
+		return "198.18.0.0/15 is reserved for benchmark testing"
 	}
 	if (a === 169 && b === 254) {
 		return "169.254.0.0/16 is the link-local range, which includes the cloud metadata service"
@@ -207,6 +213,11 @@ function blockedIPv6Reason(address: string): string | undefined {
 	}
 
 	const first = groups[0]
+
+	// 2001:0000::/32 (Teredo tunneling can embed arbitrary IPv4 addresses).
+	if (groups[0] === 0x2001 && groups[1] === 0x0000) {
+		return "2001:0000::/32 is the Teredo tunneling range"
+	}
 
 	// fc00::/7 (unique local) covers the fc and fd prefixes.
 	if ((first & 0xfe00) === 0xfc00) {

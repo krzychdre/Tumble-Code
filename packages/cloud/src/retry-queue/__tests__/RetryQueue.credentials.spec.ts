@@ -42,7 +42,7 @@ describe("RetryQueue keeps no credentials", () => {
 	const makeQueue = (storage: ReturnType<typeof memoryStorage>, token?: string) => {
 		const queue = new RetryQueue(
 			storage,
-			{ retryDelay: 0 },
+			{ retryDelay: 0, persistDebounceMs: 0 },
 			() => {},
 			() => (token ? { Authorization: `Bearer ${token}` } : undefined),
 		)

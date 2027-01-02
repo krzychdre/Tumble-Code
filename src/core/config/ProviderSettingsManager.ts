@@ -577,8 +577,21 @@ export class ProviderSettingsManager {
 				for (const name in configs) {
 					const persistedProfile = configs[name]
 					if (this.isOpaqueProfile(persistedProfile)) {
-						// Preserve retired and future-provider profiles as opaque payloads.
+						// Preserve retired and future-provider profiles as opaque payloads,
+						// except custom headers which may carry credentials.
+						if (
+							persistedProfile.provider.opaqueLegacyPayload &&
+							typeof persistedProfile.provider.opaqueLegacyPayload === "object"
+						) {
+							delete (persistedProfile.provider.opaqueLegacyPayload as Record<string, unknown>)
+								.openAiHeaders
+						}
 						continue
+					}
+
+					// Strip custom headers: they often contain Bearer tokens or API keys.
+					if ("openAiHeaders" in persistedProfile.provider.config) {
+						delete (persistedProfile.provider.config as { openAiHeaders?: unknown }).openAiHeaders
 					}
 
 					// Resolve the profile's model information (no handler is built)

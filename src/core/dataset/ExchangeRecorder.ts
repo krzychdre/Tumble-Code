@@ -16,7 +16,7 @@ import { getApiErrorStatus } from "../../api/apiErrors"
 import type { WireRequest, WireRequestSink } from "../../api/providers/utils/wire-capture"
 import { errorMessageOf } from "../../utils/errors"
 import { logger } from "../../utils/logging"
-import { isErrorReportingActive, peekCapturedAnswer } from "../diagnostics/ErrorReporter"
+import { clearCapturedRequest, isErrorReportingActive, peekCapturedAnswer } from "../diagnostics/ErrorReporter"
 import { apiErrorBody } from "../diagnostics/errorReportFormat"
 
 /*
@@ -81,8 +81,13 @@ export const MAX_CHAIN_LENGTH = 50
 /** A wire field whose JSON is longer than this travels as a blob (sent once per chain). */
 const WIRE_INLINE_MAX_CHARS = 2_048
 
+/** Maximum in-flight queued exchange bytes across all tasks before new captures are dropped. */
+export const MAX_QUEUED_EXCHANGE_BYTES = 16 * 1024 * 1024
+
 /** The wire body keys that hold the conversation, delta-encoded like the canonical messages. */
 const WIRE_CONVERSATION_KEYS: ReadonlySet<string> = new Set(["messages", "input", "contents"])
+
+let totalQueuedBytes = 0
 
 /** The request as it was when built: serialized, so nothing later can change it. */
 interface Capture {
@@ -154,10 +159,34 @@ export function isExchangeRecordingActive(): boolean {
 	}
 }
 
+function estimateCaptureBytes(capture: Capture): number {
+	let bytes = capture.system.length + capture.toolsJson.length + (capture.wire?.body.length ?? 0)
+	for (const message of capture.messageJsons) {
+		bytes += message.length
+	}
+	return bytes
+}
+
 function recorderState(task: object): RecorderState | undefined {
-	if (!isExchangeRecordingActive()) {
+	if (!isErrorReportingActive()) {
 		// Signed out or switched off since the last capture: forget the task's chain.
 		states.delete(task)
+		return undefined
+	}
+	let recordingState: boolean | undefined
+	try {
+		recordingState = CloudService.instance.getExchangeRecordingState()
+	} catch {
+		states.delete(task)
+		return undefined
+	}
+	if (recordingState !== true) {
+		if (recordingState === undefined) {
+			// Warm the switch without capturing or stringifying this turn.
+			void CloudService.instance.resolveExchangeRecording().catch(() => {})
+		} else {
+			states.delete(task)
+		}
 		return undefined
 	}
 	let state = states.get(task)
@@ -307,6 +336,17 @@ function send(
 ): void {
 	pending.sent = true
 	const finishedAt = Date.now()
+	const captureBytes = estimateCaptureBytes(pending.capture)
+	if (totalQueuedBytes + captureBytes > MAX_QUEUED_EXCHANGE_BYTES) {
+		logger.debug(
+			`[ExchangeRecorder] dropping exchange ${pending.capture.id}: queued bytes ${totalQueuedBytes + captureBytes} exceeds ${MAX_QUEUED_EXCHANGE_BYTES}`,
+		)
+		pending.capture.wire = undefined
+		state.chain = undefined
+		pending.delivered = Promise.resolve(false)
+		return
+	}
+	totalQueuedBytes += captureBytes
 	let resolveDelivered: (ok: boolean) => void = () => {}
 	pending.delivered = new Promise((resolve) => (resolveDelivered = resolve))
 	enqueue(state, "sending an exchange", async () => {
@@ -316,6 +356,9 @@ function send(
 			state.chain = undefined
 			resolveDelivered(false)
 			throw err
+		} finally {
+			pending.capture.wire = undefined
+			totalQueuedBytes = Math.max(0, totalQueuedBytes - captureBytes)
 		}
 	})
 }
@@ -371,8 +414,11 @@ export function failExchange(task: ExchangeTask, error: unknown, aborted: boolea
 }
 
 function sendOutcome(task: ExchangeTask, state: RecorderState, pending: Pending, outcomes: LlmToolOutcome[]): void {
-	pending.outcomeSent = true
 	const usage = usageOf(task)
+	if (outcomes.length === 0 && !usage) {
+		return
+	}
+	pending.outcomeSent = true
 	const delivered = pending.delivered ?? Promise.resolve(false)
 	enqueue(state, "sending an outcome", async () => {
 		if (!(await delivered)) {
@@ -417,13 +463,14 @@ function flushPending(task: ExchangeTask, state: RecorderState): void {
 	}
 }
 
-/** The task is going away: send what its last exchange still owes. */
+/** The task is going away: send what its last exchange still owes and free retained request data. */
 export function flushExchanges(task: ExchangeTask): void {
 	guard("flushExchanges", () => {
 		const state = states.get(task)
 		if (state) {
 			flushPending(task, state)
 		}
+		clearCapturedRequest(task)
 	})
 }
 
@@ -521,6 +568,8 @@ function buildExchange(
 		append: capture.messageJsons.slice(keep).map((json) => JSON.parse(json)),
 	}
 	const wire = capture.wire ? buildWire(capture.wire, base, blobRef) : undefined
+	// Release the raw wire body immediately after extracting deltas/blobs.
+	capture.wire = undefined
 
 	const meta = Object.fromEntries(
 		Object.entries(capture.meta).filter(([, value]) => value !== undefined && value !== ""),

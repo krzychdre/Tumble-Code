@@ -2,7 +2,10 @@
 
 // npx vitest run src/__tests__/LlmExchangeClient.spec.ts
 
+import { createHash } from "crypto"
 import { gunzipSync } from "zlib"
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 import type { LlmExchange } from "@tumble-code/types"
 
@@ -221,6 +224,79 @@ describe("LlmExchangeClient", () => {
 			await client.sendExchange(EXCHANGE)
 
 			expect(client.getRecordingState()).toBe(false)
+		})
+
+		it("recomputes blob SHA-256 hashes and wire body metadata after secret redaction", async () => {
+			const secret = "super-secret-provider-key-999"
+			client = new LlmExchangeClient(
+				authService,
+				() => [secret],
+				() => {},
+				{ sleep, now: () => now },
+			)
+			const sysText = `System prompt with ${secret}`
+			const toolsText = JSON.stringify([{ name: "t", desc: secret }])
+			const wireToolsJson = JSON.stringify([{ name: "t", token: secret }])
+			const origWireBody = JSON.stringify({
+				model: "glm-5.3",
+				messages: [{ role: "user", content: "hi" }],
+				tools: JSON.parse(wireToolsJson),
+			})
+
+			const exchangeWithSecrets: LlmExchange = {
+				...EXCHANGE,
+				request: {
+					...EXCHANGE.request,
+					system: { sha256: sha256(sysText), text: sysText },
+					tools: { sha256: sha256(toolsText), text: toolsText },
+					wire: {
+						url: "https://api.example/v1/chat/completions",
+						format: "openai-chat",
+						bodySha256: sha256(origWireBody),
+						bodyBytes: Buffer.byteLength(origWireBody, "utf8"),
+						fields: [
+							{ key: "model", kind: "value", value: "glm-5.3" },
+							{
+								key: "messages",
+								kind: "array",
+								delta: { keep: 0, append: [{ role: "user", content: "hi" }] },
+							},
+							{
+								key: "tools",
+								kind: "blob",
+								blob: { sha256: sha256(wireToolsJson), text: wireToolsJson },
+							},
+						],
+					},
+				},
+			}
+
+			expect(await client.sendExchange(exchangeWithSecrets)).toBe(true)
+			const sent1 = JSON.parse(gunzipSync(mockFetch.mock.calls[0]![1].body).toString("utf8")) as LlmExchange
+			expect(sent1.request.system.text).not.toContain(secret)
+			expect(sent1.request.system.sha256).toBe(sha256(sent1.request.system.text!))
+			expect(sent1.request.tools.text).not.toContain(secret)
+			expect(sent1.request.tools.sha256).toBe(sha256(sent1.request.tools.text!))
+			const wireBlob = sent1.request.wire!.fields![2] as { kind: "blob"; blob: { sha256: string; text: string } }
+			expect(wireBlob.blob.text).not.toContain(secret)
+			expect(wireBlob.blob.sha256).toBe(sha256(wireBlob.blob.text))
+
+			// Follow-up exchange referencing original system hash (without text) must be remapped to the redacted hash.
+			const followUp: LlmExchange = {
+				...EXCHANGE,
+				id: "5b0d2f6e-6a7e-4d55-9d36-3c1f0e7a9b11",
+				baseId: EXCHANGE.id,
+				sequence: 1,
+				request: {
+					...EXCHANGE.request,
+					system: { sha256: sha256(sysText) },
+					tools: { sha256: sha256(toolsText) },
+				},
+			}
+			expect(await client.sendExchange(followUp)).toBe(true)
+			const sent2 = JSON.parse(gunzipSync(mockFetch.mock.calls[1]![1].body).toString("utf8")) as LlmExchange
+			expect(sent2.request.system.sha256).toBe(sent1.request.system.sha256)
+			expect(sent2.request.tools.sha256).toBe(sent1.request.tools.sha256)
 		})
 	})
 })

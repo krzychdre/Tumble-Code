@@ -32,7 +32,9 @@ describe("CloudTelemetryClient", () => {
 	let provider: TelemetryPropertiesProvider
 
 	const makeClient = (providerOverride: Partial<TelemetryPropertiesProvider> | null = {}) => {
-		const client = new TelemetryClient(authService, settingsService, () => [])
+		const client = new TelemetryClient(authService, settingsService, () => [], undefined, {
+			sleep: async () => {},
+		})
 		if (providerOverride) {
 			provider = {
 				getTelemetryProperties: vi.fn().mockResolvedValue(PROVIDER_PROPERTIES),
@@ -326,17 +328,28 @@ describe("CloudTelemetryClient", () => {
 			expect(mockFetch).not.toHaveBeenCalled()
 		})
 
-		it("logs a refused backfill and swallows a network error", async () => {
+		it("logs a refused backfill without retrying 404, and retries transient failures before giving up", async () => {
 			const client = makeClient()
 
 			mockFetch.mockResolvedValueOnce({ ok: false, status: 404, statusText: "Not Found" })
 			await client.backfillMessages(MESSAGES, "t1")
+			expect(mockFetch).toHaveBeenCalledTimes(1)
 			expect(console.error).toHaveBeenCalledWith(
 				"[TelemetryClient#backfillMessages] POST events/backfill -> 404 Not Found",
 			)
 
-			mockFetch.mockRejectedValueOnce(new Error("Network error"))
+			mockFetch.mockClear()
+			mockFetch
+				.mockResolvedValueOnce({ ok: false, status: 429, statusText: "Too Many Requests" })
+				.mockResolvedValueOnce({ ok: false, status: 503, statusText: "Service Unavailable" })
+				.mockResolvedValueOnce({ ok: true, status: 200, statusText: "OK" })
+			await client.backfillMessages(MESSAGES, "t1")
+			expect(mockFetch).toHaveBeenCalledTimes(3)
+
+			mockFetch.mockClear()
+			mockFetch.mockRejectedValue(new Error("Network error"))
 			await expect(client.backfillMessages(MESSAGES, "t1")).resolves.toBeUndefined()
+			expect(mockFetch).toHaveBeenCalledTimes(3)
 			expect(console.error).toHaveBeenCalledWith(
 				"[TelemetryClient#backfillMessages] Error uploading messages: Error: Network error",
 			)

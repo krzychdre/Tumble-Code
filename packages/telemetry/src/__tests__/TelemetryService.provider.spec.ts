@@ -122,4 +122,36 @@ describe("TelemetryService lifecycle", () => {
 			errorSpy.mockRestore()
 		}
 	})
+
+	it("isolates throwing clients in captureEvent and captureException so remaining clients still receive calls", async () => {
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+		try {
+			const throwingSync: TelemetryClient = {
+				...makeClient(),
+				capture: vi.fn(() => {
+					throw new Error("sync capture boom")
+				}),
+				captureException: vi.fn(() => {
+					throw new Error("sync exception boom")
+				}),
+			}
+			const rejectingAsync: TelemetryClient = {
+				...makeClient(),
+				capture: vi.fn().mockRejectedValue(new Error("async capture boom")),
+				captureException: vi.fn().mockRejectedValue(new Error("async exception boom")),
+			}
+			const healthy = makeClient()
+			const service = new TelemetryService([throwingSync, rejectingAsync, healthy])
+
+			expect(() => service.captureEvent("test" as never, { a: 1 })).not.toThrow()
+			expect(() => service.captureException(new Error("oops"), { b: 2 })).not.toThrow()
+			await Promise.resolve()
+
+			expect(healthy.capture).toHaveBeenCalledTimes(1)
+			expect(healthy.captureException).toHaveBeenCalledTimes(1)
+			expect(errorSpy).toHaveBeenCalled()
+		} finally {
+			errorSpy.mockRestore()
+		}
+	})
 })

@@ -293,7 +293,7 @@ export async function importSettingsFromPath(
  */
 export const importSettings = async ({ providerSettingsManager, contextProxy, customModesManager }: ImportOptions) => {
 	// Use the last export path as a sensible default, falling back to Downloads
-	const defaultUri = resolveDefaultSaveUri(contextProxy, "lastSettingsExportPath", "roo-code-settings.json", {
+	const defaultUri = resolveDefaultSaveUri(contextProxy, "lastSettingsExportPath", "tumble-code-settings.json", {
 		useWorkspace: false,
 		fallbackDir: path.join(os.homedir(), "Downloads"),
 	})
@@ -316,10 +316,15 @@ export const importSettings = async ({ providerSettingsManager, contextProxy, cu
 }
 
 export const exportSettings = async ({ providerSettingsManager, contextProxy }: ExportOptions) => {
-	const defaultUri = await resolveDefaultSaveUri(contextProxy, "lastSettingsExportPath", "roo-code-settings.json", {
-		useWorkspace: false,
-		fallbackDir: path.join(os.homedir(), "Downloads"),
-	})
+	const defaultUri = await resolveDefaultSaveUri(
+		contextProxy,
+		"lastSettingsExportPath",
+		"tumble-code-settings.json",
+		{
+			useWorkspace: false,
+			fallbackDir: path.join(os.homedir(), "Downloads"),
+		},
+	)
 
 	const uri = await vscode.window.showSaveDialog({
 		filters: { JSON: ["json"] },
@@ -341,7 +346,7 @@ export const exportSettings = async ({ providerSettingsManager, contextProxy }: 
 
 		const dirname = path.dirname(uri.fsPath)
 		await fs.mkdir(dirname, { recursive: true })
-		await safeWriteJson(uri.fsPath, { providerProfiles, globalSettings })
+		await safeWriteJson(uri.fsPath, { providerProfiles, globalSettings }, { mode: 0o600 })
 
 		// H1: secrets do NOT travel in exports: they live in the profile secret
 		// store, never in the stored profiles. Surface this so users

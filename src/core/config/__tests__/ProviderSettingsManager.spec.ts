@@ -452,6 +452,29 @@ describe("ProviderSettingsManager", () => {
 			expect(sharedOf("bedrock")?.modelMaxTokens).toBeUndefined()
 			expect(sharedOf("bedrock")?.modelMaxThinkingTokens).toBeUndefined()
 		})
+
+		it("strips openAiHeaders on export so header credentials are not exported", async () => {
+			seedProfiles({
+				current: "compat",
+				list: {
+					compat: {
+						id: "compat-id",
+						apiProvider: "openai",
+						openAiBaseUrl: "https://llm.example/v1",
+						openAiModelId: "local-model",
+						openAiHeaders: { Authorization: "Bearer super-secret-header", "X-Custom": "val" },
+					},
+				},
+			})
+
+			const exported = await providerSettingsManager.export()
+			const profile = exported.data.apiConfigs.compat
+			expect("config" in profile.provider).toBe(true)
+			if ("config" in profile.provider) {
+				expect(profile.provider.config).not.toHaveProperty("openAiHeaders")
+			}
+			expect(JSON.stringify(exported)).not.toContain("super-secret-header")
+		})
 	})
 
 	describe("Import", () => {

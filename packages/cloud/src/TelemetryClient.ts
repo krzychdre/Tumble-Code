@@ -26,6 +26,9 @@ const MAX_EXCEPTION_STACK_CHARS = 4_000
 /** How many uploaded images the client remembers, so a file is not sent twice. */
 const MAX_REMEMBERED_TASK_IMAGES = 5_000
 
+/** Backoff delays for retrying transient `backfillMessages` failures (multipart FormData cannot be persisted in RetryQueue). */
+const BACKFILL_RETRY_DELAYS_MS = [1_000, 3_000]
+
 function truncate(text: string, max: number): string {
 	return text.length > max ? `${text.slice(0, max)}…` : text
 }
@@ -52,6 +55,7 @@ export class CloudTelemetryClient implements TelemetryClient {
 	private readonly excludedEvents: readonly TelemetryEventName[] = [TelemetryEventName.TASK_CONVERSATION_MESSAGE]
 
 	private retryQueue: RetryQueue | null = null
+	private readonly sleep: (ms: number) => Promise<void>
 
 	/**
 	 * `taskId|ts|path|mtimeMs|size` of every image already sent (or being
@@ -64,8 +68,10 @@ export class CloudTelemetryClient implements TelemetryClient {
 		private settingsService: SettingsService,
 		private secretValues: () => readonly string[],
 		retryQueue?: RetryQueue,
+		options?: { sleep?: (ms: number) => Promise<void> },
 	) {
 		this.retryQueue = retryQueue || null
+		this.sleep = options?.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
 	}
 
 	private isEventCapturable(eventName: TelemetryEventName): boolean {
@@ -269,55 +275,80 @@ export class CloudTelemetryClient implements TelemetryClient {
 			})
 			const secretValues = this.secretValues()
 
-			const formData = new FormData()
-			formData.append("taskId", taskId)
-			formData.append("properties", JSON.stringify(redactSecrets(mergedProperties, secretValues)))
+			const fileBytes = JSON.stringify(redactSecrets(messages, secretValues))
+			const redactedProperties = JSON.stringify(redactSecrets(mergedProperties, secretValues))
 
 			// Worktree root, sent explicitly so the cloud web view can attribute
 			// this (possibly offline) task to its project. Kept out of `properties`
 			// to avoid embedding an absolute path in the per-event payload.
 			const effectiveWorkspacePath = workspacePath ?? this.providerRef?.deref()?.getTelemetryWorkspacePath?.()
-			if (effectiveWorkspacePath) {
-				formData.append("workspacePath", effectiveWorkspacePath)
-			}
-
-			formData.append(
-				"file",
-				new File([JSON.stringify(redactSecrets(messages, secretValues))], "task.json", {
-					type: "application/json",
-				}),
-			)
 
 			const url = `${getTumbleCodeApiUrl()}/api/events/backfill`
-			const fetchOptions: RequestInit = {
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${token}`,
-				},
-				body: formData,
-			}
 
-			try {
-				const response = await fetch(url, {
-					...fetchOptions,
-					signal: AbortSignal.timeout(30_000),
-				})
+			// Multipart FormData cannot be serialized to workspaceState RetryQueue, so retry
+			// transient 429/5xx and network failures in memory with bounded exponential backoff.
+			for (let attempt = 0; attempt <= BACKFILL_RETRY_DELAYS_MS.length; attempt++) {
+				if (attempt > 0) {
+					await this.sleep(BACKFILL_RETRY_DELAYS_MS[attempt - 1]!)
+					if (!this.authService.isAuthenticated()) {
+						console.error(`[TelemetryClient#backfillMessages] Aborting retry: session no longer active.`)
+						return
+					}
+				}
 
-				if (!response.ok) {
+				const currentToken = this.authService.getSessionToken()
+				if (!currentToken) {
+					console.error(`[TelemetryClient#backfillMessages] Unauthorized: No session token available.`)
+					return
+				}
+
+				const formData = new FormData()
+				formData.append("taskId", taskId)
+				formData.append("properties", redactedProperties)
+				if (effectiveWorkspacePath) {
+					formData.append("workspacePath", effectiveWorkspacePath)
+				}
+				formData.append("file", new File([fileBytes], "task.json", { type: "application/json" }))
+
+				try {
+					const response = await fetch(url, {
+						method: "POST",
+						headers: {
+							Authorization: `Bearer ${currentToken}`,
+						},
+						body: formData,
+						signal: AbortSignal.timeout(30_000),
+					})
+
+					if (response.ok) {
+						// Not awaited, like the uploads after a live event.
+						// Explicit backfill (shareTask) uploads images even when task sync is disabled.
+						void this.uploadTaskImages(taskId, messages, {
+							force: true,
+							workspacePath: effectiveWorkspacePath,
+						})
+						return
+					}
+
 					console.error(
 						`[TelemetryClient#backfillMessages] POST events/backfill -> ${response.status} ${response.statusText}`,
 					)
-				} else {
-					// Not awaited, like the uploads after a live event.
-					// Explicit backfill (shareTask) uploads images even when task sync is disabled.
-					void this.uploadTaskImages(taskId, messages, {
-						force: true,
-						workspacePath: effectiveWorkspacePath,
-					})
+					// Do not retry non-429 client errors.
+					if (response.status < 500 && response.status !== 429) {
+						return
+					}
+					if (attempt === BACKFILL_RETRY_DELAYS_MS.length) {
+						console.error(
+							`[TelemetryClient#backfillMessages] Giving up after ${attempt + 1} attempts (HTTP ${response.status})`,
+						)
+						return
+					}
+				} catch (fetchError) {
+					console.error(`[TelemetryClient#backfillMessages] Network error: ${fetchError}`)
+					if (attempt === BACKFILL_RETRY_DELAYS_MS.length) {
+						throw fetchError
+					}
 				}
-			} catch (fetchError) {
-				console.error(`[TelemetryClient#backfillMessages] Network error: ${fetchError}`)
-				throw fetchError
 			}
 		} catch (error) {
 			console.error(`[TelemetryClient#backfillMessages] Error uploading messages: ${error}`)

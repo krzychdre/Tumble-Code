@@ -6,6 +6,31 @@ type AuthHeaderProvider = () => Record<string, string> | undefined
 /** Headers that carry a credential; never stored with a queued request. */
 const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie"])
 
+const DEFAULT_MAX_TOTAL_BYTES = 1_048_576 // 1 MiB
+const DEFAULT_MAX_ITEM_BODY_BYTES = 256 * 1024 // 256 KiB
+const DEFAULT_PERSIST_DEBOUNCE_MS = 250
+
+function bodyByteLength(body: RequestInit["body"] | undefined): number {
+	if (typeof body === "string") {
+		return Buffer.byteLength(body, "utf8")
+	}
+	if (body instanceof ArrayBuffer) {
+		return body.byteLength
+	}
+	if (ArrayBuffer.isView(body)) {
+		return body.byteLength
+	}
+	return 0
+}
+
+function estimateRequestBytes(request: QueuedRequest): number {
+	try {
+		return Buffer.byteLength(JSON.stringify(request), "utf8")
+	} catch {
+		return bodyByteLength(request.options?.body)
+	}
+}
+
 /**
  * The request options as they may be kept: the headers without credentials,
  * as a plain object. The queue is persisted (in the CLI to a JSON file), and
@@ -43,6 +68,7 @@ export class RetryQueue {
 	private log: (...args: unknown[]) => void
 	private isProcessing = false
 	private retryTimer?: NodeJS.Timeout
+	private persistTimer?: NodeJS.Timeout
 	private readonly STORAGE_KEY = "roo.retryQueue"
 	private authHeaderProvider?: AuthHeaderProvider
 	private queuePausedUntil?: number // Timestamp when the queue can resume processing
@@ -67,6 +93,9 @@ export class RetryQueue {
 			retryDelay: 60000,
 			retryDelayMaxMs: 600000,
 			maxQueueSize: 100,
+			maxTotalBytes: DEFAULT_MAX_TOTAL_BYTES,
+			maxItemBodyBytes: DEFAULT_MAX_ITEM_BODY_BYTES,
+			persistDebounceMs: DEFAULT_PERSIST_DEBOUNCE_MS,
 			persistQueue: true,
 			networkCheckInterval: 60000,
 			requestTimeout: 30000,
@@ -95,8 +124,9 @@ export class RetryQueue {
 					this.queue.set(request.id, { ...request, options: withoutCredentials(request.options ?? {}) })
 				})
 				this.hasUnownedPersistedRequests = stored.length > 0
-				this.log(`[RetryQueue] Loaded ${stored.length} persisted requests from legacy workspace storage`)
-				if (hadCredentials) {
+				const evicted = this.evictToBudgets()
+				this.log(`[RetryQueue] Loaded ${this.queue.size} persisted requests from legacy workspace storage`)
+				if (hadCredentials || evicted) {
 					void this.persistQueue()
 				}
 				return
@@ -114,8 +144,9 @@ export class RetryQueue {
 					this.queue.set(request.id, { ...request, options: withoutCredentials(request.options ?? {}) })
 				})
 				this.hasUnownedPersistedRequests = !storedUserId && stored.requests.length > 0
-				this.log(`[RetryQueue] Loaded ${stored.requests.length} persisted requests from workspace storage`)
-				if (hadCredentials) {
+				const evicted = this.evictToBudgets()
+				this.log(`[RetryQueue] Loaded ${this.queue.size} persisted requests from workspace storage`)
+				if (hadCredentials || evicted) {
 					void this.persistQueue()
 				}
 			}
@@ -124,7 +155,61 @@ export class RetryQueue {
 		}
 	}
 
+	private clearPersistTimer(): void {
+		if (this.persistTimer) {
+			clearTimeout(this.persistTimer)
+			this.persistTimer = undefined
+		}
+	}
+
+	private async schedulePersist(): Promise<void> {
+		if (!this.config.persistQueue) return
+
+		const debounceMs = this.config.persistDebounceMs ?? 0
+		if (debounceMs <= 0) {
+			this.clearPersistTimer()
+			await this.persistQueue()
+			return
+		}
+
+		this.clearPersistTimer()
+		this.persistTimer = setTimeout(() => {
+			this.persistTimer = undefined
+			void this.persistQueue()
+		}, debounceMs)
+		this.persistTimer.unref?.()
+	}
+
+	private evictToBudgets(): boolean {
+		const maxTotalBytes = this.config.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES
+		let evicted = false
+
+		while (this.queue.size > this.config.maxQueueSize) {
+			const oldestId = this.queue.keys().next().value
+			if (!oldestId) break
+			this.queue.delete(oldestId)
+			evicted = true
+		}
+
+		let totalBytes = 0
+		for (const req of this.queue.values()) {
+			totalBytes += estimateRequestBytes(req)
+		}
+
+		while (totalBytes > maxTotalBytes && this.queue.size > 0) {
+			const oldestEntry = this.queue.entries().next().value
+			if (!oldestEntry) break
+			const [oldestId, oldestRequest] = oldestEntry
+			this.queue.delete(oldestId)
+			totalBytes -= estimateRequestBytes(oldestRequest)
+			evicted = true
+		}
+
+		return evicted
+	}
+
 	private async persistQueue(): Promise<void> {
+		this.clearPersistTimer()
 		if (!this.config.persistQueue) return
 
 		try {
@@ -144,17 +229,20 @@ export class RetryQueue {
 		type: QueuedRequest["type"] = "other",
 		operation?: string,
 	): Promise<void> {
-		if (this.queue.size >= this.config.maxQueueSize) {
-			const oldestId = Array.from(this.queue.keys())[0]
-			if (oldestId) {
-				this.queue.delete(oldestId)
-			}
+		const sanitizedOptions = withoutCredentials(options)
+		const maxItemBodyBytes = this.config.maxItemBodyBytes ?? DEFAULT_MAX_ITEM_BODY_BYTES
+		const itemBodyBytes = bodyByteLength(sanitizedOptions.body)
+		if (itemBodyBytes > maxItemBodyBytes) {
+			this.log(
+				`[RetryQueue] Dropping oversized request (${itemBodyBytes} bytes > ${maxItemBodyBytes} limit): ${url}`,
+			)
+			return
 		}
 
 		const request: QueuedRequest = {
 			id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
 			url,
-			options: withoutCredentials(options),
+			options: sanitizedOptions,
 			timestamp: Date.now(),
 			retryCount: 0,
 			type,
@@ -162,7 +250,8 @@ export class RetryQueue {
 		}
 
 		this.queue.set(request.id, request)
-		await this.persistQueue()
+		this.evictToBudgets()
+		await this.schedulePersist()
 
 		this.log(`[RetryQueue] Queued request: ${url}`)
 	}
@@ -466,6 +555,10 @@ export class RetryQueue {
 	public dispose(): void {
 		if (this.retryTimer) {
 			clearInterval(this.retryTimer)
+			this.retryTimer = undefined
+		}
+		if (this.persistTimer) {
+			void this.persistQueue()
 		}
 	}
 }
