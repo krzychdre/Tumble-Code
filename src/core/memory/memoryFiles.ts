@@ -14,6 +14,7 @@
  * small model must stay recoverable.
  */
 
+import { constants as fsConstants } from "fs"
 import fs from "fs/promises"
 import { basename, join } from "path"
 
@@ -189,10 +190,11 @@ export async function syncMemoryIndex(memoryDir: string, memories: ReadonlyArray
 	const present = new Set(memories.map((m) => m.filename))
 	let changes = 0
 	await updateIndex(memoryDir, (current) => {
+		let attemptChanges = 0
 		const kept = current.split("\n").filter((line) => {
 			const m = /^\s*[-*]\s/.test(line) ? INDEX_LINK_RE.exec(line) : null
 			if (m && isNoteLink(m[1]) && !present.has(m[1])) {
-				changes++
+				attemptChanges++
 				return false
 			}
 			return true
@@ -201,8 +203,9 @@ export async function syncMemoryIndex(memoryDir: string, memories: ReadonlyArray
 		const missing = memories
 			.filter((m) => !linked.has(m.filename))
 			.map((m) => indexLine(m.filename, basename(m.filename, ".md"), m.description ?? ""))
-		changes += missing.length
-		if (changes === 0) return current
+		attemptChanges += missing.length
+		changes = attemptChanges
+		if (attemptChanges === 0) return current
 		let text = kept.join("\n").replace(/\n+$/, "")
 		if (missing.length > 0) text = `${text}${text ? "\n" : ""}${missing.join("\n")}`
 		return `${text}\n`
@@ -210,19 +213,74 @@ export async function syncMemoryIndex(memoryDir: string, memories: ReadonlyArray
 	return changes
 }
 
+const MAX_ARCHIVE_COLLISION_ATTEMPTS = 1000
+
+function archiveCandidatePath(archiveDir: string, stamp: number, name: string, counter: number): string {
+	return counter === 0 ? join(archiveDir, `${stamp}_${name}`) : join(archiveDir, `${stamp}_${counter}_${name}`)
+}
+
+function archiveExhaustedError(archiveDir: string, stamp: number, name: string): Error {
+	return new Error(
+		`Could not allocate an archive destination for "${archiveCandidatePath(archiveDir, stamp, name, 0)}" after ${MAX_ARCHIVE_COLLISION_ATTEMPTS} attempts`,
+	)
+}
+
+async function nextFreeArchivePath(archiveDir: string, stamp: number, name: string): Promise<string> {
+	for (let counter = 0; counter < MAX_ARCHIVE_COLLISION_ATTEMPTS; counter++) {
+		const candidate = archiveCandidatePath(archiveDir, stamp, name, counter)
+		try {
+			await fs.access(candidate)
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code === "ENOENT") return candidate
+			throw e
+		}
+	}
+	throw archiveExhaustedError(archiveDir, stamp, name)
+}
+
 /** Move a memory into the archive directory (recoverable, invisible to the scan). */
 export async function archiveMemory(memoryDir: string, memory: MemoryHeader): Promise<void> {
 	const archiveDir = join(memoryDir, ARCHIVE_DIR_NAME)
 	await fs.mkdir(archiveDir, { recursive: true })
-	const target = join(archiveDir, `${Date.now()}_${basename(memory.filename)}`)
-	await fs.rename(memory.filePath, target)
+	const name = basename(memory.filename)
+	const stamp = Date.now()
+	for (let counter = 0; counter < MAX_ARCHIVE_COLLISION_ATTEMPTS; counter++) {
+		const target = archiveCandidatePath(archiveDir, stamp, name, counter)
+		try {
+			await fs.link(memory.filePath, target)
+			await fs.unlink(memory.filePath)
+			return
+		} catch (e) {
+			const code = (e as NodeJS.ErrnoException).code
+			if (code === "EEXIST") continue
+			if (code === "EXDEV" || code === "EPERM" || code === "ENOTSUP") {
+				const fallback = await nextFreeArchivePath(archiveDir, stamp, name)
+				await fs.rename(memory.filePath, fallback)
+				return
+			}
+			throw e
+		}
+	}
+	throw archiveExhaustedError(archiveDir, stamp, name)
 }
 
 /** Copy a file into the archive directory before an in-place edit, so the edit stays recoverable. */
 export async function copyToArchive(memoryDir: string, filePath: string): Promise<void> {
 	const archiveDir = join(memoryDir, ARCHIVE_DIR_NAME)
 	await fs.mkdir(archiveDir, { recursive: true })
-	await fs.copyFile(filePath, join(archiveDir, `${Date.now()}_${basename(filePath)}`))
+	const name = basename(filePath)
+	const stamp = Date.now()
+	for (let counter = 0; counter < MAX_ARCHIVE_COLLISION_ATTEMPTS; counter++) {
+		const target = archiveCandidatePath(archiveDir, stamp, name, counter)
+		try {
+			await fs.copyFile(filePath, target, fsConstants.COPYFILE_EXCL)
+			return
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code === "EEXIST") continue
+			throw e
+		}
+	}
+	throw archiveExhaustedError(archiveDir, stamp, name)
 }
 
 // --- Frontmatter description and index line --------------------------------
@@ -371,5 +429,5 @@ export async function rewriteMemoryBody(memory: MemoryHeader, body: string, desc
 			renderDescription(desc, oneLine(description)) +
 			head.slice(desc.at + desc.line.length)
 	}
-	await fs.writeFile(memory.filePath, `${head}${head ? "\n" : ""}${body.trim()}\n`, "utf-8")
+	await writeFileAtomic(memory.filePath, `${head}${head ? "\n" : ""}${body.trim()}\n`)
 }

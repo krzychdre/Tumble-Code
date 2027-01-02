@@ -69,10 +69,13 @@ export async function loadDreamNotes(memories: ReadonlyArray<MemoryHeader>): Pro
 	return Promise.all(
 		memories.map(async (header) => {
 			const content = await fs.readFile(header.filePath, "utf-8")
-			const declared = parseFrontmatter(content).data.name ?? ""
+			const data = parseFrontmatter(content).data
+			const declared = data.name ?? ""
 			// Some notes carry a title as `name`; a link needs a slug.
 			const name = /^[\w.-]+$/.test(declared) ? declared : header.filename.replace(/\.md$/, "")
-			return { header, content, name, day: writtenDay(content, header.mtimeMs) }
+			const description = data.description ?? null
+			const freshHeader = description === header.description ? header : { ...header, description }
+			return { header: freshHeader, content, name, day: writtenDay(content, freshHeader.mtimeMs) }
 		}),
 	)
 }

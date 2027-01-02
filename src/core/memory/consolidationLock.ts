@@ -23,6 +23,8 @@ import fs from "fs/promises"
 import { join } from "path"
 import { execFileSync } from "child_process"
 
+import { writeFileAtomic } from "@tumble-code/core/fs"
+
 import { logger } from "../../utils/logging"
 
 const LOCK_FILE = ".consolidate-lock"
@@ -87,7 +89,7 @@ export async function tryAcquireConsolidationLock(memoryDir: string): Promise<nu
 	}
 
 	await fs.mkdir(memoryDir, { recursive: true })
-	await fs.writeFile(path, String(process.pid))
+	await writeFileAtomic(path, String(process.pid))
 
 	// Two reclaimers both write → last wins the PID. Loser bails on re-read.
 	let verify: string
@@ -116,7 +118,7 @@ export async function rollbackConsolidationLock(memoryDir: string, priorMtime: n
 			return
 		}
 		await fs.writeFile(path, "") // clear PID body
-		const t = Math.floor(priorMtime / 1000) // utimes wants seconds
+		const t = priorMtime / 1000 // utimes accepts fractional seconds
 		await fs.utimes(path, t, t)
 	} catch (e) {
 		logger.error(

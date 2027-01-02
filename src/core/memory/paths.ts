@@ -320,7 +320,14 @@ export function validateMemoryPath(candidate: string): string {
 		throw new Error("Invalid memory directory: contains null byte")
 	}
 	const home = homedir()
-	const expanded = candidate.startsWith("~") ? path.join(home, candidate.slice(1)) : candidate
+	let expanded: string
+	if (candidate === "~" || candidate.startsWith("~/") || candidate.startsWith("~\\")) {
+		expanded = path.join(home, candidate.slice(1))
+	} else if (candidate.startsWith("~")) {
+		throw new Error("Invalid memory directory: tilde expansion for other users is not supported")
+	} else {
+		expanded = candidate
+	}
 	// Reject resolving to the bare home directory.
 	if (expanded === home || expanded === home + path.sep) {
 		throw new Error("Invalid memory directory: resolves to home directory")
@@ -359,7 +366,8 @@ export function validateMemoryPath(candidate: string): string {
 export async function ensureMemoryDirExists(cwd: string): Promise<void> {
 	try {
 		if (!sharesMemoryWithClaudeCode(cwd)) {
-			const projectDir = path.join(getMemoryBaseDir(), "projects", sanitizeCwd(cwd))
+			const base = getMemoryBaseDir()
+			const projectDir = path.join(base, "projects", isolatedProjectName(base, cwd))
 			await fs.mkdir(projectDir, { recursive: true })
 			await fs.writeFile(path.join(projectDir, OWNER_FILE), cwd, { flag: "wx" }).catch((e) => {
 				if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e

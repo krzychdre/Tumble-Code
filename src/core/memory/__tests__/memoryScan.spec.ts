@@ -68,6 +68,36 @@ describe("scanMemoryFiles", () => {
 		await fs.writeFile(path.join(memDir, "good.md"), "---\ntype: user\n---\nbody")
 		await expect(scanMemoryFiles(memDir, AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" })
 	})
+
+	it("truncates frontmatter reads at 30 lines", async () => {
+		const padding = Array.from({ length: 32 }, (_, i) => `note${i}: value${i}`).join("\n")
+		await fs.writeFile(
+			path.join(memDir, "long_frontmatter.md"),
+			`---\n${padding}\ndescription: beyond-line-cap\ntype: user\n---\nbody`,
+		)
+		const [header] = await scanMemoryFiles(memDir)
+		expect(header.description).toBeNull()
+	})
+
+	it("caps frontmatter reads by byte length", async () => {
+		const huge = "x".repeat(20 * 1024)
+		await fs.writeFile(
+			path.join(memDir, "huge_line.md"),
+			`---\npadding: ${huge}\ndescription: beyond-byte-cap\ntype: user\n---\nbody`,
+		)
+		const [header] = await scanMemoryFiles(memDir)
+		expect(header.description).toBeNull()
+	})
+
+	it("skips symlink loops instead of failing the scan", async () => {
+		const a = path.join(memDir, "loop_a.md")
+		const b = path.join(memDir, "loop_b.md")
+		await fs.symlink(b, a)
+		await fs.symlink(a, b)
+		await fs.writeFile(path.join(memDir, "good.md"), "---\ntype: user\n---\nbody")
+		const result = await scanMemoryFiles(memDir)
+		expect(result.map((m) => m.filename)).toEqual(["good.md"])
+	})
 })
 
 describe("formatMemoryManifest", () => {
