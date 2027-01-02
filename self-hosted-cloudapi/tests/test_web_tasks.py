@@ -1873,7 +1873,10 @@ async def test_task_detail_shows_the_whole_subtree(client, db_session, session_f
     assert 'href="/app/tasks/deep"' in page
     assert page.index("Middle subtask") < page.index("Deep subtask")
     assert 'style="--depth: 1" href="/app/tasks/deep"' in page
-    assert '<h2 class="chart-title">Subtasks <span class="count-pill">2</span>' in page
+    assert (
+        '<h2 class="chart-title">Subtasks <span class="count-pill" id="subtask-count">2</span>'
+        in page
+    )
 
 
 # --- what a run cost ----------------------------------------------------------
