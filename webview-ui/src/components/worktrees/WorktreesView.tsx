@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, type ReactNode } from "react"
 import type { Worktree, WorktreeListResponse, WorktreeIncludeStatus, ExtensionMessage } from "@tumble-code/types"
 
 import { Badge, Button, Spinner, StandardTooltip, ToggleSwitch } from "@/components/ui"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useExtensionSelector } from "@/context/ExtensionStateContext"
 import { useAppTranslation } from "@/i18n/TranslationContext"
 import { vscode } from "@/utils/vscode"
 import { cn } from "@/lib/utils"
@@ -41,7 +41,8 @@ const InfoElement = ({
 
 export const WorktreesView = () => {
 	const { t } = useAppTranslation()
-	const { showWorktreesInHomeScreen, setShowWorktreesInHomeScreen } = useExtensionState()
+	const showWorktreesInHomeScreen = useExtensionSelector((s) => s.showWorktreesInHomeScreen)
+	const setShowWorktreesInHomeScreen = useExtensionSelector((s) => s.setShowWorktreesInHomeScreen)
 
 	// State
 	const [worktrees, setWorktrees] = useState<Worktree[]>([])

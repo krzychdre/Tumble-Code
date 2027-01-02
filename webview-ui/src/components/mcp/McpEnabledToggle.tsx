@@ -1,12 +1,13 @@
 import { FormEvent } from "react"
 import { LabeledCheckbox } from "@src/components/ui"
 
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { postImmediateSetting } from "../settings/postImmediateSetting"
 
 const McpEnabledToggle = () => {
-	const { mcpEnabled, setMcpEnabled } = useExtensionState()
+	const mcpEnabled = useExtensionSelector((s) => s.mcpEnabled)
+	const setMcpEnabled = useExtensionSelector((s) => s.setMcpEnabled)
 	const { t } = useAppTranslation()
 
 	const handleChange = (e: Event | FormEvent<HTMLElement>) => {

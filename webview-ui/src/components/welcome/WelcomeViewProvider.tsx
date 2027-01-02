@@ -2,7 +2,7 @@ import { useCallback, useState } from "react"
 
 import type { ProviderSettings } from "@tumble-code/types"
 
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { validateApiConfiguration } from "@src/utils/validate"
 import { vscode } from "@src/utils/vscode"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
@@ -15,7 +15,10 @@ import RooHero from "./RooHero"
 import { Trans } from "react-i18next"
 
 const WelcomeViewProvider = () => {
-	const { apiConfiguration, currentApiConfigName, setApiConfiguration, uriScheme } = useExtensionState()
+	const apiConfiguration = useExtensionSelector((s) => s.apiConfiguration)
+	const currentApiConfigName = useExtensionSelector((s) => s.currentApiConfigName)
+	const setApiConfiguration = useExtensionSelector((s) => s.setApiConfiguration)
+	const uriScheme = useExtensionSelector((s) => s.uriScheme)
 	const { t } = useAppTranslation()
 	const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined)
 

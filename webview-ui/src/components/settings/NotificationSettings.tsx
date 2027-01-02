@@ -4,7 +4,7 @@ import { useAppTranslation } from "@/i18n/TranslationContext"
 import { SETTINGS_DEFAULTS, type AudioType } from "@tumble-code/types"
 
 import { vscode } from "@src/utils/vscode"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { Button, LabeledCheckbox } from "@/components/ui"
 
 import { useSetting } from "./SettingsDraftContext"
@@ -131,15 +131,13 @@ export const NotificationSettings = (props: NotificationSettingsProps) => {
 	// (selectCustomSound / resetCustomSound) and are not part of the
 	// Save-on-Done settings cache. Reading them from live extension state
 	// ensures the UI updates the moment the extension finishes copying the file.
-	const {
-		customSoundCelebration,
-		customSoundCelebrationOriginal,
-		customSoundProgressLoop,
-		customSoundProgressLoopOriginal,
-		customSoundNotification,
-		customSoundNotificationOriginal,
-		customSoundUris,
-	} = useExtensionState()
+	const customSoundCelebration = useExtensionSelector((s) => s.customSoundCelebration)
+	const customSoundCelebrationOriginal = useExtensionSelector((s) => s.customSoundCelebrationOriginal)
+	const customSoundProgressLoop = useExtensionSelector((s) => s.customSoundProgressLoop)
+	const customSoundProgressLoopOriginal = useExtensionSelector((s) => s.customSoundProgressLoopOriginal)
+	const customSoundNotification = useExtensionSelector((s) => s.customSoundNotification)
+	const customSoundNotificationOriginal = useExtensionSelector((s) => s.customSoundNotificationOriginal)
+	const customSoundUris = useExtensionSelector((s) => s.customSoundUris)
 	// `basename` drives row state: when set, the row is in "custom" mode.
 	// `displayName` is what the user sees: their original filename when
 	// available, falling back to the storage basename for settings saved

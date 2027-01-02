@@ -6,7 +6,7 @@ import { Mode, getAllModes, findModeBySlug, defaultModeSlug } from "@shared/mode
 
 import { vscode } from "@src/utils/vscode"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { Section } from "@src/components/settings/Section"
 import { SettingsCard } from "@src/components/settings/SettingsCard"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@src/components/ui"
@@ -36,17 +36,15 @@ type ModesViewProps = {
 const ModesView = ({ onSelectApiConfiguration }: ModesViewProps) => {
 	const { t } = useAppTranslation()
 
-	const {
-		customModePrompts,
-		listApiConfigMeta,
-		currentApiConfigName,
-		lockedApiConfigModes,
-		mode,
-		customInstructions,
-		setCustomInstructions,
-		customModes,
-		mcpServers,
-	} = useExtensionState()
+	const customModePrompts = useExtensionSelector((s) => s.customModePrompts)
+	const listApiConfigMeta = useExtensionSelector((s) => s.listApiConfigMeta)
+	const currentApiConfigName = useExtensionSelector((s) => s.currentApiConfigName)
+	const lockedApiConfigModes = useExtensionSelector((s) => s.lockedApiConfigModes)
+	const mode = useExtensionSelector((s) => s.mode)
+	const customInstructions = useExtensionSelector((s) => s.customInstructions)
+	const setCustomInstructions = useExtensionSelector((s) => s.setCustomInstructions)
+	const customModes = useExtensionSelector((s) => s.customModes)
+	const mcpServers = useExtensionSelector((s) => s.mcpServers)
 
 	// Use a local state to track the visually active mode
 	// This prevents flickering when switching modes rapidly by:

@@ -12,7 +12,10 @@ const { postMessage, extensionState, t } = vi.hoisted(() => ({
 	t: (key: string) => key,
 }))
 vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage } }))
-vi.mock("@src/context/ExtensionStateContext", () => ({ useExtensionState: () => extensionState.current }))
+vi.mock("@src/context/ExtensionStateContext", () => ({
+	useExtensionState: () => extensionState.current,
+	useExtensionSelector: (selector: (s: never) => unknown) => selector(extensionState.current as never),
+}))
 vi.mock("@/i18n/TranslationContext", () => ({ useAppTranslation: () => ({ t }) }))
 
 // The webview's Audio element is the boundary: jsdom loads no media, so the spec sets the duration it reports.

@@ -1,34 +1,20 @@
 import { HTMLAttributes } from "react"
-import React from "react"
 import { useAppTranslation } from "@/i18n/TranslationContext"
-import { FoldVertical } from "lucide-react"
 
 import { PRUNE_CONDENSE_DEFAULTS, SETTINGS_DEFAULTS, type ProviderSettingsEntry } from "@tumble-code/types"
 
 import { supportPrompt } from "@shared/support-prompt"
 
 import { cn } from "@/lib/utils"
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-	Slider,
-	Button,
-	StandardTooltip,
-	Textarea,
-} from "@/components/ui"
+import { Slider, Button, StandardTooltip, Textarea } from "@/components/ui"
 
 import { useSetting } from "./SettingsDraftContext"
 import { CheckboxRow, NumberRow, SliderRow } from "./SettingRows"
-import { postImmediateSetting } from "./postImmediateSetting"
+import { CondenseThresholdSection } from "./CondenseThresholdSection"
 import { SectionHeader } from "./SectionHeader"
 import { Section } from "./Section"
 import { SearchableSetting } from "./SearchableSetting"
 import { SettingsCard, SettingsNested, settingDescription } from "./SettingsCard"
-
-const UNSET_PROFILE = "-"
 
 type ContextManagementSettingsProps = HTMLAttributes<HTMLDivElement> & {
 	listApiConfigMeta: ProviderSettingsEntry[]
@@ -44,10 +30,6 @@ export const ContextManagementSettings = ({
 }: ContextManagementSettingsProps) => {
 	const { t } = useAppTranslation()
 	const [autoCondenseContext, setAutoCondenseContext] = useSetting("autoCondenseContext")
-	const [autoCondenseContextPercent, setAutoCondenseContextPercent] = useSetting("autoCondenseContextPercent")
-	const [autoCondenseContextApiConfigId, setAutoCondenseContextApiConfigId] = useSetting(
-		"autoCondenseContextApiConfigId",
-	)
 	const [pruneBeforeCondense, setPruneBeforeCondense] = useSetting("pruneBeforeCondense")
 	const [pruneToolResultBudget, setPruneToolResultBudget] = useSetting("pruneToolResultBudget")
 	const [maxOpenTabsContext, setMaxOpenTabsContext] = useSetting("maxOpenTabsContext")
@@ -56,7 +38,6 @@ export const ContextManagementSettings = ({
 	const [enableSubfolderRules, setEnableSubfolderRules] = useSetting("enableSubfolderRules")
 	const [maxImageFileSize, setMaxImageFileSize] = useSetting("maxImageFileSize")
 	const [maxTotalImageSize, setMaxTotalImageSize] = useSetting("maxTotalImageSize")
-	const [profileThresholds = {}, setProfileThresholds] = useSetting("profileThresholds")
 	const [includeDiagnosticMessages, setIncludeDiagnosticMessages] = useSetting("includeDiagnosticMessages")
 	const [maxDiagnosticMessages, setMaxDiagnosticMessages] = useSetting("maxDiagnosticMessages")
 	const [writeDelayMs, setWriteDelayMs] = useSetting("writeDelayMs")
@@ -66,7 +47,6 @@ export const ContextManagementSettings = ({
 	const [maxGitStatusFiles, setMaxGitStatusFiles] = useSetting("maxGitStatusFiles")
 	const [customSupportPromptsSetting, setCustomSupportPrompts] = useSetting("customSupportPrompts")
 	const customSupportPrompts = customSupportPromptsSetting || {}
-	const [selectedThresholdProfile, setSelectedThresholdProfile] = React.useState<string>("default")
 
 	const diagnosticsUnlimited =
 		(maxDiagnosticMessages !== undefined && maxDiagnosticMessages <= 0) ||
@@ -82,33 +62,6 @@ export const ContextManagementSettings = ({
 		const updatedPrompts = { ...customSupportPrompts }
 		delete updatedPrompts["CONDENSE"]
 		setCustomSupportPrompts(updatedPrompts)
-	}
-
-	// Helper function to get the current threshold value based on selected profile
-	const getCurrentThresholdValue = () => {
-		if (selectedThresholdProfile === "default") {
-			return autoCondenseContextPercent
-		}
-		const profileThreshold = profileThresholds[selectedThresholdProfile]
-		if (profileThreshold === undefined || profileThreshold === -1) {
-			return autoCondenseContextPercent // Use default if profile not configured or set to -1
-		}
-		return profileThreshold
-	}
-
-	// Helper function to handle threshold changes
-	const handleThresholdChange = (value: number) => {
-		if (selectedThresholdProfile === "default") {
-			setAutoCondenseContextPercent(value)
-		} else {
-			const newThresholds = {
-				...profileThresholds,
-				[selectedThresholdProfile]: value,
-			}
-
-			setProfileThresholds(newThresholds)
-			postImmediateSetting("profileThresholds", newThresholds)
-		}
 	}
 	return (
 		<div className={cn("flex flex-col", className)} {...props}>
@@ -335,113 +288,7 @@ export const ContextManagementSettings = ({
 						onChange={setAutoCondenseContext}
 						testId="auto-condense-context-checkbox"
 					/>
-					{autoCondenseContext && (
-						<SettingsNested>
-							<div className="flex items-center gap-2 font-medium">
-								<FoldVertical size={16} />
-								<div>{t("settings:contextManagement.condensingThreshold.label")}</div>
-							</div>
-							<div>
-								<Select
-									value={selectedThresholdProfile || "default"}
-									onValueChange={(value) => {
-										setSelectedThresholdProfile(value)
-									}}
-									data-testid="threshold-profile-select">
-									<SelectTrigger className="w-full">
-										<SelectValue
-											placeholder={t(
-												"settings:contextManagement.condensingThreshold.selectProfile",
-											)}
-										/>
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="default">
-											{t("settings:contextManagement.condensingThreshold.defaultProfile")}
-										</SelectItem>
-										{listApiConfigMeta.map((config) => {
-											const profileThreshold = profileThresholds[config.id]
-											const thresholdDisplay =
-												profileThreshold !== undefined
-													? profileThreshold === -1
-														? ` ${t(
-																"settings:contextManagement.condensingThreshold.usesGlobal",
-																{
-																	threshold: autoCondenseContextPercent,
-																},
-															)}`
-														: ` (${profileThreshold}%)`
-													: ""
-											return (
-												<SelectItem key={config.id} value={config.id}>
-													{config.name}
-													{thresholdDisplay}
-												</SelectItem>
-											)
-										})}
-									</SelectContent>
-								</Select>
-							</div>
-
-							{/* Threshold Slider */}
-							<div>
-								<div className="flex items-center gap-2">
-									<Slider
-										min={10}
-										max={100}
-										step={1}
-										value={[getCurrentThresholdValue()]}
-										onValueChange={([value]) => handleThresholdChange(value)}
-										data-testid="condense-threshold-slider"
-									/>
-									<span className="w-20">{getCurrentThresholdValue()}%</span>
-								</div>
-								<div className={settingDescription}>
-									{selectedThresholdProfile === "default"
-										? t("settings:contextManagement.condensingThreshold.defaultDescription", {
-												threshold: autoCondenseContextPercent,
-											})
-										: t("settings:contextManagement.condensingThreshold.profileDescription")}
-								</div>
-							</div>
-
-							{/* Compaction API profile (background model with fallback) */}
-							<SearchableSetting
-								settingId="context-condense-profile"
-								section="contextManagement"
-								label={t("settings:contextManagement.condenseProfile.label")}>
-								<label className="block font-medium mb-1">
-									{t("settings:contextManagement.condenseProfile.label")}
-								</label>
-								<Select
-									value={autoCondenseContextApiConfigId || UNSET_PROFILE}
-									onValueChange={(value) => {
-										// "" (not undefined) so Save clears the host's value.
-										setAutoCondenseContextApiConfigId(value === UNSET_PROFILE ? "" : value)
-									}}
-									data-testid="condense-profile-select">
-									<SelectTrigger className="w-full">
-										<SelectValue
-											placeholder={t("settings:contextManagement.condenseProfile.useCurrent")}
-										/>
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value={UNSET_PROFILE}>
-											{t("settings:contextManagement.condenseProfile.useCurrent")}
-										</SelectItem>
-										{listApiConfigMeta.map((config) => (
-											<SelectItem key={config.id} value={config.id}>
-												{config.name}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-								<div className={settingDescription}>
-									{t("settings:contextManagement.condenseProfile.description")}
-								</div>
-							</SearchableSetting>
-						</SettingsNested>
-					)}
+					{autoCondenseContext && <CondenseThresholdSection listApiConfigMeta={listApiConfigMeta} />}
 
 					<CheckboxRow
 						section="contextManagement"

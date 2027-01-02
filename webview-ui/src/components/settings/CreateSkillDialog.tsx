@@ -2,7 +2,7 @@ import React, { useState, useCallback } from "react"
 import { validateSkillName as validateSkillNameShared, SkillNameValidationError } from "@tumble-code/types"
 
 import { useAppTranslation } from "@/i18n/TranslationContext"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useExtensionSelector } from "@/context/ExtensionStateContext"
 import { useModeSelection } from "@/hooks/useModeSelection"
 import {
 	Button,
@@ -74,7 +74,7 @@ export const CreateSkillDialog: React.FC<CreateSkillDialogProps> = ({
 	hasWorkspace,
 }) => {
 	const { t } = useAppTranslation()
-	const { customModes } = useExtensionState()
+	const customModes = useExtensionSelector((s) => s.customModes)
 
 	const [name, setName] = useState("")
 	const [description, setDescription] = useState("")

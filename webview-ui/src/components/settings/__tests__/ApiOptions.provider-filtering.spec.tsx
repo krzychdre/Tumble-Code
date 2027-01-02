@@ -8,7 +8,7 @@ import {
 	type OrganizationAllowList,
 } from "@tumble-code/types"
 
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { useSelectedModel } from "@src/hooks/models/useSelectedModel"
 
 import ApiOptions from "../ApiOptions"
@@ -23,11 +23,12 @@ vi.mock("@src/context/ExtensionStateContext", () => ({
 		organizationAllowList: undefined,
 		cloudIsAuthenticated: false,
 	})),
-	useExtensionSelector: (selector: (s: never) => unknown) =>
+	useExtensionSelector: vi.fn((selector: (s: Record<string, unknown>) => unknown) =>
 		selector({
 			organizationAllowList: undefined,
 			cloudIsAuthenticated: false,
-		} as never),
+		}),
+	),
 }))
 
 // Mock the translation hook
@@ -250,10 +251,12 @@ describe("ApiOptions Provider Filtering", () => {
 		}
 
 		// Mock the extension state with the allow list
-		vi.mocked(useExtensionState).mockReturnValue({
-			organizationAllowList: allowList,
-			cloudIsAuthenticated: false,
-		} as any)
+		vi.mocked(useExtensionSelector).mockImplementation((selector: any) =>
+			selector({
+				organizationAllowList: allowList,
+				cloudIsAuthenticated: false,
+			}),
+		)
 
 		renderWithProviders()
 
@@ -283,10 +286,12 @@ describe("ApiOptions Provider Filtering", () => {
 			},
 		}
 
-		vi.mocked(useExtensionState).mockReturnValue({
-			organizationAllowList: allowList,
-			cloudIsAuthenticated: false,
-		} as any)
+		vi.mocked(useExtensionSelector).mockImplementation((selector: any) =>
+			selector({
+				organizationAllowList: allowList,
+				cloudIsAuthenticated: false,
+			}),
+		)
 
 		renderWithProviders()
 
@@ -312,10 +317,12 @@ describe("ApiOptions Provider Filtering", () => {
 			},
 		}
 
-		vi.mocked(useExtensionState).mockReturnValue({
-			organizationAllowList: allowList,
-			cloudIsAuthenticated: false,
-		} as any)
+		vi.mocked(useExtensionSelector).mockImplementation((selector: any) =>
+			selector({
+				organizationAllowList: allowList,
+				cloudIsAuthenticated: false,
+			}),
+		)
 
 		// Mock the selected model hook to return anthropic as the selected provider
 		;(useSelectedModel as any).mockReturnValue({

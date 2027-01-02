@@ -1,16 +1,12 @@
 import * as React from "react"
-import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { X, ChevronsUpDown } from "lucide-react"
+import { MarketplaceFilterBar } from "./components/MarketplaceFilterBar"
 import { MarketplaceItemCard } from "./components/MarketplaceItemCard"
 import { filterItems, MarketplaceViewStateManager } from "./MarketplaceViewStateManager"
 import { useAppTranslation } from "@/i18n/TranslationContext"
 import { useStateManager } from "./useStateManager"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useExtensionSelector } from "@/context/ExtensionStateContext"
 
 const PAGE_SIZE = 40
 
@@ -24,9 +20,8 @@ export interface MarketplaceListViewProps {
 export function MarketplaceListView({ stateManager, allTags, filteredTags, filterByType }: MarketplaceListViewProps) {
 	const [state, manager] = useStateManager(stateManager)
 	const { t } = useAppTranslation()
-	const { marketplaceInstalledMetadata, cloudUserInfo } = useExtensionState()
-	const [isTagPopoverOpen, setIsTagPopoverOpen] = React.useState(false)
-	const [tagSearch, setTagSearch] = React.useState("")
+	const marketplaceInstalledMetadata = useExtensionSelector((s) => s.marketplaceInstalledMetadata)
+	const cloudUserInfo = useExtensionSelector((s) => s.cloudUserInfo)
 	const filterKey = `${filterByType ?? ""}|${state.filters.search}|${state.filters.installed}|${state.filters.tags.join(",")}`
 	const [pagination, setPagination] = React.useState({ key: filterKey, count: PAGE_SIZE })
 	const visibleCount = pagination.key === filterKey ? pagination.count : PAGE_SIZE
@@ -53,161 +48,18 @@ export function MarketplaceListView({ stateManager, allTags, filteredTags, filte
 
 	return (
 		<>
-			<div className="mb-4">
-				<div className="relative">
-					<Input
-						type="text"
-						placeholder={
-							filterByType === "skill"
-								? t("marketplace:filters.search.placeholderSkill")
-								: filterByType === "mcp"
-									? t("marketplace:filters.search.placeholderMcp")
-									: filterByType === "mode"
-										? t("marketplace:filters.search.placeholderMode")
-										: t("marketplace:filters.search.placeholder")
-						}
-						value={state.filters.search}
-						onChange={(e) =>
-							manager.transition({
-								type: "UPDATE_FILTERS",
-								payload: { filters: { search: e.target.value } },
-							})
-						}
-					/>
-				</div>
-				<div className="mt-2 flex gap-2">
-					<Select
-						value={state.filters.installed}
-						onValueChange={(value: "all" | "installed" | "not_installed") =>
-							manager.transition({
-								type: "UPDATE_FILTERS",
-								payload: { filters: { installed: value } },
-							})
-						}>
-						<SelectTrigger className="flex-1">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">{t("marketplace:filters.installed.all")}</SelectItem>
-							<SelectItem value="installed">{t("marketplace:filters.installed.installed")}</SelectItem>
-							<SelectItem value="not_installed">
-								{t("marketplace:filters.installed.notInstalled")}
-							</SelectItem>
-						</SelectContent>
-					</Select>
-					{allTags.length > 0 && (
-						<div className="flex-1">
-							<Popover open={isTagPopoverOpen} onOpenChange={(open) => setIsTagPopoverOpen(open)}>
-								<PopoverTrigger asChild>
-									<Button
-										variant="combobox"
-										role="combobox"
-										aria-expanded={isTagPopoverOpen}
-										className="w-full justify-between">
-										<span className="truncate">
-											{state.filters.tags.length > 0
-												? state.filters.tags
-														.map((t: string) => t.charAt(0).toUpperCase() + t.slice(1))
-														.join(", ")
-												: t("marketplace:filters.tags.label")}
-										</span>
-										<ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-									</Button>
-								</PopoverTrigger>
-								<PopoverContent
-									className="w-[var(--radix-popover-trigger-width)] p-0"
-									onClick={(e) => e.stopPropagation()}>
-									<Command>
-										<div className="relative">
-											<CommandInput
-												className="h-9 pr-8"
-												placeholder={t("marketplace:filters.tags.placeholder")}
-												value={tagSearch}
-												onValueChange={setTagSearch}
-											/>
-											{tagSearch && (
-												<Button
-													variant="ghost"
-													size="icon"
-													className="absolute right-1 top-1/2 transform -translate-y-1/2 h-7 w-7"
-													aria-label={t("history:clearSearch")}
-													onClick={() => setTagSearch("")}>
-													<X className="h-4 w-4" />
-												</Button>
-											)}
-										</div>
-										<CommandList className="max-h-[200px] overflow-y-auto bg-vscode-dropdown-background divide-y divide-frame">
-											<CommandEmpty className="p-2 text-sm text-vscode-descriptionForeground">
-												{t("marketplace:filters.tags.noResults")}
-											</CommandEmpty>
-											<CommandGroup>
-												{filteredTags.map((tag: string) => (
-													<CommandItem
-														key={tag}
-														value={tag}
-														onSelect={() => {
-															const isSelected = state.filters.tags.includes(tag)
-															manager.transition({
-																type: "UPDATE_FILTERS",
-																payload: {
-																	filters: {
-																		tags: isSelected
-																			? state.filters.tags.filter(
-																					(t) => t !== tag,
-																				)
-																			: [...state.filters.tags, tag],
-																	},
-																},
-															})
-														}}
-														data-selected={state.filters.tags.includes(tag)}
-														className="grid grid-cols-[1rem_1fr] gap-2 cursor-pointer text-sm capitalize"
-														onMouseDown={(e) => {
-															e.stopPropagation()
-															e.preventDefault()
-														}}>
-														{state.filters.tags.includes(tag) ? (
-															<span
-																className="codicon codicon-check"
-																aria-hidden="true"
-															/>
-														) : (
-															<span />
-														)}
-														{tag}
-													</CommandItem>
-												))}
-											</CommandGroup>
-										</CommandList>
-									</Command>
-								</PopoverContent>
-							</Popover>
-						</div>
-					)}
-				</div>
-				{state.filters.tags.length > 0 && (
-					<div className="text-xs text-vscode-descriptionForeground mt-2 flex items-center justify-between">
-						<div className="flex items-center">
-							<span className="codicon codicon-tag mr-1" aria-hidden="true"></span>
-							{t("marketplace:filters.tags.selected")}
-						</div>
-						<Button
-							className="shadow-none font-normal flex items-center gap-1 h-auto py-0.5 px-1.5 text-xs"
-							size="sm"
-							variant="secondary"
-							onClick={(e) => {
-								e.stopPropagation()
-								manager.transition({
-									type: "UPDATE_FILTERS",
-									payload: { filters: { tags: [] } },
-								})
-							}}>
-							<span className="codicon codicon-close" aria-hidden="true"></span>
-							{t("marketplace:filters.tags.clear")}
-						</Button>
-					</div>
-				)}
-			</div>
+			<MarketplaceFilterBar
+				filters={state.filters}
+				allTags={allTags}
+				filteredTags={filteredTags}
+				filterByType={filterByType}
+				onUpdateFilters={(filters) =>
+					manager.transition({
+						type: "UPDATE_FILTERS",
+						payload: { filters },
+					})
+				}
+			/>
 
 			{state.isFetching && isEmpty && (
 				<div className="flex flex-col items-center justify-center h-64 text-vscode-descriptionForeground animate-fade-in">

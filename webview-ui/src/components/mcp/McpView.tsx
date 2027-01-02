@@ -1,7 +1,7 @@
 import { Trans } from "react-i18next"
 
 import { vscode } from "@src/utils/vscode"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { useTooManyTools } from "@src/hooks/useTooManyTools"
 import { Button, StandardTooltip, Link } from "@src/components/ui"
@@ -12,7 +12,9 @@ import McpEnabledToggle from "./McpEnabledToggle"
 import { ServerRow } from "./ServerRow"
 
 const McpView = () => {
-	const { mcpServers: servers, alwaysAllowMcp, mcpEnabled } = useExtensionState()
+	const servers = useExtensionSelector((s) => s.mcpServers)
+	const alwaysAllowMcp = useExtensionSelector((s) => s.alwaysAllowMcp)
+	const mcpEnabled = useExtensionSelector((s) => s.mcpEnabled)
 
 	const { t } = useAppTranslation()
 	const { isOverThreshold, title, message } = useTooManyTools()

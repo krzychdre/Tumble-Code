@@ -333,6 +333,7 @@ describe("providerModelConfig", () => {
 			lmstudio: { baseUrl: "lmStudioBaseUrl" },
 			litellm: { liteLlmBaseUrl: "litellmBaseUrl", liteLlmApiKey: "litellmApiKey" },
 			deepseek: { baseUrl: "deepSeekBaseUrl", apiKey: "deepSeekApiKey" },
+			openrouter: { baseUrl: "openRouterBaseUrl" },
 		}
 
 		it.each(providers)("getProviderModelSourceOptions(%s)", (provider) => {

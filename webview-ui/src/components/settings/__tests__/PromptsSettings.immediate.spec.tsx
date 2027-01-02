@@ -6,6 +6,7 @@ import { screen, fireEvent } from "@/utils/test-utils"
 import { SETTINGS_DEFAULTS } from "@tumble-code/types"
 
 import PromptsSettings from "../PromptsSettings"
+import { buildUpdatedSettings } from "../schema"
 import { renderWithSettingsDraft } from "./settingsDraftTestUtils"
 import { LabeledCheckbox as RealLabeledCheckbox } from "@/components/ui/labeled-checkbox"
 import { Textarea as RealTextarea } from "@/components/ui/textarea"
@@ -13,7 +14,10 @@ import { Textarea as RealTextarea } from "@/components/ui/textarea"
 const { mockPostMessage, mockSetEnhancementApiConfigId, mockLiveState } = vi.hoisted(() => ({
 	mockPostMessage: vi.fn(),
 	mockSetEnhancementApiConfigId: vi.fn(),
-	mockLiveState: { includeTaskHistoryInEnhance: true as boolean | undefined },
+	mockLiveState: {
+		includeTaskHistoryInEnhance: true as boolean | undefined,
+		enhancementApiConfigId: "" as string | undefined,
+	},
 }))
 
 vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage: mockPostMessage } }))
@@ -31,7 +35,7 @@ vi.mock("@src/i18n/TranslationContext", () => ({
 vi.mock("@src/context/ExtensionStateContext", () => ({
 	useExtensionState: () => ({
 		listApiConfigMeta: [{ id: "p1", name: "work" }],
-		enhancementApiConfigId: "",
+		enhancementApiConfigId: mockLiveState.enhancementApiConfigId,
 		setEnhancementApiConfigId: mockSetEnhancementApiConfigId,
 		includeTaskHistoryInEnhance: mockLiveState.includeTaskHistoryInEnhance,
 		setIncludeTaskHistoryInEnhance: vi.fn(),
@@ -39,7 +43,7 @@ vi.mock("@src/context/ExtensionStateContext", () => ({
 	useExtensionSelector: (selector: (s: never) => unknown) =>
 		selector({
 			listApiConfigMeta: [{ id: "p1", name: "work" }],
-			enhancementApiConfigId: "",
+			enhancementApiConfigId: mockLiveState.enhancementApiConfigId,
 			setEnhancementApiConfigId: mockSetEnhancementApiConfigId,
 			includeTaskHistoryInEnhance: mockLiveState.includeTaskHistoryInEnhance,
 			setIncludeTaskHistoryInEnhance: vi.fn(),
@@ -71,6 +75,7 @@ describe("PromptsSettings immediate writes (WEB-3)", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
 		mockLiveState.includeTaskHistoryInEnhance = true
+		mockLiveState.enhancementApiConfigId = ""
 	})
 
 	it("posts includeTaskHistoryInEnhance immediately and also sets the Save buffer", () => {
@@ -88,21 +93,38 @@ describe("PromptsSettings immediate writes (WEB-3)", () => {
 	})
 
 	it("posts the enhancement profile immediately through its own message", () => {
-		renderWithSettingsDraft(<PromptsSettings />, { customSupportPrompts: {} })
+		const { store } = renderWithSettingsDraft(<PromptsSettings />, { customSupportPrompts: {} })
 
 		fireEvent.change(screen.getByTestId("select--"), { target: { value: "p1" } })
 
 		expect(mockSetEnhancementApiConfigId).toHaveBeenCalledWith("p1")
+		expect(store.isDirty()).toBe(false)
+		expect(buildUpdatedSettings(store.getState())).not.toHaveProperty("enhancementApiConfigId")
 		expect(mockPostMessage.mock.calls.map(([message]) => message)).toEqual([
 			{ type: "enhancementApiConfigId", text: "p1" },
 		])
 
 		mockPostMessage.mockClear()
-		fireEvent.change(screen.getByTestId("select--"), { target: { value: "-" } })
+		fireEvent.change(screen.getByTestId("select-p1"), { target: { value: "-" } })
 		expect(mockSetEnhancementApiConfigId).toHaveBeenCalledWith("")
+		expect(store.isDirty()).toBe(false)
 		expect(mockPostMessage.mock.calls.map(([message]) => message)).toEqual([
 			{ type: "enhancementApiConfigId", text: "" },
 		])
+	})
+
+	it("syncs external enhancementApiConfigId updates into the draft without dirtying Save", () => {
+		const { store, rerender } = renderWithSettingsDraft(<PromptsSettings />, { customSupportPrompts: {} })
+
+		expect(screen.getByTestId("select--")).toBeInTheDocument()
+
+		mockLiveState.enhancementApiConfigId = "p1"
+		rerender(<PromptsSettings />)
+
+		expect(screen.getByTestId("select-p1")).toBeInTheDocument()
+		expect(store.getState().enhancementApiConfigId).toBe("p1")
+		expect(store.isDirty()).toBe(false)
+		expect(buildUpdatedSettings(store.getState())).not.toHaveProperty("enhancementApiConfigId")
 	})
 
 	it("ignores live state for includeTaskHistoryInEnhance and falls back to the schema default", () => {

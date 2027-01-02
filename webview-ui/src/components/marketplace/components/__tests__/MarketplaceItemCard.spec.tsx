@@ -183,11 +183,14 @@ describe("MarketplaceItemCard", () => {
 	})
 
 	it("shows install button when no workspace is open", async () => {
-		// Mock useExtensionState to simulate no workspace
-		vi.spyOn(await import("@/context/ExtensionStateContext"), "useExtensionState").mockReturnValue({
-			cwd: undefined,
-			filePaths: [],
-		} as any)
+		// Mock useExtensionSelector to simulate no workspace
+		vi.spyOn(await import("@/context/ExtensionStateContext"), "useExtensionSelector").mockImplementation(
+			(selector: any) =>
+				selector({
+					cwd: undefined,
+					filePaths: [],
+				}),
+		)
 
 		renderWithProviders(<MarketplaceItemCard {...defaultProps} />)
 

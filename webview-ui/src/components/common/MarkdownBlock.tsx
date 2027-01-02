@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useMemo, useSyncExternalStore } from "react"
-import ReactMarkdown from "react-markdown"
+import ReactMarkdown, { type Components, type Options } from "react-markdown"
 import { visit } from "unist-util-visit"
 import remarkMath from "remark-math"
 import remarkGfm from "remark-gfm"
@@ -81,17 +81,23 @@ const getRehypeKatex = () => rehypeKatex
 const noopSubscribe = () => () => {}
 const getUndefined = () => undefined
 
-const remarkNormalizeCodeLang = () => (tree: any) => {
-	visit(tree, "code", (node: any) => {
-		if (!node.lang) {
-			node.lang = "text"
-		} else if (node.lang.includes(".")) {
-			node.lang = node.lang.split(".").slice(-1)[0]
+type RemarkPluginList = NonNullable<Options["remarkPlugins"]>
+type RehypePluginList = NonNullable<Options["rehypePlugins"]>
+type MarkdownAstNode = Parameters<typeof visit>[0]
+type CodeAstNode = MarkdownAstNode & { lang?: string | null }
+
+const remarkNormalizeCodeLang = () => (tree: MarkdownAstNode) => {
+	visit(tree, "code", (node) => {
+		const codeNode = node as CodeAstNode
+		if (!codeNode.lang) {
+			codeNode.lang = "text"
+		} else if (codeNode.lang.includes(".")) {
+			codeNode.lang = codeNode.lang.split(".").slice(-1)[0]
 		}
 	})
 }
 
-const STATIC_REMARK_PLUGINS: any[] = [
+const STATIC_REMARK_PLUGINS: RemarkPluginList = [
 	// singleTilde: false so a single "~" around text (e.g. "1~3", "~10") is not
 	// rendered as strikethrough; only "~~text~~" is. Matches VS Code's markdown. (#154)
 	[remarkGfm, { singleTilde: false }],
@@ -103,7 +109,7 @@ const STATIC_REMARK_PLUGINS: any[] = [
 	remarkNormalizeCodeLang,
 ]
 
-const EMPTY_REHYPE_PLUGINS: any[] = []
+const EMPTY_REHYPE_PLUGINS: RehypePluginList = []
 
 // remark-math only recognises "$" delimiters, so markdown without "$" has no math.
 const useRehypeKatex = (markdown: string) => {
@@ -130,17 +136,17 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 	// "\[...\]" and "\(...\)" become "$$...$$" and "$...$" before parsing.
 	const markdown = useMemo(() => normalizeMathDelimiters(rawMarkdown ?? ""), [rawMarkdown])
 	const rehypeKatexPlugin = useRehypeKatex(markdown)
-	const components = useMemo(
+	const components = useMemo<Components>(
 		() => ({
-			table: ({ children, ...props }: any) => {
+			table: ({ node: _node, children, ...props }) => {
 				return (
 					<div className="table-wrapper">
 						<table {...props}>{children}</table>
 					</div>
 				)
 			},
-			img: ({ node: _node, ...props }: any) => {
-				const src = props.src ?? ""
+			img: ({ node: _node, ...props }) => {
+				const src = typeof props.src === "string" ? props.src : ""
 				if (isLocalImageSrc(src)) {
 					return <MarkdownLocalImage {...props} src={src} />
 				}
@@ -161,10 +167,10 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 				}
 				return <img {...props} />
 			},
-			a: ({ href, children, ...props }: any) => {
+			a: ({ node: _node, href, children, ...props }) => {
 				const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
 					// Other links (web, mailto:, #fragment) are left to VS Code.
-					if (!isFileLink(href ?? "")) {
+					if (!href || !isFileLink(href)) {
 						return
 					}
 
@@ -203,7 +209,7 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 					</a>
 				)
 			},
-			pre: ({ children, ..._props }: any) => {
+			pre: ({ node: _node, children, ..._props }) => {
 				// The structure from react-markdown v9 is: pre > code > text
 				const codeEl = children as React.ReactElement<{ className?: string; children?: React.ReactNode }>
 
@@ -241,7 +247,7 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 					</div>
 				)
 			},
-			code: ({ children, className, ...props }: any) => {
+			code: ({ node: _node, children, className, ...props }) => {
 				// This handles inline code
 				return (
 					<code className={className} {...props}>
@@ -249,12 +255,13 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 					</code>
 				)
 			},
-			blockquote: ({ children, className, "data-alert-type": alertType, ..._rest }: any) => {
+			blockquote: ({ node: _node, children, className, ...rest }) => {
 				// The remarkGithubAlerts plugin tags alert blockquotes with a
 				// `data-alert-type` attribute and `markdown-alert*` classes.
 				// Anything without that attribute is a normal blockquote and
 				// must render unchanged.
-				const typedAlertType = alertType as AlertType | undefined
+				const alertType = (rest as Record<string, unknown>)["data-alert-type"]
+				const typedAlertType = typeof alertType === "string" ? (alertType as AlertType) : undefined
 
 				if (!typedAlertType || !(typedAlertType in ALERT_ICONS)) {
 					return <blockquote className={className}>{children}</blockquote>
@@ -274,8 +281,8 @@ const MarkdownBlock = memo(({ markdown: rawMarkdown }: MarkdownBlockProps) => {
 		[],
 	)
 
-	const rehypePlugins = useMemo(
-		() => (rehypeKatexPlugin ? [rehypeKatexPlugin as any] : EMPTY_REHYPE_PLUGINS),
+	const rehypePlugins = useMemo<RehypePluginList>(
+		() => (rehypeKatexPlugin ? [rehypeKatexPlugin] : EMPTY_REHYPE_PLUGINS),
 		[rehypeKatexPlugin],
 	)
 

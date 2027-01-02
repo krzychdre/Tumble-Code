@@ -1,13 +1,18 @@
 import { Building2, Plus } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectSeparator } from "@/components/ui/select"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
-import { useExtensionState } from "@src/context/ExtensionStateContext"
+import { useExtensionSelector } from "@src/context/ExtensionStateContext"
 import { cn } from "@src/lib/utils"
+import type { CloudOrganizationMembership } from "@tumble-code/types"
 import { CREATE_TEAM_VALUE, PERSONAL_ACCOUNT_VALUE, useOrganizationSwitch } from "@src/hooks/useOrganizationSwitch"
+
+const EMPTY_ORGANIZATIONS: readonly CloudOrganizationMembership[] = []
 
 export const CloudAccountSwitcher = () => {
 	const { t } = useAppTranslation()
-	const { cloudUserInfo, cloudOrganizations = [], cloudApiUrl } = useExtensionState()
+	const cloudUserInfo = useExtensionSelector((s) => s.cloudUserInfo)
+	const cloudOrganizations = useExtensionSelector((s) => s.cloudOrganizations) ?? EMPTY_ORGANIZATIONS
+	const cloudApiUrl = useExtensionSelector((s) => s.cloudApiUrl)
 	const { selectedOrgId, isLoading, handleOrganizationChange } = useOrganizationSwitch({
 		organizationId: cloudUserInfo?.organizationId,
 		cloudApiUrl,
