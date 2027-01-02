@@ -203,6 +203,11 @@ describe("getCommandDecision - commands that run other commands", () => {
 		expect(getCommandDecision("python3 \"$FLAG\" 'print(1)'", ["*"], ["rm"])).toBe("ask_user")
 		expect(getCommandDecision('python3 script.py "$INPUT"', ["python3"], ["rm"])).toBe("auto_approve")
 		expect(getCommandDecision('node server.js --port "$PORT"', ["node"], ["rm"])).toBe("auto_approve")
+		expect(getCommandDecision("python3 -W ignore -c 'import os; os.system(\"rm -rf x\")'", ["*"], ["rm"])).toBe(
+			"ask_user",
+		)
+		expect(getCommandDecision('node -r fs -e \'require("fs").rmSync("x")\'', ["*"], ["rm"])).toBe("ask_user")
+		expect(getCommandDecision("vim -u NONE -c '!rm -rf x' file.txt", ["*"], ["rm"])).toBe("ask_user")
 		expect(getCommandDecision('find . "$EXEC" rm', ["*"], ["rm"])).toBe("ask_user")
 		expect(getCommandDecision('find "$DIR" -type f', ["find"], ["rm"])).toBe("auto_approve")
 		expect(getCommandDecision('find . -name "$PAT"', ["find"], ["rm"])).toBe("auto_approve")

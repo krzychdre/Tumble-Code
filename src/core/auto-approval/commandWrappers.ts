@@ -654,21 +654,27 @@ const CODE_OPTIONS: Record<string, readonly string[]> = {
  */
 function codeOptions(args: ShellWord[], options: readonly string[]): (string | null)[] {
 	const code: (string | null)[] = []
+	let inArgs = false
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index].literal
 		if (arg === null) {
-			// Only flag-position expansions (before `--` or the script path) can hide a code flag.
-			code.push(null)
+			// Only flag-position expansions (before `--` or a non-flag word) can hide a code flag.
+			if (!inArgs) {
+				code.push(null)
+			}
 			continue
 		}
 		if (arg === "--") {
-			break
+			inArgs = true
+			continue
 		}
 		const isFlag = arg.startsWith("-") && arg !== "-"
 		const isVimPlus = options.includes("+") && arg.startsWith("+")
 		if (!isFlag && !isVimPlus) {
-			// First non-option word is the script/module/file argument; subsequent args belong to it.
-			break
+			// Keep scanning literal flags after a non-flag word (e.g. `python3 -W ignore -c ...`),
+			// but stop treating subsequent expanded words as flag-position expansions.
+			inArgs = true
+			continue
 		}
 		for (const option of options) {
 			const letter = /^-[A-Za-z]$/.test(option) ? option[1] : null
