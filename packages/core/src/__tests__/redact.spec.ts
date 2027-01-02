@@ -140,6 +140,302 @@ describe("redactSecrets patterns", () => {
 		expect(redactSecrets(text, [])).toBe("[redacted-private-key]")
 		expect(Date.now() - start).toBeLessThan(500)
 	})
+
+	it("redacts Digest headers across 0x-3x JSON.stringify depths and mid-string JSON safely", () => {
+		const rawObj = {
+			Authorization: 'Digest username="alice", realm="app", response="deadbeef1234"',
+			ok: 1,
+		}
+		const expectedObj = {
+			Authorization: "Digest [redacted]",
+			ok: 1,
+		}
+
+		// 0x..3x JSON.stringify of object-form {"Authorization": "Digest ..."}
+		for (let depth = 0; depth <= 3; depth++) {
+			let input = JSON.stringify(rawObj)
+			let expected = JSON.stringify(expectedObj)
+			for (let d = 0; d < depth; d++) {
+				input = JSON.stringify(input)
+				expected = JSON.stringify(expected)
+			}
+			const out = redactSecrets(input, [])
+			expect(out).toBe(expected)
+			expect(out).not.toContain("deadbeef1234")
+			expect(out).not.toContain("alice")
+
+			// Verify every layer parses cleanly back to expectedObj
+			let parsed: unknown = out
+			for (let d = 0; d <= depth; d++) {
+				parsed = JSON.parse(parsed as string)
+			}
+			expect(parsed).toEqual(expectedObj)
+		}
+
+		// Mid-string Authorization: Digest ... across 0x..3x JSON.stringify
+		const midRawObj = {
+			h: 'err: Authorization: Digest username="alice", response="deadbeef1234"',
+			next: "keep-me",
+		}
+		const midExpectedObj = {
+			h: "err: Authorization: Digest [redacted]",
+			next: "keep-me",
+		}
+		for (let depth = 0; depth <= 3; depth++) {
+			let input = JSON.stringify(midRawObj)
+			let expected = JSON.stringify(midExpectedObj)
+			for (let d = 0; d < depth; d++) {
+				input = JSON.stringify(input)
+				expected = JSON.stringify(expected)
+			}
+			const out = redactSecrets(input, [])
+			expect(out).toBe(expected)
+			let parsed: unknown = out
+			for (let d = 0; d <= depth; d++) {
+				parsed = JSON.parse(parsed as string)
+			}
+			expect(parsed).toEqual(midExpectedObj)
+		}
+
+		// Empty Digest header never crosses CRLF and preserves text before later non-empty header
+		const emptyDigest = "Authorization: Digest\r\nHost: example.com"
+		expect(redactSecrets(emptyDigest, [])).toBe(emptyDigest)
+		const emptyThenNonEmpty =
+			'Authorization: Digest   \r\nHost: example.com\r\nAuthorization: Digest username="bob", response="cafebabe"'
+		expect(redactSecrets(emptyThenNonEmpty, [])).toBe(
+			"Authorization: Digest   \r\nHost: example.com\r\nAuthorization: Digest [redacted]",
+		)
+	})
+
+	it("redacts Cookie/Set-Cookie headers with CRLF and JSON quote awareness across depths", () => {
+		expect(redactSecrets("Cookie:\r\nX-Next-Header: keep-me", [])).toBe("Cookie:\r\nX-Next-Header: keep-me")
+		expect(redactSecrets("Set-Cookie:   \r\nX-Next-Header: keep-me\r\nCookie: sid=abc123", [])).toBe(
+			"Set-Cookie:   \r\nX-Next-Header: keep-me\r\nCookie: [redacted]",
+		)
+
+		const midCookie = '{"h":"Cookie: sid=abc123","next":"val"}'
+		const midCookieOut = redactSecrets(midCookie, [])
+		expect(midCookieOut).toBe('{"h":"Cookie: [redacted]","next":"val"}')
+		expect(JSON.parse(midCookieOut)).toEqual({ h: "Cookie: [redacted]", next: "val" })
+
+		for (let depth = 1; depth <= 3; depth++) {
+			let input = JSON.stringify({ h: "Set-Cookie: sid=secret99; HttpOnly", next: "val" })
+			let expected = JSON.stringify({ h: "Set-Cookie: [redacted]", next: "val" })
+			for (let d = 0; d < depth; d++) {
+				input = JSON.stringify(input)
+				expected = JSON.stringify(expected)
+			}
+			const out = redactSecrets(input, [])
+			expect(out).toBe(expected)
+			let parsed: unknown = out
+			for (let d = 0; d <= depth; d++) {
+				parsed = JSON.parse(parsed as string)
+			}
+			expect(parsed).toEqual({ h: "Set-Cookie: [redacted]", next: "val" })
+		}
+
+		// Trailing escaped backslashes (bs == 5) before closing \" at depth 1
+		expect(redactSecrets(`{\\"h\\":\\"Cookie: sid=abc${"\\".repeat(5)}",\\"next\\":\\"val\\"}`, [])).toBe(
+			'{\\"h\\":\\"Cookie: [redacted]\\",\\"next\\":\\"val\\"}',
+		)
+		// Empty Cookie header before non-empty Cookie header inside JSON
+		const emptyThenCookie = '{"a":"Cookie: ","b":"Cookie: sid=abc123"}'
+		expect(redactSecrets(emptyThenCookie, [])).toBe('{"a":"Cookie: ","b":"Cookie: [redacted]"}')
+		expect(JSON.parse(redactSecrets(emptyThenCookie, []))).toEqual({ a: "Cookie: ", b: "Cookie: [redacted]" })
+	})
+
+	it("redacts deeply nested JSON-stringified secret pairs and Authorization schemes", () => {
+		const nested3 = '{"o":"{\\"m\\":\\"{\\\\\\"api_key\\\\\\":\\\\\\"secret123456789\\\\\\"}\\"}"}'
+		const nested3Out = redactSecrets(nested3, [])
+		expect(nested3Out).toBe('{"o":"{\\"m\\":\\"{\\\\\\"api_key\\\\\\":\\\\\\"[redacted]\\\\\\"}\\"}"}')
+		expect(JSON.parse(JSON.parse(JSON.parse(nested3Out).o).m)).toEqual({ api_key: "[redacted]" })
+
+		// 0x..3x JSON.stringify for generic key/value and Bearer/Basic/Token Authorization headers
+		const cases: Array<[Record<string, unknown>, Record<string, unknown>, string]> = [
+			[{ api_key: "secret123456789", ok: 1 }, { api_key: "[redacted]", ok: 1 }, "secret123456789"],
+			[
+				{ Authorization: "Bearer myBearerSecretToken99", ok: 1 },
+				{ Authorization: "Bearer [redacted]", ok: 1 },
+				"myBearerSecretToken99",
+			],
+			[
+				{ Authorization: "Basic dXNlcjpwYXNzd29yZA==", ok: 1 },
+				{ Authorization: "Basic [redacted]", ok: 1 },
+				"dXNlcjpwYXNzd29yZA==",
+			],
+			[
+				{ Authorization: "Token myTokenSecret99", ok: 1 },
+				{ Authorization: "Token [redacted]", ok: 1 },
+				"myTokenSecret99",
+			],
+		]
+		for (const [raw, exp, secret] of cases) {
+			for (let depth = 0; depth <= 3; depth++) {
+				let input = JSON.stringify(raw)
+				let expected = JSON.stringify(exp)
+				for (let d = 0; d < depth; d++) {
+					input = JSON.stringify(input)
+					expected = JSON.stringify(expected)
+				}
+				const out = redactSecrets(input, [])
+				expect(out).toBe(expected)
+				expect(out).not.toContain(secret)
+				let parsed: unknown = out
+				for (let d = 0; d <= depth; d++) {
+					parsed = JSON.parse(parsed as string)
+				}
+				expect(parsed).toEqual(exp)
+			}
+		}
+
+		// No double-redaction of already redacted JSON-stringified auth headers
+		expect(redactSecrets('{"Authorization": "Digest [redacted]", "ok": 1}', [])).toBe(
+			'{"Authorization": "Digest [redacted]", "ok": 1}',
+		)
+		expect(redactSecrets('{"Authorization": "Bearer [redacted]", "ok": 1}', [])).toBe(
+			'{"Authorization": "Bearer [redacted]", "ok": 1}',
+		)
+	})
+
+	it("does not match URL credentials across JSON quotes while still redacting real credentials", () => {
+		const safeJson = '{"u":"https://host:443","email":"bob@corp.com"}'
+		expect(redactSecrets(safeJson, [])).toBe(safeJson)
+		expect(redactSecrets("https://:pass@example.com", [])).toBe("https://[redacted]@example.com")
+		expect(redactSecrets("https://user:pass@host", [])).toBe("https://[redacted]@host")
+		expect(redactSecrets('{"u":"https://:pass@example.com","email":"bob@corp.com"}', [])).toBe(
+			'{"u":"https://[redacted]@example.com","email":"bob@corp.com"}',
+		)
+		expect(redactSecrets('{"u":"https://user:pass@host","email":"bob@corp.com"}', [])).toBe(
+			'{"u":"https://[redacted]@host","email":"bob@corp.com"}',
+		)
+	})
+
+	it("handles many mid-string headers and long backslash runs in linear time", () => {
+		const digestItems = Array.from({ length: 500 }, (_, i) => ({
+			h: `Authorization: Digest username="u${i}", response="deadbeef${i}"`,
+		}))
+		const cookieItems = Array.from({ length: 500 }, (_, i) => ({
+			c: `Cookie: sid=val${i}`,
+		}))
+		const start1 = Date.now()
+		const digestOut = redactSecrets(JSON.stringify(digestItems), [])
+		const cookieOut = redactSecrets(JSON.stringify(cookieItems), [])
+		expect(Date.now() - start1).toBeLessThan(1_000)
+		expect(JSON.parse(digestOut)).toHaveLength(500)
+		expect(JSON.parse(cookieOut)).toHaveLength(500)
+
+		const backslashes = "\\".repeat(20_000)
+		const start2 = Date.now()
+		expect(redactSecrets(`api_key${backslashes}`, [])).toBe(`api_key${backslashes}`)
+		expect(redactSecrets(`Authorization: Digest a=${backslashes}`, [])).toBe("Authorization: Digest [redacted]")
+		expect(redactSecrets(`Cookie: a=${backslashes}`, [])).toBe("Cookie: [redacted]")
+		expect(Date.now() - start2).toBeLessThan(1_000)
+
+		// Regression: 800x depth>=9 Authorization header with auth-scheme word must stay linear
+		const deepAuth = `Authorization: ${"\\".repeat(511)}"Bearer x `.repeat(800)
+		const start3 = Date.now()
+		redactSecrets(deepAuth, [])
+		expect(Date.now() - start3).toBeLessThan(200)
+	})
+
+	it("redacts secrets after JSON-escaped \\r / \\n boundaries without treating literal \\\\n as a newline", () => {
+		const escapedRepros: Array<[string, string, string]> = [
+			[
+				'{"h":"Host: a\\r\\nAuthorization: Digest username=\\"alice\\", response=\\"deadbeef\\"","ok":1}',
+				'{"h":"Host: a\\r\\nAuthorization: Digest [redacted]","ok":1}',
+				"deadbeef",
+			],
+			[
+				'{"h":"Host: a\\nAuthorization: Token mySecretTok99","ok":1}',
+				'{"h":"Host: a\\nAuthorization: Token [redacted]","ok":1}',
+				"mySecretTok99",
+			],
+			[
+				'{"h":"Host: a\\nAuthorization: ApiKey myApiKey99","ok":1}',
+				'{"h":"Host: a\\nAuthorization: ApiKey [redacted]","ok":1}',
+				"myApiKey99",
+			],
+			[
+				'{"h":"Host: a\\napi_key=secret123456789","ok":1}',
+				'{"h":"Host: a\\napi_key=[redacted]","ok":1}',
+				"secret123456789",
+			],
+			[
+				'{"h":"Host: a\\npassword=superSecret99","ok":1}',
+				'{"h":"Host: a\\npassword=[redacted]","ok":1}',
+				"superSecret99",
+			],
+			['{"h":"X-Foo: bar\\nCookie: sid=999","ok":1}', '{"h":"X-Foo: bar\\nCookie: [redacted]","ok":1}', "999"],
+			[
+				'{"h":"Authorization: Digest a=1, b=2\\r\\nCookie: sid=999","ok":1}',
+				'{"h":"Authorization: Digest [redacted]\\r\\nCookie: [redacted]","ok":1}',
+				"999",
+			],
+		]
+		for (const [input, expected, secret] of escapedRepros) {
+			const out = redactSecrets(input, [])
+			expect(out).toBe(expected)
+			expect(out).not.toContain(secret)
+			expect(() => JSON.parse(out)).not.toThrow()
+		}
+
+		// Even backslashes before `n` (`\\n`) are a literal backslash + `n`, not a newline boundary.
+		const literalBackslashN = '{"h":"Host: a\\\\napi_key=secret123456789","ok":1}'
+		expect(redactSecrets(literalBackslashN, [])).toBe(literalBackslashN)
+	})
+
+	it("handles unquoted secret pairs at deep JSON nesting, inner escaped quotes, and auth scheme punctuation", () => {
+		// Depth 0..3 JSON.stringify with unquoted api_key=...
+		const unquotedObj = { h: "err api_key=secret123456789", ok: 1 }
+		const unquotedExp = { h: "err api_key=[redacted]", ok: 1 }
+		for (let depth = 0; depth <= 3; depth++) {
+			let input = JSON.stringify(unquotedObj)
+			let expected = JSON.stringify(unquotedExp)
+			for (let d = 0; d < depth; d++) {
+				input = JSON.stringify(input)
+				expected = JSON.stringify(expected)
+			}
+			const out = redactSecrets(input, [])
+			expect(out).toBe(expected)
+			expect(out).not.toContain("secret123456789")
+			let parsed: unknown = out
+			for (let d = 0; d <= depth; d++) {
+				parsed = JSON.parse(parsed as string)
+			}
+			expect(parsed).toEqual(unquotedExp)
+		}
+
+		// Inner escaped \" inside unquoted api_key value at depth 0..2
+		const innerQuoteObj = { h: 'err api_key=sec\\"ret123456789', ok: 1 }
+		const innerQuoteExp = { h: "err api_key=[redacted]", ok: 1 }
+		for (let depth = 0; depth <= 2; depth++) {
+			let input = JSON.stringify(innerQuoteObj)
+			let expected = JSON.stringify(innerQuoteExp)
+			for (let d = 0; d < depth; d++) {
+				input = JSON.stringify(input)
+				expected = JSON.stringify(expected)
+			}
+			const out = redactSecrets(input, [])
+			expect(out).toBe(expected)
+			expect(out).not.toContain("ret123456789")
+			let parsed: unknown = out
+			for (let d = 0; d <= depth; d++) {
+				parsed = JSON.parse(parsed as string)
+			}
+			expect(parsed).toEqual(innerQuoteExp)
+		}
+
+		// Escaped inner quote inside Authorization: Token value in JSON string
+		const tokenWithQuote = '{"a":"Authorization: Token abc\\"def99","b":"keep"}'
+		expect(redactSecrets(tokenWithQuote, [])).toBe('{"a":"Authorization: Token [redacted]","b":"keep"}')
+		expect(JSON.parse(redactSecrets(tokenWithQuote, []))).toEqual({
+			a: "Authorization: Token [redacted]",
+			b: "keep",
+		})
+
+		// Punctuation after auth scheme word must not trigger partial redaction in replaceSecretPairs
+		expect(redactSecrets("Authorization: Digest; ok", [])).toBe("Authorization: Digest; ok")
+	})
 })
 
 describe("redactSecrets structure, base64 skip, copy-on-write, and cycles", () => {

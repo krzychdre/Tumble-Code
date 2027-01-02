@@ -55,7 +55,9 @@ interface ClientOptions {
  */
 export class LlmExchangeClient {
 	private flag: RecordingFlag | undefined
-	private pendingFlag: Promise<boolean> | undefined
+	private pendingFlag: { identityKey: string; epoch: number; promise: Promise<boolean> } | undefined
+	private sessionEpoch = 0
+	private lastIdentityKey: string | undefined
 	private readonly sleep: (ms: number) => Promise<void>
 	private readonly now: () => number
 	/** Maps `${userId}\0${orgId}\0${taskId}\0${originalSha}` -> `redactedSha` for blobs modified by redaction. */
@@ -87,6 +89,28 @@ export class LlmExchangeClient {
 		return `token:${token}`
 	}
 
+	private syncSessionEpoch(): { token: string; identityKey: string; epoch: number } | undefined {
+		let token: string | undefined
+		let identityKey: string | undefined
+		try {
+			token = this.sessionToken()
+			identityKey = token ? this.sessionIdentity(token) : undefined
+		} catch {
+			token = undefined
+			identityKey = undefined
+		}
+		if (identityKey !== this.lastIdentityKey) {
+			this.sessionEpoch++
+			this.lastIdentityKey = identityKey
+			this.flag = undefined
+			this.pendingFlag = undefined
+		}
+		if (!token || !identityKey) {
+			return undefined
+		}
+		return { token, identityKey, epoch: this.sessionEpoch }
+	}
+
 	private redactedHashScope(token: string): string {
 		const userInfo = this.authService.getUserInfo?.()
 		const orgId = this.authService.getStoredOrganizationId?.() ?? userInfo?.organizationId ?? ""
@@ -102,13 +126,11 @@ export class LlmExchangeClient {
 	 * Never throws and never fetches.
 	 */
 	public getRecordingState(): boolean | undefined {
-		const token = this.sessionToken()
-		if (!token) {
-			this.flag = undefined
+		const session = this.syncSessionEpoch()
+		if (!session) {
 			return false
 		}
-		const identityKey = this.sessionIdentity(token)
-		if (!this.flag || this.flag.identityKey !== identityKey || this.flag.expiresAt <= this.now()) {
+		if (!this.flag || this.flag.identityKey !== session.identityKey || this.flag.expiresAt <= this.now()) {
 			return undefined
 		}
 		return this.flag.enabled
@@ -116,23 +138,30 @@ export class LlmExchangeClient {
 
 	/** The recording switch, read from the cloud when not known or stale. False when signed out. */
 	public async resolveRecordingEnabled(): Promise<boolean> {
-		const known = this.getRecordingState()
-		if (known !== undefined) {
-			return known
-		}
-		if (!this.pendingFlag) {
-			this.pendingFlag = this.fetchRecordingFlag().finally(() => {
-				this.pendingFlag = undefined
-			})
-		}
-		return this.pendingFlag
-	}
-
-	private async fetchRecordingFlag(): Promise<boolean> {
-		const token = this.sessionToken()
-		if (!token) {
+		const session = this.syncSessionEpoch()
+		if (!session) {
 			return false
 		}
+		const { token, identityKey, epoch } = session
+		if (this.flag && this.flag.identityKey === identityKey && this.flag.expiresAt > this.now()) {
+			return this.flag.enabled
+		}
+		if (!this.pendingFlag || this.pendingFlag.identityKey !== identityKey || this.pendingFlag.epoch !== epoch) {
+			const entry: { identityKey: string; epoch: number; promise: Promise<boolean> } = {
+				identityKey,
+				epoch,
+				promise: this.fetchRecordingFlag(token, identityKey, epoch).finally(() => {
+					if (this.pendingFlag === entry) {
+						this.pendingFlag = undefined
+					}
+				}),
+			}
+			this.pendingFlag = entry
+		}
+		return this.pendingFlag.promise
+	}
+
+	private async fetchRecordingFlag(token: string, identityKey: string, epoch: number): Promise<boolean> {
 		let enabled = false
 		let ttl = RECORDING_FLAG_FAILURE_TTL_MS
 		try {
@@ -151,9 +180,12 @@ export class LlmExchangeClient {
 		} catch (error) {
 			this.log(`[LlmExchangeClient] recording config failed: ${error}`)
 		}
-		const identityKey = this.sessionIdentity(token)
-		this.flag = { identityKey, enabled, expiresAt: this.now() + ttl }
-		return enabled
+		const current = this.syncSessionEpoch()
+		if (current?.identityKey === identityKey && current.epoch === epoch) {
+			this.flag = { identityKey, enabled, expiresAt: this.now() + ttl }
+			return enabled
+		}
+		return false
 	}
 
 	/**
@@ -331,11 +363,11 @@ export class LlmExchangeClient {
 	}
 
 	private async post(path: string, payload: unknown): Promise<boolean> {
-		const initialToken = this.sessionToken()
-		if (!initialToken) {
+		const initialSession = this.syncSessionEpoch()
+		if (!initialSession) {
 			return false
 		}
-		const initialIdentity = this.sessionIdentity(initialToken)
+		const { token: initialToken, identityKey: initialIdentity, epoch: initialEpoch } = initialSession
 		const hashScope = this.redactedHashScope(initialToken)
 
 		const redacted = redactSecrets(payload, this.secretValues())
@@ -355,15 +387,15 @@ export class LlmExchangeClient {
 				await this.sleep(RETRY_DELAYS_MS[attempt - 1]!)
 			}
 			// Read per attempt: a sign-out or account/org switch stops the upload.
-			const token = this.sessionToken()
-			if (!token || this.sessionIdentity(token) !== initialIdentity) {
+			const current = this.syncSessionEpoch()
+			if (!current || current.identityKey !== initialIdentity || current.epoch !== initialEpoch) {
 				return false
 			}
 			try {
 				const response = await fetch(`${getTumbleCodeApiUrl()}/api/${path}`, {
 					method: "POST",
 					headers: {
-						Authorization: `Bearer ${token}`,
+						Authorization: `Bearer ${current.token}`,
 						"Content-Type": "application/json",
 						"Content-Encoding": "gzip",
 					},
@@ -371,7 +403,8 @@ export class LlmExchangeClient {
 					signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 				})
 				if (response.ok) {
-					const accepted = (await this.readAnswer(initialIdentity, response)).resnapshot !== true
+					const accepted =
+						(await this.readAnswer(initialIdentity, initialEpoch, response)).resnapshot !== true
 					if (accepted && rehashed) {
 						this.applyRedactedHashUpdates(rehashed.hashUpdates)
 					}
@@ -393,10 +426,19 @@ export class LlmExchangeClient {
 	 * The server answers `recording: false` when the switch was turned off since it was
 	 * read, and `resnapshot: true` when the uploaded delta's base is not stored.
 	 */
-	private async readAnswer(identityKey: string, response: Response): Promise<{ resnapshot?: unknown }> {
+	private async readAnswer(
+		identityKey: string,
+		epoch: number,
+		response: Response,
+	): Promise<{ resnapshot?: unknown }> {
 		try {
 			const body = (await response.json()) as { recording?: unknown; resnapshot?: unknown }
-			if (typeof body?.recording === "boolean") {
+			const current = this.syncSessionEpoch()
+			if (
+				typeof body?.recording === "boolean" &&
+				current?.identityKey === identityKey &&
+				current.epoch === epoch
+			) {
 				this.flag = {
 					identityKey,
 					enabled: body.recording,

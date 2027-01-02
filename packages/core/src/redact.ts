@@ -49,8 +49,46 @@ const TYPE_OR_PROSE_WORDS = new Set([
 ])
 
 const AUTH_SCHEME_WORDS = new Set(["token", "apikey", "digest", "bot", "negotiate", "bearer", "basic"])
+const BROAD_SECRET_WORDS = new Set(["password", "passwd", "pwd", "credential", "credentials", "token", "secret"])
 
 const SECRET_ENV_NAME_RE = /(?:SECRET|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)/
+
+const MAX_JSON_ESCAPE_DEPTH = 8
+const DIGEST_AUTH_PREFIX_RE = /Authorization/gi
+const DIGEST_PARAM_NAME_RE = /[A-Za-z0-9_-]+/y
+const COOKIE_HEADER_PREFIX_RE = /((?:Set-)?Cookie[^\S\r\n]*:[^\S\r\n]*)/gi
+const AUTH_SCHEME_VALUE_RE = /(?:Token|ApiKey|Bot|Negotiate)[^\S\r\n]+/iy
+const DIGEST_SCHEME_RE = /Digest[^\S\r\n]+/iy
+const SECRET_PAIR_KEY_RE =
+	/(authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)/gi
+
+function isWordCharCode(code: number): boolean {
+	return (
+		(code >= 48 && code <= 57) || // 0-9
+		(code >= 65 && code <= 90) || // A-Z
+		(code >= 97 && code <= 122) || // a-z
+		code === 95 // _
+	)
+}
+
+/**
+ * True when `index` starts a header/key boundary: start-of-string, non-word
+ * character, or immediately after an unescaped JSON `\r` / `\n` escape (an odd
+ * number of backslashes before `r` or `n`).
+ */
+function hasPrefixBoundary(text: string, index: number): boolean {
+	if (index <= 0) {
+		return true
+	}
+	const prev = text.charCodeAt(index - 1)
+	if (!isWordCharCode(prev)) {
+		return true
+	}
+	if (prev === 110 || prev === 114) {
+		return countBackslashesBefore(text, index - 1) % 2 === 1
+	}
+	return false
+}
 
 /** Returns true if every character is standard base64 (`[A-Za-z0-9+/=\r\n]`). */
 function isStandardBase64Chars(text: string, startIndex = 0): boolean {
@@ -125,37 +163,630 @@ function looksLikeSecretValue(value: string): boolean {
 	return (value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value)) || value.length >= 16
 }
 
-function findDoubleEscapedClose(rest: string, delim: '"' | "'"): number {
-	let i = 0
-	while (i < rest.length) {
-		const ch = rest[i]
+type OuterQuote = '"' | "'" | null
+
+/** Number of trailing 1-bits in `n` (capped to avoid large bitshifts). */
+function trailingOnes(n: number): number {
+	let d = 0
+	while ((n & 1) !== 0 && d < MAX_JSON_ESCAPE_DEPTH) {
+		d++
+		n >>= 1
+	}
+	return d
+}
+
+/** Return `[modulus, remainder]` matching an unescaped quote at JSON-escape `depth`. */
+function closeParams(depth: number): [number, number] {
+	return [1 << (depth + 1), (1 << depth) - 1]
+}
+
+function countBackslashesBefore(text: string, index: number): number {
+	let count = 0
+	let pos = index - 1
+	while (pos >= 0 && text[pos] === "\\") {
+		count++
+		pos--
+	}
+	return count
+}
+
+function isJsonLikeOpener(text: string, beforePos: number): boolean {
+	let pos = beforePos - 1
+	while (pos >= 0 && (text[pos] === " " || text[pos] === "\t")) {
+		pos--
+	}
+	const ch = pos >= 0 ? text[pos] : undefined
+	return ch === ":" || ch === "," || ch === "[" || ch === "{" || ch === "="
+}
+
+/** Monotonic O(n) tracker of enclosing `"` JSON-string nesting depth. */
+class QuoteTracker {
+	private pos = 0
+	private bs = 0
+	private readonly stack: Array<[depth: number, isJsonLike: boolean]> = []
+
+	constructor(private readonly text: string) {}
+
+	advanceTo(target: number): void {
+		const text = this.text
+		let i = this.pos
+		let bs = this.bs
+		const stack = this.stack
+		while (i < target) {
+			const ch = text[i]
+			if (ch === "\r" || ch === "\n") {
+				stack.length = 0
+				bs = 0
+			} else if (ch === "\\") {
+				bs++
+			} else if (ch === '"') {
+				if (stack.length > 0) {
+					const topD = stack[stack.length - 1]![0]
+					const [mod, rem] = closeParams(topD)
+					if (bs % mod === rem) {
+						stack.pop()
+					} else if (topD + 1 < MAX_JSON_ESCAPE_DEPTH) {
+						const [inMod, inRem] = closeParams(topD + 1)
+						if (bs % inMod === inRem) {
+							stack.push([topD + 1, isJsonLikeOpener(text, i - bs)])
+						}
+					}
+				} else {
+					stack.push([trailingOnes(bs), isJsonLikeOpener(text, i - bs)])
+				}
+				bs = 0
+			} else {
+				bs = 0
+			}
+			i++
+		}
+		this.pos = i
+		this.bs = bs
+	}
+
+	/** Advance cursor past a redacted slice without re-parsing inner quotes. */
+	skipTo(target: number): void {
+		this.pos = target
+		this.bs = 0
+	}
+
+	/** Return `[outerQuoteChar, outerDepth]` for a header starting at `start`. */
+	contextAt(start: number): [OuterQuote, number] {
+		this.advanceTo(start)
+		if (start > 0 && this.text[start - 1] === "'") {
+			return ["'", trailingOnes(countBackslashesBefore(this.text, start - 1))]
+		}
+		if (start > 0 && this.text[start - 1] === '"') {
+			return ['"', trailingOnes(countBackslashesBefore(this.text, start - 1))]
+		}
+		if (this.stack.length > 0 && this.stack[this.stack.length - 1]![1]) {
+			return ['"', this.stack[this.stack.length - 1]![0]]
+		}
+		return [null, -1]
+	}
+}
+
+function isOuterClose(ch: string, bs: number, outerQuote: OuterQuote, outerDepth: number): [boolean, number] {
+	if (outerQuote === null || ch !== outerQuote) {
+		return [false, 0]
+	}
+	const [mod, rem] = closeParams(outerDepth)
+	if (bs % mod === rem) {
+		return [true, rem]
+	}
+	return [false, 0]
+}
+
+function isInnerQuoteDelimiter(bs: number, quoteChar: '"' | "'", outerQuote: OuterQuote, outerDepth: number): boolean {
+	if (quoteChar === "'") {
+		return bs % 2 === 0
+	}
+	if (outerQuote === '"') {
+		const [mod, rem] = closeParams(outerDepth + 1)
+		return bs % mod === rem
+	}
+	return bs % 2 === 0
+}
+
+interface ParsedQuote {
+	quoteChar: '"' | "'"
+	bs: number
+	end: number
+}
+
+function parseOptionalQuote(text: string, pos: number): ParsedQuote | undefined {
+	let bs = 0
+	while (text[pos + bs] === "\\") {
+		bs++
+	}
+	const ch = text[pos + bs]
+	if (ch === '"' || ch === "'") {
+		return { quoteChar: ch, bs, end: pos + bs + 1 }
+	}
+	return undefined
+}
+
+interface ParsedKeyValueHeader {
+	valStart: number
+	valQuote?: ParsedQuote
+}
+
+function parseKeyValueHeader(text: string, afterKey: number): ParsedKeyValueHeader | undefined {
+	const n = text.length
+	let i = afterKey
+	const keyQuote = parseOptionalQuote(text, i)
+	if (keyQuote) {
+		i = keyQuote.end
+	}
+	while (i < n && (text[i] === " " || text[i] === "\t")) {
+		i++
+	}
+	if (i >= n || (text[i] !== ":" && text[i] !== "=")) {
+		return undefined
+	}
+	i++
+	while (i < n && (text[i] === " " || text[i] === "\t")) {
+		i++
+	}
+	const valQuote = parseOptionalQuote(text, i)
+	if (valQuote) {
+		return { valStart: valQuote.end, valQuote }
+	}
+	return { valStart: i }
+}
+
+function scanQuotedDigestValue(
+	text: string,
+	start: number,
+	quoteChar: '"' | "'",
+	outerQuote: OuterQuote,
+	outerDepth: number,
+): number {
+	const n = text.length
+	let i = start
+	let bs = 0
+	while (i < n) {
+		const ch = text[i]!
 		if (ch === "\r" || ch === "\n") {
 			return i
 		}
 		if (ch === "\\") {
-			let bs = 1
-			while (rest[i + bs] === "\\") {
-				bs++
-			}
-			const next = rest[i + bs]
-			if (next === delim) {
-				// 4n + 1 backslashes before delim = escaped backslashes + closing \" / \'.
-				if (bs % 4 === 1) {
-					return i + bs - 1
-				}
-				i += bs + 1
-				continue
-			}
-			if (bs % 2 === 1 && next !== undefined && next !== "\r" && next !== "\n") {
-				i += bs + 1
-				continue
-			}
-			i += bs
+			bs++
+			i++
 			continue
 		}
+		if (ch === quoteChar || (outerQuote !== null && ch === outerQuote)) {
+			const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+			if (isClose) {
+				return i - backup
+			}
+			if (ch === quoteChar && isInnerQuoteDelimiter(bs, quoteChar, outerQuote, outerDepth)) {
+				return i + 1
+			}
+		}
+		bs = 0
 		i++
 	}
-	return rest.length
+	return n
+}
+
+function scanDigestParamsEnd(text: string, start: number, outerQuote: OuterQuote, outerDepth: number): number {
+	const n = text.length
+	let i = start
+	let parsedAny = false
+	while (i < n) {
+		while (i < n && (text[i] === " " || text[i] === "\t")) {
+			i++
+		}
+		if (i >= n || text[i] === "\r" || text[i] === "\n") {
+			break
+		}
+		if (outerQuote !== null && text[i] === outerQuote) {
+			const [isClose, backup] = isOuterClose(text[i]!, 0, outerQuote, outerDepth)
+			if (isClose) {
+				i -= backup
+				break
+			}
+		}
+		DIGEST_PARAM_NAME_RE.lastIndex = i
+		const nameMatch = DIGEST_PARAM_NAME_RE.exec(text)
+		if (!nameMatch) {
+			if (!parsedAny) {
+				let bs = 0
+				while (i < n && text[i] !== " " && text[i] !== "\t" && text[i] !== "\r" && text[i] !== "\n") {
+					if (text[i] === "\\") {
+						bs++
+						i++
+						continue
+					}
+					if (outerQuote !== null && text[i] === outerQuote) {
+						const [isClose, backup] = isOuterClose(text[i]!, bs, outerQuote, outerDepth)
+						if (isClose) {
+							i -= backup
+							break
+						}
+					}
+					if (bs % 2 === 1 && (text[i] === "r" || text[i] === "n")) {
+						i -= 1
+						break
+					}
+					bs = 0
+					i++
+				}
+				parsedAny = i > start
+			}
+			break
+		}
+		i = nameMatch.index + nameMatch[0].length
+		parsedAny = true
+		while (i < n && (text[i] === " " || text[i] === "\t")) {
+			i++
+		}
+		if (i < n && text[i] === "=") {
+			i++
+			while (i < n && (text[i] === " " || text[i] === "\t")) {
+				i++
+			}
+			if (i < n) {
+				const bsStart = i
+				while (i < n && text[i] === "\\") {
+					i++
+				}
+				if (i < n && (text[i] === '"' || text[i] === "'")) {
+					const q = text[i] as '"' | "'"
+					const [isClose, backup] = isOuterClose(q, i - bsStart, outerQuote, outerDepth)
+					if (isClose) {
+						i -= backup
+						break
+					}
+					i = scanQuotedDigestValue(text, i + 1, q, outerQuote, outerDepth)
+				} else {
+					i = bsStart
+					let bs = 0
+					while (
+						i < n &&
+						text[i] !== "," &&
+						text[i] !== " " &&
+						text[i] !== "\t" &&
+						text[i] !== "\r" &&
+						text[i] !== "\n" &&
+						text[i] !== ";"
+					) {
+						if (text[i] === "\\") {
+							bs++
+							i++
+							continue
+						}
+						if (outerQuote !== null && text[i] === outerQuote) {
+							const [isClose, backup] = isOuterClose(text[i]!, bs, outerQuote, outerDepth)
+							if (isClose) {
+								i -= backup
+								break
+							}
+						}
+						if (bs % 2 === 1 && (text[i] === "r" || text[i] === "n")) {
+							i -= 1
+							break
+						}
+						bs = 0
+						i++
+					}
+				}
+			}
+		}
+		let wsPos = i
+		while (wsPos < n && (text[wsPos] === " " || text[wsPos] === "\t")) {
+			wsPos++
+		}
+		if (wsPos < n && text[wsPos] === ",") {
+			i = wsPos + 1
+			continue
+		}
+		break
+	}
+	return i
+}
+
+function replaceDigestAuth(text: string): string {
+	const out: string[] = []
+	let emitPos = 0
+	const tracker = new QuoteTracker(text)
+	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
+	let match: RegExpExecArray | null
+	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
+		const header = parseKeyValueHeader(text, match.index + match[0].length)
+		if (!header) {
+			continue
+		}
+		DIGEST_SCHEME_RE.lastIndex = header.valStart
+		const schemeMatch = DIGEST_SCHEME_RE.exec(text)
+		if (!schemeMatch) {
+			continue
+		}
+		const paramsStart = schemeMatch.index + schemeMatch[0].length
+		let outerQuote: OuterQuote
+		let outerDepth: number
+		if (header.valQuote) {
+			outerQuote = header.valQuote.quoteChar
+			outerDepth = trailingOnes(header.valQuote.bs)
+			tracker.advanceTo(paramsStart)
+		} else {
+			;[outerQuote, outerDepth] = tracker.contextAt(match.index)
+		}
+		const end = scanDigestParamsEnd(text, paramsStart, outerQuote, outerDepth)
+		if (end <= paramsStart) {
+			DIGEST_AUTH_PREFIX_RE.lastIndex = paramsStart
+			tracker.skipTo(paramsStart)
+			continue
+		}
+		out.push(text.slice(emitPos, paramsStart), REDACTED)
+		emitPos = end
+		DIGEST_AUTH_PREFIX_RE.lastIndex = end
+		tracker.skipTo(end)
+	}
+	if (out.length === 0) {
+		return text
+	}
+	out.push(text.slice(emitPos))
+	return out.join("")
+}
+
+function replaceAuthSchemeHeaders(text: string): string {
+	const out: string[] = []
+	let emitPos = 0
+	const n = text.length
+	const tracker = new QuoteTracker(text)
+	DIGEST_AUTH_PREFIX_RE.lastIndex = 0
+	let match: RegExpExecArray | null
+	while ((match = DIGEST_AUTH_PREFIX_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
+		const header = parseKeyValueHeader(text, match.index + match[0].length)
+		if (!header) {
+			continue
+		}
+		AUTH_SCHEME_VALUE_RE.lastIndex = header.valStart
+		const schemeMatch = AUTH_SCHEME_VALUE_RE.exec(text)
+		if (!schemeMatch) {
+			continue
+		}
+		const tokStart = schemeMatch.index + schemeMatch[0].length
+		let outerQuote: OuterQuote
+		let outerDepth: number
+		if (header.valQuote) {
+			outerQuote = header.valQuote.quoteChar
+			outerDepth = trailingOnes(header.valQuote.bs)
+			tracker.advanceTo(tokStart)
+		} else {
+			;[outerQuote, outerDepth] = tracker.contextAt(match.index)
+		}
+		let i = tokStart
+		let bs = 0
+		while (i < n) {
+			const ch = text[i]!
+			if (ch === "\r" || ch === "\n") {
+				break
+			}
+			if (ch === "\\") {
+				bs++
+				i++
+				continue
+			}
+			if (outerQuote !== null && ch === outerQuote) {
+				const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+				if (isClose) {
+					i -= backup
+					break
+				}
+			}
+			if (
+				bs === 0 &&
+				(ch === " " || ch === "\t" || ch === '"' || ch === "'" || ch === "," || ch === "}" || ch === "&")
+			) {
+				break
+			}
+			if (bs > 0) {
+				if (outerQuote === null && (ch === '"' || ch === "'")) {
+					i -= bs
+					break
+				}
+				bs = 0
+			}
+			i++
+		}
+		if (i <= tokStart) {
+			DIGEST_AUTH_PREFIX_RE.lastIndex = tokStart
+			tracker.skipTo(tokStart)
+			continue
+		}
+		out.push(text.slice(emitPos, tokStart), REDACTED)
+		emitPos = i
+		DIGEST_AUTH_PREFIX_RE.lastIndex = i
+		tracker.skipTo(i)
+	}
+	if (out.length === 0) {
+		return text
+	}
+	out.push(text.slice(emitPos))
+	return out.join("")
+}
+
+function replaceCookieHeaders(text: string): string {
+	const out: string[] = []
+	let emitPos = 0
+	const n = text.length
+	const tracker = new QuoteTracker(text)
+	COOKIE_HEADER_PREFIX_RE.lastIndex = 0
+	let match: RegExpExecArray | null
+	while ((match = COOKIE_HEADER_PREFIX_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
+		const [outerQuote, outerDepth] = tracker.contextAt(match.index)
+		const valStart = match.index + match[0].length
+		let i = valStart
+		let bs = 0
+		while (i < n) {
+			const ch = text[i]!
+			if (ch === "\r" || ch === "\n") {
+				break
+			}
+			if (ch === "\\") {
+				bs++
+				i++
+				continue
+			}
+			if (outerQuote !== null && ch === outerQuote) {
+				const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+				if (isClose) {
+					i -= backup
+					break
+				}
+			}
+			bs = 0
+			i++
+		}
+		if (i <= valStart) {
+			COOKIE_HEADER_PREFIX_RE.lastIndex = valStart
+			tracker.skipTo(valStart)
+			continue
+		}
+		out.push(text.slice(emitPos, valStart), REDACTED)
+		emitPos = i
+		COOKIE_HEADER_PREFIX_RE.lastIndex = i
+		tracker.skipTo(i)
+	}
+	if (out.length === 0) {
+		return text
+	}
+	out.push(text.slice(emitPos))
+	return out.join("")
+}
+
+function replaceSecretPairs(text: string): string {
+	const out: string[] = []
+	let emitPos = 0
+	const n = text.length
+	const tracker = new QuoteTracker(text)
+	SECRET_PAIR_KEY_RE.lastIndex = 0
+	let match: RegExpExecArray | null
+	while ((match = SECRET_PAIR_KEY_RE.exec(text)) !== null) {
+		if (!hasPrefixBoundary(text, match.index)) {
+			continue
+		}
+		const header = parseKeyValueHeader(text, match.index + match[0].length)
+		if (!header) {
+			continue
+		}
+		const valStart = header.valStart
+		const keyWord = match[1]!.toLowerCase()
+		// Avoid double-redacting auth scheme prefixes (e.g. `Authorization: ApiKey [redacted]`,
+		// `Authorization: Digest; ok`) before scanning the value, preventing O(n^2) rescans.
+		if (keyWord === "authorization") {
+			const leadingToken =
+				text
+					.slice(valStart, Math.min(n, valStart + 32))
+					.split(/[\s;,"'\\]/, 1)[0]
+					?.toLowerCase() ?? ""
+			if (AUTH_SCHEME_WORDS.has(leadingToken)) {
+				continue
+			}
+		}
+		let valEnd = valStart
+		if (header.valQuote) {
+			const quoteChar = header.valQuote.quoteChar
+			const depth = trailingOnes(header.valQuote.bs)
+			tracker.advanceTo(valStart)
+			let i = valStart
+			let bs = 0
+			while (i < n) {
+				const ch = text[i]!
+				if (ch === "\r" || ch === "\n") {
+					break
+				}
+				if (ch === "\\") {
+					bs++
+					i++
+					continue
+				}
+				if (ch === quoteChar) {
+					const [isClose, backup] = isOuterClose(ch, bs, quoteChar, depth)
+					if (isClose) {
+						i -= backup
+						break
+					}
+				}
+				bs = 0
+				i++
+			}
+			valEnd = i
+		} else {
+			const [outerQuote, outerDepth] = tracker.contextAt(match.index)
+			let i = valStart
+			let bs = 0
+			while (i < n) {
+				const ch = text[i]!
+				if (ch === "\r" || ch === "\n") {
+					break
+				}
+				if (ch === "\\") {
+					bs++
+					i++
+					continue
+				}
+				if (outerQuote !== null && ch === outerQuote) {
+					const [isClose, backup] = isOuterClose(ch, bs, outerQuote, outerDepth)
+					if (isClose) {
+						i -= backup
+						break
+					}
+				}
+				if (
+					bs === 0 &&
+					(ch === " " || ch === "\t" || ch === '"' || ch === "'" || ch === "," || ch === "}" || ch === "&")
+				) {
+					break
+				}
+				if (bs > 0) {
+					if (outerQuote === null && (ch === '"' || ch === "'")) {
+						i -= bs
+						break
+					}
+					bs = 0
+				}
+				i++
+			}
+			valEnd = i
+		}
+		if (valEnd - valStart < 4) {
+			continue
+		}
+		const val = text.slice(valStart, valEnd)
+		const isBroadWord = BROAD_SECRET_WORDS.has(keyWord)
+		// Avoid corrupting TypeScript/prose declarations like `password: string` or `"token": "required"`.
+		if ((!header.valQuote || isBroadWord) && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
+			continue
+		}
+		if (PLACEHOLDER_RE.test(val)) {
+			continue
+		}
+		if (isBroadWord && !header.valQuote && !looksLikeSecretValue(val)) {
+			continue
+		}
+		out.push(text.slice(emitPos, valStart), REDACTED)
+		emitPos = valEnd
+		SECRET_PAIR_KEY_RE.lastIndex = valEnd
+		tracker.skipTo(valEnd)
+	}
+	if (out.length === 0) {
+		return text
+	}
+	out.push(text.slice(emitPos))
+	return out.join("")
 }
 
 /**
@@ -173,77 +804,31 @@ function scrubSecrets(text: string): string {
 
 	// Basic credentials are base64 of "user:pass", not a word like
 	// "authentication": require a digit, symbol or capital after the first character.
-	return replacePrivateKeys(text)
+	let out = replacePrivateKeys(text)
 		.replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[redacted-key]")
 		.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer [redacted]")
 		.replace(
 			/\b[Bb]asic\s+(?=[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9+/=]))(?=[A-Za-z0-9+/][A-Za-z0-9+/]*[A-Z0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g,
 			"Basic [redacted]",
 		)
-		.replace(/\b((?:Set-)?Cookie\s*:\s*)([^\r\n]+)/gi, "$1[redacted]")
+	out = replaceCookieHeaders(out)
+	out = out.replace(
+		/^([^\S\n]*(?:export\s+)?([A-Z][A-Z0-9_]*)[^\S\n]*=[^\S\n]*)(["']?)([^\s"'#()[\]{}$]+)(\3)(?=\s|$)/gm,
+		(match, prefix: string, name: string, quote: string, val: string) => {
+			if (!SECRET_ENV_NAME_RE.test(name) || !looksLikeSecretValue(val)) {
+				return match
+			}
+			return `${prefix}${quote}${REDACTED}${quote}`
+		},
+	)
+	out = replaceDigestAuth(out)
+	out = replaceAuthSchemeHeaders(out)
+	out = replaceSecretPairs(out)
+	return out
 		.replace(
-			/^([^\S\n]*(?:export\s+)?([A-Z][A-Z0-9_]*)[^\S\n]*=[^\S\n]*)(["']?)([^\s"'#()[\]{}$]+)(\3)(?=\s|$)/gm,
-			(match, prefix: string, name: string, quote: string, val: string) => {
-				if (!SECRET_ENV_NAME_RE.test(name) || !looksLikeSecretValue(val)) {
-					return match
-				}
-				return `${prefix}${quote}${REDACTED}${quote}`
-			},
+			/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#@:"']+:[^\s/?#@"']*|[^\s/?#@:"']*:[^\s/?#@"']+)@/gi,
+			"$1[redacted]@",
 		)
-		.replace(
-			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)(Digest)[^\S\n]+([^\r\n]*)/gi,
-			(_match, prefix: string, quote: string, scheme: string, rest: string) => {
-				if (quote === '"') {
-					const m = /^((?:\\.|[^"\\\r\n])*)/.exec(rest)
-					const valueLen = m?.[1]?.length ?? rest.length
-					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
-				}
-				if (quote === "'") {
-					const m = /^((?:\\.|[^'\\\r\n])*)/.exec(rest)
-					const valueLen = m?.[1]?.length ?? rest.length
-					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(valueLen)}`
-				}
-				if (quote === '\\"') {
-					const endIdx = findDoubleEscapedClose(rest, '"')
-					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(endIdx)}`
-				}
-				if (quote === "\\'") {
-					const endIdx = findDoubleEscapedClose(rest, "'")
-					return `${prefix}${quote}${scheme} ${REDACTED}${rest.slice(endIdx)}`
-				}
-				return `${prefix}${scheme} ${REDACTED}`
-			},
-		)
-		.replace(
-			/((?:\\?["'])?authorization(?:\\?["'])?[^\S\n]*[:=][^\S\n]*(?:\\?["'])?(?:Token|ApiKey|Bot|Negotiate)[^\S\n]+)((?:\\\\|\\[^"'\r\n\\]|[^\s"',}&\\])+)/gi,
-			"$1[redacted]",
-		)
-		.replace(
-			/((?:\\?["'])?(?:authorization|x-api-key|api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|secret[-_]?key|client[-_]?secret|private[-_]?key|access[-_]?key|password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=][^\S\n]*)((?:\\?["'])?)((?:\\\\|\\[^"'\r\n\\]|[^\s"',}&\\]){4,})/gi,
-			(match, prefix: string, quote: string, val: string) => {
-				const lowerPrefix = prefix.toLowerCase()
-				const keyWord = lowerPrefix.replace(/['":=\s\\]/g, "")
-				// Avoid double-redacting auth scheme prefixes (e.g. `Authorization: ApiKey [redacted]`).
-				if (keyWord === "authorization" && AUTH_SCHEME_WORDS.has(val.toLowerCase())) {
-					return match
-				}
-				const isBroadWord =
-					/\b(?:password|passwd|pwd|credentials?|token|secret)(?:\\?["'])?[^\S\n]*[:=]/.test(lowerPrefix) &&
-					!/[-_]/.test(keyWord)
-				// Avoid corrupting TypeScript/prose declarations like `password: string` or `"token": "required"`.
-				if ((!quote || isBroadWord) && TYPE_OR_PROSE_WORDS.has(val.toLowerCase())) {
-					return match
-				}
-				if (PLACEHOLDER_RE.test(val)) {
-					return match
-				}
-				if (isBroadWord && !quote && !looksLikeSecretValue(val)) {
-					return match
-				}
-				return `${prefix}${quote}${REDACTED}`
-			},
-		)
-		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/?#@:]+:[^\s/?#@]*|[^\s/?#@:]*:[^\s/?#@]+)@/gi, "$1[redacted]@")
 		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s/?#@:"']+)@/gi, (match, scheme: string, cred: string) => {
 			if (cred === REDACTED || /^(?:git|anonymous|user)$/i.test(cred)) {
 				return match
