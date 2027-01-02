@@ -56,7 +56,9 @@
           <span class="cell-title live-slot">{% if t.live_label %}<span class="state-pill">{{ t.live_label }}</span>{% endif %}{% if t.is_subtask and not tree_view %}<span class="subtask-mark" title="Subtask of another run">↳</span>{% endif %}{{ t.title }}{% if t.child_count %}<span class="child-count" title="{{ t.child_count }} subtask{{ '' if t.child_count == 1 else 's' }}">{{ t.child_count }}</span>{% endif %}</span>
           <span class="cell-meta">
             {#- The folder the task ran in: a project groups all of its worktrees. #}
+            {%- if t.pinned %}<span class="badge badge-pinned" title="Pinned session">Pinned</span>{% endif -%}
             {%- if t.workspace_label %}<span class="badge badge-workspace" title="{{ t.workspace }}">{{ t.workspace_label }}</span>{% endif -%}
+            {%- if t.git_branch %}<span class="badge badge-git" title="Git branch: {{ t.git_branch }}">{{ t.git_branch }}</span>{% endif -%}
             {#- VS Code is what nearly every row is, so only the CLI is marked. #}
             {%- if t.client == 'cli' %}<span class="badge badge-client" title="Ran in the CLI">CLI</span>{% endif -%}
             {%- if t.models and not (groups and view.group == 'model' and t.models.count == 1) %}<span class="badge badge-model" title="{{ t.models.title }}"><span class="badge-name">{{ t.models.name }}</span>{% if t.models.more %}<span class="badge-more">{{ t.models.more }}</span>{% endif %}</span>{% endif -%}
@@ -147,6 +149,7 @@
   <nav class="filter-quick" id="filter-quick" data-swap aria-label="Quick filters">
     <a class="scope-opt quick-opt{{ ' active' if view.live else '' }}" href="{{ view.quick_url('live') }}"{% if view.live %} aria-current="true"{% endif %}>Live</a>
     <a class="scope-opt quick-opt{{ ' active' if view.shared else '' }}" href="{{ view.quick_url('shared') }}"{% if view.shared %} aria-current="true"{% endif %}>Shared</a>
+    <a class="scope-opt quick-opt{{ ' active' if view.pinned else '' }}" href="{{ view.quick_url('pinned') }}"{% if view.pinned %} aria-current="true"{% endif %}>Pinned</a>
   </nav>
   <details class="filter-more"{% if view.has_panel_filters %} open{% endif %}>
     <summary>Filters<span id="filter-count-slot" data-swap>{% if view.panel_filter_count %}<span class="filter-count-badge"> · {{ view.panel_filter_count }}</span>{% endif %}</span></summary>
@@ -187,6 +190,10 @@
         <span>Live now</span></label>
       <label class="filter-check"><input type="checkbox" name="shared" value="1"{% if view.shared %} checked{% endif %}>
         <span>Shared</span></label>
+      <label class="filter-check"><input type="checkbox" name="pinned" value="1"{% if view.pinned %} checked{% endif %}>
+        <span>Pinned</span></label>
+      <label class="filter-field"><span class="field-label">Tag</span>
+        <input type="text" name="tag" value="{{ view.tag }}" placeholder="e.g. bug-fix" maxlength="40"></label>
     </div>
   </details>
   <button type="submit" class="btn ghost filter-apply">Apply</button>

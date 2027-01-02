@@ -33,6 +33,7 @@ from src.models.task import Task, TaskShare
 from src.services.client_kind import CLIENT_LABELS, parse_client
 from src.services.model_attribution import split_models_label
 from src.services.projects import visible_to
+from src.services.session_knowledge import sanitize_tag_filter
 from src.services.session_quality import (
     GRADE_CLEAN,
     GRADE_FRICTION,
@@ -67,6 +68,8 @@ _FILTER_FIELDS = (
     "subtasks",
     "live",
     "shared",
+    "pinned",
+    "tag",
 )
 
 _MAX_TEXT = 200
@@ -150,6 +153,8 @@ class ListView:
     subtasks: bool = False
     live: bool = False
     shared: bool = False
+    pinned: bool = False
+    tag: str = ""
     sort: str = DEFAULT_SORT
     dir: str = DEFAULT_DIR
 
@@ -170,6 +175,8 @@ class ListView:
         subtasks: Optional[str] = None,
         live: Optional[str] = None,
         shared: Optional[str] = None,
+        pinned: Optional[str] = None,
+        tag: Optional[str] = None,
         sort: Optional[str] = None,
         dir: Optional[str] = None,
     ) -> "ListView":
@@ -193,6 +200,8 @@ class ListView:
             subtasks=subtasks == "1",
             live=live == "1",
             shared=shared == "1",
+            pinned=pinned == "1",
+            tag=sanitize_tag_filter(tag),
             sort=sort if sort in SORT_KEYS else DEFAULT_SORT,
             dir=dir if dir in DIRECTIONS else DEFAULT_DIR,
         )
@@ -306,6 +315,8 @@ class ListView:
             subtasks=False,
             live=False,
             shared=False,
+            pinned=False,
+            tag="",
         ).url()
 
     def chips(self, only_label: str = "", project_label: str = "") -> list[dict]:
@@ -323,6 +334,8 @@ class ListView:
             "subtasks": ("Has subtasks", ""),
             "live": ("Live", ""),
             "shared": ("Shared", ""),
+            "pinned": ("Pinned", ""),
+            "tag": ("Tag", self.tag),
         }
         empty = {
             "q": "",
@@ -335,6 +348,8 @@ class ListView:
             "subtasks": False,
             "live": False,
             "shared": False,
+            "pinned": False,
+            "tag": "",
         }
         chips = []
         if self.only:
@@ -415,6 +430,10 @@ class ListView:
             out.append(Task.id.in_(list(live_ids)) if live_ids else false())
         if self.shared:
             out.append(exists().where(TaskShare.task_id == Task.id))
+        if self.pinned:
+            out.append(Task.pinned_at.is_not(None))
+        if self.tag:
+            out.append(Task.tags.contains(f'"{self.tag}"', autoescape=True))
         return out
 
     def order_by(self) -> list:

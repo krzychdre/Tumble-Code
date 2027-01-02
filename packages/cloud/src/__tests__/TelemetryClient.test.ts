@@ -316,6 +316,26 @@ describe("CloudTelemetryClient", () => {
 			expect(sentForm().has("workspacePath")).toBe(false)
 		})
 
+		it("forwards optional gitBranch and gitCommit and ignores git lookup errors", async () => {
+			await makeClient({
+				getTelemetryGitContext: vi.fn().mockResolvedValue({
+					gitBranch: "feat/session-knowledge",
+					gitCommit: "0123456789abcdef0123456789abcdef01234567",
+				}),
+			}).backfillMessages(MESSAGES, "t1")
+
+			const form = sentForm()
+			expect(form.get("gitBranch")).toBe("feat/session-knowledge")
+			expect(form.get("gitCommit")).toBe("0123456789abcdef0123456789abcdef01234567")
+
+			mockFetch.mockClear()
+			await makeClient({
+				getTelemetryGitContext: vi.fn().mockRejectedValue(new Error("git failed")),
+			}).backfillMessages(MESSAGES, "t2")
+			expect(sentForm().has("gitBranch")).toBe(false)
+			expect(sentForm().has("gitCommit")).toBe(false)
+		})
+
 		it.each([
 			["signed out", () => authService.isAuthenticated.mockReturnValue(false)],
 			["without a session token", () => authService.getSessionToken.mockReturnValue(null)],

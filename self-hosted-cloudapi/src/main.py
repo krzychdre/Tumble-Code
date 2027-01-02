@@ -34,6 +34,7 @@ from src.routers import (
     recall,
 )
 from src.routers import task_images
+from src.routers import session_knowledge
 from src.routers import (
     shared,
     web_dataset,
@@ -211,6 +212,9 @@ app.include_router(llm_exchanges.router)
 
 # Images the task messages point to by path (the task page shows them)
 app.include_router(task_images.router)
+
+# Session knowledge (pins, tags, notes) and Markdown exports
+app.include_router(session_knowledge.router)
 
 
 # Web UI: task list and task page, metrics, diagnostics, retention settings,

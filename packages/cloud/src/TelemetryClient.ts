@@ -289,6 +289,14 @@ export class CloudTelemetryClient implements TelemetryClient {
 			// to avoid embedding an absolute path in the per-event payload.
 			const effectiveWorkspacePath = workspacePath ?? this.providerRef?.deref()?.getTelemetryWorkspacePath?.()
 
+			// Opportunistic git branch/commit captured without spawning git.
+			let gitContext: { gitBranch?: string; gitCommit?: string } | undefined
+			try {
+				gitContext = await this.providerRef?.deref()?.getTelemetryGitContext?.()
+			} catch {
+				gitContext = undefined
+			}
+
 			const url = `${getTumbleCodeApiUrl()}/api/events/backfill`
 			const initialIdentity = this.authIdentity()
 
@@ -318,6 +326,12 @@ export class CloudTelemetryClient implements TelemetryClient {
 				formData.append("properties", redactedProperties)
 				if (effectiveWorkspacePath) {
 					formData.append("workspacePath", effectiveWorkspacePath)
+				}
+				if (gitContext?.gitBranch) {
+					formData.append("gitBranch", gitContext.gitBranch)
+				}
+				if (gitContext?.gitCommit) {
+					formData.append("gitCommit", gitContext.gitCommit)
 				}
 				formData.append("file", new File([fileBytes], "task.json", { type: "application/json" }))
 

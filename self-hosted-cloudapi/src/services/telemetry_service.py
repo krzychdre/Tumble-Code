@@ -539,6 +539,8 @@ async def backfill_messages(
     messages: list,
     workspace_path: str | None = None,
     client_kind: str | None = None,
+    git_branch: str | None = None,
+    git_commit: str | None = None,
 ) -> None:
     """Backfill task messages.
 
@@ -570,6 +572,10 @@ async def backfill_messages(
     if task.user_id != user_id:
         raise TaskNotOwnedError(task_id)
     stamped_ws = _stamp_workspace_path(task, workspace_path)
+    if git_branch:
+        task.git_branch = git_branch
+    if git_commit:
+        task.git_commit = git_commit
     if created or stamped_ws:
         await _stamp_project(db, task)
     await mark_dirty(db, task_id)

@@ -20,6 +20,7 @@ from src.middleware.rate_limit import not_rate_limited
 from src.dependencies import get_current_user
 from src.schemas.telemetry import TelemetryEventRequest
 from src.services.client_kind import client_kind_from
+from src.services.session_knowledge import sanitize_git_branch, sanitize_git_commit
 from src.services.task_tree import TASK_ID_MAX
 from src.services.telemetry_service import (
     TaskNotOwnedError,
@@ -227,6 +228,8 @@ async def backfill_events_endpoint(
                 else None
             )
             client_kind = _backfill_client_kind(form.get("properties"))
+            git_branch = sanitize_git_branch(form.get("gitBranch"))
+            git_commit = sanitize_git_commit(form.get("gitCommit"))
         finally:
             await form.close()
     if not workspace_path:
@@ -242,6 +245,8 @@ async def backfill_events_endpoint(
             messages=messages,
             workspace_path=workspace_path,
             client_kind=client_kind,
+            git_branch=git_branch,
+            git_commit=git_commit,
         )
     except TaskNotOwnedError:
         # Same answer as /api/extension/share for a task the caller does not

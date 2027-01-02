@@ -22,6 +22,138 @@ function git(args: string[], cwd?: string): Promise<{ stdout: string; stderr: st
 
 /** A full or abbreviated commit hash, the only thing getCommitInfo shows. */
 const COMMIT_HASH = /^[0-9a-f]{4,40}$/i
+/** A full SHA-1 (40 hex) or SHA-256 (64 hex) commit hash read directly from .git refs. */
+const FULL_COMMIT_HASH = /^[0-9a-f]{40,64}$/i
+const MAX_GIT_BRANCH_LENGTH = 255
+
+/**
+ * Ensures `refPath` (e.g. `refs/heads/main`) stays inside `baseDir` without
+ * traversal segments or backslashes.
+ */
+function resolveSafeRefPath(baseDir: string, refPath: string): string | undefined {
+	if (!refPath || refPath.startsWith("/") || refPath.includes("\\") || refPath.includes("\0")) {
+		return undefined
+	}
+	const segments = refPath.split("/")
+	if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+		return undefined
+	}
+	const resolvedBase = path.resolve(baseDir)
+	const resolvedTarget = path.resolve(resolvedBase, ...segments)
+	if (resolvedTarget !== resolvedBase && !resolvedTarget.startsWith(resolvedBase + path.sep)) {
+		return undefined
+	}
+	return resolvedTarget
+}
+
+async function readRefCommit(refName: string, gitDir: string, commonDir: string): Promise<string | undefined> {
+	const candidateDirs = commonDir === gitDir ? [gitDir] : [gitDir, commonDir]
+	for (const dir of candidateDirs) {
+		const refPath = resolveSafeRefPath(dir, refName)
+		if (!refPath) {
+			return undefined
+		}
+		try {
+			const content = (await fs.readFile(refPath, "utf8")).trim()
+			if (FULL_COMMIT_HASH.test(content)) {
+				return content.toLowerCase()
+			}
+		} catch {
+			// Try commonDir or packed-refs next.
+		}
+	}
+
+	// Fall back to packed-refs (stored in commonDir for linked worktrees).
+	const packedDirs = commonDir === gitDir ? [gitDir] : [commonDir, gitDir]
+	for (const dir of packedDirs) {
+		try {
+			const packed = await fs.readFile(path.join(dir, "packed-refs"), "utf8")
+			for (const line of packed.split(/\r?\n/)) {
+				if (!line || line.startsWith("#") || line.startsWith("^")) {
+					continue
+				}
+				const spaceIdx = line.indexOf(" ")
+				if (spaceIdx === -1) {
+					continue
+				}
+				const sha = line.slice(0, spaceIdx).trim()
+				const name = line.slice(spaceIdx + 1).trim()
+				if (name === refName && FULL_COMMIT_HASH.test(sha)) {
+					return sha.toLowerCase()
+				}
+			}
+		} catch {
+			// Ignore missing or unreadable packed-refs.
+		}
+	}
+
+	return undefined
+}
+
+/**
+ * Reads the currently checked-out git branch and commit SHA directly from the
+ * workspace's `.git` directory (or worktree/submodule `.git` gitdir file)
+ * without spawning git or touching a shell.
+ *
+ * Unlike `getGitRepositoryInfo().defaultBranch`, this never reads
+ * `[branch "..."]` from `.git/config`: it inspects `HEAD` strictly.
+ *
+ * - Attached branch: `{ gitBranch, gitCommit }` (`gitCommit` omitted if unborn)
+ * - Detached HEAD: `{ gitCommit }` (`gitBranch` is `undefined`)
+ * - Missing `.git` or malformed `HEAD`: `{}`
+ */
+export async function getCurrentGitBranchAndCommit(
+	workspaceRoot: string,
+): Promise<{ gitBranch?: string; gitCommit?: string }> {
+	try {
+		if (!workspaceRoot) {
+			return {}
+		}
+		const directories = await resolveGitDirectories(workspaceRoot)
+		if (!directories) {
+			return {}
+		}
+		const { gitDir, commonDir } = directories
+
+		const headPath = path.join(gitDir, "HEAD")
+		const headContent = (await fs.readFile(headPath, "utf8")).trim()
+		if (!headContent) {
+			return {}
+		}
+
+		// Detached HEAD: raw commit SHA.
+		if (FULL_COMMIT_HASH.test(headContent)) {
+			return { gitCommit: headContent.toLowerCase() }
+		}
+
+		// Symbolic ref: "ref: refs/..."
+		const refMatch = headContent.match(/^ref:\s*(refs\/[^\s]+)$/)
+		if (!refMatch || !refMatch[1]) {
+			return {}
+		}
+		const refName = refMatch[1]
+		if (!resolveSafeRefPath(gitDir, refName)) {
+			return {}
+		}
+
+		const result: { gitBranch?: string; gitCommit?: string } = {}
+		if (refName.startsWith("refs/heads/")) {
+			const branch = refName.slice("refs/heads/".length).trim()
+			if (branch && branch.length <= MAX_GIT_BRANCH_LENGTH) {
+				result.gitBranch = branch
+			}
+		}
+
+		const commit = await readRefCommit(refName, gitDir, commonDir)
+		if (commit) {
+			result.gitCommit = commit
+		}
+
+		return result
+	} catch {
+		return {}
+	}
+}
 
 const GIT_OUTPUT_LINE_LIMIT = 500
 
