@@ -3,7 +3,7 @@ import path from "path"
 
 import { type ClineSayTool } from "@tumble-code/types"
 
-import { getReadablePath } from "../../utils/path"
+import { arePathsEqual, getReadablePath } from "../../utils/path"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import type { Task } from "../task/Task"
 import { ignorePartialAskRejection } from "../task/AskIgnoredError"
@@ -363,6 +363,18 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			return false
 		}
 
+		// Detect self-move (same path, case-only rename on case-insensitive FS, or hardlink/same inode)
+		// before writing and unlinking so the file is never deleted.
+		let isSameFile = arePathsEqual(absolutePath, moveAbsolutePath)
+		if (!isSameFile) {
+			try {
+				const [srcStat, dstStat] = await Promise.all([fs.stat(absolutePath), fs.stat(moveAbsolutePath)])
+				isSameFile = srcStat.dev === dstStat.dev && srcStat.ino === dstStat.ino
+			} catch {
+				// Destination does not exist yet or cannot be statted; treat as distinct file.
+			}
+		}
+
 		// Save new content to the new path
 		if (writesDirectly) {
 			await task.diffViewProvider.saveDirectly(movePath, newContent, false, diagnosticsEnabled, writeDelayMs)
@@ -373,11 +385,13 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			await fs.writeFile(moveAbsolutePath, newContent, "utf8")
 		}
 
-		// Delete the original file
-		try {
-			await fs.unlink(absolutePath)
-		} catch (error) {
-			logger.error(`Failed to delete original file after move: ${error}`)
+		// Delete the original file unless this was a self-move
+		if (!isSameFile) {
+			try {
+				await fs.unlink(absolutePath)
+			} catch (error) {
+				logger.error(`Failed to delete original file after move: ${error}`)
+			}
 		}
 
 		await task.fileContextTracker.trackFileContext(movePath, "roo_edited" as RecordSource)

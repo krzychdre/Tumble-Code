@@ -176,8 +176,14 @@ function unwrapEnv(args: ShellWord[]): Runs {
 /** `find ... -exec cmd {} ;` and `-execdir`, `-ok`, `-okdir`, as many as there are. */
 function unwrapFind(args: ShellWord[]): Runs {
 	const commands: string[] = []
+	let opaque = false
 	for (let index = 0; index < args.length; index++) {
-		if (!["-exec", "-execdir", "-ok", "-okdir"].includes(args[index].literal ?? "")) {
+		const arg = args[index].literal
+		if (arg === null) {
+			opaque = true
+			continue
+		}
+		if (!["-exec", "-execdir", "-ok", "-okdir"].includes(arg)) {
 			continue
 		}
 		const start = index + 1
@@ -193,7 +199,7 @@ function unwrapFind(args: ShellWord[]): Runs {
 	if (args.some((word) => word.literal === "-delete")) {
 		commands.push("rm")
 	}
-	return { commands, opaque: false }
+	return { commands, opaque }
 }
 
 /** The payload of `-c CMD`, also written `-qc CMD`, `--command CMD` or `--command=CMD` (`su`, `script`). */
@@ -365,6 +371,9 @@ function unwrapGit(args: ShellWord[]): Runs {
 				nested = { commands: [], opaque: true }
 				break
 			}
+			if (arg === "--") {
+				break
+			}
 			if (arg === "-x" || arg === "--exec") {
 				const command = payload(subArgs.slice(index + 1, index + 2))
 				nested = {
@@ -374,6 +383,19 @@ function unwrapGit(args: ShellWord[]): Runs {
 				index++
 			} else if (arg.startsWith("--exec=")) {
 				nested = { ...nested, commands: [...nested.commands, arg.slice("--exec=".length)] }
+			} else if (!arg.startsWith("--") && arg.startsWith("-") && arg.slice(1).includes("x")) {
+				const xIndex = arg.indexOf("x", 1)
+				const attached = arg.slice(xIndex + 1)
+				if (attached.length > 0) {
+					nested = { ...nested, commands: [...nested.commands, attached] }
+				} else {
+					const command = payload(subArgs.slice(index + 1, index + 2))
+					nested = {
+						commands: [...nested.commands, ...command.commands],
+						opaque: nested.opaque || command.opaque,
+					}
+					index++
+				}
 			}
 		}
 	} else if (subcommand === "bisect" && subArgs[0]?.literal === "run") {
@@ -475,10 +497,27 @@ const UNWRAPPERS: Record<string, Unwrapper> = {
 	npx: unwrapPackageRunner,
 	pnpx: unwrapPackageRunner,
 	bunx: unwrapPackageRunner,
-	command: (args) =>
-		args.some((word) => word.literal === "-v" || word.literal === "-V")
-			? { commands: [], opaque: false }
-			: runs(args, afterOptions(args, [])),
+	command: (args) => {
+		let index = 0
+		while (index < args.length) {
+			const arg = args[index].literal
+			if (arg === null) {
+				return { commands: [], opaque: true }
+			}
+			if (arg === "--") {
+				index++
+				break
+			}
+			if (!arg.startsWith("-") || arg === "-") {
+				break
+			}
+			if (!arg.startsWith("--") && (arg.slice(1).includes("v") || arg.slice(1).includes("V"))) {
+				return { commands: [], opaque: false }
+			}
+			index++
+		}
+		return runs(args, index)
+	},
 	timeout: (args) => {
 		const duration = afterOptions(args, ["-s", "--signal", "-k", "--kill-after"])
 		return runs(args, duration === null ? null : duration + 1)
@@ -570,6 +609,7 @@ function codeOptions(args: ShellWord[], options: readonly string[]): (string | n
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index].literal
 		if (arg === null) {
+			code.push(null)
 			continue
 		}
 		for (const option of options) {
@@ -607,15 +647,31 @@ function awkProgram(args: ShellWord[]): (string | null)[] {
 		const arg = args[index].literal
 		if (arg === "-f" || arg === "--file") {
 			fromFile = true
+			index += 2
+			continue
+		} else if (arg?.startsWith("--file=") || (arg?.startsWith("-f") && arg.length > 2)) {
+			fromFile = true
+			index += 1
+			continue
 		} else if (arg === "-e" || arg === "--source") {
 			code.push(args[index + 1]?.literal ?? null)
+			index += 2
+			continue
+		} else if (arg?.startsWith("--source=")) {
+			code.push(arg.slice("--source=".length))
+			index += 1
+			continue
+		} else if (arg?.startsWith("-e") && arg.length > 2) {
+			code.push(arg.slice(2))
+			index += 1
+			continue
 		} else if (arg === "--") {
 			index++
 			break
 		} else if (arg === null || !arg.startsWith("-") || arg === "-") {
 			break
 		}
-		index += ["-f", "--file", "-e", "--source", "-v", "-F"].includes(arg) ? 2 : 1
+		index += ["-v", "-F"].includes(arg) ? 2 : 1
 	}
 	if (!fromFile && code.length === 0 && index < args.length) {
 		code.push(args[index].literal)

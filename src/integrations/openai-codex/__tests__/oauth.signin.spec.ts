@@ -252,6 +252,40 @@ describe("Sign in with ChatGPT", () => {
 		expect(store.has("openai-codex-oauth-credentials")).toBe(false)
 	})
 
+	it("keeps the loopback listener open after a wrong-state request and completes on the real callback", async () => {
+		nock.enableNetConnect(/127\.0\.0\.1/)
+		onTestFinished(() => nock.disableNetConnect())
+		const { manager } = makeManager()
+		const { query, callback } = await start(manager)
+		serveSignIn({ idToken: signer.idToken({ nonce: query.get("nonce") }) })
+
+		const done = manager.waitForCallback()
+		const get = (urlPath: string) =>
+			new Promise<{ status?: number; body: string }>((resolve, reject) => {
+				const attempt = () =>
+					http
+						.get({ hostname: "127.0.0.1", port: 1455, path: urlPath, agent: false }, (res) => {
+							let body = ""
+							res.on("data", (chunk) => (body += chunk))
+							res.on("end", () => resolve({ status: res.statusCode, body }))
+						})
+						.on("error", (error: NodeJS.ErrnoException) =>
+							error.code === "ECONNREFUSED" || error.code === "ECONNRESET"
+								? setTimeout(attempt, 20)
+								: reject(error),
+						)
+				attempt()
+			})
+
+		const bad = await get("/auth/callback?state=wrong&code=fake")
+		expect(bad.status).toBe(400)
+		expect(bad.body).toContain("State mismatch")
+
+		const good = await get(`/auth/callback?${callback({ code: "c", client_id: CLIENT_ID })}`)
+		expect(good.status).toBe(200)
+		await expect(done).resolves.toMatchObject({ clientId: CLIENT_ID })
+	})
+
 	it("rejects waitForCallback() when cancelAuthorizationFlow() is called", async () => {
 		const { manager } = makeManager()
 		await start(manager)

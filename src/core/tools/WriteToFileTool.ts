@@ -13,6 +13,7 @@ import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import { convertNewFileToUnifiedDiff } from "../diff/stats"
 import type { ToolUse } from "../../shared/tools"
 
+import { RecordSource } from "../context-tracking/FileContextTrackerTypes"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import { getToolStreamState } from "./toolStreamState"
 import { applyComputedEdit } from "./helpers/applyComputedEdit"
@@ -60,18 +61,17 @@ export class WriteToFileTool extends BaseTool<"write_to_file"> {
 
 		const fileExists = await this.existsForEdit(task, relPath, absolutePath)
 
-		// Create parent directories early for new files to prevent ENOENT errors
-		// in subsequent operations (e.g., diffViewProvider.open, fs.readFile)
-		if (!fileExists) {
-			await createDirectoriesForFile(absolutePath)
-		}
-
-		if (newContent.startsWith("```")) {
-			newContent = newContent.split("\n").slice(1).join("\n")
-		}
-
-		if (newContent.endsWith("```")) {
-			newContent = newContent.split("\n").slice(0, -1).join("\n")
+		const ext = path.extname(relPath).toLowerCase()
+		if (ext !== ".md" && ext !== ".mdx") {
+			const lines = newContent.split("\n")
+			if (
+				lines.length >= 2 &&
+				lines[0].trimEnd().startsWith("```") &&
+				lines[lines.length - 1].trimEnd() === "```" &&
+				!lines.slice(1, -1).some((line) => line.trimEnd().startsWith("```"))
+			) {
+				newContent = lines.slice(1, -1).join("\n")
+			}
 		}
 
 		// Content copied from read_file output keeps its line numbers.
@@ -102,6 +102,9 @@ export class WriteToFileTool extends BaseTool<"write_to_file"> {
 					if (diffViewProvider.isEditing) {
 						return
 					}
+					if (!fileExists) {
+						await createDirectoriesForFile(absolutePath)
+					}
 					const partialMessage = JSON.stringify({
 						tool: fileExists ? "editedExistingFile" : "newFileCreated",
 						path: getReadablePath(task.cwd, relPath),
@@ -115,6 +118,24 @@ export class WriteToFileTool extends BaseTool<"write_to_file"> {
 					} satisfies ClineSayTool)
 					await task.ask("tool", partialMessage, true).catch(ignorePartialAskRejection)
 					await diffViewProvider.open(relPath, fileExists ? "modify" : "create")
+				},
+				save: async ({ writesDirectly, diagnosticsEnabled, writeDelayMs }) => {
+					if (writesDirectly) {
+						if (!fileExists) {
+							await createDirectoriesForFile(absolutePath)
+						}
+						await diffViewProvider.saveDirectly(
+							relPath,
+							newContent,
+							false,
+							diagnosticsEnabled,
+							writeDelayMs,
+						)
+					} else {
+						await diffViewProvider.saveChanges(diagnosticsEnabled, writeDelayMs)
+					}
+					await task.fileContextTracker.trackFileContext(relPath, "roo_edited" as RecordSource)
+					return true
 				},
 			})
 			if (outcome === "rejected") {

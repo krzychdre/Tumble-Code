@@ -59,7 +59,16 @@ export function decodeEmbedding(embedding: string | number[]): number[] {
 		return embedding
 	}
 	const buffer = Buffer.from(embedding, "base64")
-	return Array.from(new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4))
+	if (buffer.byteLength % 4 !== 0) {
+		throw new Error(`Invalid base64 embedding byte length: ${buffer.byteLength} (must be a multiple of 4)`)
+	}
+	const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+	const count = buffer.byteLength / 4
+	const result = new Array<number>(count)
+	for (let i = 0; i < count; i++) {
+		result[i] = view.getFloat32(i * 4, true)
+	}
+	return result
 }
 
 /** Maps the snake_case usage of an OpenAI-style response onto the EmbedBatchResult usage. */

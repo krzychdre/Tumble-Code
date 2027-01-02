@@ -140,7 +140,7 @@ function ensureFirstLevelDirectoriesIncluded(
 	// Add the missing directories at the beginning (after any existing first-level dirs)
 	// First, separate existing results into first-level and others
 	const resultPaths = adjustedResults.map((r) => path.resolve(r))
-	const basePath = path.resolve(firstLevelDirs[0]).split(path.sep).slice(0, -1).join(path.sep)
+	const basePath = path.dirname(path.resolve(firstLevelDirs[0]))
 
 	const firstLevelResults: string[] = []
 	const otherResults: string[] = []
@@ -227,9 +227,9 @@ function buildRipgrepArgs(dirPath: string, recursive: boolean): string[] {
 	const args = ["--files", "--hidden", "--follow"]
 
 	if (recursive) {
-		return [...args, ...buildRecursiveArgs(dirPath), dirPath]
+		return [...args, ...buildRecursiveArgs(dirPath), "--", dirPath]
 	} else {
-		return [...args, ...buildNonRecursiveArgs(), dirPath]
+		return [...args, ...buildNonRecursiveArgs(), "--", dirPath]
 	}
 }
 
@@ -242,16 +242,13 @@ function buildRecursiveArgs(dirPath: string): string[] {
 	// In recursive mode, respect .gitignore by default
 	// (ripgrep does this automatically)
 
-	// Check if we're explicitly targeting a hidden directory
-	// Normalize the path first to handle edge cases
+	// Check if we're explicitly targeting a hidden directory (only check the target basename,
+	// not ancestor directories, so repos inside ~/.roo/worktrees/... still respect .gitignore).
 	const normalizedPath = path.normalize(dirPath)
-	// Split by separator and filter out empty parts
-	// This handles cases like trailing slashes, multiple separators, etc.
-	const pathParts = normalizedPath.split(path.sep).filter((part) => part.length > 0)
-	const isTargetingHiddenDir = pathParts.some((part) => part.startsWith("."))
+	const targetDirName = path.basename(normalizedPath)
+	const isTargetingHiddenDir = targetDirName.startsWith(".")
 
-	// Get the target directory name to check if it's in the ignore list
-	const targetDirName = path.basename(dirPath)
+	// Check if the target directory name is in the ignore list
 	const isTargetInIgnoreList = DIRS_TO_IGNORE.includes(targetDirName)
 
 	// If targeting a hidden directory or a directory in the ignore list,

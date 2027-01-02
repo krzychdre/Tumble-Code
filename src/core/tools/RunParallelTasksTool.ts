@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto"
 import * as os from "os"
 import * as path from "path"
 
@@ -110,7 +111,7 @@ export function validateParallelParams(
 
 /** A fresh id for one run_parallel_tasks call, so a retry never reuses a name. */
 export function newFanOutRunId(): string {
-	return Date.now().toString(36)
+	return randomUUID().slice(0, 8)
 }
 
 /**
@@ -443,6 +444,9 @@ async function runOneSubtask({
 			notes: outcome.notes,
 		})
 	} catch (error) {
+		if (signal.aborted) {
+			return await end("cancelled", { worktreePath, branch })
+		}
 		return await end("failed", {
 			worktreePath,
 			branch,

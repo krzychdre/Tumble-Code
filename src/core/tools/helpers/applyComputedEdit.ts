@@ -114,7 +114,14 @@ export async function applyComputedEdit(
 	// Background editing writes straight to disk without opening a diff editor tab.
 	const writesDirectly = state?.preventFocusDisruption ?? SETTINGS_DEFAULTS.preventFocusDisruption
 
-	const isWriteProtected = task.rooProtectedController?.isWriteProtected(relPath) || false
+	const reviewRelPath = options.reviewRelPath ?? relPath
+	const isWriteProtected =
+		(task.rooProtectedController?.isWriteProtected(relPath) ||
+			(reviewRelPath !== relPath && task.rooProtectedController?.isWriteProtected(reviewRelPath))) ??
+		false
+	const isOutsideWorkspace =
+		isPathOutsideWorkspace(path.resolve(task.cwd, relPath)) ||
+		(reviewRelPath !== relPath && isPathOutsideWorkspace(path.resolve(task.cwd, reviewRelPath)))
 	const sanitizedDiff = sanitizeUnifiedDiff(options.cardPatch ?? diff ?? "")
 	const diffStats = computeDiffStats(sanitizedDiff) || undefined
 
@@ -125,7 +132,7 @@ export async function applyComputedEdit(
 		// Undefined values are dropped by JSON.stringify, so the key only
 		// appears in the card when asked for.
 		originalContent: options.cardIncludesOriginalContent ? originalContent : undefined,
-		isOutsideWorkspace: isPathOutsideWorkspace(path.resolve(task.cwd, relPath)),
+		isOutsideWorkspace,
 		// Stamp the native tool-call id so the finalized-duplicate dedup
 		// links this complete card to its streaming placeholder.
 		toolCallId,

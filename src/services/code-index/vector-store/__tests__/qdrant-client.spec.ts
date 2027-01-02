@@ -641,6 +641,13 @@ describe("QdrantVectorStore indexing marker", () => {
 
 		await expect(createStore().hasIndexedData()).resolves.toBe(expected)
 	})
+
+	it("rethrows non-404 errors from getCollectionInfo instead of treating collection as missing", async () => {
+		handler = () => qdrantError(500, "internal failure")
+
+		await expect(createStore().collectionExists()).rejects.toThrow()
+		await expect(createStore().initialize()).rejects.toThrow("qdrantConnectionFailed")
+	})
 })
 
 describe("describeQdrantError", () => {

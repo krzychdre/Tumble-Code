@@ -72,4 +72,26 @@ describe("CodebaseSearchTool workspace selection", () => {
 			expect.stringContaining("File path: /second/src/result.ts"),
 		)
 	})
+
+	it("filters returned search hits through rooIgnoreController.validateAccess", async () => {
+		managers["/second"].searchIndex.mockResolvedValue([
+			{
+				score: 0.95,
+				payload: { filePath: "/second/secret.env", startLine: 1, endLine: 1, codeChunk: "API_KEY=..." },
+			},
+			{
+				score: 0.9,
+				payload: { filePath: "/second/src/ok.ts", startLine: 1, endLine: 2, codeChunk: "ok" },
+			},
+		])
+		;(task as any).rooIgnoreController = {
+			validateAccess: vi.fn((p: string) => !p.endsWith(".env")),
+		}
+
+		await new CodebaseSearchTool().execute({ query: "key" }, task, callbacks)
+
+		const result = (callbacks.pushToolResult as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+		expect(result).toContain("/second/src/ok.ts")
+		expect(result).not.toContain("secret.env")
+	})
 })

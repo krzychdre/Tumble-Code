@@ -194,9 +194,13 @@ export async function verifyIdToken(
 	idToken: string,
 	expected: { clientId: string; nonce: string },
 ): Promise<{ subject: string; email?: string }> {
-	const [headerPart, payloadPart, signaturePart] = idToken.split(".")
-	const header = decodeJwtPart(headerPart!)
-	const claims = decodeJwtPart(payloadPart!)
+	const parts = idToken.split(".")
+	if (parts.length !== 3 || parts.some((part) => part.length === 0)) {
+		throw new Error("The ID token is malformed")
+	}
+	const [headerPart, payloadPart, signaturePart] = parts
+	const header = decodeJwtPart(headerPart)
+	const claims = decodeJwtPart(payloadPart)
 
 	const jwksResponse = await fetch(OPENAI_CODEX_OAUTH_CONFIG.jwksUri, {
 		signal: AbortSignal.timeout(CONTROL_REQUEST_TIMEOUT_MS),
@@ -429,10 +433,13 @@ export class OpenAiCodexOAuthManager {
 	}
 
 	private async runRefresh(forced: boolean): Promise<string | null> {
-		const registration = (await this.loadRegistration())!
+		const registration = await this.loadRegistration()
+		if (!registration?.clientId || !registration.tokens) {
+			return null
+		}
 		logger.info(`[openai-codex-oauth] ${forced ? "Forcing token refresh" : "Access token expired, refreshing"}`)
 		try {
-			const tokens = await refreshTokens(registration.clientId!, registration.tokens!)
+			const tokens = await refreshTokens(registration.clientId, registration.tokens)
 			await this.saveRegistration({ ...registration, tokens })
 			return tokens.access_token
 		} catch (error) {
@@ -555,10 +562,22 @@ export class OpenAiCodexOAuthManager {
 			}
 
 			const server = http.createServer(async (req, res) => {
-				const url = new URL(req.url ?? "", OPENAI_CODEX_OAUTH_CONFIG.redirectUri)
+				let url: URL
+				try {
+					url = new URL(req.url ?? "", OPENAI_CODEX_OAUTH_CONFIG.redirectUri)
+				} catch {
+					res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
+					res.end("Invalid request URL")
+					return
+				}
 				if (url.pathname !== "/auth/callback") {
 					res.writeHead(404)
 					res.end("Not Found")
+					return
+				}
+				if (url.searchParams.get("state") !== pending.state) {
+					res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
+					res.end("Sign-in failed: State mismatch")
 					return
 				}
 				try {

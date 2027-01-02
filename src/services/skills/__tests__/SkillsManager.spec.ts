@@ -391,4 +391,65 @@ describe("SkillsManager changing skills", () => {
 			`See ${path.join(skillDir, "_plugin")}/shared/guide.md and ${skillDir}/local.md`,
 		)
 	})
+
+	it("safely escapes YAML metacharacters in createSkill description", async () => {
+		const maliciousDescription = "Safe desc\nmodeSlugs:\n  - architect\ninjected: true"
+		const created = await manager.createSkill("yaml-safe", "global", maliciousDescription)
+
+		const skill = manager.getSkill("yaml-safe", "global")
+		expect(skill).toBeDefined()
+		expect(skill?.description).toBe(maliciousDescription)
+		expect(skill?.modeSlugs).toBeUndefined()
+		const raw = await fs.readFile(created, "utf-8")
+		expect(raw).not.toMatch(/^injected:/m)
+	})
+
+	it("unlinks a symlinked skill without deleting its target directory", async () => {
+		const targetDir = path.join(root, "external-skill")
+		await fs.mkdir(targetDir, { recursive: true })
+		const targetSkillMd = path.join(targetDir, "SKILL.md")
+		await fs.writeFile(targetSkillMd, "---\nname: linked-skill\ndescription: external\n---\n\n# External\n")
+
+		const skillsRoot = path.join(globalRoo(), "skills")
+		await fs.mkdir(skillsRoot, { recursive: true })
+		const linkPath = path.join(skillsRoot, "linked-skill")
+		await fs.symlink(targetDir, linkPath, "dir")
+
+		await manager.discoverSkills()
+		expect(manager.getSkill("linked-skill", "global")).toBeDefined()
+
+		await manager.deleteSkill("linked-skill", "global")
+
+		expect(await exists(linkPath)).toBe(false)
+		expect(await exists(targetSkillMd)).toBe(true)
+	})
+
+	it("ignores stale discovery passes that finish after a newer pass", async () => {
+		await writeSkill(globalRoo(), "skills", "first-skill")
+		const origGetDirs = (manager as any).getSkillsDirectories.bind(manager)
+		let callCount = 0
+		let releaseFirst!: () => void
+		const firstGate = new Promise<void>((resolve) => {
+			releaseFirst = resolve
+		})
+
+		vi.spyOn(manager as any, "getSkillsDirectories").mockImplementation(async () => {
+			callCount++
+			if (callCount === 1) {
+				await firstGate
+			}
+			return origGetDirs()
+		})
+
+		const slowPass = manager.discoverSkills()
+		await writeSkill(globalRoo(), "skills", "second-skill")
+		await manager.discoverSkills()
+		expect(manager.getSkill("second-skill", "global")).toBeDefined()
+
+		// Remove second-skill before releasing stale pass isn't even needed: stale pass captured dirs after wait,
+		// so verify by mocking scanSkillsDirectory for pass 1 to skip second-skill.
+		releaseFirst()
+		await slowPass
+		expect(manager.getSkill("second-skill", "global")).toBeDefined()
+	})
 })

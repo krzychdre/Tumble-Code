@@ -37,6 +37,22 @@ export class ListFilesTool extends BaseTool<"list_files"> {
 			const absolutePath = path.resolve(task.cwd, relDirPath)
 			const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
 
+			const sharedMessageProps: ClineSayTool = {
+				tool: !recursive ? "listFilesTopLevel" : "listFilesRecursive",
+				path: getReadablePath(task.cwd, relDirPath),
+				isOutsideWorkspace,
+				// Stamp the native tool-call id so the finalized-duplicate dedup
+				// links this complete card to its streaming placeholder.
+				toolCallId,
+			}
+
+			const completeMessage = JSON.stringify(sharedMessageProps satisfies ClineSayTool)
+			const didApprove = await askApproval("tool", completeMessage)
+
+			if (!didApprove) {
+				return
+			}
+
 			const [files, didHitLimit] = await listFiles(absolutePath, recursive || false, 200)
 			const { showRooIgnoredFiles = SETTINGS_DEFAULTS.showRooIgnoredFiles } =
 				(await task.providerRef.deref()?.getState()) ?? {}
@@ -49,22 +65,6 @@ export class ListFilesTool extends BaseTool<"list_files"> {
 				showRooIgnoredFiles,
 				task.rooProtectedController,
 			)
-
-			const sharedMessageProps: ClineSayTool = {
-				tool: !recursive ? "listFilesTopLevel" : "listFilesRecursive",
-				path: getReadablePath(task.cwd, relDirPath),
-				isOutsideWorkspace,
-				// Stamp the native tool-call id so the finalized-duplicate dedup
-				// links this complete card to its streaming placeholder.
-				toolCallId,
-			}
-
-			const completeMessage = JSON.stringify({ ...sharedMessageProps, content: result } satisfies ClineSayTool)
-			const didApprove = await askApproval("tool", completeMessage)
-
-			if (!didApprove) {
-				return
-			}
 
 			pushToolResult(result)
 		} catch (error) {

@@ -19,3 +19,12 @@ export async function runFitImageWorker(request: FitImageRequest): Promise<Fitte
 export async function runFitGifWorker(request: FitGifRequest): Promise<FitGifResponse> {
 	return fitImagePool().exec("fitGif", [request])
 }
+
+/** Terminates the fitImage worker pool if one has been created. */
+export async function terminateFitImagePool(): Promise<void> {
+	const current = pool
+	pool = undefined
+	if (current) {
+		await current.terminate()
+	}
+}

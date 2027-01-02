@@ -77,6 +77,7 @@ export class OutputInterceptor {
 	private pendingChunks: string[] = []
 
 	private writeStream: fs.WriteStream | null = null
+	private writeStreamError: Error | null = null
 	private artifactPath: string
 	private totalBytes: number = 0
 	private spilledToDisk: boolean = false
@@ -160,8 +161,9 @@ export class OutputInterceptor {
 			}
 			// Split: part goes to head, rest goes to tail
 			const headPortion = this.sliceByBytes(remaining, headRoom)
+			const headPortionBytes = Buffer.byteLength(headPortion, "utf8")
 			this.headBuffer += headPortion
-			this.headBytes += headRoom
+			this.headBytes += headPortionBytes
 			remaining = remaining.slice(headPortion.length)
 			remainingBytes = Buffer.byteLength(remaining, "utf8")
 		}
@@ -183,10 +185,12 @@ export class OutputInterceptor {
 
 		// If this single chunk is larger than the tail budget, keep only the last tailBudget bytes
 		if (chunkBytes >= this.tailBudget) {
-			const dropped = this.tailBytes + (chunkBytes - this.tailBudget)
+			const tailPortion = this.sliceByBytesFromEnd(chunk, this.tailBudget)
+			const tailPortionBytes = Buffer.byteLength(tailPortion, "utf8")
+			const dropped = this.tailBytes + (chunkBytes - tailPortionBytes)
 			this.omittedBytes += dropped
-			this.tailBuffer = this.sliceByBytesFromEnd(chunk, this.tailBudget)
-			this.tailBytes = this.tailBudget
+			this.tailBuffer = tailPortion
+			this.tailBytes = tailPortionBytes
 			return
 		}
 
@@ -211,9 +215,11 @@ export class OutputInterceptor {
 			let removed = 0
 			let removeChars = 0
 			while (removed < excess && removeChars < this.tailBuffer.length) {
-				const charBytes = Buffer.byteLength(this.tailBuffer[removeChars], "utf8")
+				const codePoint = this.tailBuffer.codePointAt(removeChars)!
+				const step = codePoint > 0xffff ? 2 : 1
+				const charBytes = Buffer.byteLength(this.tailBuffer.slice(removeChars, removeChars + step), "utf8")
 				removed += charBytes
-				removeChars++
+				removeChars += step
 			}
 			this.omittedBytes += removed
 			this.tailBytes -= removed
@@ -230,12 +236,14 @@ export class OutputInterceptor {
 		let bytes = 0
 		let i = 0
 		while (i < str.length && bytes < maxBytes) {
-			const charBytes = Buffer.byteLength(str[i], "utf8")
+			const codePoint = str.codePointAt(i)!
+			const step = codePoint > 0xffff ? 2 : 1
+			const charBytes = Buffer.byteLength(str.slice(i, i + step), "utf8")
 			if (bytes + charBytes > maxBytes) {
 				break
 			}
 			bytes += charBytes
-			i++
+			i += step
 		}
 		return str.slice(0, i)
 	}
@@ -247,16 +255,24 @@ export class OutputInterceptor {
 	 */
 	private sliceByBytesFromEnd(str: string, maxBytes: number): string {
 		let bytes = 0
-		let i = str.length - 1
-		while (i >= 0 && bytes < maxBytes) {
-			const charBytes = Buffer.byteLength(str[i], "utf8")
+		let i = str.length
+		while (i > 0 && bytes < maxBytes) {
+			let step = 1
+			if (i >= 2) {
+				const low = str.charCodeAt(i - 1)
+				const high = str.charCodeAt(i - 2)
+				if (low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff) {
+					step = 2
+				}
+			}
+			const charBytes = Buffer.byteLength(str.slice(i - step, i), "utf8")
 			if (bytes + charBytes > maxBytes) {
 				break
 			}
 			bytes += charBytes
-			i--
+			i -= step
 		}
-		return str.slice(i + 1)
+		return str.slice(i)
 	}
 
 	/**
@@ -272,6 +288,9 @@ export class OutputInterceptor {
 		// Persistence (directory creation + stream) is the ArtifactStore's job;
 		// the interceptor only owns the head/tail preview strategy.
 		this.writeStream = ArtifactStore.openWriteStream(this.artifactPath)
+		this.writeStream.on("error", (err: Error) => {
+			this.writeStreamError = err
+		})
 
 		// Write ALL pending chunks to disk for lossless storage.
 		// This ensures no content is lost, even if the preview buffers have dropped middle content.
@@ -313,9 +332,18 @@ export class OutputInterceptor {
 		// Close write stream if open and wait for it to fully flush.
 		// This ensures the artifact is completely written before we advertise the artifact_id.
 		if (this.writeStream) {
+			if (this.writeStreamError) {
+				throw this.writeStreamError
+			}
 			await new Promise<void>((resolve, reject) => {
-				this.writeStream!.end(() => resolve())
 				this.writeStream!.on("error", reject)
+				this.writeStream!.end(() => {
+					if (this.writeStreamError) {
+						reject(this.writeStreamError)
+					} else {
+						resolve()
+					}
+				})
 			})
 		}
 

@@ -43,6 +43,8 @@ interface BatchState {
 	active: Set<Promise<void>>
 	consecutiveEmbeddingFailures: number
 	circuitBreakerOpen: boolean
+	/** Modified files whose previous Qdrant points have already been deleted in this scan. */
+	deletedFiles: Set<string>
 }
 
 /** Mutable counters and seen-file set updated during one directory scan. */
@@ -119,6 +121,7 @@ export class DirectoryScanner implements IDirectoryScanner {
 			active: new Set<Promise<void>>(),
 			consecutiveEmbeddingFailures: 0,
 			circuitBreakerOpen: false,
+			deletedFiles: new Set<string>(),
 		}
 
 		const progress: ScanProgress = {
@@ -276,56 +279,61 @@ export class DirectoryScanner implements IDirectoryScanner {
 
 			// Process embeddings if configured
 			if (this.embedder && this.qdrantClient && blocks.length > 0) {
+				const indexableBlocks = blocks.filter((block) => block.content.trim())
+				if (indexableBlocks.length > 0 && !isNewFile && !batches.deletedFiles.has(filePath)) {
+					if (signal?.aborted) {
+						throw new DOMException("Indexing aborted", "AbortError")
+					}
+					if (batches.circuitBreakerOpen) {
+						return
+					}
+					// Delete old points for a modified file ONCE before any of its blocks are
+					// dispatched, so a later batch (or retry) never wipes points written by an earlier batch.
+					await this.qdrantClient.deletePointsByMultipleFilePaths([filePath])
+					batches.deletedFiles.add(filePath)
+				}
+
 				// Add to batch accumulators
 				let addedBlocksFromFile = false
-				for (const block of blocks) {
+				for (const block of indexableBlocks) {
 					const trimmedContent = block.content.trim()
-					if (trimmedContent) {
-						const release = await mutex.acquire()
-						try {
-							// Check abort signal before dispatching batch
-							if (signal?.aborted) {
-								throw new DOMException("Indexing aborted", "AbortError")
+					const release = await mutex.acquire()
+					try {
+						// Check abort signal before dispatching batch
+						if (signal?.aborted) {
+							throw new DOMException("Indexing aborted", "AbortError")
+						}
+						if (batches.circuitBreakerOpen) {
+							addedBlocksFromFile = false
+							break
+						}
+
+						batches.blocks.push(block)
+						batches.texts.push(trimmedContent)
+						addedBlocksFromFile = true
+
+						if (batches.blocks.length >= batchSegmentThreshold) {
+							// Wait if we've reached the maximum pending batches
+							while (batches.pendingCount >= MAX_PENDING_BATCHES) {
+								if (signal?.aborted) {
+									throw new DOMException("Indexing aborted", "AbortError")
+								}
+								if (batches.circuitBreakerOpen) {
+									addedBlocksFromFile = false
+									break
+								}
+								await Promise.race(batches.active)
 							}
+
 							if (batches.circuitBreakerOpen) {
 								addedBlocksFromFile = false
 								break
 							}
 
-							batches.blocks.push(block)
-							batches.texts.push(trimmedContent)
-							addedBlocksFromFile = true
-
-							if (batches.blocks.length >= batchSegmentThreshold) {
-								// Wait if we've reached the maximum pending batches
-								while (batches.pendingCount >= MAX_PENDING_BATCHES) {
-									if (signal?.aborted) {
-										throw new DOMException("Indexing aborted", "AbortError")
-									}
-									if (batches.circuitBreakerOpen) {
-										addedBlocksFromFile = false
-										break
-									}
-									await Promise.race(batches.active)
-								}
-
-								if (batches.circuitBreakerOpen) {
-									addedBlocksFromFile = false
-									break
-								}
-
-								this.dispatchBatch(
-									batches,
-									batchLimiter,
-									scanWorkspace,
-									onError,
-									onBlocksIndexed,
-									signal,
-								)
-							}
-						} finally {
-							release()
+							this.dispatchBatch(batches, batchLimiter, scanWorkspace, onError, onBlocksIndexed, signal)
 						}
+					} finally {
+						release()
 					}
 				}
 
@@ -510,47 +518,6 @@ export class DirectoryScanner implements IDirectoryScanner {
 			}
 			attempts++
 			try {
-				// --- Deletion Step ---
-				const uniqueFilePaths = [
-					...new Set(
-						batchFileInfos
-							.filter((info) => !info.isNew) // Only modified files (not new)
-							.map((info) => info.filePath),
-					),
-				]
-				if (uniqueFilePaths.length > 0) {
-					try {
-						await this.qdrantClient.deletePointsByMultipleFilePaths(uniqueFilePaths)
-					} catch (deleteError: any) {
-						const errorStatus =
-							deleteError?.status || deleteError?.response?.status || deleteError?.statusCode
-						const errorMessage = deleteError instanceof Error ? deleteError.message : String(deleteError)
-
-						logger.error(
-							`[DirectoryScanner] Failed to delete points for ${uniqueFilePaths.length} files before upsert in workspace ${scanWorkspace}:`,
-							deleteError,
-						)
-
-						TelemetryService.instance.captureEvent(TelemetryEventName.CODE_INDEX_ERROR, {
-							error: sanitizeErrorMessage(errorMessage),
-							stack:
-								deleteError instanceof Error
-									? sanitizeErrorMessage(deleteError.stack || "")
-									: undefined,
-							location: "processBatch:deletePointsByMultipleFilePaths",
-							fileCount: uniqueFilePaths.length,
-							errorStatus: errorStatus,
-						})
-
-						// Re-throw with workspace context
-						throw new Error(
-							`Failed to delete points for ${uniqueFilePaths.length} files. Workspace: ${scanWorkspace}. ${errorMessage}`,
-							{ cause: deleteError },
-						)
-					}
-				}
-				// --- End Deletion Step ---
-
 				// Create embeddings for batch
 				const embeddingResponse = await this.embedder.createEmbeddings(batchTexts)
 				const { embeddings } = embeddingResponse

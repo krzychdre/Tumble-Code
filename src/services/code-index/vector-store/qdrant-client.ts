@@ -207,13 +207,21 @@ export class QdrantVectorStore implements IVectorStore {
 			const collectionInfo = await this.client.getCollection(this.collectionName)
 			return collectionInfo
 		} catch (error: unknown) {
+			const status =
+				(error as { status?: unknown } | null)?.status ??
+				(error as { response?: { status?: unknown } } | null)?.response?.status ??
+				(error as { statusCode?: unknown } | null)?.statusCode
+			const message = describeQdrantError(error).toLowerCase()
+			if (status === 404 || (status === undefined && message.includes("not found"))) {
+				return null
+			}
 			if (error instanceof Error) {
 				logger.warn(
-					`[QdrantVectorStore] Warning during getCollectionInfo for "${this.collectionName}". Collection may not exist or another error occurred:`,
-					error.message,
+					`[QdrantVectorStore] Failed to get collection info for "${this.collectionName}":`,
+					describeQdrantError(error),
 				)
 			}
-			return null
+			throw error
 		}
 	}
 

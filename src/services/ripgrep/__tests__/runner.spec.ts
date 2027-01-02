@@ -35,6 +35,19 @@ describe("runRipgrep", () => {
 		expect(result.timedOut).toBe(false)
 	})
 
+	it("preserves multi-byte UTF-8 characters split across stdout chunks", async () => {
+		const full = Buffer.from("zażółć\ngęślą\n", "utf8")
+		// Split right in the middle of the 2-byte UTF-8 character 'ż' (0xc5 0xbc).
+		const splitIdx = full.indexOf(0xc5) + 1
+		mockSpawn.mockReturnValue(
+			fakeRg({ stdout: [full.subarray(0, splitIdx), full.subarray(splitIdx)] as any }) as any,
+		)
+
+		const result = await runRipgrep({ rgPath: RG, args: [] })
+
+		expect(result.lines).toEqual(["zażółć", "gęślą"])
+	})
+
 	it("treats exit code 1 (no matches) as an empty result, not an error", async () => {
 		mockSpawn.mockReturnValue(fakeRg({ exitCode: 1 }) as any)
 
