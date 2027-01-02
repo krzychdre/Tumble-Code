@@ -333,4 +333,95 @@ describe("mergeEnvironmentDetailsForMiniMax", () => {
 		expect(content[0].type).toBe("tool_result")
 		expect(content[0].content).toBe("<environment_details>Context</environment_details>")
 	})
+
+	it("should preserve image blocks inside tool_result array content when merging environment_details", () => {
+		const imageBlock: Anthropic.Messages.ImageBlockParam = {
+			type: "image",
+			source: {
+				type: "base64",
+				media_type: "image/png",
+				data: "iVBORw0KGgo=",
+			},
+		}
+		const originalContent = [{ type: "text" as const, text: "Screenshot:" }, imageBlock]
+		const messages: Anthropic.Messages.MessageParam[] = [
+			{
+				role: "user",
+				content: [
+					{
+						type: "tool_result",
+						tool_use_id: "tool-123",
+						content: originalContent,
+					},
+					{
+						type: "text",
+						text: "<environment_details>Context</environment_details>",
+					},
+				],
+			},
+		]
+
+		const result = mergeEnvironmentDetailsForMiniMax(messages)
+
+		expect(result).toHaveLength(1)
+		const content = result[0].content as Anthropic.Messages.ToolResultBlockParam[]
+		expect(content).toHaveLength(1)
+		expect(content[0].type).toBe("tool_result")
+		expect(content[0].tool_use_id).toBe("tool-123")
+		expect(content[0].content).toEqual([
+			{ type: "text", text: "Screenshot:" },
+			imageBlock,
+			{ type: "text", text: "<environment_details>Context</environment_details>" },
+		])
+		// Does not mutate the original array
+		expect(originalContent).toHaveLength(2)
+	})
+
+	it("should preserve image-only tool_result array content when merging multiple text blocks", () => {
+		const imageBlock: Anthropic.Messages.ImageBlockParam = {
+			type: "image",
+			source: {
+				type: "base64",
+				media_type: "image/jpeg",
+				data: "AAAA",
+			},
+		}
+		const messages: Anthropic.Messages.MessageParam[] = [
+			{
+				role: "user",
+				content: [
+					{
+						type: "tool_result",
+						tool_use_id: "tool-1",
+						content: "First result",
+					},
+					{
+						type: "text",
+						text: "Note 1",
+					},
+					{
+						type: "tool_result",
+						tool_use_id: "tool-2",
+						content: [imageBlock],
+					},
+					{
+						type: "text",
+						text: "Note 2",
+					},
+				],
+			},
+		]
+
+		const result = mergeEnvironmentDetailsForMiniMax(messages)
+		const content = result[0].content as Anthropic.Messages.ToolResultBlockParam[]
+
+		expect(content).toEqual([
+			{ type: "tool_result", tool_use_id: "tool-1", content: "First result" },
+			{
+				type: "tool_result",
+				tool_use_id: "tool-2",
+				content: [imageBlock, { type: "text", text: "Note 1\n\nNote 2" }],
+			},
+		])
+	})
 })

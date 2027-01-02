@@ -47,7 +47,7 @@ exports[`MistralHandler against the real @mistralai/mistralai client (wire chara
             "arguments": "{"path":"a.ts"}",
             "name": "read_file",
           },
-          "id": "call5019f",
+          "id": "2c4bb6433",
           "index": 0,
           "type": "function",
         },
@@ -56,7 +56,7 @@ exports[`MistralHandler against the real @mistralai/mistralai client (wire chara
     {
       "content": "export const a = 1",
       "role": "tool",
-      "tool_call_id": "call5019f",
+      "tool_call_id": "2c4bb6433",
     },
   ],
   "model": "magistral-medium-latest",

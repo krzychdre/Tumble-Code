@@ -1,3 +1,5 @@
+import * as crypto from "crypto"
+
 import { Anthropic } from "@anthropic-ai/sdk"
 import { AssistantMessage } from "@mistralai/mistralai/models/components/assistantmessage"
 import { SystemMessage } from "@mistralai/mistralai/models/components/systemmessage"
@@ -13,23 +15,34 @@ import { splitAssistantContent, splitUserContent } from "./split-content"
  * - Only alphanumeric characters (a-z, A-Z, 0-9)
  * - Exactly 9 characters in length
  *
- * This function extracts alphanumeric characters from the original ID and
- * pads/truncates to exactly 9 characters, ensuring deterministic output.
+ * Valid 9-character alphanumeric IDs are preserved unchanged. Short purely alphanumeric
+ * IDs are padded with zeros to reach 9 characters. Longer IDs or IDs containing
+ * non-alphanumeric characters are hashed deterministically to 9 hex characters so
+ * shared prefixes (e.g., `ollama-tool-*`, `toolu_bdrk_*`, `search_files-0` vs
+ * `search_files-1`) never collide.
  *
  * @param id - The original tool call ID (e.g., "call_5019f900a247472bacde0b82" or "toolu_123")
  * @returns A normalized 9-character alphanumeric ID compatible with Mistral
  */
 export function normalizeMistralToolCallId(id: string): string {
-	// Extract only alphanumeric characters
-	const alphanumeric = id.replace(/[^a-zA-Z0-9]/g, "")
-
-	// Take first 9 characters, or pad with zeros if shorter
-	if (alphanumeric.length >= 9) {
-		return alphanumeric.slice(0, 9)
+	// Valid 9-character alphanumeric IDs (such as Mistral's own) pass through unchanged.
+	if (/^[a-zA-Z0-9]{9}$/.test(id)) {
+		return id
 	}
 
-	// Pad with zeros to reach 9 characters
-	return alphanumeric.padEnd(9, "0")
+	// Empty ID falls back to a fixed 9-character alphanumeric placeholder.
+	if (id.length === 0) {
+		return "000000000"
+	}
+
+	// Short purely alphanumeric IDs are padded with zeros to reach 9 characters.
+	if (/^[a-zA-Z0-9]{1,8}$/.test(id)) {
+		return id.padEnd(9, "0")
+	}
+
+	// Longer IDs or IDs requiring character stripping can collide under prefix truncation
+	// or sanitization, so hash deterministically to a 9-character alphanumeric ID.
+	return crypto.createHash("sha256").update(id).digest("hex").slice(0, 9)
 }
 
 // ApiRequestBuilder keeps a `{ type: "reasoning", text }` block in assistant content for

@@ -27,6 +27,35 @@ interface BedrockMessageContent {
 	output?: any // Used for tool_result type
 }
 
+function toBedrockImageBlock(source: NonNullable<BedrockMessageContent["source"]>) {
+	// Convert base64 string to byte array if needed
+	let byteArray: Uint8Array
+	if (typeof source.data === "string") {
+		const binaryString = atob(source.data)
+		byteArray = new Uint8Array(binaryString.length)
+		for (let i = 0; i < binaryString.length; i++) {
+			byteArray[i] = binaryString.charCodeAt(i)
+		}
+	} else {
+		byteArray = source.data
+	}
+
+	// Extract format from media_type (e.g., "image/jpeg" -> "jpeg")
+	const format = source.media_type.split("/")[1]
+	if (!["png", "jpeg", "gif", "webp"].includes(format)) {
+		throw new Error(`Unsupported image format: ${format}`)
+	}
+
+	return {
+		image: {
+			format: format as "png" | "jpeg" | "gif" | "webp",
+			source: {
+				bytes: byteArray,
+			},
+		},
+	}
+}
+
 /**
  * Convert Anthropic messages to Bedrock Converse format
  * @param anthropicMessages Messages in Anthropic format
@@ -52,8 +81,8 @@ export function convertToBedrockConverseMessages(anthropicMessages: Anthropic.Me
 			const messageBlock = block as BedrockMessageContent & {
 				id?: string
 				tool_use_id?: string
-				content?: string | Array<{ type: string; text: string }>
-				output?: string | Array<{ type: string; text: string }>
+				content?: string | Array<{ type: string; text?: string; source?: BedrockMessageContent["source"] }>
+				output?: string | Array<{ type: string; text?: string; source?: BedrockMessageContent["source"] }>
 			}
 
 			if (messageBlock.type === "text") {
@@ -63,32 +92,7 @@ export function convertToBedrockConverseMessages(anthropicMessages: Anthropic.Me
 			}
 
 			if (messageBlock.type === "image" && messageBlock.source) {
-				// Convert base64 string to byte array if needed
-				let byteArray: Uint8Array
-				if (typeof messageBlock.source.data === "string") {
-					const binaryString = atob(messageBlock.source.data)
-					byteArray = new Uint8Array(binaryString.length)
-					for (let i = 0; i < binaryString.length; i++) {
-						byteArray[i] = binaryString.charCodeAt(i)
-					}
-				} else {
-					byteArray = messageBlock.source.data
-				}
-
-				// Extract format from media_type (e.g., "image/jpeg" -> "jpeg")
-				const format = messageBlock.source.media_type.split("/")[1]
-				if (!["png", "jpeg", "gif", "webp"].includes(format)) {
-					throw new Error(`Unsupported image format: ${format}`)
-				}
-
-				return {
-					image: {
-						format: format as "png" | "jpeg" | "gif" | "webp",
-						source: {
-							bytes: byteArray,
-						},
-					},
-				} as ContentBlock
+				return toBedrockImageBlock(messageBlock.source) as ContentBlock
 			}
 
 			if (messageBlock.type === "tool_use") {
@@ -124,9 +128,15 @@ export function convertToBedrockConverseMessages(anthropicMessages: Anthropic.Me
 						return {
 							toolResult: {
 								toolUseId: sanitizeOpenAiCallId(messageBlock.tool_use_id || ""),
-								content: messageBlock.content.map((item) => ({
-									text: typeof item === "string" ? item : item.text || String(item),
-								})),
+								content: messageBlock.content.map((item) => {
+									if (typeof item === "string") {
+										return { text: item }
+									}
+									if (item && typeof item === "object" && item.type === "image" && item.source) {
+										return toBedrockImageBlock(item.source)
+									}
+									return { text: item.text || String(item) }
+								}),
 								status: "success",
 							},
 						} as ContentBlock
