@@ -14,8 +14,13 @@ from src.services.metrics_service import (
     compute_user_metrics,
 )
 from src.services.model_scorecard import compute_model_scorecard
-from src.services.organizations import administered_organizations
+from src.services.organizations import ROLE_ADMIN, administered_organizations
 from src.services.quality_overview import quality_overview
+from src.services.task_access import (
+    TeamTaskVerdict,
+    org_feed_verdict,
+    org_settings_for,
+)
 from src.web.presenters.charts import metrics_charts
 from src.web.presenters.metrics_view import (
     DEFAULT_GROUP,
@@ -89,7 +94,12 @@ async def metrics_page(
     period, period_picked = _remembered(
         request, PERIOD_COOKIE, period, PERIODS, DEFAULT_PERIOD
     )
-    organizations = await administered_organizations(db, user_id)
+    all_organizations = await administered_organizations(db, user_id)
+    organizations = []
+    for org in all_organizations:
+        org_settings = await org_settings_for(db, org.id)
+        if org_feed_verdict(ROLE_ADMIN, org_settings) is not TeamTaskVerdict.NONE:
+            organizations.append(org)
     space = space if space in {o.id for o in organizations} else ""
     options = group_options(bool(space))
     group, group_picked = _remembered(

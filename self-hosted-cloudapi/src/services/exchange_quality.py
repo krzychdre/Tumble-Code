@@ -230,9 +230,11 @@ def static_issues(status: str, response: dict, tools: Any) -> list[str]:
     seen_call_ids: set[str] = set()
     for call in calls:
         call_id = call.get("id")
-        if isinstance(call_id, str) and call_id:
-            if call_id in seen_call_ids:
-                issues.add(INVALID_TOOL_CALL)
+        if not isinstance(call_id, str) or not call_id.strip():
+            issues.add(INVALID_TOOL_CALL)
+        elif call_id in seen_call_ids:
+            issues.add(INVALID_TOOL_CALL)
+        else:
             seen_call_ids.add(call_id)
         args = parse_arguments(call.get("arguments"))
         if args is None:

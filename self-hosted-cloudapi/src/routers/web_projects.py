@@ -42,6 +42,7 @@ from src.realtime.validation import (
     validate_target_client,
     validate_target_window,
 )
+from src.routers.events import capped_request
 from src.routers.web_page import WebPage, not_found_page, render_page, require_web_page
 from src.services.model_scorecard import compute_model_scorecard
 from src.services.organizations import membership_of
@@ -147,7 +148,7 @@ async def project_page(
         web["db"], access.project, web["user"]["user_id"]
     )
     scorecard_org_id = await _scorecard_org_scope(
-        web["db"], access.project, web["user"]["user_id"], can_manage=access.can_manage
+        web["db"], access.project, web["user"]["user_id"]
     )
     scorecard = await compute_model_scorecard(
         web["db"],
@@ -240,7 +241,7 @@ async def start_session_action(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             )
 
-    form = await request.form(
+    form = await capped_request(request, MAX_SESSION_REQUEST_BYTES).form(
         max_files=8,
         max_fields=32,
         max_part_size=START_IMAGE_MAX_B64_BYTES + 64,
@@ -422,21 +423,18 @@ async def _project_sessions(
         if verdict is TeamTaskVerdict.NONE:
             continue
         list_only = verdict is TeamTaskVerdict.LIST_ONLY
-        row = _list_row(task, {}, False, {}, list_only=list_only)
+        is_owner = task.user_id == user_id
+        row = _list_row(task, {}, False, {}, list_only=list_only, is_owner=is_owner)
         row["author"] = author_label(author, user_id)
         out.append(row)
     return out, note
 
 
-async def _scorecard_org_scope(
-    db, project: Project, user_id: str, *, can_manage: bool
-) -> str | None:
+async def _scorecard_org_scope(db, project: Project, user_id: str) -> str | None:
     """Return ``project.organization_id`` only when the viewer may see team
     metrics for this org project; otherwise ``None`` (viewer's own tasks)."""
     if project.organization_id is None:
         return None
-    if can_manage:
-        return project.organization_id
     membership = await membership_of(db, project.organization_id, user_id)
     if membership is None:
         return None

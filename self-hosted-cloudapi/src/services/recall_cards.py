@@ -39,7 +39,6 @@ from src.models.task import Task, TaskMessage
 from src.services.anonymizer import redact_secrets
 from src.services.periodic import run_periodic
 from src.services.recall_text import SIMPLE, document
-from src.services.session_knowledge import parse_tags
 from src.services.session_quality import KIND_COMPLETION, KIND_COMPLETION_REPLY
 
 logger = logging.getLogger(__name__)
@@ -183,14 +182,14 @@ async def rebuild_card(db: AsyncSession, task_id: str) -> None:
 
     # Parsing every result and redacting the card is CPU work on text of any
     # size: off the event loop, which the bridge and every page share.
+    # Owner-private ``tags`` and ``note`` are intentionally excluded from shared
+    # session cards (they remain searchable in owner-only task_search_clause).
     title, sections = await anyio.to_thread.run_sync(
         _card_text,
         task.title or task.prompt_excerpt or "(untitled)",
         task.prompt_excerpt or "",
         list(messages),
         list(paths),
-        parse_tags(task.tags),
-        task.note or "",
     )
     values = {
         "task_id": task.id,
@@ -213,8 +212,6 @@ def _card_text(
     prompt: str,
     messages: list,
     paths: list[str],
-    tags: list[str] | tuple[str, ...] = (),
-    note: str = "",
 ) -> tuple[str, "CardSections"]:
     """The card's redacted title and sections from its stored rows (pure)."""
     results = [_text(data) for kind, data in messages if kind == KIND_COMPLETION]
@@ -226,15 +223,13 @@ def _card_text(
         results,
         replies,
         [path.split(":", 1)[-1] for path in paths],
-        tags=tags,
-        note=note,
     )
     return title, sections
 
 
 @dataclass(frozen=True)
 class CardSections:
-    """The card's text by weight: A title, B results, C prompt/replies/note/tags, D paths."""
+    """The card's text by weight: A title, B results, C prompt/replies, D paths."""
 
     title: str
     results: str
@@ -249,34 +244,27 @@ def card_sections(
     results: list[str],
     replies: list[str],
     paths: list[str],
-    tags: list[str] | tuple[str, ...] = (),
-    note: str = "",
 ) -> CardSections:
-    """Lay the card out and cap it; secrets are redacted from every part."""
+    """Lay the card out and cap it; secrets are redacted from every part.
+
+    Owner-private metadata (``tags``, ``note``) is never placed on shared cards.
+    """
     shown_results = [r[:EARLIER_RESULT_MAX] for r in results[:-1]] + [
         r[:LAST_RESULT_MAX] for r in results[-1:]
     ]
     results_text = redact_secrets("\n\n".join(shown_results))
-    tags_text = redact_secrets(" ".join(tags)) if tags else ""
-    note_text = redact_secrets(note.strip()) if note and note.strip() else ""
     asked_text = redact_secrets(
         "\n\n".join(
             part
             for part in (
                 prompt,
                 *(r[:REPLY_MAX] for r in replies),
-                note_text,
-                tags_text,
             )
             if part
         ).strip()
     )
     paths_text = redact_secrets("\n".join(paths))
     parts = [title]
-    if tags_text:
-        parts.append(f"Tags: {tags_text}")
-    if note_text:
-        parts.append(f"Notes:\n{note_text}")
     if asked_text:
         parts.append(f"Asked:\n{asked_text}")
     if results_text:

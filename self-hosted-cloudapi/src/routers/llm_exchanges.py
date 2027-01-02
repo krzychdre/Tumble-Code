@@ -65,12 +65,16 @@ def _inflate(body: bytes, encoding: str) -> bytes:
     return data
 
 
+def _reject_json_constant(token: str) -> None:
+    raise ValueError(f"Non-standard JSON constant not allowed: {token}")
+
+
 def _parse(body: bytes, encoding: str, model: type[BaseModel]):
     """Inflate, parse and validate (CPU-bound on a large snapshot: run in a thread)."""
     data = _inflate(body, encoding)
     try:
-        raw = json.loads(data.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+        raw = json.loads(data.decode("utf-8"), parse_constant=_reject_json_constant)
+    except (ValueError, UnicodeDecodeError, RecursionError):
         raise HTTPException(status_code=400, detail="Body is not valid JSON")
     if not isinstance(raw, dict):
         raise HTTPException(status_code=400, detail="Body must be a JSON object")
@@ -140,14 +144,18 @@ async def record_llm_exchange_endpoint(
         exchange, prepared = await _read_and_prepare_exchange(request, user_id)
     except BlobHashMismatch as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    # A delta whose base is gone (recordings deleted while the task ran, or a
-    # chain begun on another account) cannot be rebuilt: it is stored, marked
-    # incomplete by the reconstruction, and the extension is asked to send a
-    # full snapshot next.
-    resnapshot = bool(exchange.base_id) and not await base_exists(
-        db, user_id, exchange.base_id, task_id=exchange.task_id
-    )
     org_id = await effective_org_id(db, user_id, current_user.get("org_id"))
+    # A delta whose base is gone (recordings deleted while the task ran, or a
+    # chain begun on another account/organization) cannot be rebuilt: it is
+    # stored, marked incomplete by the reconstruction, and the extension is
+    # asked to send a full snapshot next.
+    resnapshot = bool(exchange.base_id) and not await base_exists(
+        db,
+        user_id,
+        exchange.base_id,
+        task_id=exchange.task_id,
+        organization_id=org_id,
+    )
     stored = await record_exchange(db, user_id, org_id, {}, exchange, prepared=prepared)
     answer = {"success": True, "stored": stored, "recording": True}
     if resnapshot:

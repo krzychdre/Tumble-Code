@@ -619,7 +619,7 @@ def test_llm_exchange_declares_user_occurred_index():
 # --- 13. web_dataset: dataset_audit uses batched load_tasks ------------------
 
 
-async def test_dataset_audit_batches_exchange_loading(
+async def test_dataset_audit_streams_one_task_at_a_time(
     client, db_session, session_factory, monkeypatch
 ):
     from src.routers import web_dataset
@@ -676,27 +676,20 @@ async def test_dataset_audit_batches_exchange_loading(
             )
         await s.commit()
 
-    def _forbid_n_plus_1(*_args, **_kwargs):
-        raise AssertionError(
-            "dataset_audit must batch-load instead of calling load_task"
-        )
+    real_load_task = web_dataset.load_task
+    loaded_ids: list[str] = []
 
-    monkeypatch.setattr(web_dataset, "load_task", _forbid_n_plus_1)
-    real_load_tasks = web_dataset.load_tasks
-    batches: list[list[str]] = []
+    async def _recording_load_task(db, uid, tid, verify_wire=False):
+        loaded_ids.append(tid)
+        return await real_load_task(db, uid, tid, verify_wire=verify_wire)
 
-    async def _recording_load_tasks(db, uid, tids, verify_wire=False):
-        batches.append(list(tids))
-        return await real_load_tasks(db, uid, tids, verify_wire=verify_wire)
-
-    monkeypatch.setattr(web_dataset, "load_tasks", _recording_load_tasks)
-    monkeypatch.setattr(web_dataset, "AUDIT_BATCH_SIZE", 2)
+    monkeypatch.setattr(web_dataset, "load_task", _recording_load_task)
     monkeypatch.setattr(web_dataset, "AUDIT_SAMPLE_LIMIT", 1)
     _override_web_user(client.app, user_id="u-aud")
 
     resp = client.get("/app/dataset/audit")
     assert resp.status_code == 200
-    assert batches == [["t-aud-0", "t-aud-1"]]
+    assert loaded_ids == ["t-aud-0"]
 
 
 # --- 14. database.py: SQLite PRAGMA foreign_keys=ON in make_engine -----------

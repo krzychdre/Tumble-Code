@@ -220,6 +220,14 @@ def _serialize_subtask_nodes(
     return out
 
 
+def _room_has_subscribers(room: str) -> bool:
+    """True when at least one socket is currently joined to ``room``."""
+    try:
+        return any(sio.manager.get_participants("/", room))
+    except Exception:
+        return False
+
+
 async def emit_subtask_tree(
     user_id: str, task_id: str, *, include_self: bool = False
 ) -> None:
@@ -229,6 +237,8 @@ async def emit_subtask_tree(
     emitted only to rooms of tasks owned by ``user_id`` (``task:join`` enforces
     ownership before any browser may enter a task room).
     """
+    if not include_self and not registry.task_parent(task_id):
+        return
     try:
         async with _user_session(user_id) as db:
             task = (
@@ -238,18 +248,32 @@ async def emit_subtask_tree(
             ).scalar_one_or_none()
             if task is None:
                 return
-            targets = list(await ancestors(db, task))
+            ancestor_list = list(await ancestors(db, task))
+            targets = list(ancestor_list)
             if include_self:
                 targets.append(task)
             if not targets:
                 return
+            subscribed = [t for t in targets if _room_has_subscribers(_room(t.id))]
+            if not subscribed:
+                return
+            if not ancestor_list:
+                has_child = await db.scalar(
+                    select(Task.id)
+                    .where(Task.parent_task_id == task.id, Task.user_id == user_id)
+                    .limit(1)
+                )
+                if has_child is None:
+                    return
+            # Fetch the subtree once from the highest ancestor and slice per target.
+            root = ancestor_list[-1] if ancestor_list else task
+            tree = await subtrees(db, [root.id], user_id)
             snapshots = registry.live_tasks(user_id)
             live_map = {
                 tid: st for tid, snap in snapshots.items() if (st := live_state(snap))
             }
             payloads: list[tuple[str, dict]] = []
-            for target in targets:
-                tree = await subtrees(db, [target.id], user_id)
+            for target in subscribed:
                 count = subtree_size(tree, target.id)
                 if include_self and target.id == task.id and count == 0:
                     continue

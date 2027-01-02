@@ -702,7 +702,7 @@ def test_spend_budgets_migration_round_trip(tmp_path):
         assert res.returncode == 0, res.stderr
 
     run_alembic("stamp", "b2c3d4e5f6a7")
-    run_alembic("upgrade", "head")
+    run_alembic("upgrade", "b3c4d5e6f7a8")
     with sqlite3.connect(db_file) as conn:
         tables = {
             r[0]
@@ -711,6 +711,20 @@ def test_spend_budgets_migration_round_trip(tmp_path):
         ver = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     assert "spend_budgets" in tables
     assert ver == "b3c4d5e6f7a8"
+
+    run_alembic("upgrade", "head")
+    with sqlite3.connect(db_file) as conn:
+        ver = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+        indexes = {
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
+        }
+    assert ver == "c4d5e6f7a8b9"
+    assert {
+        "ix_usage_rollup_org_event_quarter",
+        "ix_session_cards_author_id",
+        "ix_tasks_project_updated",
+    } <= indexes
 
     run_alembic("downgrade", "a2b3c4d5e6f7")
     with sqlite3.connect(db_file) as conn:

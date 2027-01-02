@@ -435,8 +435,13 @@ async def test_post_sessions_rejects_oversized_content_length_before_parsing(
 
 
 async def test_live_subtask_tree_emitted_only_to_owner_room(
-    rc_env, db_session, emit_spy
+    rc_env, db_session, emit_spy, monkeypatch
 ):
+    monkeypatch.setattr(
+        sio_module,
+        "_room_has_subscribers",
+        lambda room: room == "task:t_owner",
+    )
     db_session.add(
         TaskRelation(child_task_id="t_child", parent_task_id="t_owner", user_id=OWNER)
     )

@@ -526,9 +526,11 @@ async def test_export_caps_messages_and_emits_truncation_notice(client, db_sessi
 # --- Recall cards integration -------------------------------------------------
 
 
-async def test_recall_card_includes_tags_and_note_redacted(db_session):
+async def test_recall_card_excludes_private_tags_and_note(db_session):
+    from src.web.presenters.task_list import task_search_clause
+
     _, _, t_alice, _ = await _seed_users_and_tasks(db_session)
-    t_alice.tags = json.dumps(["oauth", "auth-flow"])
+    t_alice.tags = json.dumps(["private-tag-alpha", "auth-flow"])
     t_alice.note = (
         "Watch out for clock skew; never paste sk-ant-api03-SECRET99999999999999"
     )
@@ -541,11 +543,30 @@ async def test_recall_card_includes_tags_and_note_redacted(db_session):
         select(SessionCard).where(SessionCard.task_id == "task_alice_1")
     )
     assert card is not None
-    assert "oauth" in card.body
-    assert "auth-flow" in card.body
-    assert "clock skew" in card.body
+    assert "private-tag-alpha" not in card.body
+    assert "auth-flow" not in card.body
+    assert "clock skew" not in card.body
     assert "sk-ant-api03-SECRET99999999999999" not in card.body
-    assert "[REDACTED_SECRET]" in card.body
+
+    # Still searchable strictly by the owner via task_search_clause.
+    found_tag = (
+        await db_session.scalars(
+            select(Task.id).where(
+                Task.user_id == "u_alice",
+                task_search_clause("u_alice", "private-tag-alpha", "sqlite"),
+            )
+        )
+    ).all()
+    found_note = (
+        await db_session.scalars(
+            select(Task.id).where(
+                Task.user_id == "u_alice",
+                task_search_clause("u_alice", "clock skew", "sqlite"),
+            )
+        )
+    ).all()
+    assert found_tag == ["task_alice_1"]
+    assert found_note == ["task_alice_1"]
 
 
 # --- Git context backfill -----------------------------------------------------

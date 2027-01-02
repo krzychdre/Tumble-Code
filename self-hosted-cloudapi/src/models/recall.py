@@ -75,6 +75,8 @@ class SessionCard(Base):
         # across the tenant's shared projects, and within one project.
         Index("ix_session_cards_recent", "tenant_id", "last_ts"),
         Index("ix_session_cards_project_recent", "project_id", "last_ts"),
+        # Owner-scoped free-text search in task_search_clause.
+        Index("ix_session_cards_author_id", "author_id"),
     )
 
 

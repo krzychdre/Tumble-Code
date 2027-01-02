@@ -42,10 +42,17 @@ class BlobHashMismatch(ValueError):
     """A blob's text does not hash to the SHA-256 it was sent under."""
 
 
+def _strip_nul(value: str) -> str:
+    return value.replace("\x00", "") if "\x00" in value else value
+
+
 def _short(value: Optional[str]) -> Optional[str]:
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str):
         return None
-    return value.strip()[:COLUMN_MAX]
+    cleaned = _strip_nul(value).strip()
+    if not cleaned:
+        return None
+    return cleaned[:COLUMN_MAX]
 
 
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
@@ -316,16 +323,17 @@ async def record_exchange(
     if prepared is None:
         prepared = await anyio.to_thread.run_sync(prepare_exchange, raw)
     # Check duplicate BEFORE inserting blobs so retries/duplicates leave no orphan blobs.
+    clean_id = _strip_nul(exchange.id)
     exists = await db.scalar(
         select(LlmExchange.id).where(
-            LlmExchange.user_id == user_id, LlmExchange.id == exchange.id
+            LlmExchange.user_id == user_id, LlmExchange.id == clean_id
         )
     )
     if exists is not None:
         return False
     org_id = await effective_org_id(db, user_id, org_id)
     texts = prepared.texts
-    task_id = exchange.task_id[:COLUMN_MAX]
+    task_id = _strip_nul(exchange.task_id)[:COLUMN_MAX]
     now = datetime.now(timezone.utc)
     tools_text = await _tools_text_of(db, user_id, task_id, prepared.tools_sha, texts)
     issues = await anyio.to_thread.run_sync(
@@ -335,12 +343,15 @@ async def record_exchange(
         tools_text,
     )
     usage = exchange.response.usage
+    raw_workspace = (
+        _strip_nul(exchange.workspace_path)[:1000] if exchange.workspace_path else None
+    )
     values = {
-        "id": exchange.id,
+        "id": clean_id,
         "user_id": user_id,
         "organization_id": org_id,
         "task_id": task_id,
-        "base_id": exchange.base_id,
+        "base_id": (_strip_nul(exchange.base_id) or None) if exchange.base_id else None,
         "sequence": exchange.sequence,
         "occurred_at": datetime.fromtimestamp(
             exchange.occurred_at / 1000.0, tz=timezone.utc
@@ -349,19 +360,18 @@ async def record_exchange(
         "provider": _short(exchange.provider),
         "model_id": _short(exchange.model_id),
         "mode": _short(exchange.mode),
-        "workspace_path": (exchange.workspace_path or None)
-        and exchange.workspace_path[:1000],
+        "workspace_path": raw_workspace or None,
         "client_kind": client_kind_from(
             {"clientKind": exchange.client_kind, "editorName": exchange.editor_name}
         ),
-        "status": exchange.status[:40],
+        "status": _strip_nul(exchange.status)[:40],
         "finish_reason": _short(exchange.response.finish_reason),
         "input_tokens": int((usage and usage.input_tokens) or 0),
         "output_tokens": int((usage and usage.output_tokens) or 0),
         "tool_call_count": len(exchange.response.tool_calls or []),
         "has_wire": exchange.request.wire is not None,
         "issues": issues,
-        "payload": prepared.payload_json,
+        "payload": _strip_nul(prepared.payload_json),
     }
     inserted = await _insert_ignoring_duplicates(
         db, LlmExchange, values, ["user_id", "id"]
@@ -376,32 +386,42 @@ async def record_exchange(
                 "user_id": user_id,
                 "task_id": task_id,
                 "sha256": sha,
-                "content": text,
+                "content": _strip_nul(text),
                 "created_at": now,
             },
             ["user_id", "task_id", "sha256"],
         )
     # A delta's folder was bound with its chain's snapshot (a lost base makes
     # the extension send a snapshot next).
-    if values["workspace_path"] and exchange.base_id is None:
+    if values["workspace_path"] and values["base_id"] is None:
         await bind_recorded_folder(
             db,
             user_id,
             org_id,
             values["workspace_path"],
             task_id,
-            exchange.parent_task_id,
+            (_strip_nul(exchange.parent_task_id) or None)
+            if exchange.parent_task_id
+            else None,
         )
     return True
 
 
 async def base_exists(
-    db: AsyncSession, user_id: str, base_id: str, task_id: Optional[str] = None
+    db: AsyncSession,
+    user_id: str,
+    base_id: str,
+    task_id: Optional[str] = None,
+    organization_id: Optional[str] = None,
 ) -> bool:
-    """Whether the exchange a delta builds on is stored for this user and task."""
-    filters = [LlmExchange.id == base_id, LlmExchange.user_id == user_id]
+    """Whether the exchange a delta builds on is stored for this user, task, and org."""
+    filters = [
+        LlmExchange.id == _strip_nul(base_id),
+        LlmExchange.user_id == user_id,
+        LlmExchange.organization_id == organization_id,
+    ]
     if task_id is not None:
-        filters.append(LlmExchange.task_id == task_id[:COLUMN_MAX])
+        filters.append(LlmExchange.task_id == _strip_nul(task_id)[:COLUMN_MAX])
     found = await db.scalar(select(LlmExchange.id).where(*filters))
     return found is not None
 
@@ -412,10 +432,11 @@ async def record_outcome(
     """Attach the tool outcomes to the user's exchange. False when it is not stored (yet)."""
     row = await db.scalar(
         select(LlmExchange).where(
-            LlmExchange.id == outcome.exchange_id, LlmExchange.user_id == user_id
+            LlmExchange.id == _strip_nul(outcome.exchange_id),
+            LlmExchange.user_id == user_id,
         )
     )
-    if row is None or row.task_id != outcome.task_id[:COLUMN_MAX]:
+    if row is None or row.task_id != _strip_nul(outcome.task_id)[:COLUMN_MAX]:
         return False
     results = [
         r.model_dump(by_alias=True, exclude_none=True) for r in outcome.tool_results
@@ -436,7 +457,7 @@ async def record_outcome(
         body,
     )
     values: dict[str, Any] = {
-        "outcome": outcome_json,
+        "outcome": _strip_nul(outcome_json),
         "issues": issues,
     }
     if outcome.usage is not None:

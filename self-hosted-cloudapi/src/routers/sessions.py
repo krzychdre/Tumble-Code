@@ -12,6 +12,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -414,26 +415,57 @@ async def get_cloud_task_messages(
         ).all()
     )
 
-    items: list[CloudTaskMessageItem] = []
-    for row in rows:
-        try:
-            decoded: Any = json.loads(row.message_data)
-        except (json.JSONDecodeError, TypeError):
-            decoded = row.message_data
-        items.append(
-            CloudTaskMessageItem(
-                id=row.id,
-                message_ts=row.message_ts,
-                is_partial=bool(row.is_partial),
-                q_kind=row.q_kind,
-                tool_path=row.tool_path,
-                tokens_in=row.tokens_in or 0,
-                tokens_out=row.tokens_out or 0,
-                cost=float(row.cost or 0.0),
-                duration_ms=row.duration_ms or 0,
-                data=_strip_none(decoded),
+    def _decode_rows(raw_rows: list[tuple]) -> list[CloudTaskMessageItem]:
+        out: list[CloudTaskMessageItem] = []
+        for (
+            msg_id,
+            msg_ts,
+            is_partial,
+            q_kind,
+            tool_path,
+            tokens_in,
+            tokens_out,
+            cost,
+            duration_ms,
+            message_data,
+        ) in raw_rows:
+            try:
+                decoded: Any = json.loads(message_data)
+            except (json.JSONDecodeError, TypeError):
+                decoded = message_data
+            out.append(
+                CloudTaskMessageItem(
+                    id=msg_id,
+                    message_ts=msg_ts,
+                    is_partial=bool(is_partial),
+                    q_kind=q_kind,
+                    tool_path=tool_path,
+                    tokens_in=tokens_in or 0,
+                    tokens_out=tokens_out or 0,
+                    cost=float(cost or 0.0),
+                    duration_ms=duration_ms or 0,
+                    data=_strip_none(decoded),
+                )
             )
+        return out
+
+    raw_rows = [
+        (
+            row.id,
+            row.message_ts,
+            row.is_partial,
+            row.q_kind,
+            row.tool_path,
+            row.tokens_in,
+            row.tokens_out,
+            row.cost,
+            row.duration_ms,
+            row.message_data,
         )
+        for row in rows
+    ]
+    await db.commit()
+    items = await anyio.to_thread.run_sync(_decode_rows, raw_rows)
 
     return CloudTaskMessagesResponse(
         task_id=task_id,
