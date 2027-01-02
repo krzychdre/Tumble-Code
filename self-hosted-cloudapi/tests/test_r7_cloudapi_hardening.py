@@ -133,22 +133,51 @@ def test_r7_a_h3_plain_and_escaped_cookie_headers_and_linear_perf():
 # --- R7-A-M1: Top-level JSON string starting directly with '"' ----------------
 
 
-@pytest.mark.parametrize("depth", [0, 1, 2, 3, 4])
-def test_r7_a_m1_top_level_json_string_depth_tracking(depth):
+def test_r7_a_m1_top_level_json_string_depth_tracking():
+    # Single-encoded top-level JSON string starting with '"' at index 0.
+    # Note: double-encoded json.dumps(json.dumps("foo\n...")) is byte-identical
+    # to json.dumps(r'"foo\n...') (single-encoded literal backslash-n inside a
+    # quoted value), so _is_json_like_opener stays conservative and does not
+    # treat a quote immediately following '"' as a new JSON layer.
     raw = "foo\nAuthorization: Token mysecret123456"
-    encoded = _dumps_str_n(raw, depth)
+    encoded = _dumps_str_n(raw, 0)
     redacted = redact_secrets(encoded)
     assert "mysecret123456" not in redacted
-    assert _loads_str_n(redacted, depth) == f"foo\nAuthorization: Token {SECRET}"
+    assert _loads_str_n(redacted, 0) == f"foo\nAuthorization: Token {SECRET}"
+
+    raw_cookie = "intro\r\nCookie: sid=cookieSecret99\r\nX-Keep: yes"
+    encoded_cookie = _dumps_str_n(raw_cookie, 0)
+    redacted_cookie = redact_secrets(encoded_cookie)
+    assert "cookieSecret99" not in redacted_cookie
+    assert (
+        _loads_str_n(redacted_cookie, 0) == f"intro\r\nCookie: {SECRET}\r\nX-Keep: yes"
+    )
 
 
-@pytest.mark.parametrize("depth", [0, 1, 2, 3, 4])
-def test_r7_a_m1_top_level_json_string_digest_and_cookie(depth):
-    raw = "intro\r\nCookie: sid=cookieSecret99\r\nX-Keep: yes"
-    encoded = _dumps_str_n(raw, depth)
-    redacted = redact_secrets(encoded)
-    assert "cookieSecret99" not in redacted
-    assert _loads_str_n(redacted, depth) == f"intro\r\nCookie: {SECRET}\r\nX-Keep: yes"
+def test_r7_a_m1_single_encoded_value_starting_with_literal_quote():
+    s = json.dumps('"foo\nAuthorization: Token mysecret123456"')
+    out = redact_secrets(s)
+    assert "mysecret123456" not in out
+    assert json.loads(out) == f'"foo\nAuthorization: Token {SECRET}'
+
+    obj = json.dumps({"msg": '"foo\nAuthorization: Token mysecret123456"'})
+    out_obj = redact_secrets(obj)
+    assert "mysecret123456" not in out_obj
+    assert json.loads(out_obj) == {"msg": f'"foo\nAuthorization: Token {SECRET}'}
+
+    # Literal backslash-n inside a single-encoded string starting with '"' stays intact.
+    literal = json.dumps(r'"foo\nAuthorization: Token mysecret123456"')
+    assert redact_secrets(literal) == literal
+
+
+def test_r7_a_m1_cookie_unclosed_inner_quote_preserves_json():
+    for raw, expected_cookie in (
+        ('{"a": "Cookie: \'sid=123", "b": "visible"}', f"Cookie: '{SECRET}"),
+        ('{"a": "Cookie: \\"sid=123", "b": "visible"}', f'Cookie: "{SECRET}'),
+    ):
+        out = redact_secrets(raw)
+        assert "sid=123" not in out
+        assert json.loads(out) == {"a": expected_cookie, "b": "visible"}
 
 
 def test_r7_a_m1_plain_prose_quotes_pop_cleanly():
@@ -205,10 +234,15 @@ def test_r7_a_m1_plain_prose_quotes_pop_cleanly():
 def test_r7_a_m3_standalone_secrets_and_bare_pairs_json_newlines(
     depth, raw, leaked, expected
 ):
-    encoded = _dumps_str_n(raw, depth)
+    encoded = _dumps_n({"h": raw}, depth)
     redacted = redact_secrets(encoded)
     assert leaked not in redacted
-    assert _loads_str_n(redacted, depth) == expected
+    assert _loads_n(redacted, depth) == {"h": expected}
+    if depth == 0:
+        top = _dumps_str_n(raw, 0)
+        redacted_top = redact_secrets(top)
+        assert leaked not in redacted_top
+        assert _loads_str_n(redacted_top, 0) == expected
 
 
 @pytest.mark.parametrize(
@@ -286,27 +320,50 @@ def test_r7_a_m4_single_quoted_placeholders_schema_and_unclosed():
         redact_secrets('{"msg": "password = \'my secret 123\', ok"}')
         == f'{{"msg": "password = \'{SECRET}\', ok"}}'
     )
-    # Placeholders, schema words, short values, and digitless phrases survive.
+    # Placeholders, prose validation hints, schema words, short values, and digitless phrases survive.
     for untouched in (
         '{"password": "string"}',
         '{"api_key": "number"}',
         '{"password": "<your-password>"}',
         '{"password": "your-password-123"}',
+        '{"password": "your password 123"}',
+        '{"password": "must be at least 8 characters"}',
         '{"password": "short"}',
         '{"password": "only words here"}',
     ):
         assert redact_secrets(untouched) == untouched, untouched
+
+    # Escaped single-quoted secret inside JSON string redacts cleanly.
+    esc_sq = r'{"a": "password: \'secret123\'", "b": "keep"}'
+    out_sq = redact_secrets(esc_sq)
+    assert "secret123" not in out_sq
+    assert out_sq == rf'{{"a": "password: \'{SECRET}\'", "b": "keep"}}'
+
+    # Unclosed quote before a sibling key must not swallow the sibling key.
+    unclosed_sibling = 'password: "abc12345, "other": "keep"'
+    out_sib = redact_secrets(unclosed_sibling)
+    assert '"other": "keep"' in out_sib
 
     # Unclosed inner quote inside a JSON string must not consume the outer quote.
     unclosed_inner = '{"msg": "password = \\"unclosed123", "next": "keep"}'
     out = redact_secrets(unclosed_inner)
     assert json.loads(out)["next"] == "keep"
 
-    # Linear time on adversarial unclosed quoted pairs.
+    # Linear time on adversarial unclosed quoted pairs and repeated \'.
     evil = ('password: "' + ("a" * 200) + " ") * 200
     t0 = time.monotonic()
     redact_secrets(evil)
     assert time.monotonic() - t0 < 1.0
+
+    for n in (600, 2000):
+        for payload in (
+            '{"a": "' + ("password: \\' " * n) + '"}',
+            ("password: \\'a=1 " * n) + '"',
+        ):
+            t0 = time.monotonic()
+            redact_secrets(payload)
+            elapsed = time.monotonic() - t0
+            assert elapsed < 0.05, f"quadratic regression for n={n}: {elapsed:.3f}s"
 
 
 # --- R7-A-M5: credentials? in _SECRET_KEY_NAME, passwd in _URL_KEY_PARAM_RE ---

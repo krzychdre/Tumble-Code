@@ -273,11 +273,17 @@ _URL_KEY_PARAM_RE = re.compile(
     re.IGNORECASE,
 )
 _PLACEHOLDER_RE = re.compile(
-    r"^(?:<.*>|\$\{.*\}|\{\{.*\}\}|x+|\*+|your[-_].*|changeme|"
+    r"^(?:<.*>|\$\{.*\}|\{\{.*\}\}|x+|\*+|your[-_ ].*|changeme|"
+    r"(?:must|should|needs?\s+to|cannot|can't)\s+be\b.*|"
+    r"at\s+least\s+\d+\s+(?:char|character|byte|digit|letter|symbol|word)s?\b.*|"
+    r"(?:enter|provide|specify|type|set)\s+(?:a|an|the|your)\b.*|"
     r"example(?:[-_](?:key|token|secret|pass(?:word)?|value))?|"
     r"test(?:[-_](?:key|token|secret|pass(?:word)?|value|cred(?:ential)?s?))?|"
     r"\[.*\])$",
     re.I,
+)
+_SIBLING_KEY_RE = re.compile(
+    rf'[A-Za-z_][\w-]*\\{{0,{_MAX_ESCAPE_BS}}}+["\'][^\S\r\n]*:'
 )
 
 _HOME_RE = re.compile(
@@ -922,18 +928,14 @@ def _count_backslashes_before(text: str, index: int) -> int:
     return count
 
 
-def _is_json_like_opener(
-    text: str, before_pos: int, parent_json_like: bool = False
-) -> bool:
+def _is_json_like_opener(text: str, before_pos: int) -> bool:
     """True when the quote opening at ``before_pos`` looks like a JSON string value."""
     pos = before_pos - 1
     while pos >= 0 and text[pos] in (" ", "\t"):
         pos -= 1
     if pos < 0:
         return True
-    if text[pos] in (":", ",", "[", "{", "="):
-        return True
-    return parent_json_like and text[pos] == '"'
+    return text[pos] in (":", ",", "[", "{", "=")
 
 
 class _QuoteTracker:
@@ -960,7 +962,7 @@ class _QuoteTracker:
                 bs += 1
             elif ch == '"':
                 if stack:
-                    top_d, top_json_like = stack[-1]
+                    top_d, _ = stack[-1]
                     mod, rem = _close_params(top_d)
                     if bs % mod == rem:
                         stack.pop()
@@ -968,10 +970,7 @@ class _QuoteTracker:
                         in_mod, in_rem = _close_params(top_d + 1)
                         if bs % in_mod == in_rem:
                             stack.append(
-                                (
-                                    top_d + 1,
-                                    _is_json_like_opener(text, i - bs, top_json_like),
-                                )
+                                (top_d + 1, _is_json_like_opener(text, i - bs))
                             )
                 else:
                     stack.append(
@@ -996,8 +995,9 @@ class _QuoteTracker:
             return "'", 0
         if start > 0 and self._text[start - 1] == '"':
             return '"', _trailing_ones(_count_backslashes_before(self._text, start - 1))
-        if self._stack and self._stack[-1][1]:
-            return '"', self._stack[-1][0]
+        for depth, is_json_like in reversed(self._stack):
+            if is_json_like:
+                return '"', depth
         return None, -1
 
 
@@ -1308,7 +1308,9 @@ def _replace_quoted_pairs(
             continue
         prefix, open_q = match.group("prefix"), match.group("open_q")
         quote_char = open_q[-1]
-        val_depth = _trailing_ones(len(open_q) - 1) if quote_char == '"' else 0
+        open_bs = len(open_q) - 1
+        val_depth = _trailing_ones(open_bs) if quote_char == '"' else 0
+        single_parity = open_bs % 2
         alt_quote = "'" if quote_char == '"' else '"'
         start = match.end()
         i = start
@@ -1347,14 +1349,18 @@ def _replace_quoted_pairs(
                     if is_outer:
                         hit_outer_close = True
                         break
-                if ch == "'" and _is_inner_quote_delimiter(
-                    bs, quote_char, outer_quote, outer_depth
-                ):
-                    val_end = i
+                if ch == "'" and bs % 2 == single_parity:
+                    backup = min(bs, open_bs) if single_parity == 1 else 0
+                    val_end = i - backup
                     close_end = i + 1
                     break
             bs = 0
             i += 1
+        if close_end != -1 and close_end < n and _SIBLING_KEY_RE.match(text, close_end):
+            # Quote belongs to a following sibling key, e.g. password: "x, "other": "keep".
+            search_pos = val_end
+            tracker.advance_to(search_pos)
+            continue
         if close_end != -1:
             val = text[start:val_end]
             close_q = text[val_end:close_end]
@@ -1368,7 +1374,7 @@ def _replace_quoted_pairs(
                     continue
             search_pos = close_end if not has_sep else match.end()
         elif hit_outer_close:
-            search_pos = match.end() if has_sep else i
+            search_pos = i if (not has_sep or not saw_alt_quote) else match.end()
         elif i >= n and not saw_alt_quote:
             search_pos = n
         else:
@@ -1419,10 +1425,13 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
             search_pos = match.end()
             tracker.advance_to(search_pos)
             continue
+        val_quote = outer_quote
+        val_depth = outer_depth
         val_q = match.group("val_q")
         if val_q is not None:
             val_bs_len = len(match.group("val_bs") or "")
-            if match.group("close_q") is None:
+            has_close_q = match.group("close_q") is not None
+            if not has_close_q:
                 is_outer, _ = _is_outer_close(
                     val_q, val_bs_len, outer_quote, outer_depth
                 )
@@ -1432,8 +1441,11 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
                     tracker.advance_to(search_pos)
                     continue
             tracker.advance_to(match.end())
-            outer_quote = val_q
-            outer_depth = _trailing_ones(val_bs_len) if val_q == '"' else 0
+            val_quote = val_q
+            val_depth = _trailing_ones(val_bs_len) if val_q == '"' else 0
+            if has_close_q:
+                outer_quote = val_quote
+                outer_depth = val_depth
         i = match.end()
         bs = 0
         while i < n:
@@ -1448,9 +1460,18 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
             if is_nl:
                 i -= nl_backup
                 break
-            if outer_quote is not None and ch == outer_quote:
-                is_close, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
+            if val_quote is not None and ch == val_quote:
+                is_close, backup = _is_outer_close(ch, bs, val_quote, val_depth)
                 if is_close:
+                    i -= backup
+                    break
+            if (
+                outer_quote is not None
+                and ch == outer_quote
+                and (outer_quote != val_quote or outer_depth < val_depth)
+            ):
+                is_outer, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
+                if is_outer:
                     i -= backup
                     break
             bs = 0
