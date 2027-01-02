@@ -1,6 +1,6 @@
 import type { ModeConfig, CustomModePrompts } from "@tumble-code/types"
 
-import { FileRestrictionError, modes, getModeSelection, getModeAllowedMcpServers } from "../modes"
+import { FileRestrictionError, modes, getModeSelection, getModeAllowedMcpServers, getToolsForMode } from "../modes"
 
 describe("FileRestrictionError", () => {
 	it.each([
@@ -130,5 +130,13 @@ describe("getModeAllowedMcpServers", () => {
 		["no restriction for an unknown mode", "nope", undefined, undefined],
 	])("returns %s", (_, slug, prompts, expected) => {
 		expect(getModeAllowedMcpServers(slug, [customMode], prompts)).toEqual(expected)
+	})
+})
+
+describe("getToolsForMode", () => {
+	it("ignores unknown tool groups instead of throwing", () => {
+		expect(() => getToolsForMode(["unknown-group" as never, "read"])).not.toThrow()
+		const tools = getToolsForMode(["unknown-group" as never, "read"])
+		expect(tools.length).toBeGreaterThan(0)
 	})
 })

@@ -89,14 +89,25 @@ describe("createSettingsDraftStore", () => {
 		expect(store.isDirty()).toBe(true)
 	})
 
-	it("mergeFromState keeps absent keys, takes present ones and clears the dirty flag", () => {
-		const store = seed({ soundEnabled: true, language: "de" })
-		store.setField("soundVolume", 0.3)
+	it("mergeFromState keeps absent keys and takes present ones when clean", () => {
+		const store = seed({ soundEnabled: true, language: "de", soundVolume: 0.3 })
 
 		store.mergeFromState({ language: "fr", clineMessages: [] })
 
 		expect(store.getState()).toEqual({ soundEnabled: true, soundVolume: 0.3, language: "fr" })
 		expect(store.isDirty()).toBe(false)
+	})
+
+	it("mergeFromState does not wipe unsaved edits when dirty", () => {
+		const store = seed({ soundEnabled: true, language: "de" })
+		store.setScope("notifications")
+		store.setField("soundVolume", 0.3)
+
+		store.mergeFromState({ language: "fr", soundVolume: 0.9 })
+
+		expect(store.getState()).toEqual({ soundEnabled: true, soundVolume: 0.3, language: "de" })
+		expect(store.isDirty()).toBe(true)
+		expect(scopes(store)).toEqual(["notifications"])
 	})
 
 	it("resetToState throws the edits away", () => {
@@ -141,7 +152,7 @@ describe("SettingsDraftStore dirty scopes", () => {
 		expect(scopes(store)).toEqual(["notifications"])
 	})
 
-	it("clears every scope on Save, merge and discard", () => {
+	it("clears every scope on Save and discard, and preserves scopes on mergeFromState while dirty", () => {
 		const store = seed({ soundEnabled: false })
 		const edit = () => {
 			store.setScope("notifications")
@@ -154,9 +165,8 @@ describe("SettingsDraftStore dirty scopes", () => {
 
 		edit()
 		store.mergeFromState({})
-		expect(scopes(store)).toEqual([])
+		expect(scopes(store)).toEqual(["notifications"])
 
-		edit()
 		store.resetToState({ soundEnabled: false })
 		expect(scopes(store)).toEqual([])
 	})

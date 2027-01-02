@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type ReactNode } from "react"
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react"
 
 import type { Worktree, WorktreeListResponse, WorktreeIncludeStatus, ExtensionMessage } from "@tumble-code/types"
 
@@ -59,6 +59,16 @@ export const WorktreesView = () => {
 	// Modals
 	const [showCreateModal, setShowCreateModal] = useState(false)
 	const [deleteWorktree, setDeleteWorktree] = useState<Worktree | null>(null)
+	const includeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+	useEffect(() => {
+		return () => {
+			if (includeRefreshTimerRef.current !== null) {
+				clearTimeout(includeRefreshTimerRef.current)
+				includeRefreshTimerRef.current = null
+			}
+		}
+	}, [])
 
 	// Fetch worktrees list
 	const fetchWorktrees = useCallback(() => {
@@ -104,15 +114,37 @@ export const WorktreesView = () => {
 		return onExtensionMessage(["worktreeList", "worktreeIncludeStatus", "worktreeResult"], handleMessage)
 	}, [fetchWorktrees, fetchIncludeStatus])
 
-	// Initial fetch and polling
+	// Initial fetch
 	useEffect(() => {
 		fetchWorktrees()
 		fetchIncludeStatus()
-
-		// Poll every 3 seconds for updates
-		const interval = setInterval(fetchWorktrees, 3000)
-		return () => clearInterval(interval)
 	}, [fetchWorktrees, fetchIncludeStatus])
+
+	// Poll every 3 seconds only while inside a git repo and the tab is visible
+	useEffect(() => {
+		if (!isGitRepo) {
+			return
+		}
+
+		const poll = () => {
+			if (!document.hidden) {
+				fetchWorktrees()
+			}
+		}
+
+		const handleVisibilityChange = () => {
+			if (!document.hidden) {
+				fetchWorktrees()
+			}
+		}
+
+		const interval = setInterval(poll, 3000)
+		document.addEventListener("visibilitychange", handleVisibilityChange)
+		return () => {
+			clearInterval(interval)
+			document.removeEventListener("visibilitychange", handleVisibilityChange)
+		}
+	}, [isGitRepo, fetchWorktrees])
 
 	// Handle create worktree include file
 	const handleCreateWorktreeInclude = useCallback(() => {
@@ -131,7 +163,11 @@ export const WorktreesView = () => {
 			worktreeIncludeContent: includeStatus.gitignoreContent,
 		} as const)
 		// Refresh status after a short delay
-		setTimeout(() => {
+		if (includeRefreshTimerRef.current !== null) {
+			clearTimeout(includeRefreshTimerRef.current)
+		}
+		includeRefreshTimerRef.current = setTimeout(() => {
+			includeRefreshTimerRef.current = null
 			fetchIncludeStatus()
 			setIsCreatingInclude(false)
 		}, 500)

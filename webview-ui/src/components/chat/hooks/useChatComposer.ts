@@ -57,12 +57,39 @@ export function useChatComposer({
 		clearApprovalButtons,
 	} = ask
 
-	const [inputValue, setInputValue] = useState("")
+	const [inputValue, setInputValueState] = useState("")
 	const inputValueRef = useRef(inputValue)
-	const [selectedImages, setSelectedImages] = useState<string[]>([])
+	const [selectedImages, setSelectedImagesState] = useState<string[]>([])
+	const selectedImagesRef = useRef(selectedImages)
 	const [currentFollowUpTs, setCurrentFollowUpTs] = useState<number | null>(null)
 	// Show a WarningRow when the user sends a message with a retired provider.
 	const [showRetiredProviderWarning, setShowRetiredProviderWarning] = useState(false)
+
+	const setInputValue = useCallback((value: React.SetStateAction<string>) => {
+		if (typeof value === "function") {
+			setInputValueState((prev) => {
+				const next = value(prev)
+				inputValueRef.current = next
+				return next
+			})
+		} else {
+			inputValueRef.current = value
+			setInputValueState(value)
+		}
+	}, [])
+
+	const setSelectedImages = useCallback((value: React.SetStateAction<string[]>) => {
+		if (typeof value === "function") {
+			setSelectedImagesState((prev) => {
+				const next = value(prev)
+				selectedImagesRef.current = next
+				return next
+			})
+		} else {
+			selectedImagesRef.current = value
+			setSelectedImagesState(value)
+		}
+	}, [])
 
 	// When the provider changes, clear the retired-provider warning.
 	const [prevApiProvider, setPrevApiProvider] = useState(apiProvider)
@@ -76,10 +103,11 @@ export function useChatComposer({
 		messagesRef.current = messages
 	}, [messages])
 
-	// Keep inputValueRef in sync with inputValue state
+	// Keep refs in sync with state
 	useEffect(() => {
 		inputValueRef.current = inputValue
-	}, [inputValue])
+		selectedImagesRef.current = selectedImages
+	}, [inputValue, selectedImages])
 
 	// A new task has no answered follow-up yet.
 	const [prevTaskTs, setPrevTaskTs] = useState(taskTs)
@@ -124,7 +152,7 @@ export function useChatComposer({
 		// against any future path that forgets to broadcast, so a new task
 		// never inherits the previous task's subagent panel.
 		clearSubagents()
-	}, [clearSubagents, setSendingDisabled, setClineAsk, setEnableButtons])
+	}, [clearSubagents, setSendingDisabled, setClineAsk, setEnableButtons, setInputValue, setSelectedImages])
 
 	/**
 	 * Handles sending messages to the extension
@@ -168,31 +196,36 @@ export function useChatComposer({
 					return
 				}
 
+				let sent = false
 				if (messagesRef.current.length === 0) {
 					vscode.postMessage({ type: "newTask", text, images })
+					sent = true
 				} else if (clineAskRef.current) {
-					if (clineAskRef.current === "followup") {
-						markFollowUpAsAnswered()
-					}
-
 					// Feedback on a tool, a command or a completion, a follow-up
 					// answer, a resume; no other ask enables the text field.
 					if (isTextResponseAsk(clineAskRef.current)) {
+						if (clineAskRef.current === "followup") {
+							markFollowUpAsAnswered()
+						}
 						vscode.postMessage({
 							type: "askResponse",
 							askResponse: "messageResponse",
 							text,
 							images,
 						})
+						sent = true
 					}
 				} else {
 					// This is a new message in an ongoing task.
 					vscode.postMessage({ type: "askResponse", askResponse: "messageResponse", text, images })
+					sent = true
 				}
 
-				// A typed reply answers the pending ask: the task works again.
-				markLastAskAnswered()
-				handleChatReset()
+				if (sent) {
+					// A typed reply answers the pending ask: the task works again.
+					markLastAskAnswered()
+					handleChatReset()
+				}
 			}
 		},
 		[
@@ -204,6 +237,8 @@ export function useChatComposer({
 			messageQueueLength,
 			apiProvider,
 			clineAskRef,
+			setInputValue,
+			setSelectedImages,
 		], // messagesRef is stable
 	)
 
@@ -219,7 +254,7 @@ export function useChatComposer({
 			setInputValue(newValue)
 			setSelectedImages([...selectedImages, ...images])
 		},
-		[inputValue, selectedImages],
+		[inputValue, selectedImages, setInputValue, setSelectedImages],
 	)
 
 	const startNewTask = useCallback(() => {
@@ -244,7 +279,7 @@ export function useChatComposer({
 			setInputValue("")
 			setSelectedImages([])
 		}
-	}, [inputValue, selectedImages])
+	}, [inputValue, selectedImages, setInputValue, setSelectedImages])
 
 	// This logic depends on the ask state machine (useAskButtons) to set
 	// clineAsk, after which buttons are shown and we then send an askResponse
@@ -308,7 +343,7 @@ export function useChatComposer({
 
 			clearApprovalButtons()
 		},
-		[clineAsk, startNewTask, parentTaskId, clearApprovalButtons],
+		[clineAsk, startNewTask, parentTaskId, clearApprovalButtons, setInputValue, setSelectedImages],
 	)
 
 	const handleSecondaryButtonClick = useCallback(
@@ -351,7 +386,7 @@ export function useChatComposer({
 			}
 			clearApprovalButtons()
 		},
-		[clineAsk, startNewTask, isStreaming, clearApprovalButtons],
+		[clineAsk, startNewTask, isStreaming, clearApprovalButtons, setInputValue, setSelectedImages],
 	)
 
 	const handleSuggestionClick = useCallback(
@@ -382,15 +417,25 @@ export function useChatComposer({
 					return currentValue !== "" ? `${currentValue} \n${answer}` : answer
 				})
 			} else {
-				// Don't clear the input value when sending a follow-up choice
+				// Don't clear the input value or selected images when sending a follow-up choice
 				// The message should be sent but the text area should preserve what the user typed
 				const preservedInput = inputValueRef.current
+				const preservedImages = selectedImagesRef.current
 				handleSendMessage(answer, [])
-				// Restore the input value after sending
+				// Restore the input value and selected images after sending
 				setInputValue(preservedInput)
+				setSelectedImages(preservedImages)
 			}
 		},
-		[handleSendMessage, switchToMode, alwaysAllowModeSwitch, clineAsk, markFollowUpAsAnswered],
+		[
+			handleSendMessage,
+			switchToMode,
+			alwaysAllowModeSwitch,
+			clineAsk,
+			markFollowUpAsAnswered,
+			setInputValue,
+			setSelectedImages,
+		],
 	)
 
 	// The Enter shortcut from outside the text area (ChatViewRef.acceptInput).

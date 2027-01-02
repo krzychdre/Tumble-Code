@@ -172,14 +172,15 @@ export class MarketplaceViewStateManager {
 			}
 
 			case "FETCH_ERROR": {
-				// Preserve current filters and items
-				const { filters, activeTab, allItems } = this.state
+				// Preserve current filters, items, and organizationMcps
+				const { filters, activeTab, allItems, organizationMcps } = this.state
 
 				this.state = {
 					...this.getDefaultState(),
 					filters,
 					activeTab,
 					allItems,
+					organizationMcps,
 					isFetching: false,
 				}
 				this.notifyStateChange()
@@ -228,33 +229,44 @@ export class MarketplaceViewStateManager {
 		if (message.type === "state") {
 			// state.marketplaceItems come from ClineProvider, see src/core/webview/ClineProvider.ts
 			const marketplaceItems = message.state?.marketplaceItems
+			const installedMetadata = message.state?.marketplaceInstalledMetadata
 
-			if (marketplaceItems !== undefined) {
-				this.state = {
-					...this.state,
-					isFetching: false,
-					allItems: [...marketplaceItems],
-					installedMetadata: message.state?.marketplaceInstalledMetadata || this.state.installedMetadata,
+			if (marketplaceItems !== undefined || installedMetadata !== undefined) {
+				const itemsChanged =
+					marketplaceItems !== undefined &&
+					(this.state.isFetching || JSON.stringify(marketplaceItems) !== JSON.stringify(this.state.allItems))
+				const metadataChanged =
+					installedMetadata !== undefined &&
+					JSON.stringify(installedMetadata) !== JSON.stringify(this.state.installedMetadata)
+
+				if (itemsChanged || metadataChanged) {
+					this.state = {
+						...this.state,
+						isFetching: marketplaceItems !== undefined ? false : this.state.isFetching,
+						allItems: marketplaceItems !== undefined ? [...marketplaceItems] : this.state.allItems,
+						installedMetadata: installedMetadata ?? this.state.installedMetadata,
+					}
+					this.notifyStateChange()
 				}
 			}
-
-			this.notifyStateChange()
 		}
 
 		if (message.type === "marketplaceData") {
 			const marketplaceItems = message.marketplaceItems
+			const organizationMcps = message.organizationMcps
+			const installedMetadata = message.marketplaceInstalledMetadata
 
-			if (marketplaceItems !== undefined) {
+			if (marketplaceItems !== undefined || organizationMcps !== undefined || installedMetadata !== undefined) {
 				this.state = {
 					...this.state,
-					isFetching: false,
-					allItems: [...marketplaceItems],
-					organizationMcps: [...(message.organizationMcps || [])],
-					installedMetadata: message.marketplaceInstalledMetadata || this.state.installedMetadata,
+					isFetching: marketplaceItems !== undefined ? false : this.state.isFetching,
+					allItems: marketplaceItems !== undefined ? [...marketplaceItems] : this.state.allItems,
+					organizationMcps:
+						organizationMcps !== undefined ? [...organizationMcps] : this.state.organizationMcps,
+					installedMetadata: installedMetadata ?? this.state.installedMetadata,
 				}
+				this.notifyStateChange()
 			}
-
-			this.notifyStateChange()
 		}
 	}
 }

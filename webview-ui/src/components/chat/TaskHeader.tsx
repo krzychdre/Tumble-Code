@@ -117,7 +117,7 @@ const TaskHeader = ({
 	const [isTaskExpanded, setIsTaskExpanded] = useState(false)
 	const textContainerRef = useRef<HTMLDivElement>(null)
 	const textRef = useRef<HTMLDivElement>(null)
-	const contextWindow = model?.contextWindow || 1
+	const contextWindow = model?.contextWindow ?? 0
 
 	// Calculate maxTokens (reserved for output) once for reuse in percentage and tooltip
 	const maxTokens = useMemo(
@@ -238,10 +238,7 @@ const TaskHeader = ({
 						<div className="flex items-center shrink-0 ml-2">
 							<StandardTooltip content={isTaskExpanded ? t("chat:task.collapse") : t("chat:task.expand")}>
 								<span
-									role="button"
-									tabIndex={-1}
 									aria-hidden="true"
-									onClick={(e) => e.stopPropagation()}
 									className="shrink-0 min-h-[20px] min-w-[20px] p-[2px] cursor-pointer text-vscode-descriptionForeground hover:text-vscode-foreground bg-transparent">
 									{isTaskExpanded ? (
 										<ChevronUp size={16} />
@@ -255,19 +252,21 @@ const TaskHeader = ({
 						</div>
 					</div>
 				</button>
-				{!isTaskExpanded && contextWindow > 0 && (
+				{!isTaskExpanded && (contextWindow > 0 || !!totalCost) && (
 					<div
 						className="flex items-center gap-2 text-sm text-vscode-descriptionForeground"
 						onClick={(e) => e.stopPropagation()}>
 						{/* Kilo Code style horizontal context bar: tokens-used, bar, context-window */}
-						<ContextWindowProgress
-							contextWindow={contextWindow}
-							contextTokens={contextTokens || 0}
-							maxTokens={maxTokens || undefined}
-						/>
+						{contextWindow > 0 && (
+							<ContextWindowProgress
+								contextWindow={contextWindow}
+								contextTokens={contextTokens || 0}
+								maxTokens={maxTokens || undefined}
+							/>
+						)}
 						{!!totalCost && (
 							<>
-								<span className="shrink-0">·</span>
+								{contextWindow > 0 && <span className="shrink-0">·</span>}
 								<CostWithTooltip
 									totalCost={totalCost}
 									aggregatedCost={aggregatedCost}
@@ -306,20 +305,22 @@ const TaskHeader = ({
 						<div className="pt-3 mt-2 -mx-2.5 px-2.5 border-t border-frame">
 							<table className="w-full text-sm">
 								<tbody>
-									{contextWindow > 0 && (
+									{(contextWindow > 0 || condenseButton) && (
 										<tr>
 											<th
 												className="font-medium text-left align-top w-1 whitespace-nowrap pr-3 h-[24px]"
-												data-testid="context-window-label">
-												{t("chat:task.contextWindow")}
+												data-testid={contextWindow > 0 ? "context-window-label" : undefined}>
+												{contextWindow > 0 ? t("chat:task.contextWindow") : ""}
 											</th>
 											<td className="font-light align-top">
 												<div className={`max-w-md -mt-1.5 flex flex-nowrap gap-1`}>
-													<ContextWindowProgress
-														contextWindow={contextWindow}
-														contextTokens={contextTokens || 0}
-														maxTokens={maxTokens || undefined}
-													/>
+													{contextWindow > 0 && (
+														<ContextWindowProgress
+															contextWindow={contextWindow}
+															contextTokens={contextTokens || 0}
+															maxTokens={maxTokens || undefined}
+														/>
+													)}
 													{condenseButton}
 												</div>
 											</td>

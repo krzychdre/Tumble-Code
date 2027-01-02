@@ -11,5 +11,5 @@ export const Package = {
 	name: process.env.PKG_NAME || name,
 	version: process.env.PKG_VERSION || version,
 	outputChannel: process.env.PKG_OUTPUT_CHANNEL || "Tumble-Code",
-	sha: process.env.PKG_SHA,
+	sha: typeof process !== "undefined" ? process.env.PKG_SHA : undefined,
 } as const

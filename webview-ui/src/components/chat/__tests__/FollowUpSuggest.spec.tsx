@@ -143,6 +143,16 @@ describe("FollowUpSuggest", () => {
 		expect(countdown()).toBe(shown)
 	})
 
+	it("does not cancel backend auto-approval when unrelated suggestion/timeout references change", async () => {
+		const { update } = renderSuggest()
+		await tick(1000)
+
+		update({ suggestions: [{ answer: "Other" }] }, { ...AUTO_APPROVE, followupAutoApproveTimeoutMs: 5000 })
+
+		expect(onCancelAutoApproval).not.toHaveBeenCalled()
+		expect(countdown()).toBe("Selecting in 5s")
+	})
+
 	it("cancels the auto-approval when it unmounts", () => {
 		const { unmount } = renderSuggest()
 

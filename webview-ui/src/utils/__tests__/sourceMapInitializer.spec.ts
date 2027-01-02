@@ -7,7 +7,7 @@ describe("initializeSourceMaps", () => {
 		document.body.innerHTML = ""
 	})
 
-	it("preloads only the source map file the build writes next to each script", () => {
+	it("does not eagerly preload source map files on startup", () => {
 		vi.stubEnv("NODE_ENV", "production")
 		vi.spyOn(console, "debug").mockImplementation(() => {})
 		const script = document.createElement("script")
@@ -17,7 +17,7 @@ describe("initializeSourceMaps", () => {
 		initializeSourceMaps()
 
 		const preloads = Array.from(document.head.querySelectorAll<HTMLLinkElement>("link[rel=preload]"), (l) => l.href)
-		expect(preloads).toEqual([`${script.src}.map`])
+		expect(preloads).toEqual([])
 	})
 })
 

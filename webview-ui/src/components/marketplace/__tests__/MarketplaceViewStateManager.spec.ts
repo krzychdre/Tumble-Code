@@ -126,7 +126,17 @@ describe("MarketplaceViewStateManager", () => {
 			expect(notifiedState.allItems).toEqual(mockMarketplaceItems)
 		})
 
-		it("should notify once per state message", () => {
+		it("should notify once per distinct state marketplace update and skip unrelated pushes", () => {
+			stateManager.handleMessage({
+				type: "state",
+				state: { soundEnabled: true } as any,
+			})
+			expect(mockStateChangeHandler).not.toHaveBeenCalled()
+
+			stateManager.handleMessage({
+				type: "state",
+				state: { marketplaceItems: [] },
+			})
 			stateManager.handleMessage({
 				type: "state",
 				state: { marketplaceItems: [] },
@@ -136,7 +146,7 @@ describe("MarketplaceViewStateManager", () => {
 				state: { marketplaceItems: mockMarketplaceItems },
 			})
 
-			// Should have been called twice, not infinitely
+			// Called once for initial [] (clears isFetching) and once for new items.
 			expect(mockStateChangeHandler).toHaveBeenCalledTimes(2)
 
 			const finalState = stateManager.getState()
@@ -234,11 +244,12 @@ describe("MarketplaceViewStateManager", () => {
 	})
 
 	describe("error handling", () => {
-		it("should handle fetch errors", () => {
-			// First load some items
+		it("should preserve items and organizationMcps on fetch errors", () => {
+			// First load some items and org MCPs
 			stateManager.handleMessage({
-				type: "state",
-				state: { marketplaceItems: mockMarketplaceItems },
+				type: "marketplaceData",
+				marketplaceItems: mockMarketplaceItems,
+				organizationMcps: [mockMarketplaceItems[0]],
 			})
 
 			// Then trigger an error
@@ -246,8 +257,8 @@ describe("MarketplaceViewStateManager", () => {
 
 			const state = stateManager.getState()
 			expect(state.isFetching).toBe(false)
-			// Items should be preserved during error
 			expect(state.allItems).toEqual(mockMarketplaceItems)
+			expect(state.organizationMcps).toEqual([mockMarketplaceItems[0]])
 		})
 	})
 

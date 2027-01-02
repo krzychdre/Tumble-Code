@@ -1,12 +1,13 @@
 import { memo, useEffect, useRef, useCallback, useState } from "react"
 import { useCopyToClipboard } from "@src/utils/clipboard"
-import { getHighlighter, isLanguageLoaded, normalizeLanguage, type ShikiThemeName } from "@src/utils/highlighter"
+import { getHighlighter, isLanguageLoaded, normalizeLanguage } from "@src/utils/highlighter"
 import type { ShikiTransformer } from "shiki"
 import { toJsxRuntime } from "hast-util-to-jsx-runtime"
 import { Fragment, jsx, jsxs } from "react/jsx-runtime"
 import { ChevronDown, ChevronUp, Copy, Check } from "lucide-react"
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { StandardTooltip } from "@/components/ui"
+import { useShikiTheme } from "./useShikiTheme"
 
 // The look of the block (container, scroller, copy toolbar, buttons) lives in
 // the `code-block*` rules of the content-blocks section of index.css.
@@ -41,24 +42,6 @@ interface CodeBlockProps {
 	language: string
 }
 
-const resolveShikiTheme = (): ShikiThemeName =>
-	document.body.className.toLowerCase().includes("light") ? "github-light" : "github-dark"
-
-// Token colors are baked inline into the highlighted JSX, so a theme switch on
-// <body> must re-run highlighting. The observer turns the class flip into state
-// the highlight effect can depend on.
-const useShikiTheme = (): ShikiThemeName => {
-	const [theme, setTheme] = useState<ShikiThemeName>(resolveShikiTheme)
-
-	useEffect(() => {
-		const observer = new MutationObserver(() => setTheme(resolveShikiTheme()))
-		observer.observe(document.body, { attributes: true, attributeFilter: ["class"] })
-		return () => observer.disconnect()
-	}, [])
-
-	return theme
-}
-
 const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 	const [windowShade, setWindowShade] = useState(true)
 	const currentLanguage = normalizeLanguage(language)
@@ -69,16 +52,25 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 	const preRef = useRef<HTMLDivElement>(null)
 	const { showCopyFeedback, copyWithFeedback } = useCopyToClipboard()
 	const { t } = useAppTranslation()
-	const isMountedRef = useRef(true)
+	const paddingMarginRef = useRef(0)
 	const buttonPositionTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 	const collapseTimeout1Ref = useRef<NodeJS.Timeout | null>(null)
 	const collapseTimeout2Ref = useRef<NodeJS.Timeout | null>(null)
 	const lastHighlightAtRef = useRef(0)
 
-	// Syntax highlighting with cached Shiki instance and mounted state management
+	// Read computed padding once on mount instead of calling getComputedStyle on every scroll event.
 	useEffect(() => {
-		// Set mounted state at the beginning of this effect
-		isMountedRef.current = true
+		const codeBlock = codeBlockRef.current
+		if (!codeBlock) return
+		const computedStyle = window.getComputedStyle(codeBlock)
+		const paddingValue = parseInt(computedStyle.getPropertyValue("padding") || "0", 10)
+		paddingMarginRef.current =
+			paddingValue > 0 ? paddingValue : parseInt(computedStyle.getPropertyValue("padding-top") || "0", 10) || 0
+	}, [])
+
+	// Syntax highlighting with cached Shiki instance and per-effect cancellation
+	useEffect(() => {
+		let cancelled = false
 
 		// Create a safe fallback using React elements instead of HTML string
 		const fallback = (
@@ -90,13 +82,13 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 		const highlight = async () => {
 			// Show plain text if language needs to be loaded.
 			if (currentLanguage && !isLanguageLoaded(currentLanguage)) {
-				if (isMountedRef.current) {
+				if (!cancelled) {
 					setHighlightedCode(fallback)
 				}
 			}
 
 			const highlighter = await getHighlighter(currentLanguage, shikiTheme)
-			if (!isMountedRef.current) return
+			if (cancelled) return
 
 			const hast = await highlighter.codeToHast(source || "", {
 				lang: currentLanguage || "txt",
@@ -120,7 +112,7 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 					},
 				] as ShikiTransformer[],
 			})
-			if (!isMountedRef.current) return
+			if (cancelled) return
 
 			// Convert HAST to React elements using hast-util-to-jsx-runtime
 			// This approach eliminates XSS vulnerabilities by avoiding dangerouslySetInnerHTML
@@ -133,12 +125,12 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 					// Don't override components - let them render as-is to maintain exact output
 				})
 
-				if (isMountedRef.current) {
+				if (!cancelled) {
 					setHighlightedCode(reactElement)
 				}
 			} catch (error) {
 				console.error("[CodeBlock] Error converting HAST to JSX:", error)
-				if (isMountedRef.current) {
+				if (!cancelled) {
 					setHighlightedCode(fallback)
 				}
 			}
@@ -147,8 +139,8 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 		const run = () => {
 			lastHighlightAtRef.current = Date.now()
 			highlight().catch((e) => {
-				console.error("[CodeBlock] Syntax highlighting error:", e, "\nStack trace:", e.stack)
-				if (isMountedRef.current) {
+				console.error("[CodeBlock] Syntax highlighting error:", e, "\nStack trace:", e?.stack)
+				if (!cancelled) {
 					setHighlightedCode(fallback)
 				}
 			})
@@ -163,8 +155,8 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 		}
 
 		return () => {
+			cancelled = true
 			clearTimeout(timer)
-			isMountedRef.current = false
 		}
 	}, [source, currentLanguage, shikiTheme])
 
@@ -249,11 +241,8 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 			rectCodeBlock.top < scrollRect.bottom - copyButtonEdge &&
 			rectCodeBlock.bottom >= scrollRect.top + copyButtonEdge
 
-		// Calculate margin from existing padding in the component
-		const computedStyle = window.getComputedStyle(codeBlock)
-		const paddingValue = parseInt(computedStyle.getPropertyValue("padding") || "0", 10)
-		const margin =
-			paddingValue > 0 ? paddingValue : parseInt(computedStyle.getPropertyValue("padding-top") || "0", 10)
+		// Cached on mount to avoid calling getComputedStyle during scroll.
+		const margin = paddingMarginRef.current
 
 		// Update visibility state and button interactivity
 		const isVisible = !forceHide && isPartiallyVisible
@@ -276,20 +265,29 @@ const CodeBlock = memo(({ source, language }: CodeBlockProps) => {
 	}, [])
 
 	useEffect(() => {
-		const handleScroll = () => updateCodeBlockButtonPosition()
-		const handleResize = () => updateCodeBlockButtonPosition()
+		let rafId: number | null = null
+		const scheduleUpdate = () => {
+			if (rafId !== null) return
+			rafId = requestAnimationFrame(() => {
+				rafId = null
+				updateCodeBlockButtonPosition()
+			})
+		}
 
 		const scrollContainer = getVirtuosoScroller()
 		if (scrollContainer) {
-			scrollContainer.addEventListener("scroll", handleScroll)
-			window.addEventListener("resize", handleResize)
+			scrollContainer.addEventListener("scroll", scheduleUpdate, { passive: true })
+			window.addEventListener("resize", scheduleUpdate)
 			updateCodeBlockButtonPosition()
 		}
 
 		return () => {
+			if (rafId !== null) {
+				cancelAnimationFrame(rafId)
+			}
 			if (scrollContainer) {
-				scrollContainer.removeEventListener("scroll", handleScroll)
-				window.removeEventListener("resize", handleResize)
+				scrollContainer.removeEventListener("scroll", scheduleUpdate)
+				window.removeEventListener("resize", scheduleUpdate)
 			}
 		}
 	}, [updateCodeBlockButtonPosition])

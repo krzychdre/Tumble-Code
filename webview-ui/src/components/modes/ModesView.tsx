@@ -218,7 +218,7 @@ const ModesView = ({ onSelectApiConfiguration }: ModesViewProps) => {
 							<Select
 								value={currentApiConfigName}
 								onValueChange={onSelectApiConfiguration}
-								disabled={!!lockedApiConfigModes?.[mode]}>
+								disabled={!!lockedApiConfigModes?.[visualMode]}>
 								<SelectTrigger className="w-full">
 									<SelectValue placeholder={t("settings:common.select")} />
 								</SelectTrigger>

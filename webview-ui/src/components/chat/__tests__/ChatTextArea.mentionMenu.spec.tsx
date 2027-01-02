@@ -206,7 +206,7 @@ describe("ChatTextArea mention menu", () => {
 					requestId: "stale",
 					results: [{ path: "stale.ts", type: "file" }],
 				})
-				expect(menu.props.loading).toBe(false)
+				expect(menu.props.loading).toBe(true)
 				expect(menu.props.dynamicSearchResults).toEqual([])
 
 				postFromHost({
@@ -214,6 +214,7 @@ describe("ChatTextArea mention menu", () => {
 					requestId,
 					results: [{ path: "foo.ts", type: "file" }],
 				})
+				expect(menu.props.loading).toBe(false)
 				expect(menu.props.dynamicSearchResults).toEqual([{ path: "foo.ts", type: "file" }])
 			} finally {
 				vi.useRealTimers()

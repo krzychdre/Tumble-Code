@@ -21,6 +21,8 @@ const cache = new Map<number, { text: string; tool: ParsedTool | undefined }>()
 // order, so every lookup evicts the entry the next pass needs), which is the
 // cost of parsing without the cache, not worse.
 export const TOOL_PARSE_CACHE_MAX_ENTRIES = 5000
+// Skip caching payloads larger than 256 KB to keep retained memory bounded.
+export const TOOL_PARSE_CACHE_MAX_ENTRY_BYTES = 256 * 1024
 
 /**
  * The tool payload of a message (`JSON.parse(message.text)`), or undefined when
@@ -32,6 +34,10 @@ export function parseToolCached(message: Pick<ClineMessage, "ts" | "text">): Par
 	const text = message.text
 	if (!text) {
 		return undefined
+	}
+
+	if (text.length > TOOL_PARSE_CACHE_MAX_ENTRY_BYTES) {
+		return decodeProseTool(parseToolPayloadText(text)) as ParsedTool | undefined
 	}
 
 	const hit = cache.get(message.ts)

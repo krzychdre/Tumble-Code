@@ -1,9 +1,9 @@
 /**
  * Source Map Initializer
  *
- * This utility ensures source maps are properly loaded in production builds.
- * It preloads the source map of every script on the page and sets up
- * global error handlers to enhance errors with source maps.
+ * This utility sets up global error handlers to enhance errors with source maps
+ * in production builds without eagerly preloading multi-megabyte `.map` files
+ * on every webview launch.
  *
  * This implementation is compatible with VSCode's Content Security Policy.
  */
@@ -52,25 +52,6 @@ export function initializeSourceMaps(): void {
 			}
 		}
 	})
-
-	// Preload the source map of every script. The build writes it next to the
-	// script as `<name>.js.map` (vite `build.sourcemap`, sourcemapPlugin).
-	try {
-		const scripts = document.getElementsByTagName("script")
-		for (let i = 0; i < scripts.length; i++) {
-			const script = scripts[i]
-			if (script.src) {
-				const link = document.createElement("link")
-				link.rel = "preload"
-				link.as = "fetch"
-				link.href = `${script.src}.map`
-				link.crossOrigin = "anonymous"
-				document.head.appendChild(link)
-			}
-		}
-	} catch (e) {
-		console.error("Error preloading source maps:", e)
-	}
 }
 
 /**

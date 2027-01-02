@@ -106,6 +106,24 @@ describe("applyExtensionMessage", () => {
 		expect(next.extensionState.taskHistory).toBe(prev.extensionState.taskHistory)
 		expect(next.extensionState.clineMessages).not.toBe(prev.extensionState.clineMessages)
 	})
+
+	it("ignores messageUpdated when clineMessage is missing", () => {
+		const prev = applyAll([{ type: "state", state: { clineMessages: [makeClineMessage(1, "one")] } }])
+		const next = applyExtensionMessage(prev, { type: "messageUpdated" })
+		expect(next).toBe(prev)
+	})
+
+	it("preserves clineMessagesSeq when a stale push omits clineMessages", () => {
+		const prev = applyAll([
+			{ type: "state", state: { clineMessages: [makeClineMessage(1, "one")], clineMessagesSeq: 10 } },
+		])
+		const next = applyExtensionMessage(prev, {
+			type: "state",
+			state: { clineMessagesSeq: 5, soundEnabled: true },
+		})
+		expect(next.extensionState.clineMessagesSeq).toBe(10)
+		expect(next.extensionState.soundEnabled).toBe(true)
+	})
 })
 
 describe("updateExtensionState", () => {
