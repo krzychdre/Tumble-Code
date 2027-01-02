@@ -10,13 +10,14 @@ import type { ApiStream } from "./stream"
  * by every handler that speaks the Anthropic protocol (Anthropic, MiniMax,
  * Anthropic on Vertex) so the event mapping and the cost live in one place.
  *
- * Usage chunks pass the raw counts through as they arrive (message_start with
- * input and cache tokens, each message_delta with its output tokens). When
- * any token was reported, a last usage chunk carries the total cost priced
- * with `costInfo`. message_delta output_tokens is cumulative for the whole
- * response (it already includes the provisional count from message_start), so
- * it replaces the running total instead of adding to it; Math.max keeps a
- * missing or zero value from lowering the count.
+ * Usage chunks pass input and cache counts from `message_start` and emit only
+ * the incremental `outputTokens` delta for each `message_delta` (so summing
+ * usage chunks never double-counts the provisional `message_start` count or
+ * prior deltas). When any token was reported, a last usage chunk carries the
+ * total cost priced with `costInfo`. Because `message_delta` `output_tokens`
+ * is cumulative for the whole response, the running total advances with
+ * `Math.max` so a missing or zero value never lowers the count or produces a
+ * negative delta.
  *
  * Each thinking block also goes out whole as a `thinking_block` chunk when it
  * ends (its text and the signature from signature_delta), and each
@@ -58,11 +59,11 @@ export async function* processAnthropicStream(
 				break
 			}
 			case "message_delta": {
-				const deltaOutputTokens = chunk.usage.output_tokens || 0
+				const nextOutputTokens = Math.max(outputTokens, chunk.usage.output_tokens || 0)
+				const deltaOutputTokens = nextOutputTokens - outputTokens
+				outputTokens = nextOutputTokens
 
 				yield { type: "usage", inputTokens: 0, outputTokens: deltaOutputTokens }
-
-				outputTokens = Math.max(outputTokens, deltaOutputTokens)
 				break
 			}
 			case "content_block_start":
@@ -72,11 +73,11 @@ export async function* processAnthropicStream(
 						if (chunk.index > 0) {
 							yield { type: "reasoning", text: "\n" }
 						}
-						yield { type: "reasoning", text: chunk.content_block.thinking }
+						yield { type: "reasoning", text: chunk.content_block.thinking ?? "" }
 						thinkingBlocks.set(chunk.index, {
 							type: "thinking",
-							thinking: chunk.content_block.thinking,
-							signature: chunk.content_block.signature,
+							thinking: chunk.content_block.thinking ?? "",
+							signature: chunk.content_block.signature ?? "",
 						})
 						break
 					case "redacted_thinking":
@@ -107,13 +108,19 @@ export async function* processAnthropicStream(
 				switch (chunk.delta.type) {
 					case "thinking_delta": {
 						yield { type: "reasoning", text: chunk.delta.thinking }
-						const block = thinkingBlocks.get(chunk.index)!
-						block.thinking += chunk.delta.thinking
+						const block = thinkingBlocks.get(chunk.index)
+						if (block) {
+							block.thinking += chunk.delta.thinking
+						}
 						break
 					}
-					case "signature_delta":
-						thinkingBlocks.get(chunk.index)!.signature += chunk.delta.signature
+					case "signature_delta": {
+						const block = thinkingBlocks.get(chunk.index)
+						if (block) {
+							block.signature += chunk.delta.signature
+						}
 						break
+					}
 					case "text_delta":
 						yield { type: "text", text: chunk.delta.text }
 						break

@@ -227,27 +227,32 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		const location = this.options.vertexRegion ?? "not-provided"
 		const apiKey = this.options.geminiApiKey ?? "not-provided"
 
-		const parsedVertexCredentials = parseVertexJsonCredentials(this.options.vertexJsonCredentials)
+		const parsedVertexCredentials = this.isVertex
+			? parseVertexJsonCredentials(this.options.vertexJsonCredentials)
+			: undefined
+		const httpOptions = { timeout: this.timeoutMs }
 
-		this.client = parsedVertexCredentials
-			? new GoogleGenAI({
-					vertexai: true,
-					project,
-					location,
-					googleAuthOptions: {
-						credentials: parsedVertexCredentials,
-					},
-				})
-			: this.options.vertexKeyFile
+		this.client = this.isVertex
+			? parsedVertexCredentials
 				? new GoogleGenAI({
 						vertexai: true,
 						project,
 						location,
-						googleAuthOptions: { keyFile: this.options.vertexKeyFile },
+						httpOptions,
+						googleAuthOptions: {
+							credentials: parsedVertexCredentials,
+						},
 					})
-				: isVertex
-					? new GoogleGenAI({ vertexai: true, project, location })
-					: new GoogleGenAI({ apiKey })
+				: this.options.vertexKeyFile
+					? new GoogleGenAI({
+							vertexai: true,
+							project,
+							location,
+							httpOptions,
+							googleAuthOptions: { keyFile: this.options.vertexKeyFile },
+						})
+					: new GoogleGenAI({ vertexai: true, project, location, httpOptions })
+			: new GoogleGenAI({ apiKey, httpOptions })
 	}
 
 	async *createMessage(
@@ -493,6 +498,10 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 				this.lastResponseId = finalResponse.responseId
 			}
 
+			if (lastFinishReason) {
+				yield { type: "finish_reason", finishReason: lastFinishReason }
+			}
+
 			if (pendingGroundingMetadata) {
 				const sources = this.extractGroundingSources(pendingGroundingMetadata)
 				if (sources.length > 0) {
@@ -625,10 +634,10 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			const lowLevel = options?.reasoning === "low" ? pickLowestGeminiThinkingLevel(info) : undefined
 			const config: GenerateContentConfig = {
 				...baseConfig,
-				...(lowLevel && baseConfig.thinkingConfig
+				...(lowLevel
 					? {
 							thinkingConfig: {
-								...baseConfig.thinkingConfig,
+								...(baseConfig.thinkingConfig ?? {}),
 								thinkingLevel: lowLevel,
 							} as unknown as GenerateContentConfig["thinkingConfig"],
 						}
@@ -693,7 +702,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 		reasoningTokens?: number
 	}) {
 		const prices = selectTierPrices(info, inputTokens, { promptSizeTiers: true })
-		if (!prices.inputPrice || !prices.outputPrice) {
+		if (prices.inputPrice === undefined || prices.outputPrice === undefined) {
 			return undefined
 		}
 

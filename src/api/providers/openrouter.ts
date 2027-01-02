@@ -114,6 +114,10 @@ function extractErrorFromMetadataRaw(raw: string | undefined): string | undefine
 	}
 }
 
+function isAnthropicModelId(modelId: string): boolean {
+	return modelId.startsWith("anthropic/") || modelId.startsWith("~anthropic/")
+}
+
 export class OpenRouterHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
 	private client: OpenAI
@@ -147,11 +151,12 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 	private async loadDynamicModels(): Promise<void> {
 		try {
 			const [models, endpoints] = await Promise.all([
-				getModels({ provider: "openrouter" }),
+				getModels({ provider: "openrouter", baseUrl: this.options.openRouterBaseUrl }),
 				getModelEndpoints({
 					router: "openrouter",
 					modelId: this.options.openRouterModelId,
 					endpoint: this.options.openRouterSpecificProvider,
+					baseUrl: this.options.openRouterBaseUrl,
 				}),
 			])
 
@@ -317,12 +322,13 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 			...(reasoning && { reasoning }),
 			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 			tool_choice: metadata?.tool_choice,
+			parallel_tool_calls: metadata?.parallelToolCalls,
 		}
 
 		// Add Anthropic beta header for fine-grained tool streaming when using Anthropic models.
 		// The task's signal: Stop closes the HTTP request.
 		const requestOptions = {
-			...(modelId.startsWith("anthropic/")
+			...(isAnthropicModelId(modelId)
 				? { headers: { "x-anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } }
 				: {}),
 			signal: metadata?.signal,
@@ -354,11 +360,12 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 
 	public async fetchModel() {
 		const [models, endpoints] = await Promise.all([
-			getModels({ provider: "openrouter" }),
+			getModels({ provider: "openrouter", baseUrl: this.options.openRouterBaseUrl }),
 			getModelEndpoints({
 				router: "openrouter",
 				modelId: this.options.openRouterModelId,
 				endpoint: this.options.openRouterSpecificProvider,
+				baseUrl: this.options.openRouterBaseUrl,
 			}),
 		])
 
@@ -436,7 +443,7 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 		}
 
 		// Add Anthropic beta header for fine-grained tool streaming when using Anthropic models
-		const requestOptions = modelId.startsWith("anthropic/")
+		const requestOptions = isAnthropicModelId(modelId)
 			? { headers: { "x-anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } }
 			: undefined
 

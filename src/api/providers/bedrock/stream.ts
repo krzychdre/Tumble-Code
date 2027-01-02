@@ -323,6 +323,9 @@ export async function* processBedrockStream(stream: AsyncIterable<unknown>, hook
 		}
 
 		if (streamEvent.messageStop) {
+			if (streamEvent.messageStop.stopReason) {
+				yield { type: "finish_reason", finishReason: streamEvent.messageStop.stopReason }
+			}
 			continue
 		}
 	}

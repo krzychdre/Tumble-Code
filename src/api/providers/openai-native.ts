@@ -97,14 +97,14 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 
 	constructor(options: ApiHandlerOptions) {
 		super()
-		this.options = options
+		// Default to including reasoning.summary: "auto" for models that support Responses API
+		// reasoning summaries unless explicitly disabled, without mutating the caller's options.
+		this.options =
+			options.enableResponsesReasoningSummary === undefined
+				? { ...options, enableResponsesReasoningSummary: true }
+				: options
 		// Generate a session ID for request tracking
 		this.sessionId = uuidv7()
-		// Default to including reasoning.summary: "auto" for models that support Responses API
-		// reasoning summaries unless explicitly disabled.
-		if (this.options.enableResponsesReasoningSummary === undefined) {
-			this.options.enableResponsesReasoningSummary = true
-		}
 		// `||`, not `??`: openai 7 rejects an empty key before sending, openai 5 did not.
 		const apiKey = this.options.openAiNativeApiKey || "not-provided"
 		// Include originator, session_id, and User-Agent headers for API tracking and debugging

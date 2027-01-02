@@ -42,7 +42,8 @@ export function isFallbackTriggerError(error: unknown): boolean {
 	// 400, which is not retryable on the same handler but IS worth one attempt
 	// on the foreground (which can accept the payload). Without this, a
 	// mismatched config fails every condense until the circuit breaker trips.
-	if (status === 400) return true
+	// 404 — the configured background model/endpoint does not exist.
+	if (status === 400 || status === 404) return true
 
 	return false
 }
@@ -230,5 +231,10 @@ export class BackgroundModelHandler implements ApiHandler {
 	cancelRequest?(destroyClient?: boolean): void {
 		this.bg?.cancelRequest?.(destroyClient)
 		this.fb.cancelRequest?.(destroyClient)
+	}
+
+	dispose?(): void {
+		this.bg?.dispose?.()
+		this.fb.dispose?.()
 	}
 }

@@ -28,7 +28,7 @@ export class QwenCodeHandler extends BaseOpenAiCompatibleProvider<string> {
 			...options,
 			providerName: "Qwen Code",
 			baseURL: options.qwenCodeBaseUrl ?? QWEN_CODE_INTERNATIONAL_BASE_URL,
-			apiKey: options.qwenCodeApiKey ?? "not-provided",
+			apiKey: options.qwenCodeApiKey || "not-provided",
 			defaultProviderModelId: qwenCodeDefaultModelId,
 			providerModels: qwenCodeModels as Record<string, ModelInfo>,
 		})

@@ -29,7 +29,7 @@ describe("getLiteLLMModels", () => {
 		["http://localhost:4000/", "http://localhost:4000/v1/model/info"],
 		["http://localhost:4000/litellm", "http://localhost:4000/litellm/v1/model/info"],
 		["http://localhost:4000/litellm//", "http://localhost:4000/litellm/v1/model/info"],
-		["http://localhost:4000//api//v1", "http://localhost:4000/api/v1/v1/model/info"],
+		["http://localhost:4000//api//v1", "http://localhost:4000/api/v1/model/info"],
 		["http://localhost:4000/litellm?key=1", "http://localhost:4000/litellm/v1/model/info?key=1"],
 		["http://localhost:4000/litellm#frag", "http://localhost:4000/litellm/v1/model/info#frag"],
 	])("requests the model info of %s at %s with the key and a timeout", async (baseUrl, url) => {

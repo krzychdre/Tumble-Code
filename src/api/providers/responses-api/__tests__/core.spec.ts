@@ -235,7 +235,7 @@ describe("ResponsesApiCore.processEvent", () => {
 				await process([
 					{ type: "response.completed", response: { usage: { input_tokens: 100, output_tokens: 50 } } },
 				]),
-			).toEqual([usageChunk(100, 50)])
+			).toEqual([{ type: "finish_reason", finishReason: "stop" }, usageChunk(100, 50)])
 		})
 
 		it("yields usage from response.done", async () => {
@@ -243,11 +243,13 @@ describe("ResponsesApiCore.processEvent", () => {
 				await process([
 					{ type: "response.done", response: { usage: { input_tokens: 200, output_tokens: 100 } } },
 				]),
-			).toEqual([usageChunk(200, 100)])
+			).toEqual([{ type: "finish_reason", finishReason: "stop" }, usageChunk(200, 100)])
 		})
 
 		it("yields no usage when the response has none", async () => {
-			expect(await process([{ type: "response.completed", response: { usage: null } }])).toEqual([])
+			expect(await process([{ type: "response.completed", response: { usage: null } }])).toEqual([
+				{ type: "finish_reason", finishReason: "stop" },
+			])
 		})
 	})
 
@@ -276,6 +278,7 @@ describe("ResponsesApiCore.processEvent", () => {
 			{ type: "reasoning", text: " done." },
 			{ type: "text", text: "The answer is " },
 			{ type: "text", text: "42." },
+			{ type: "finish_reason", finishReason: "stop" },
 			usageChunk(50, 30),
 		])
 	})
@@ -392,7 +395,10 @@ describe("ResponsesApiCore.normalizeUsage", () => {
 			],
 			core,
 		)
-		expect(chunks).toEqual([{ ...usageChunk(100, 50), cacheReadTokens: 10, totalCost: 0.42 }])
+		expect(chunks).toEqual([
+			{ type: "finish_reason", finishReason: "stop" },
+			{ ...usageChunk(100, 50), cacheReadTokens: 10, totalCost: 0.42 },
+		])
 		expect(totalCost).toHaveBeenCalledWith(
 			{ inputTokens: 100, outputTokens: 50, cacheWriteTokens: 0, cacheReadTokens: 10 },
 			info,

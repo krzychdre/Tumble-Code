@@ -135,13 +135,17 @@ describe("createMessage request", () => {
 	})
 
 	it.each([
-		["nothing without a choice", undefined, undefined],
+		["auto without a choice", undefined, { type: "auto", disable_parallel_tool_use: false }],
 		["nothing for none", "none", undefined],
-		["auto", "auto", { type: "auto" }],
-		["any for required", "required", { type: "any" }],
-		["the named tool", { type: "function", function: { name: "read_file" } }, { type: "tool", name: "read_file" }],
-		["auto for an unknown string", "sometimes", { type: "auto" }],
-		["auto for an unknown object", { type: "custom" }, { type: "auto" }],
+		["auto", "auto", { type: "auto", disable_parallel_tool_use: false }],
+		["any for required", "required", { type: "any", disable_parallel_tool_use: false }],
+		[
+			"the named tool",
+			{ type: "function", function: { name: "read_file" } },
+			{ type: "tool", name: "read_file", disable_parallel_tool_use: false },
+		],
+		["auto for an unknown string", "sometimes", { type: "auto", disable_parallel_tool_use: false }],
+		["auto for an unknown object", { type: "custom" }, { type: "auto", disable_parallel_tool_use: false }],
 	])("maps tool_choice to %s", async (_label, tool_choice, expected) => {
 		const [body] = await requestOf({}, { taskId: "t", tool_choice: tool_choice as any })
 		expect(body.tool_choice).toEqual(expected)

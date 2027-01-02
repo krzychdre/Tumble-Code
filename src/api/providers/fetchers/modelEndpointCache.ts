@@ -17,7 +17,10 @@ import { logger } from "../../../utils/logging"
 
 const memoryCache = new NodeCache({ stdTTL: 5 * 60, checkperiod: 5 * 60 })
 
-const getCacheKey = (router: FetchableModelSourceId, modelId: string) => sanitize(`${router}_${modelId}`)
+const getCacheKey = (router: FetchableModelSourceId, modelId: string, baseUrl?: string) => {
+	const normalizedBase = baseUrl?.trim().replace(/\/+$/, "")
+	return sanitize(normalizedBase ? `${router}_${normalizedBase}_${modelId}` : `${router}_${modelId}`)
+}
 
 // The only place that turns a cache key into a file path, so the write and the
 // read fallback can never disagree about which file holds a model's endpoints.
@@ -40,10 +43,12 @@ export const getModelEndpoints = async ({
 	router,
 	modelId,
 	endpoint,
+	baseUrl,
 }: {
 	router: FetchableModelSourceId
 	modelId?: string
 	endpoint?: string
+	baseUrl?: string
 }): Promise<ModelRecord> => {
 	// OpenRouter is the only provider that supports model endpoints, but you
 	// can see how we'd extend this to other providers in the future.
@@ -51,19 +56,19 @@ export const getModelEndpoints = async ({
 		return {}
 	}
 
-	const key = getCacheKey(router, modelId)
+	const key = getCacheKey(router, modelId, baseUrl)
 	let modelProviders = memoryCache.get<ModelRecord>(key)
 
 	if (modelProviders) {
 		return modelProviders
 	}
 
-	modelProviders = await getOpenRouterModelEndpoints(modelId)
+	modelProviders = await getOpenRouterModelEndpoints(modelId, baseUrl ? { openRouterBaseUrl: baseUrl } : undefined)
 
 	// Copy model-level capabilities from the parent model to each endpoint
 	// These are capabilities that don't vary by provider (tools, reasoning, etc.)
 	if (Object.keys(modelProviders).length > 0) {
-		const parentModels = await getModels({ provider: "openrouter" })
+		const parentModels = await getModels({ provider: "openrouter", baseUrl })
 		const parentModel = parentModels[modelId]
 
 		if (parentModel) {

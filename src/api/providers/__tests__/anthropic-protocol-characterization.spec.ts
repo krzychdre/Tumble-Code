@@ -98,7 +98,7 @@ const TOKEN_CHUNKS: ApiStreamChunk[] = [
 	{ type: "tool_call_partial", index: 3, id: "toolu_1", name: "read_file", arguments: undefined },
 	{ type: "tool_call_partial", index: 3, id: undefined, name: undefined, arguments: '{"path":' },
 	{ type: "tool_call_partial", index: 3, id: undefined, name: undefined, arguments: '"a.ts"}' },
-	{ type: "usage", inputTokens: 0, outputTokens: 120 },
+	{ type: "usage", inputTokens: 0, outputTokens: 119 },
 ]
 
 // A conversation whose user turns cover the content shapes that matter for

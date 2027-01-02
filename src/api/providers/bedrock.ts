@@ -69,7 +69,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 
 	constructor(options: ProviderSettings) {
 		super()
-		this.options = options
+		this.options = { ...options }
 		const region = this.options.awsRegion
 
 		// process the various user input options, be opinionated about the intent of the options
@@ -123,11 +123,6 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			// Use API key/token-based authentication if enabled and API key is set
 			clientConfig.token = { token: this.options.awsApiKey }
 			clientConfig.authSchemePreference = ["httpBearerAuth"] // Otherwise there's no end of credential problems.
-			clientConfig.requestHandler = {
-				// This should be the default anyway, but without setting something
-				// this provider fails to work with LiteLLM passthrough.
-				requestTimeout: 0,
-			}
 		} else if (this.options.awsUseProfile && this.options.awsProfile) {
 			// Use profile-based credentials if enabled and profile is set
 			clientConfig.credentials = fromIni({
@@ -165,6 +160,15 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		const effectiveTemperature =
 			this.options.modelTemperature === undefined ? BEDROCK_DEFAULT_TEMPERATURE : this.options.modelTemperature
 
+		const tools = this.convertToolsForBedrock(metadata?.tools ?? [])
+		const toolConfig =
+			tools.length > 0 && metadata?.tool_choice !== "none"
+				? {
+						tools,
+						toolChoice: this.convertToolChoiceForBedrock(metadata?.tool_choice),
+					}
+				: undefined
+
 		const payload = buildConverseStreamPayload({
 			model: modelConfig,
 			// Without cross-region inference prefixes, for the 1M context and service tier lists
@@ -172,23 +176,17 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			settings: { ...this.options, modelTemperature: effectiveTemperature },
 			reasoning: this.reasoningFor(modelConfig),
 			formatted,
-			toolConfig: {
-				tools: this.convertToolsForBedrock(metadata?.tools ?? []),
-				toolChoice: this.convertToolChoiceForBedrock(metadata?.tool_choice),
-			},
+			toolConfig,
 		})
 
-		// Aborted after a 10 minute timeout, or by the task's signal (Stop closes the HTTP request)
+		// Aborted after this.timeoutMs, or by the task's signal (Stop closes the HTTP request)
 		const controller = createRequestAbortController(metadata?.signal)
 		let timeoutId: NodeJS.Timeout | undefined
 
 		try {
-			timeoutId = setTimeout(
-				() => {
-					controller.abort()
-				},
-				10 * 60 * 1000,
-			)
+			timeoutId = setTimeout(() => {
+				controller.abort()
+			}, this.timeoutMs)
 
 			const command = new ConverseStreamCommand(payload)
 			const response = await this.client.send(command, {
@@ -227,8 +225,31 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		const invokedModel = this.getModelById(invokedArnInfo.modelId as string, invokedArnInfo.modelType)
 		if (invokedModel) {
 			invokedModel.id = routerModelId
+			invokedModel.info = this.applyServiceTierPricing(invokedArnInfo.modelId as string, invokedModel.info)
 			this.costModelConfig = invokedModel
 		}
+	}
+
+	private applyServiceTierPricing(modelId: string, info: ModelInfo): ModelInfo {
+		const baseModelIdForTier = this.parseBaseModelId(modelId)
+		if (
+			this.options.awsBedrockServiceTier &&
+			(BEDROCK_SERVICE_TIER_MODEL_IDS as readonly string[]).includes(baseModelIdForTier)
+		) {
+			const pricingMultiplier = BEDROCK_SERVICE_TIER_PRICING[this.options.awsBedrockServiceTier]
+			if (pricingMultiplier && pricingMultiplier !== 1.0) {
+				return {
+					...info,
+					inputPrice: info.inputPrice !== undefined ? info.inputPrice * pricingMultiplier : undefined,
+					outputPrice: info.outputPrice !== undefined ? info.outputPrice * pricingMultiplier : undefined,
+					cacheWritesPrice:
+						info.cacheWritesPrice !== undefined ? info.cacheWritesPrice * pricingMultiplier : undefined,
+					cacheReadsPrice:
+						info.cacheReadsPrice !== undefined ? info.cacheReadsPrice * pricingMultiplier : undefined,
+				}
+			}
+		}
+		return info
 	}
 
 	async completePrompt(prompt: string): Promise<string> {
@@ -267,8 +288,20 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 				...additionalFieldsPayload(reasoning.fields),
 			}
 
+			const controller = createRequestAbortController()
+			const timeoutId = setTimeout(() => {
+				controller.abort()
+			}, this.timeoutMs)
+
 			const command = new ConverseCommand(payload)
-			const response = await this.client.send(command)
+			let response
+			try {
+				response = await this.client.send(command, {
+					abortSignal: controller.signal,
+				})
+			} finally {
+				clearTimeout(timeoutId)
+			}
 			// Converse reports usage in already-camelCased fields.
 			const usage = response.usage
 				? {
@@ -513,31 +546,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		})
 
 		// Apply service tier pricing if specified and model supports it
-		const baseModelIdForTier = this.parseBaseModelId(modelConfig.id)
-		if (
-			this.options.awsBedrockServiceTier &&
-			(BEDROCK_SERVICE_TIER_MODEL_IDS as readonly string[]).includes(baseModelIdForTier)
-		) {
-			const pricingMultiplier = BEDROCK_SERVICE_TIER_PRICING[this.options.awsBedrockServiceTier]
-			if (pricingMultiplier && pricingMultiplier !== 1.0) {
-				// Apply pricing multiplier to all price fields
-				modelConfig.info = {
-					...modelConfig.info,
-					inputPrice: modelConfig.info.inputPrice
-						? modelConfig.info.inputPrice * pricingMultiplier
-						: undefined,
-					outputPrice: modelConfig.info.outputPrice
-						? modelConfig.info.outputPrice * pricingMultiplier
-						: undefined,
-					cacheWritesPrice: modelConfig.info.cacheWritesPrice
-						? modelConfig.info.cacheWritesPrice * pricingMultiplier
-						: undefined,
-					cacheReadsPrice: modelConfig.info.cacheReadsPrice
-						? modelConfig.info.cacheReadsPrice * pricingMultiplier
-						: undefined,
-				}
-			}
-		}
+		modelConfig.info = this.applyServiceTierPricing(modelConfig.id, modelConfig.info)
 
 		// Don't override maxTokens/contextWindow here; handled in getModelById (and includes user overrides)
 		return { ...modelConfig, ...params } as {
