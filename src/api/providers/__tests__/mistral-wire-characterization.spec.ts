@@ -316,6 +316,7 @@ describe("MistralHandler against the real @mistralai/mistralai client (wire char
 				name: "read_file",
 				arguments: '{"path":"a.ts"}',
 			},
+			{ type: "finish_reason", finishReason: "tool_calls" },
 			{ type: "usage", inputTokens: 100, outputTokens: 12, cacheReadTokens: 64 },
 		])
 	})

@@ -87,7 +87,9 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 					}
 				}
 			})
-			this.initializeClient()
+			this.initializeClient().catch((error) => {
+				logger.error("Tumble Code <Language Model API>: Failed to initialize client in background:", error)
+			})
 		} catch (error) {
 			// Ensure cleanup if constructor fails
 			this.dispose()
@@ -307,6 +309,10 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 		return messageTokens.reduce((sum: number, tokens: number): number => sum + tokens, 0)
 	}
 
+	cancelRequest(): void {
+		this.ensureCleanState()
+	}
+
 	private ensureCleanState(): void {
 		if (this.currentRequestCancellation) {
 			this.currentRequestCancellation.cancel()
@@ -512,6 +518,10 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 			}
 		} finally {
 			taskSignal?.removeEventListener("abort", cancelOnTaskAbort)
+			if (this.currentRequestCancellation === cancellation) {
+				this.currentRequestCancellation = null
+			}
+			cancellation.dispose()
 		}
 	}
 
@@ -566,12 +576,13 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 	}
 
 	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+		const cancellation = new vscode.CancellationTokenSource()
 		try {
 			const client = await this.getClient()
 			const response = await client.sendRequest(
 				[vscode.LanguageModelChatMessage.User(prompt)],
 				{},
-				new vscode.CancellationTokenSource().token,
+				cancellation.token,
 			)
 			let result = ""
 			for await (const chunk of response.stream) {
@@ -589,6 +600,8 @@ export class VsCodeLmHandler extends BaseProvider implements SingleCompletionHan
 			return { text: result, usage: { inputTokens, outputTokens } }
 		} catch (error) {
 			throw handleProviderError(error, "VSCode LM")
+		} finally {
+			cancellation.dispose()
 		}
 	}
 }

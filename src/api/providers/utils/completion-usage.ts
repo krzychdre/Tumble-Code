@@ -118,13 +118,17 @@ export function openAiCompletionUsage(usage: OpenAiShapedUsage): CompletionUsage
 	}
 
 	const { cacheReadTokens, cacheWriteTokens } = openAiCacheTokens(usage)
+	const directCost = numberOrUndefined(usage.cost)
+	const upstreamCost = numberOrUndefined(usage.cost_details?.upstream_inference_cost)
+	const totalCost =
+		directCost !== undefined || upstreamCost !== undefined ? (directCost ?? 0) + (upstreamCost ?? 0) : undefined
 
 	return {
 		inputTokens: inputTokens ?? 0,
 		outputTokens: outputTokens ?? 0,
 		...(cacheReadTokens !== undefined && { cacheReadTokens }),
 		...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
-		...(numberOrUndefined(usage.cost) !== undefined && { totalCost: usage.cost as number }),
+		...(totalCost !== undefined && { totalCost }),
 	}
 }
 
@@ -155,8 +159,12 @@ export function openAiUsageChunk(
 	const cacheWriteTokens = parsed?.cacheWriteTokens || undefined
 	const reasoningTokens = numberOrUndefined(usage.completion_tokens_details?.reasoning_tokens)
 
+	const directCost = numberOrUndefined(usage.cost)
+	const upstreamCost = numberOrUndefined(usage.cost_details?.upstream_inference_cost)
 	const totalCost = options.billedCost
-		? (numberOrUndefined(usage.cost_details?.upstream_inference_cost) ?? 0) + (numberOrUndefined(usage.cost) ?? 0)
+		? directCost !== undefined || upstreamCost !== undefined
+			? (directCost ?? 0) + (upstreamCost ?? 0)
+			: undefined
 		: options.modelInfo
 			? calculateApiCost("openai", options.modelInfo, {
 					inputTokens,
@@ -228,7 +236,12 @@ export function responsesApiCompletionUsage(
 		| {
 				input_tokens?: number | null
 				output_tokens?: number | null
-				input_tokens_details?: { cached_tokens?: number | null } | null
+				cache_creation_input_tokens?: number | null
+				cache_write_tokens?: number | null
+				input_tokens_details?: {
+					cached_tokens?: number | null
+					cache_write_tokens?: number | null
+				} | null
 		  }
 		| null
 		| undefined,
@@ -245,11 +258,17 @@ export function responsesApiCompletionUsage(
 	}
 
 	const cacheReadTokens = numberOrUndefined(usage.input_tokens_details?.cached_tokens)
+	const cacheWriteTokens = firstReported(
+		usage.cache_creation_input_tokens,
+		usage.cache_write_tokens,
+		usage.input_tokens_details?.cache_write_tokens,
+	)
 
 	return {
 		inputTokens: inputTokens ?? 0,
 		outputTokens: outputTokens ?? 0,
 		...(cacheReadTokens !== undefined && { cacheReadTokens }),
+		...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
 	}
 }
 

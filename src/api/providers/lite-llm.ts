@@ -122,14 +122,14 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 	 * OpenAI reasoning models, which it recognizes by the deployment's model, not by the name we send.
 	 */
 	private requestParams(modelId: string, info: ModelInfo) {
-		const { temperature, reasoning } = getModelParams({
+		const { maxTokens, temperature, reasoning } = getModelParams({
 			format: "openai",
 			modelId,
 			model: info,
 			settings: this.options,
 			defaultTemperature: undefined,
 		})
-		return { max_tokens: info.maxTokens ?? undefined, temperature, ...reasoning }
+		return { max_tokens: maxTokens ?? undefined, temperature, ...reasoning }
 	}
 
 	override async *createMessage(
@@ -172,11 +172,13 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 							content: [withEphemeralCache({ type: "text" as const, text: message.content })],
 						}
 					} else if (Array.isArray(message.content)) {
-						// Apply cache control to the last content item in the array
+						// Apply cache control to the last non-image content item in the array
 						return {
 							...message,
 							content: message.content.map((content, contentIndex) =>
-								contentIndex === message.content.length - 1 ? withEphemeralCache(content) : content,
+								contentIndex === message.content.length - 1 && content.type !== "image_url"
+									? withEphemeralCache(content)
+									: content,
 							),
 						}
 					}
@@ -209,6 +211,7 @@ export class LiteLLMHandler extends RouterProvider implements SingleCompletionHa
 			},
 			tools: this.convertToolsForOpenAI(metadata?.tools, this.options),
 			tool_choice: metadata?.tool_choice,
+			parallel_tool_calls: metadata?.parallelToolCalls,
 			...this.requestParams(modelId, info),
 		}
 

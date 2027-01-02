@@ -132,6 +132,10 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			})
 	}
 
+	cancelRequest(): void {
+		this.core.cancel()
+	}
+
 	override async *createMessage(
 		systemPrompt: string,
 		messages: Anthropic.Messages.MessageParam[],
@@ -172,27 +176,34 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			requestBody.parallel_tool_calls = metadata?.parallelToolCalls ?? true
 		}
 
-		let stream: AsyncIterable<any>
+		const abortController = this.core.openRequest(metadata?.signal)
+
 		try {
-			stream = (await this.client.responses.create(
+			const stream = (await this.client.responses.create(
 				{
 					...requestBody,
 					stream: true,
 				},
 				// The task's signal: Stop closes the HTTP request.
-				{ signal: metadata?.signal },
+				{ signal: abortController.signal },
 			)) as unknown as AsyncIterable<any>
+
+			for await (const event of stream) {
+				yield* this.core.processEvent(event, model.info)
+			}
+			yield* reasoningItemChunks(this.core.getResponseOutput())
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model.id, "createMessage")
 			TelemetryService.instance.captureException(apiError)
+			// processEvent already formatted response.failed with the shared Responses API text.
+			if (error instanceof Error && error.message.startsWith("Response failed:")) {
+				throw error
+			}
 			throw handleProviderError(error, this.providerName)
+		} finally {
+			this.core.closeRequest(abortController)
 		}
-
-		for await (const event of stream) {
-			yield* this.core.processEvent(event, model.info)
-		}
-		yield* reasoningItemChunks(this.core.getResponseOutput())
 	}
 
 	async completePrompt(prompt: string): Promise<string> {

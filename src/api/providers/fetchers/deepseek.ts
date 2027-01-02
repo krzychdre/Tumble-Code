@@ -12,7 +12,7 @@ import { logger } from "../../../utils/logging"
  * `deepSeekModels` map for known models. Unknown models get sensible defaults.
  */
 export async function getDeepSeekModels(baseUrl?: string, apiKey?: string): Promise<ModelRecord> {
-	const normalizedBase = (baseUrl || "https://api.deepseek.com").replace(/\/?v1\/?$/, "")
+	const normalizedBase = (baseUrl || "https://api.deepseek.com").replace(/\/+$/, "").replace(/\/v1$/, "")
 	const url = `${normalizedBase}/models`
 
 	const headers: Record<string, string> = {

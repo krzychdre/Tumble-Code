@@ -17,6 +17,7 @@ import { ApiStream, ApiStreamChunk, ApiStreamUsageChunk } from "../transform/str
 import { type ChatCompletionStreamOptions, streamChatCompletion } from "../transform/chat-completions-stream"
 import { getModelParams } from "../transform/model-params"
 import { TagMatcher } from "../../utils/tag-matcher"
+import { logger } from "../../utils/logging"
 
 import { DEFAULT_HEADERS } from "./constants"
 import { BaseProvider } from "./base-provider"
@@ -397,6 +398,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		} else {
 			yield { type: "text", text: "" }
 		}
+		const finishReason = response.choices?.[0]?.finish_reason
+		if (finishReason) {
+			yield { type: "finish_reason", finishReason }
+		}
 		yield this.processUsageMetrics(response.usage, modelInfo)
 	}
 
@@ -455,7 +460,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		if (this.options.includeMaxTokens === true) {
 			// Use user-configured modelMaxTokens if available, otherwise fall back to model's default maxTokens
 			// Using max_completion_tokens as max_tokens is deprecated
-			requestOptions.max_completion_tokens = this.options.modelMaxTokens || modelInfo.maxTokens
+			const limit = this.options.modelMaxTokens || modelInfo.maxTokens
+			if (typeof limit === "number" && limit > 0) {
+				requestOptions.max_completion_tokens = limit
+			}
 		}
 	}
 
@@ -497,6 +505,7 @@ export async function getOpenAiModels(baseUrl?: string, apiKey?: string, openAiH
 		const modelsArray = response.data?.data?.map((model: any) => model.id) || []
 		return [...new Set<string>(modelsArray)]
 	} catch (error) {
+		logger.error("[getOpenAiModels] Failed to fetch OpenAI models:", error)
 		return []
 	}
 }

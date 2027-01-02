@@ -106,7 +106,7 @@ describe("XAIHandler", () => {
 				store: false,
 				include: ["reasoning.encrypted_content"],
 			}),
-			{ signal: undefined },
+			{ signal: expect.any(AbortSignal) },
 		)
 	})
 
@@ -162,10 +162,13 @@ describe("XAIHandler", () => {
 		)
 
 		const stream = handler.createMessage("system prompt", [])
-		const firstChunk = await stream.next()
+		const chunks = []
+		for await (const chunk of stream) {
+			chunks.push(chunk)
+		}
 
-		expect(firstChunk.done).toBe(false)
-		expect(firstChunk.value).toEqual(
+		expect(chunks).toEqual([
+			{ type: "finish_reason", finishReason: "stop" },
 			expect.objectContaining({
 				type: "usage",
 				inputTokens: 10,
@@ -173,7 +176,7 @@ describe("XAIHandler", () => {
 				cacheReadTokens: 5,
 				reasoningTokens: 8,
 			}),
-		)
+		])
 	})
 
 	it("createMessage should yield tool_call from output_item.done", async () => {
@@ -315,7 +318,7 @@ describe("XAIHandler", () => {
 				tool_choice: "auto",
 				parallel_tool_calls: true,
 			}),
-			{ signal: undefined },
+			{ signal: expect.any(AbortSignal) },
 		)
 	})
 

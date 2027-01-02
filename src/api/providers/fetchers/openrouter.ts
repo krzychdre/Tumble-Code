@@ -12,6 +12,7 @@ import {
 import type { ApiHandlerOptions } from "@tumble-code/core/browser"
 import { parseApiPrice } from "@tumble-code/core/browser"
 import { logger } from "../../../utils/logging"
+import { CONTROL_REQUEST_TIMEOUT_MS } from "../utils/timeout-config"
 
 /**
  * OpenRouterBaseModel
@@ -112,10 +113,12 @@ type OpenRouterModelEndpointsResponse = z.infer<typeof openRouterModelEndpointsR
 
 export async function getOpenRouterModels(options?: ApiHandlerOptions): Promise<Record<string, ModelInfo>> {
 	const models: Record<string, ModelInfo> = {}
-	const baseURL = options?.openRouterBaseUrl || "https://openrouter.ai/api/v1"
+	const baseURL = (options?.openRouterBaseUrl || "https://openrouter.ai/api/v1").replace(/\/+$/, "")
 
 	try {
-		const response = await axios.get<OpenRouterModelsResponse>(`${baseURL}/models`)
+		const response = await axios.get<OpenRouterModelsResponse>(`${baseURL}/models`, {
+			timeout: CONTROL_REQUEST_TIMEOUT_MS,
+		})
 		const result = openRouterModelsResponseSchema.safeParse(response.data)
 		const data = result.success ? result.data.data : response.data.data
 
@@ -164,10 +167,12 @@ export async function getOpenRouterModelEndpoints(
 	options?: ApiHandlerOptions,
 ): Promise<Record<string, ModelInfo>> {
 	const models: Record<string, ModelInfo> = {}
-	const baseURL = options?.openRouterBaseUrl || "https://openrouter.ai/api/v1"
+	const baseURL = (options?.openRouterBaseUrl || "https://openrouter.ai/api/v1").replace(/\/+$/, "")
 
 	try {
-		const response = await axios.get<OpenRouterModelEndpointsResponse>(`${baseURL}/models/${modelId}/endpoints`)
+		const response = await axios.get<OpenRouterModelEndpointsResponse>(`${baseURL}/models/${modelId}/endpoints`, {
+			timeout: CONTROL_REQUEST_TIMEOUT_MS,
+		})
 		const result = openRouterModelEndpointsResponseSchema.safeParse(response.data)
 		const data = result.success ? result.data.data : response.data.data
 

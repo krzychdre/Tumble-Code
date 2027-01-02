@@ -244,8 +244,25 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 	}
 
 	private getReasoningEffort(model: OpenAiCodexModel): ReasoningEffortExtended | undefined {
-		const selected = this.options.reasoningEffort ?? model.info.reasoningEffort
-		return selected && selected !== "disable" && selected !== "none" ? selected : undefined
+		const supported = model.info.supportsReasoningEffort
+		if (!supported) {
+			return undefined
+		}
+		const fallback = model.info.reasoningEffort
+		const selected = this.options.reasoningEffort ?? fallback
+		if (!selected || selected === "disable" || selected === "none") {
+			return undefined
+		}
+		if (Array.isArray(supported) && !supported.includes(selected)) {
+			const fallbackEffort = fallback as ReasoningEffortExtended | "disable" | undefined
+			return fallbackEffort &&
+				fallbackEffort !== "disable" &&
+				fallbackEffort !== "none" &&
+				supported.includes(fallbackEffort)
+				? fallbackEffort
+				: undefined
+		}
+		return selected
 	}
 
 	override getModel() {

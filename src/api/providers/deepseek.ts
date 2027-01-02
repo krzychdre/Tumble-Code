@@ -52,8 +52,8 @@ export class DeepSeekHandler extends OpenAiHandler {
 	constructor(options: ApiHandlerOptions) {
 		super({
 			...options,
-			openAiApiKey: options.deepSeekApiKey ?? "not-provided",
-			openAiModelId: options.apiModelId ?? deepSeekDefaultModelId,
+			openAiApiKey: options.deepSeekApiKey || "not-provided",
+			openAiModelId: options.apiModelId || deepSeekDefaultModelId,
 			openAiBaseUrl: options.deepSeekBaseUrl || "https://api.deepseek.com",
 			openAiStreamingEnabled: true,
 		})
@@ -86,7 +86,7 @@ export class DeepSeekHandler extends OpenAiHandler {
 
 	/** `thinking` and DeepSeek's `reasoning_effort` scale, for both request paths. */
 	private thinkingParams(): Pick<DeepSeekChatCompletionParams, "thinking" | "reasoning_effort"> {
-		const modelId = this.options.apiModelId ?? deepSeekDefaultModelId
+		const { id: modelId, reasoningEffort } = this.getModel()
 		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
 		const thinking = supportsDeepSeekThinkingToggle(modelId)
 			? ({ type: isThinkingModel ? "enabled" : "disabled" } as const)
@@ -94,7 +94,7 @@ export class DeepSeekHandler extends OpenAiHandler {
 				? ({ type: "enabled" } as const)
 				: undefined
 		// getModelParams passes only a level the model lists: low, high or max.
-		const effort = isThinkingModel ? this.getModel().reasoningEffort : undefined
+		const effort = isThinkingModel ? reasoningEffort : undefined
 		return { ...(thinking && { thinking }), ...(effort && { reasoning_effort: effort }) }
 	}
 
@@ -109,8 +109,7 @@ export class DeepSeekHandler extends OpenAiHandler {
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const modelId = this.options.apiModelId ?? deepSeekDefaultModelId
-		const { info: modelInfo, temperature } = this.getModel()
+		const { id: modelId, info: modelInfo, temperature } = this.getModel()
 		const isThinkingModel = isDeepSeekThinkingEnabled(modelId, this.options)
 
 		// Convert messages to R1 format (merges consecutive same-role messages)

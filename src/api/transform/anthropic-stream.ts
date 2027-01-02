@@ -58,11 +58,11 @@ export async function* processAnthropicStream(
 				break
 			}
 			case "message_delta": {
-				const deltaOutputTokens = chunk.usage.output_tokens || 0
+				const nextOutputTokens = Math.max(outputTokens, chunk.usage.output_tokens || 0)
+				const deltaOutputTokens = nextOutputTokens - outputTokens
+				outputTokens = nextOutputTokens
 
 				yield { type: "usage", inputTokens: 0, outputTokens: deltaOutputTokens }
-
-				outputTokens = Math.max(outputTokens, deltaOutputTokens)
 				break
 			}
 			case "content_block_start":
@@ -72,11 +72,11 @@ export async function* processAnthropicStream(
 						if (chunk.index > 0) {
 							yield { type: "reasoning", text: "\n" }
 						}
-						yield { type: "reasoning", text: chunk.content_block.thinking }
+						yield { type: "reasoning", text: chunk.content_block.thinking ?? "" }
 						thinkingBlocks.set(chunk.index, {
 							type: "thinking",
-							thinking: chunk.content_block.thinking,
-							signature: chunk.content_block.signature,
+							thinking: chunk.content_block.thinking ?? "",
+							signature: chunk.content_block.signature ?? "",
 						})
 						break
 					case "redacted_thinking":
@@ -107,13 +107,19 @@ export async function* processAnthropicStream(
 				switch (chunk.delta.type) {
 					case "thinking_delta": {
 						yield { type: "reasoning", text: chunk.delta.thinking }
-						const block = thinkingBlocks.get(chunk.index)!
-						block.thinking += chunk.delta.thinking
+						const block = thinkingBlocks.get(chunk.index)
+						if (block) {
+							block.thinking += chunk.delta.thinking
+						}
 						break
 					}
-					case "signature_delta":
-						thinkingBlocks.get(chunk.index)!.signature += chunk.delta.signature
+					case "signature_delta": {
+						const block = thinkingBlocks.get(chunk.index)
+						if (block) {
+							block.signature += chunk.delta.signature
+						}
 						break
+					}
 					case "text_delta":
 						yield { type: "text", text: chunk.delta.text }
 						break

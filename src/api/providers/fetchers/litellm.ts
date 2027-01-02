@@ -53,8 +53,10 @@ export async function getLiteLLMModels(apiKey: string, baseUrl: string): Promise
 		// Use URL constructor to properly join base URL and path
 		// This approach handles all edge cases including paths, query params, and fragments
 		const urlObj = new URL(baseUrl)
-		// Normalize the pathname by removing trailing slashes and multiple slashes
-		urlObj.pathname = urlObj.pathname.replace(/\/+$/, "").replace(/\/+/g, "/") + "/v1/model/info"
+		// Normalize the pathname by removing trailing slashes, collapsing repeated slashes,
+		// and stripping a trailing /v1 so callers never build /v1/v1/model/info.
+		urlObj.pathname =
+			urlObj.pathname.replace(/\/+$/, "").replace(/\/+/g, "/").replace(/\/v1$/, "") + "/v1/model/info"
 		const url = urlObj.href
 		// Added timeout to prevent indefinite hanging
 		const response = await axios.get(url, { headers, timeout: 5000 })
@@ -74,16 +76,22 @@ export async function getLiteLLMModels(apiKey: string, baseUrl: string): Promise
 					contextWindow: modelInfo.max_input_tokens || 200000,
 					supportsImages: Boolean(modelInfo.supports_vision),
 					supportsPromptCache: Boolean(modelInfo.supports_prompt_caching),
-					inputPrice: modelInfo.input_cost_per_token ? modelInfo.input_cost_per_token * 1000000 : undefined,
-					outputPrice: modelInfo.output_cost_per_token
-						? modelInfo.output_cost_per_token * 1000000
-						: undefined,
-					cacheWritesPrice: modelInfo.cache_creation_input_token_cost
-						? modelInfo.cache_creation_input_token_cost * 1000000
-						: undefined,
-					cacheReadsPrice: modelInfo.cache_read_input_token_cost
-						? modelInfo.cache_read_input_token_cost * 1000000
-						: undefined,
+					inputPrice:
+						typeof modelInfo.input_cost_per_token === "number"
+							? modelInfo.input_cost_per_token * 1000000
+							: undefined,
+					outputPrice:
+						typeof modelInfo.output_cost_per_token === "number"
+							? modelInfo.output_cost_per_token * 1000000
+							: undefined,
+					cacheWritesPrice:
+						typeof modelInfo.cache_creation_input_token_cost === "number"
+							? modelInfo.cache_creation_input_token_cost * 1000000
+							: undefined,
+					cacheReadsPrice:
+						typeof modelInfo.cache_read_input_token_cost === "number"
+							? modelInfo.cache_read_input_token_cost * 1000000
+							: undefined,
 					description: `${modelName} via LiteLLM proxy`,
 					...litellmReasoningEffort(modelInfo),
 					...litellmTemperature(modelInfo),

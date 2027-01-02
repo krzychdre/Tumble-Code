@@ -146,9 +146,8 @@ describe("client configuration", () => {
 			{
 				token: { token: "api-key" },
 				authSchemePreference: ["httpBearerAuth"],
-				requestHandler: { requestTimeout: 0 },
 			},
-			["credentials"],
+			["credentials", "requestHandler"],
 		],
 		[
 			"a profile",
@@ -365,7 +364,6 @@ describe("createMessage request", () => {
 			],
 			inferenceConfig: { maxTokens: 32_000, temperature: 0.3 },
 			additionalModelRequestFields: { anthropic_beta: [FINE_GRAINED] },
-			toolConfig: { tools: [], toolChoice: { auto: {} } },
 		})
 	})
 
@@ -380,7 +378,6 @@ describe("createMessage request", () => {
 					anthropic_beta: [FINE_GRAINED],
 					thinking: { type: "enabled", budget_tokens: 4096 },
 				},
-				anthropic_version: "bedrock-2023-05-31",
 			},
 		],
 		[
@@ -399,7 +396,6 @@ describe("createMessage request", () => {
 					thinking: { type: "adaptive", display: "summarized" },
 					output_config: { effort: "max" },
 				},
-				anthropic_version: "bedrock-2023-05-31",
 			},
 		],
 		[
@@ -412,7 +408,6 @@ describe("createMessage request", () => {
 					anthropic_beta: [FINE_GRAINED],
 					thinking: { type: "adaptive", display: "summarized" },
 				},
-				anthropic_version: "bedrock-2023-05-31",
 			},
 		],
 		[
@@ -656,13 +651,10 @@ describe("createMessage errors", () => {
 			"Unknown Error: No stream available in the response",
 			{ message: "Unknown Error: No stream available in the response" },
 		],
-	])("%s yields an error chunk and a zero usage chunk, then throws", async (_l, arrange, raw, text, thrown) => {
+	])("%s throws the enhanced error directly without synthetic chunks", async (_l, arrange, raw, _text, thrown) => {
 		arrange()
 		const { chunks, error } = await collect(handlerFor().createMessage("system", conversation))
-		expect(chunks).toEqual([
-			{ type: "text", text: `Error: ${text}` },
-			{ type: "usage", inputTokens: 0, outputTokens: 0 },
-		])
+		expect(chunks).toEqual([])
 		expect(error).toMatchObject(thrown)
 		expectTelemetry(raw)
 	})
@@ -683,7 +675,6 @@ describe("completePrompt", () => {
 				modelId: `us.${HAIKU_45}`,
 				inferenceConfig: { maxTokens: 8192 },
 				additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: 4096 } },
-				anthropic_version: "bedrock-2023-05-31",
 			},
 		],
 		[
@@ -696,7 +687,6 @@ describe("completePrompt", () => {
 					thinking: { type: "adaptive", display: "summarized" },
 					output_config: { effort: "max" },
 				},
-				anthropic_version: "bedrock-2023-05-31",
 			},
 		],
 		[

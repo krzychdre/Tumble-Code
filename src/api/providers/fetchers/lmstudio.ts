@@ -6,7 +6,16 @@ import { type ModelInfo, lMStudioDefaultModelInfo } from "@tumble-code/types"
 import { flushModels } from "./modelCache"
 import { logger } from "../../../utils/logging"
 
-const modelsWithLoadedDetails = new Set<string>()
+const modelsWithLoadedDetails = new Map<string, Set<string>>()
+
+function getLoadedSet(baseUrl: string): Set<string> {
+	let set = modelsWithLoadedDetails.get(baseUrl)
+	if (!set) {
+		set = new Set<string>()
+		modelsWithLoadedDetails.set(baseUrl, set)
+	}
+	return set
+}
 
 /** Strips trailing slashes and a trailing `/v1` segment so callers never build `/v1/v1`. */
 export function normalizeLmStudioBaseUrl(baseUrl?: string): string {
@@ -93,7 +102,17 @@ function closeClient(client: LMStudioClient): void {
 	}
 }
 
-export const hasLoadedFullDetails = (modelId: string): boolean => modelsWithLoadedDetails.has(modelId)
+export const hasLoadedFullDetails = (modelId: string, baseUrl?: string): boolean => {
+	if (baseUrl !== undefined) {
+		return modelsWithLoadedDetails.get(normalizeLmStudioBaseUrl(baseUrl))?.has(modelId) ?? false
+	}
+	for (const set of modelsWithLoadedDetails.values()) {
+		if (set.has(modelId)) {
+			return true
+		}
+	}
+	return false
+}
 
 export const forceFullModelDetailsLoad = async (baseUrl: string, modelId: string): Promise<void> => {
 	baseUrl = normalizeLmStudioBaseUrl(baseUrl)
@@ -113,7 +132,7 @@ export const forceFullModelDetailsLoad = async (baseUrl: string, modelId: string
 		await flushModels({ provider: "lmstudio", baseUrl }, true)
 
 		// Mark this model as having full details loaded.
-		modelsWithLoadedDetails.add(modelId)
+		getLoadedSet(baseUrl).add(modelId)
 	} catch (error) {
 		if (error instanceof LmStudioTimeoutError) {
 			// Shown to the user by the caller; the task still starts.
@@ -146,12 +165,11 @@ export const parseLMStudioModel = (rawModel: LLMInstanceInfo | LLMInfo): ModelIn
 }
 
 export async function getLMStudioModels(baseUrl = "http://localhost:1234"): Promise<Record<string, ModelInfo>> {
-	// clear the set of models that have full details loaded
-	modelsWithLoadedDetails.clear()
 	// clearing the input can leave an empty string; use the default in that case
 	baseUrl = normalizeLmStudioBaseUrl(baseUrl)
 
 	const models: Record<string, ModelInfo> = {}
+	const loadedSet = new Set<string>()
 	let client: LMStudioClient | undefined
 	// ws is required to connect using the LMStudio library
 	const lmsUrl = baseUrl.replace(/^http:\/\//, "ws://").replace(/^https:\/\//, "wss://")
@@ -224,8 +242,11 @@ export async function getLMStudioModels(baseUrl = "http://localhost:1234"): Prom
 
 			// Add the loaded model (either as replacement or new entry)
 			models[lmstudioModel.modelKey] = parseLMStudioModel(lmstudioModel)
-			modelsWithLoadedDetails.add(lmstudioModel.modelKey)
+			loadedSet.add(lmstudioModel.modelKey)
 		}
+
+		// Only replace the known loaded set once the fetch succeeds.
+		modelsWithLoadedDetails.set(baseUrl, loadedSet)
 	} catch (error) {
 		if (error instanceof LmStudioTimeoutError) {
 			logger.error(`Error fetching LMStudio models: ${error.message}`)

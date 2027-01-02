@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto"
 import * as path from "path"
 import * as fs from "fs"
 
@@ -29,7 +30,21 @@ const modelRecordSchema = z.record(z.string(), modelInfoSchema)
 // This prevents race conditions where multiple calls might overwrite each other's results
 type CacheableModelSourceId = GetModelsOptions["provider"]
 
-const inFlightRefresh = new Map<CacheableModelSourceId, Promise<ModelRecord>>()
+function normalizeBaseUrlForCache(baseUrl?: string): string | undefined {
+	const trimmed = baseUrl?.trim().replace(/\/+$/, "")
+	return trimmed ? trimmed : undefined
+}
+
+function getCacheKey(provider: CacheableModelSourceId | ProviderName, baseUrl?: string): string {
+	const normalized = normalizeBaseUrlForCache(baseUrl)
+	if (!normalized) {
+		return provider
+	}
+	const digest = crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 12)
+	return `${provider}_${digest}`
+}
+
+const inFlightRefresh = new Map<string, Promise<ModelRecord>>()
 
 /**
  * How long a disk-cache lookup (hit or miss) is trusted before the file is
@@ -46,24 +61,24 @@ const DISK_RECHECK_MS = 5 * 60 * 1000
  * mirror every memory expiry, and EVERY call for a provider with no cache file,
  * went to the disk synchronously.
  */
-const diskMirror = new Map<ProviderName, { models: ModelRecord | null; checkedAt: number }>()
+const diskMirror = new Map<string, { models: ModelRecord | null; checkedAt: number }>()
 
-const inFlightDiskReads = new Map<ProviderName, Promise<ModelRecord | undefined>>()
+const inFlightDiskReads = new Map<string, Promise<ModelRecord | undefined>>()
 
-function rememberDiskState(provider: ProviderName, models: ModelRecord | null): void {
-	diskMirror.set(provider, { models, checkedAt: Date.now() })
+function rememberDiskState(cacheKey: string, models: ModelRecord | null): void {
+	diskMirror.set(cacheKey, { models, checkedAt: Date.now() })
 }
 
 /**
  * Parses and validates a disk cache file; `undefined` when it is not a valid
  * ModelRecord.
  */
-function parseDiskModels(provider: ProviderName, data: string): ModelRecord | undefined {
+function parseDiskModels(cacheKey: string, data: string): ModelRecord | undefined {
 	// Validate the disk cache data structure using Zod schema
 	// This ensures the data conforms to ModelRecord = Record<string, ModelInfo>
 	const validation = modelRecordSchema.safeParse(JSON.parse(data))
 	if (!validation.success) {
-		logger.error(`[MODEL_CACHE] Invalid disk cache data structure for ${provider}:`, validation.error.format())
+		logger.error(`[MODEL_CACHE] Invalid disk cache data structure for ${cacheKey}:`, validation.error.format())
 		return undefined
 	}
 	return validation.data
@@ -73,8 +88,8 @@ function parseDiskModels(provider: ProviderName, data: string): ModelRecord | un
  * Reads a provider's disk cache without blocking the event loop, refreshing
  * the mirror and, on a hit, the memory cache. Concurrent calls share one read.
  */
-function readModelsFromDisk(provider: ProviderName): Promise<ModelRecord | undefined> {
-	const existing = inFlightDiskReads.get(provider)
+function readModelsFromDisk(cacheKey: string): Promise<ModelRecord | undefined> {
+	const existing = inFlightDiskReads.get(cacheKey)
 	if (existing) {
 		return existing
 	}
@@ -82,25 +97,25 @@ function readModelsFromDisk(provider: ProviderName): Promise<ModelRecord | undef
 	const read = (async (): Promise<ModelRecord | undefined> => {
 		try {
 			const cacheDir = await getCacheDirectoryPath(ContextProxy.instance.globalStorageUri.fsPath)
-			const data = await fs.promises.readFile(path.join(cacheDir, `${provider}_models.json`), "utf8")
-			const models = parseDiskModels(provider, data)
-			rememberDiskState(provider, models ?? null)
+			const data = await fs.promises.readFile(path.join(cacheDir, `${cacheKey}_models.json`), "utf8")
+			const models = parseDiskModels(cacheKey, data)
+			rememberDiskState(cacheKey, models ?? null)
 			if (models) {
-				memoryCache.set(provider, models)
+				memoryCache.set(cacheKey, models)
 			}
 			return models
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-				logger.error(`[MODEL_CACHE] Error loading ${provider} models from disk:`, error)
+				logger.error(`[MODEL_CACHE] Error loading ${cacheKey} models from disk:`, error)
 			}
-			rememberDiskState(provider, null)
+			rememberDiskState(cacheKey, null)
 			return undefined
 		} finally {
-			inFlightDiskReads.delete(provider)
+			inFlightDiskReads.delete(cacheKey)
 		}
 	})()
 
-	inFlightDiskReads.set(provider, read)
+	inFlightDiskReads.set(cacheKey, read)
 	return read
 }
 
@@ -110,11 +125,11 @@ export function resetModelCacheForTests(): void {
 	inFlightDiskReads.clear()
 }
 
-async function writeModels(router: CacheableModelSourceId, data: ModelRecord) {
-	const filename = `${router}_models.json`
+async function writeModels(cacheKey: string, data: ModelRecord) {
+	const filename = `${cacheKey}_models.json`
 	const cacheDir = await getCacheDirectoryPath(ContextProxy.instance.globalStorageUri.fsPath)
 	await safeWriteJson(path.join(cacheDir, filename), data)
-	rememberDiskState(router, data)
+	rememberDiskState(cacheKey, data)
 }
 
 /**
@@ -168,11 +183,12 @@ async function fetchModelsFromProvider(options: GetModelsOptions): Promise<Model
  * @returns The models from the cache or the fetched models.
  */
 export const getModels = async (options: GetModelsOptions): Promise<ModelRecord> => {
-	const { provider } = options
+	const { provider, baseUrl } = options
+	const cacheKey = getCacheKey(provider, baseUrl)
 
 	// Memory first, then the disk cache, read asynchronously: this path may
 	// await, so it never needs the synchronous cold read.
-	let models = memoryCache.get<ModelRecord>(provider) ?? (await readModelsFromDisk(provider))
+	let models = memoryCache.get<ModelRecord>(cacheKey) ?? (await readModelsFromDisk(cacheKey))
 
 	if (models) {
 		return models
@@ -185,10 +201,10 @@ export const getModels = async (options: GetModelsOptions): Promise<ModelRecord>
 		// Only cache non-empty results to prevent persisting failed API responses
 		// Empty results could indicate API failure rather than "no models exist"
 		if (modelCount > 0) {
-			memoryCache.set(provider, models)
+			memoryCache.set(cacheKey, models)
 
-			await writeModels(provider, models).catch((err) =>
-				logger.error(`[MODEL_CACHE] Error writing ${provider} models to file cache:`, err),
+			await writeModels(cacheKey, models).catch((err) =>
+				logger.error(`[MODEL_CACHE] Error writing ${cacheKey} models to file cache:`, err),
 			)
 		} else {
 			TelemetryService.instance.captureEvent(TelemetryEventName.MODEL_CACHE_EMPTY_RESPONSE, {
@@ -217,12 +233,13 @@ export const getModels = async (options: GetModelsOptions): Promise<ModelRecord>
  * @returns Fresh models from API, or existing cache if refresh yields worse data
  */
 export const refreshModels = async (options: GetModelsOptions): Promise<ModelRecord> => {
-	const { provider } = options
+	const { provider, baseUrl } = options
+	const cacheKey = getCacheKey(provider, baseUrl)
 
-	// Check if there's already an in-flight refresh for this provider
+	// Check if there's already an in-flight refresh for this provider/endpoint
 	// This prevents race conditions where multiple concurrent refreshes might
 	// overwrite each other's results
-	const existingRequest = inFlightRefresh.get(provider)
+	const existingRequest = inFlightRefresh.get(cacheKey)
 	if (existingRequest) {
 		return existingRequest
 	}
@@ -235,7 +252,7 @@ export const refreshModels = async (options: GetModelsOptions): Promise<ModelRec
 			const modelCount = Object.keys(models).length
 
 			// Get existing cached data for comparison
-			const existingCache = getModelsFromCache(provider)
+			const existingCache = getModelsFromCache(provider, baseUrl)
 			const existingCount = existingCache ? Object.keys(existingCache).length : 0
 
 			if (modelCount === 0) {
@@ -253,26 +270,26 @@ export const refreshModels = async (options: GetModelsOptions): Promise<ModelRec
 			}
 
 			// Update memory cache first
-			memoryCache.set(provider, models)
+			memoryCache.set(cacheKey, models)
 
 			// Atomically write to disk (safeWriteJson handles atomic writes)
-			await writeModels(provider, models).catch((err) =>
-				logger.error(`[refreshModels] Error writing ${provider} models to disk:`, err),
+			await writeModels(cacheKey, models).catch((err) =>
+				logger.error(`[refreshModels] Error writing ${cacheKey} models to disk:`, err),
 			)
 
 			return models
 		} catch (error) {
 			// Log the error for debugging, then return existing cache if available (graceful degradation)
 			logger.error(`[refreshModels] Failed to refresh ${provider} models:`, error)
-			return getModelsFromCache(provider) || {}
+			return getModelsFromCache(provider, baseUrl) || {}
 		} finally {
 			// Always clean up the in-flight tracking
-			inFlightRefresh.delete(provider)
+			inFlightRefresh.delete(cacheKey)
 		}
 	})()
 
 	// Track the in-flight request
-	inFlightRefresh.set(provider, refreshPromise)
+	inFlightRefresh.set(cacheKey, refreshPromise)
 
 	return refreshPromise
 }
@@ -284,7 +301,8 @@ export const refreshModels = async (options: GetModelsOptions): Promise<ModelRec
  * @param refresh - If true, immediately fetch fresh data from API
  */
 export const flushModels = async (options: GetModelsOptions, refresh: boolean = false): Promise<void> => {
-	const { provider } = options
+	const { provider, baseUrl } = options
+	const cacheKey = getCacheKey(provider, baseUrl)
 	if (refresh) {
 		// Don't delete memory cache - let refreshModels atomically replace it
 		// This prevents a race condition where getModels() might be called
@@ -292,8 +310,9 @@ export const flushModels = async (options: GetModelsOptions, refresh: boolean = 
 		// Await the refresh to ensure the cache is updated before returning
 		await refreshModels(options)
 	} else {
-		// Only delete memory cache when not refreshing
-		memoryCache.del(provider)
+		// Delete both memory cache and disk mirror when flushing without refresh
+		memoryCache.del(cacheKey)
+		diskMirror.delete(cacheKey)
 	}
 }
 
@@ -309,29 +328,31 @@ export const flushModels = async (options: GetModelsOptions, refresh: boolean = 
  * file in the background.
  *
  * @param provider - The provider to get models for.
+ * @param baseUrl - Optional base URL to scope the cache per endpoint.
  * @returns Models from memory cache, disk cache, or undefined if not cached.
  */
-export function getModelsFromCache(provider: ProviderName): ModelRecord | undefined {
+export function getModelsFromCache(provider: ProviderName, baseUrl?: string): ModelRecord | undefined {
+	const cacheKey = getCacheKey(provider, baseUrl)
 	// Check memory cache first (fast)
-	const memoryModels = memoryCache.get<ModelRecord>(provider)
+	const memoryModels = memoryCache.get<ModelRecord>(cacheKey)
 	if (memoryModels) {
 		return memoryModels
 	}
 
-	const mirrored = diskMirror.get(provider)
+	const mirrored = diskMirror.get(cacheKey)
 	if (mirrored) {
 		if (Date.now() - mirrored.checkedAt >= DISK_RECHECK_MS) {
-			void readModelsFromDisk(provider)
+			void readModelsFromDisk(cacheKey)
 		}
 		if (mirrored.models) {
-			memoryCache.set(provider, mirrored.models)
+			memoryCache.set(cacheKey, mirrored.models)
 		}
 		return mirrored.models ?? undefined
 	}
 
 	// Cold start: the one synchronous read per provider per process.
 	try {
-		const filename = `${provider}_models.json`
+		const filename = `${cacheKey}_models.json`
 		const cacheDir = getCacheDirectoryPathSync()
 		if (!cacheDir) {
 			return undefined
@@ -340,22 +361,22 @@ export function getModelsFromCache(provider: ProviderName): ModelRecord | undefi
 		const filePath = path.join(cacheDir, filename)
 
 		if (!fs.existsSync(filePath)) {
-			rememberDiskState(provider, null)
+			rememberDiskState(cacheKey, null)
 			return undefined
 		}
 
-		const models = parseDiskModels(provider, fs.readFileSync(filePath, "utf8"))
-		rememberDiskState(provider, models ?? null)
+		const models = parseDiskModels(cacheKey, fs.readFileSync(filePath, "utf8"))
+		rememberDiskState(cacheKey, models ?? null)
 
 		if (models) {
 			// Populate memory cache for future fast access
-			memoryCache.set(provider, models)
+			memoryCache.set(cacheKey, models)
 		}
 
 		return models
 	} catch (error) {
-		logger.error(`[MODEL_CACHE] Error loading ${provider} models from disk:`, error)
-		rememberDiskState(provider, null)
+		logger.error(`[MODEL_CACHE] Error loading ${cacheKey} models from disk:`, error)
+		rememberDiskState(cacheKey, null)
 	}
 
 	return undefined

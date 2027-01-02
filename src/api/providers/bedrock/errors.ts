@@ -29,7 +29,16 @@ interface BedrockErrorDefinition {
 /** Error type definitions for Bedrock API errors */
 const BEDROCK_ERROR_TYPES: Record<string, BedrockErrorDefinition> = {
 	ACCESS_DENIED: {
-		patterns: ["access", "denied", "permission"],
+		patterns: [
+			"accessdenied",
+			"access denied",
+			"don't have access",
+			"do not have access",
+			"no access",
+			"permission denied",
+			"not authorized",
+			"unauthorized",
+		],
 		messageTemplate: `You don't have access to the model specified.
 
 Please verify:
@@ -52,8 +61,10 @@ Please verify:
 	THROTTLING: {
 		patterns: [
 			"throttl",
-			"rate",
-			"limit",
+			"rate limit",
+			"rate_limit",
+			"rate exceeded",
+			"limit exceeded",
 			"bedrock is unable to process your request", // Amazon Bedrock specific throttling message
 			"please wait",
 			"quota exceeded",
@@ -132,7 +143,7 @@ Please try:
 		logLevel: "error",
 	},
 	ON_DEMAND_NOT_SUPPORTED: {
-		patterns: ["with on-demand throughput isn’t supported."],
+		patterns: ["with on-demand throughput isn’t supported.", "with on-demand throughput isn't supported."],
 		messageTemplate: `
 1. Try enabling cross-region inference in settings.
 2. Or, create an inference profile and then leverage the "Use custom ARN..." option of the model selector in settings.`,
@@ -259,6 +270,7 @@ export function handleBedrockError(
  * throttling error at once (the retry loop in TaskApiLoop expects the error on the first
  * chunk for its exponential backoff) or yields the error chunks and throws the enhanced error.
  */
+// eslint-disable-next-line require-yield
 export async function* bedrockStreamFailure(
 	error: unknown,
 	options: { providerName: string; modelId: string; context: BedrockErrorContext },
@@ -282,13 +294,18 @@ export async function* bedrockStreamFailure(
 		throw fields
 	}
 
-	const errorChunks = handleBedrockError(error, true, context) as ApiStreamChunk[]
-	for (const chunk of errorChunks) {
-		yield chunk
-	}
+	const errorType = getBedrockErrorType(error)
+	const enhancedErrorMessage = formatBedrockErrorMessage(error, errorType, context)
+	const definition = BEDROCK_ERROR_TYPES[errorType]
+	logger[definition.logLevel](`${errorType} error in createMessage`, {
+		ctx: "bedrock",
+		customArn: context.customArn,
+		errorType,
+		errorMessage: error instanceof Error ? error.message : String(error),
+		...(error instanceof Error && error.stack ? { errorStack: error.stack } : {}),
+		...(context.clientConfig?.region ? { clientRegion: context.clientConfig.region } : {}),
+	})
 
-	// Re-throw with enhanced error message for retry system
-	const enhancedErrorMessage = formatBedrockErrorMessage(error, getBedrockErrorType(error), context)
 	// Keeps status ($metadata.httpStatusCode normalized to `status`), $metadata and code.
 	const enhancedError = handleProviderError(error, providerName, {
 		messageTransformer: () => (error instanceof Error ? enhancedErrorMessage : "An unknown error occurred"),

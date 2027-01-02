@@ -55,7 +55,7 @@ export class MoonshotHandler extends BaseOpenAiCompatibleProvider<string> {
 			...options,
 			providerName: "Moonshot",
 			baseURL: options.moonshotBaseUrl || MOONSHOT_DEFAULT_BASE_URL,
-			apiKey: options.moonshotApiKey ?? "not-provided",
+			apiKey: options.moonshotApiKey || "not-provided",
 			defaultProviderModelId: moonshotDefaultModelId,
 			providerModels: moonshotModels as Record<string, ModelInfo>,
 			defaultTemperature: 0,

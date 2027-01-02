@@ -39,7 +39,7 @@ export class ZAiHandler extends BaseOpenAiCompatibleProvider<string> {
 			...options,
 			providerName: "Z.ai",
 			baseURL: getZaiApiLineConfig(options.zaiApiLine).baseUrl,
-			apiKey: options.zaiApiKey ?? "not-provided",
+			apiKey: options.zaiApiKey || "not-provided",
 			defaultProviderModelId: defaultModelId,
 			providerModels: models,
 			unknownModelPolicy,

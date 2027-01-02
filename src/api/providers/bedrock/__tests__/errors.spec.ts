@@ -33,12 +33,32 @@ describe("getBedrockErrorType", () => {
 		["context length", awsError("Maximum context length reached"), "TOO_MANY_TOKENS"],
 		["internal server error", awsError("Internal server error occurred"), "INTERNAL_SERVER_ERROR"],
 		[
-			"on-demand throughput",
+			"on-demand throughput (curly apostrophe)",
 			awsError("Invocation of model ID x with on-demand throughput isn’t supported."),
+			"ON_DEMAND_NOT_SUPPORTED",
+		],
+		[
+			"on-demand throughput (straight apostrophe)",
+			awsError("Invocation of model ID x with on-demand throughput isn't supported."),
 			"ON_DEMAND_NOT_SUPPORTED",
 		],
 		["not found", awsError("The resource does not exist"), "NOT_FOUND"],
 		["access denied by name", awsError("No", { name: "AccessDeniedException" }), "ACCESS_DENIED"],
+		[
+			"validation message mentioning bare rate/limit/access is not misclassified",
+			awsError("ValidationException: parameter frame_rate, retry_limit, access_key field format"),
+			"GENERIC",
+		],
+		[
+			"validation message mentioning bare access is not ACCESS_DENIED",
+			awsError("Invalid parameter: random_access must be boolean"),
+			"GENERIC",
+		],
+		[
+			"validation message mentioning bare rate is not THROTTLING",
+			awsError("Invalid parameter: frame_rate must be positive"),
+			"GENERIC",
+		],
 		["unrecognized message", awsError("Something completely unexpected happened"), "GENERIC"],
 		[
 			"validation message (no dedicated type is checked)",

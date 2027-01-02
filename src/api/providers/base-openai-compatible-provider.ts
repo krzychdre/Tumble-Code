@@ -77,7 +77,7 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 
 		this.client = new OpenAI({
 			baseURL,
-			apiKey: this.options.apiKey,
+			apiKey: this.options.apiKey || "not-provided",
 			defaultHeaders: DEFAULT_HEADERS,
 			timeout: this.timeoutMs,
 			fetch: wireCaptureFetch,
@@ -91,7 +91,7 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		if (!this.client) {
 			this.client = new OpenAI({
 				baseURL: this.baseURL,
-				apiKey: this.options.apiKey,
+				apiKey: this.options.apiKey || "not-provided",
 				defaultHeaders: DEFAULT_HEADERS,
 				timeout: this.timeoutMs,
 				fetch: wireCaptureFetch,
@@ -127,7 +127,9 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 					settings: this.options,
 					format: "openai",
 				}) ?? undefined,
-			temperature: this.options.modelTemperature ?? info.defaultTemperature ?? this.defaultTemperature,
+			...(info.supportsTemperature === false
+				? {}
+				: { temperature: this.options.modelTemperature ?? info.defaultTemperature ?? this.defaultTemperature }),
 		}
 	}
 
@@ -185,6 +187,8 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 				thinkTags: true,
 				mapUsage: (usage) => this.processUsageMetrics(usage, this.getModel().info),
 			})
+		} catch (error) {
+			throw handleProviderError(error, this.providerName)
 		} finally {
 			this.abortController = undefined
 		}
