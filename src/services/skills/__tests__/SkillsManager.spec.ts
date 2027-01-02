@@ -458,4 +458,25 @@ describe("SkillsManager changing skills", () => {
 		await slowPass
 		expect(manager.getSkill("second-skill", "global")).toBeDefined()
 	})
+
+	it("stops discovery without scanning when disposed during getSkillsDirectories", async () => {
+		let releaseDirs!: () => void
+		const dirsGate = new Promise<void>((resolve) => {
+			releaseDirs = resolve
+		})
+		const origGetDirs = (manager as any).getSkillsDirectories.bind(manager)
+		vi.spyOn(manager as any, "getSkillsDirectories").mockImplementation(async () => {
+			await dirsGate
+			return origGetDirs()
+		})
+		const scanSpy = vi.spyOn(manager as any, "scanSkillsDirectory")
+
+		const pass = manager.discoverSkills()
+		await manager.dispose()
+		releaseDirs()
+		await pass
+
+		expect(scanSpy).not.toHaveBeenCalled()
+		expect(manager.getAllSkills()).toEqual([])
+	})
 })

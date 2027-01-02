@@ -1,17 +1,43 @@
 import * as vscode from "vscode"
 import * as path from "path"
-import deepEqual from "fast-deep-equal"
+
+function diagnosticKey(diag: vscode.Diagnostic): string {
+	const start = diag.range?.start
+	const end = diag.range?.end
+	const range = `${start?.line ?? ""}:${start?.character ?? ""}-${end?.line ?? ""}:${end?.character ?? ""}`
+	const code =
+		diag.code === undefined || diag.code === null
+			? ""
+			: typeof diag.code === "object"
+				? `${diag.code.value}\0${diag.code.target?.toString() ?? ""}`
+				: String(diag.code)
+	return JSON.stringify([diag.severity, range, diag.source ?? "", code, diag.message])
+}
 
 export function getNewDiagnostics(
 	oldDiagnostics: [vscode.Uri, vscode.Diagnostic[]][],
 	newDiagnostics: [vscode.Uri, vscode.Diagnostic[]][],
 ): [vscode.Uri, vscode.Diagnostic[]][] {
 	const newProblems: [vscode.Uri, vscode.Diagnostic[]][] = []
-	const oldMap = new Map(oldDiagnostics)
+	const oldMap = new Map<string, Set<string>>()
+
+	for (const [uri, diags] of oldDiagnostics) {
+		const uriKey = uri.toString()
+		let seen = oldMap.get(uriKey)
+		if (!seen) {
+			seen = new Set<string>()
+			oldMap.set(uriKey, seen)
+		}
+		for (const diag of diags) {
+			seen.add(diagnosticKey(diag))
+		}
+	}
 
 	for (const [uri, newDiags] of newDiagnostics) {
-		const oldDiags = oldMap.get(uri) || []
-		const newProblemsForUri = newDiags.filter((newDiag) => !oldDiags.some((oldDiag) => deepEqual(oldDiag, newDiag)))
+		const oldKeys = oldMap.get(uri.toString())
+		const newProblemsForUri = oldKeys
+			? newDiags.filter((newDiag) => !oldKeys.has(diagnosticKey(newDiag)))
+			: newDiags
 
 		if (newProblemsForUri.length > 0) {
 			newProblems.push([uri, newProblemsForUri])

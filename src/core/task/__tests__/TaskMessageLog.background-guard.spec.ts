@@ -2,6 +2,29 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest"
 
+const { mockWriteFileAtomic, mockSafeWriteJson, mockMkdir } = vi.hoisted(() => ({
+	mockWriteFileAtomic: vi.fn().mockResolvedValue(undefined),
+	mockSafeWriteJson: vi.fn().mockResolvedValue(undefined),
+	mockMkdir: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock("@tumble-code/core/fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@tumble-code/core/fs")>()
+	return {
+		...actual,
+		writeFileAtomic: mockWriteFileAtomic,
+		safeWriteJson: mockSafeWriteJson,
+	}
+})
+
+vi.mock("fs/promises", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("fs/promises")>()
+	return {
+		...actual,
+		mkdir: mockMkdir,
+	}
+})
+
 vi.mock("../../task-persistence", () => ({
 	saveTaskMessages: vi.fn().mockResolvedValue(undefined),
 	readTaskMessages: vi.fn().mockResolvedValue([]),
@@ -16,7 +39,6 @@ vi.mock("../../task-persistence", () => ({
 import { TaskMessageLog, type TaskMessageLogAccess } from "../TaskMessageLog"
 import * as taskPersistence from "../../task-persistence"
 
-const saveTaskMessages = vi.mocked(taskPersistence.saveTaskMessages)
 const readTaskMessages = vi.mocked(taskPersistence.readTaskMessages)
 const taskMetadata = vi.mocked(taskPersistence.taskMetadata)
 
@@ -65,7 +87,7 @@ describe("TaskMessageLog.saveClineMessages — background guard", () => {
 
 		await history.saveClineMessages()
 
-		expect(saveTaskMessages).toHaveBeenCalled()
+		expect(mockWriteFileAtomic).toHaveBeenCalled()
 		expect(taskMetadata).toHaveBeenCalled()
 		expect(access.providerRef.deref()?.updateTaskHistory).toHaveBeenCalled()
 	})
@@ -76,7 +98,7 @@ describe("TaskMessageLog.saveClineMessages — background guard", () => {
 
 		await history.saveClineMessages()
 
-		expect(saveTaskMessages).toHaveBeenCalled()
+		expect(mockWriteFileAtomic).toHaveBeenCalled()
 		expect(taskMetadata).toHaveBeenCalled()
 		expect(access.providerRef.deref()?.updateTaskHistory).not.toHaveBeenCalled()
 		expect(taskMetadata).toHaveBeenCalledWith(expect.objectContaining({ isSubagent: false, workspace: "/tmp" }))
@@ -116,13 +138,13 @@ describe("TaskMessageLog — serialization, overwrite, and timer unref", () => {
 	it("serializes concurrent saveApiConversationHistory calls so older snapshots cannot overwrite newer ones", async () => {
 		const written: number[] = []
 		let releaseFirst!: () => void
-		vi.mocked(taskPersistence.saveApiMessages).mockImplementation(async ({ messages }) => {
+		mockWriteFileAtomic.mockImplementation(async (_filePath: string, data: string) => {
 			if (written.length === 0) {
 				await new Promise<void>((resolve) => {
 					releaseFirst = resolve
 				})
 			}
-			written.push(messages.length)
+			written.push(JSON.parse(data).length)
 		})
 
 		const access = buildAccess({
@@ -141,6 +163,35 @@ describe("TaskMessageLog — serialization, overwrite, and timer unref", () => {
 		expect(written).toEqual([1, 2])
 	})
 
+	it("writes via native JSON.stringify + writeFileAtomic without calling structuredClone, falling back to safeWriteJson on RangeError", async () => {
+		const cloneSpy = vi.spyOn(globalThis, "structuredClone")
+		const access = buildAccess({
+			apiConversationHistory: [{ role: "user", content: "fast path" }] as any,
+		})
+		const history = new TaskMessageLog(access)
+
+		expect(await history.saveApiConversationHistory()).toBe(true)
+		expect(cloneSpy).not.toHaveBeenCalled()
+		expect(mockWriteFileAtomic).toHaveBeenCalledTimes(1)
+		expect(mockWriteFileAtomic).toHaveBeenCalledWith(
+			expect.stringContaining("api_conversation_history.json"),
+			JSON.stringify(access.apiConversationHistory),
+		)
+		expect(mockSafeWriteJson).not.toHaveBeenCalled()
+
+		const stringifySpy = vi.spyOn(JSON, "stringify").mockImplementationOnce(() => {
+			throw new RangeError("Invalid string length")
+		})
+		expect(await history.saveApiConversationHistory()).toBe(true)
+		expect(mockSafeWriteJson).toHaveBeenCalledTimes(1)
+		expect(mockSafeWriteJson).toHaveBeenCalledWith(
+			expect.stringContaining("api_conversation_history.json"),
+			access.apiConversationHistory,
+		)
+		stringifySpy.mockRestore()
+		cloneSpy.mockRestore()
+	})
+
 	it("overwriteClineMessages flushes immediately and skips webview push for off-screen or background tasks", async () => {
 		const postStateToWebviewWithoutTaskHistory = vi.fn().mockResolvedValue(undefined)
 		const provider = {
@@ -156,13 +207,13 @@ describe("TaskMessageLog — serialization, overwrite, and timer unref", () => {
 
 		// First write creates history item.
 		await history.saveClineMessages()
-		saveTaskMessages.mockClear()
+		mockWriteFileAtomic.mockClear()
 
 		// Off-screen overwrite must still flush synchronously and skip state push.
 		await history.overwriteClineMessages([{ type: "say", say: "text", text: "replaced", ts: 2 }])
 
 		expect(postStateToWebviewWithoutTaskHistory).not.toHaveBeenCalled()
-		expect(saveTaskMessages).toHaveBeenCalledTimes(1)
+		expect(mockWriteFileAtomic).toHaveBeenCalledTimes(1)
 	})
 
 	it("scheduleClineMessagesSave unrefs pending idle and maxWait timers", async () => {

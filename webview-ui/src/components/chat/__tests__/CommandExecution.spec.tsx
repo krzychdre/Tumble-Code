@@ -478,4 +478,40 @@ EOF`
 			expect(fragments.some((f) => f.includes("hello"))).toBe(false)
 		})
 	})
+
+	describe("shared status router", () => {
+		it("parses and validates each commandExecutionStatus event once across multiple mounted rows", async () => {
+			const { commandExecutionStatusSchema } = await import("@tumble-code/types")
+			const parseSpy = vi.spyOn(commandExecutionStatusSchema, "safeParse")
+
+			render(
+				<ExtensionStateWrapper>
+					{Array.from({ length: 10 }, (_, i) => (
+						<CommandExecution key={i} executionId={`exec-${i}`} text={`echo ${i}`} isExpanded={i === 3} />
+					))}
+				</ExtensionStateWrapper>,
+			)
+
+			parseSpy.mockClear()
+
+			await act(async () => {
+				window.dispatchEvent(
+					new MessageEvent("message", {
+						data: {
+							type: "commandExecutionStatus",
+							text: JSON.stringify({
+								executionId: "exec-3",
+								status: "output",
+								output: "routed output",
+							}),
+						},
+					}),
+				)
+			})
+
+			expect(parseSpy).toHaveBeenCalledTimes(1)
+			expect(screen.getByTestId("terminal-output")).toHaveTextContent("routed output")
+			parseSpy.mockRestore()
+		})
+	})
 })

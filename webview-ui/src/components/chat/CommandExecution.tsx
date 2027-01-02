@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useMemo } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { t } from "i18next"
 import { ChevronDown, OctagonX } from "lucide-react"
 
@@ -17,12 +17,12 @@ import CodeBlock from "@src/components/common/CodeBlock"
 import { CommandPatternSelector } from "./CommandPatternSelector"
 import { useReadOnlyRows } from "./rows/ReadOnlyRowsContext"
 import { TerminalOutput } from "./TerminalOutput"
-import { useExtensionMessage } from "@src/utils/extensionBus"
+import { onExtensionMessage } from "@src/utils/extensionBus"
 
 // Module-level cache of the most recent status for each executionId. Populated
-// by every onMessage handler so that a CommandExecution component that mounts
-// after the "started" event was already delivered can recover the status from
-// the cache rather than staying stuck at null. Bounded by size and reset on task switch.
+// by the shared router so that a CommandExecution component that mounts after
+// the "started" event was already delivered can recover the status from the
+// cache rather than staying stuck at null. Bounded by size and reset on task switch.
 const STATUS_CACHE_MAX_ENTRIES = 200
 const statusCache = new Map<string, CommandExecutionStatus>()
 let lastStatusCacheTaskTs: number | undefined
@@ -36,6 +36,67 @@ const setStatusCacheEntry = (executionId: string, data: CommandExecutionStatus) 
 		}
 	}
 	statusCache.set(executionId, data)
+}
+
+type StatusListener = (data: CommandExecutionStatus) => void
+
+// Shared router: parses and Zod-validates each commandExecutionStatus message
+// exactly once, then dispatches only to the listeners matching its executionId
+// so non-matching rows perform zero parsing work.
+const statusListeners = new Map<string, Set<StatusListener>>()
+let unsubscribeStatusBus: (() => void) | null = null
+
+const dispatchCommandExecutionStatus = (message: ExtensionMessage) => {
+	if (message.type !== "commandExecutionStatus") {
+		return
+	}
+	const result = commandExecutionStatusSchema.safeParse(safeJsonParse(message.text, {}))
+	if (!result.success) {
+		return
+	}
+	const data = result.data
+	const { executionId } = data
+
+	if (data.status === "started") {
+		setStatusCacheEntry(executionId, data)
+	} else if (data.status === "exited" || data.status === "error" || data.status === "timeout") {
+		statusCache.delete(executionId)
+	}
+
+	const listeners = statusListeners.get(executionId)
+	if (!listeners) {
+		return
+	}
+	for (const listener of listeners) {
+		listener(data)
+	}
+}
+
+const subscribeCommandExecutionStatus = (executionId: string, listener: StatusListener): (() => void) => {
+	let listeners = statusListeners.get(executionId)
+	if (!listeners) {
+		listeners = new Set()
+		statusListeners.set(executionId, listeners)
+	}
+	listeners.add(listener)
+
+	if (!unsubscribeStatusBus) {
+		unsubscribeStatusBus = onExtensionMessage("commandExecutionStatus", dispatchCommandExecutionStatus)
+	}
+
+	return () => {
+		const current = statusListeners.get(executionId)
+		if (current) {
+			current.delete(listener)
+			if (current.size === 0) {
+				statusListeners.delete(executionId)
+			}
+		}
+		if (statusListeners.size === 0 && unsubscribeStatusBus) {
+			unsubscribeStatusBus()
+			unsubscribeStatusBus = null
+		}
+	}
 }
 
 interface CommandPattern {
@@ -175,58 +236,31 @@ export const CommandExecution = ({
 		})
 	}
 
-	const onMessage = useCallback(
-		(message: ExtensionMessage) => {
-			if (message.type === "commandExecutionStatus") {
-				const result = commandExecutionStatusSchema.safeParse(safeJsonParse(message.text, {}))
-
-				if (result.success) {
-					const data = result.data
-
-					if (data.executionId !== executionId) {
-						return
-					}
-
-					switch (data.status) {
-						case "started":
-							// Cache the started status so a component that mounts
-							// after this event (e.g. after auto-approval causes a
-							// fast remount) can recover the running indicator.
-							setStatusCacheEntry(executionId, data)
-							setStatus(data)
-							break
-						case "exited":
-						case "error":
-						case "timeout":
-							// Terminal states clear the cache so a fresh component
-							// mounting after execution ends does not inherit a stale
-							// "started" entry and incorrectly show the pulse dot.
-							// Map.delete on a missing key is a no-op, so duplicate
-							// deletes (e.g. error followed by exited) are safe.
-							statusCache.delete(executionId)
-							setStatus(data)
-							break
-						case "fallback":
-							// Not a terminal state -- signals a mid-execution retry
-							// via execa after a shell integration failure. A new
-							// "started" event will follow, so leave the cache intact.
-							// The output stays collapsed; the user opens it with the
-							// chevron like any other row.
-							break
-						case "output":
-							setStreamingOutput(data.output)
-							break
-						default:
-							setStatus(data)
-							break
-					}
-				}
+	useEffect(() => {
+		return subscribeCommandExecutionStatus(executionId, (data) => {
+			switch (data.status) {
+				case "started":
+				case "exited":
+				case "error":
+				case "timeout":
+					setStatus(data)
+					break
+				case "fallback":
+					// Not a terminal state -- signals a mid-execution retry
+					// via execa after a shell integration failure. A new
+					// "started" event will follow, so leave the cache intact.
+					// The output stays collapsed; the user opens it with the
+					// chevron like any other row.
+					break
+				case "output":
+					setStreamingOutput(data.output)
+					break
+				default:
+					setStatus(data)
+					break
 			}
-		},
-		[executionId],
-	)
-
-	useExtensionMessage("commandExecutionStatus", onMessage)
+		})
+	}, [executionId])
 
 	// The 2px status edge of the framed block, the same colours as ToolBlock.
 	const statusEdgeColor =

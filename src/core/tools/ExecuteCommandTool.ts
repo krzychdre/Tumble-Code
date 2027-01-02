@@ -354,6 +354,7 @@ export async function executeCommandInTerminal(
 			provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
 		},
 		onShellExecutionComplete: (details: ExitCodeDetails) => {
+			outputStreamer.flushPendingStatusOutput()
 			const status: CommandExecutionStatus = { executionId, status: "exited", exitCode: details.exitCode }
 			provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
 			exitDetails = details
@@ -395,6 +396,7 @@ export async function executeCommandInTerminal(
 		})
 
 		if (timedOut) {
+			outputStreamer.flushPendingStatusOutput()
 			const status: CommandExecutionStatus = { executionId, status: "timeout" }
 			provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
 			await task.say("error", t("common:errors:command_timeout", { seconds: commandExecutionTimeoutSeconds }))
@@ -406,6 +408,9 @@ export async function executeCommandInTerminal(
 				`The command was terminated after exceeding a user-configured ${commandExecutionTimeoutSeconds}s timeout. Do not try to re-run the command.`,
 			]
 		}
+	} catch (error) {
+		outputStreamer.flushPendingStatusOutput()
+		throw error
 	} finally {
 		outputStreamer.clearPendingTimer()
 		task.terminalProcess = undefined
@@ -502,11 +507,22 @@ function createCommandOutputStreamer({
 }) {
 	let accumulatedOutput = ""
 	let latestCompressedOutput = ""
+	let outputDirty = false
+	let lastStatusOutputEmitted = ""
 	let lastQueuedCommandOutput = ""
 	let lastCommandOutputEmitAt = 0
 	let pendingCommandOutputEmitTimer: NodeJS.Timeout | undefined
 	let commandOutputSayChain: Promise<void> = Promise.resolve()
 	let completed = false
+
+	const emitStatusOutput = (output: string, force = false) => {
+		if (!force && output === lastStatusOutputEmitted) {
+			return
+		}
+		lastStatusOutputEmitted = output
+		const status: CommandExecutionStatus = { executionId, status: "output", output }
+		provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
+	}
 
 	const queueCommandOutputMessage = (text: string, partial: boolean, force = false): Promise<void> => {
 		if (!force && text === lastQueuedCommandOutput) {
@@ -527,25 +543,48 @@ function createCommandOutputStreamer({
 		return commandOutputSayChain
 	}
 
-	const schedulePartialCommandOutputUpdate = () => {
-		if (!latestCompressedOutput || completed) {
+	const emitThrottledOutput = () => {
+		pendingCommandOutputEmitTimer = undefined
+		if (!outputDirty || completed) {
 			return
 		}
+		outputDirty = false
+		lastCommandOutputEmitAt = Date.now()
+		const compressedOutput = Terminal.compressTerminalOutput(accumulatedOutput)
+		latestCompressedOutput = compressedOutput
+		if (!compressedOutput) {
+			return
+		}
+		emitStatusOutput(compressedOutput)
+		void queueCommandOutputMessage(compressedOutput, true)
+	}
 
-		const emitUpdate = () => {
-			pendingCommandOutputEmitTimer = undefined
-			lastCommandOutputEmitAt = Date.now()
-			void queueCommandOutputMessage(latestCompressedOutput, true)
+	const schedulePartialCommandOutputUpdate = () => {
+		if (!outputDirty || completed) {
+			return
 		}
 
 		const elapsed = Date.now() - lastCommandOutputEmitAt
 		if (elapsed >= TERMINAL_OUTPUT_THROTTLE_MS) {
-			emitUpdate()
+			emitThrottledOutput()
 			return
 		}
 
 		if (!pendingCommandOutputEmitTimer) {
-			pendingCommandOutputEmitTimer = setTimeout(emitUpdate, TERMINAL_OUTPUT_THROTTLE_MS - elapsed)
+			pendingCommandOutputEmitTimer = setTimeout(emitThrottledOutput, TERMINAL_OUTPUT_THROTTLE_MS - elapsed)
+		}
+	}
+
+	const flushPendingStatusOutput = () => {
+		if (completed) {
+			return
+		}
+		if (outputDirty) {
+			outputDirty = false
+			latestCompressedOutput = Terminal.compressTerminalOutput(accumulatedOutput)
+		}
+		if (latestCompressedOutput) {
+			emitStatusOutput(latestCompressedOutput)
 		}
 	}
 
@@ -566,11 +605,7 @@ function createCommandOutputStreamer({
 			// Write to interceptor for persisted output
 			interceptor?.write(lines)
 
-			// Continue sending compressed output to webview for UI display (unchanged behavior)
-			const compressedOutput = Terminal.compressTerminalOutput(accumulatedOutput)
-			latestCompressedOutput = compressedOutput
-			const status: CommandExecutionStatus = { executionId, status: "output", output: compressedOutput }
-			provider?.postMessageToWebview({ type: "commandExecutionStatus", text: JSON.stringify(status) })
+			outputDirty = true
 			schedulePartialCommandOutputUpdate()
 		},
 		async finalize(output: string | undefined): Promise<{
@@ -586,7 +621,11 @@ function createCommandOutputStreamer({
 
 			// Continue using compressed output for UI display
 			const result = Terminal.compressTerminalOutput(output ?? "")
+			outputDirty = false
 			latestCompressedOutput = result
+			if (result) {
+				emitStatusOutput(result, true)
+			}
 
 			// Preserve order: wait for queued partial updates, then emit the final
 			// non-partial command_output update.
@@ -596,6 +635,7 @@ function createCommandOutputStreamer({
 
 			return { result, persistedResult }
 		},
+		flushPendingStatusOutput,
 		clearPendingTimer,
 		isCompleted: () => completed,
 	}

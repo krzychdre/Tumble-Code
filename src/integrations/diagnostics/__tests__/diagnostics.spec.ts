@@ -156,4 +156,17 @@ describe("getNewDiagnostics", () => {
 		])
 		expect(getNewDiagnostics(old, old)).toEqual([])
 	})
+
+	it("matches distinct vscode.Uri instances with the same uri.toString() and detects code changes", () => {
+		const a1 = uri("a.ts")
+		const a2 = uri("a.ts")
+		expect(a1).not.toBe(a2)
+
+		const oldDiag = { ...diag(0, "msg", Error, "ts"), code: 1001 } as unknown as vscode.Diagnostic
+		const sameDiag = { ...diag(0, "msg", Error, "ts"), code: 1001 } as unknown as vscode.Diagnostic
+		const newCodeDiag = { ...diag(0, "msg", Error, "ts"), code: 1002 } as unknown as vscode.Diagnostic
+
+		expect(getNewDiagnostics([[a1, [oldDiag]]], [[a2, [sameDiag]]])).toEqual([])
+		expect(getNewDiagnostics([[a1, [oldDiag]]], [[a2, [sameDiag, newCodeDiag]]])).toEqual([[a2, [newCodeDiag]]])
+	})
 })

@@ -153,4 +153,41 @@ describe("runRipgrep", () => {
 		expect(result.lines).toEqual([])
 		expect(mockSpawn).not.toHaveBeenCalled()
 	})
+
+	it("destroys stdout and stderr streams and escalates to SIGKILL when a stopped process does not exit", async () => {
+		vi.useFakeTimers()
+		try {
+			const proc = fakeRg({ hang: true })
+			const stdoutDestroy = vi.spyOn(proc.stdout, "destroy")
+			const stderrDestroy = vi.spyOn(proc.stderr, "destroy")
+			// Ignore initial SIGTERM so the process stays alive until SIGKILL.
+			proc.kill.mockImplementation(() => true)
+			mockSpawn.mockReturnValue(proc as any)
+
+			const promise = runRipgrep({ rgPath: RG, args: [], timeoutMs: 50 })
+			await vi.advanceTimersByTimeAsync(50)
+			const result = await promise
+
+			expect(result.timedOut).toBe(true)
+			expect(stdoutDestroy).toHaveBeenCalled()
+			expect(stderrDestroy).toHaveBeenCalled()
+			expect(proc.kill).toHaveBeenCalledTimes(1)
+
+			await vi.advanceTimersByTimeAsync(1_500)
+			expect(proc.kill).toHaveBeenCalledWith("SIGKILL")
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("caps oversized single lines so pending buffer does not grow unboundedly", async () => {
+		const hugeLine = "x".repeat(300 * 1024)
+		mockSpawn.mockReturnValue(fakeRg({ stdout: [hugeLine, "rest-of-line\n", "next-line\n"] }) as any)
+
+		const result = await runRipgrep({ rgPath: RG, args: [] })
+
+		expect(result.lines).toHaveLength(2)
+		expect(result.lines[0].length).toBe(256 * 1024)
+		expect(result.lines[1]).toBe("next-line")
+	})
 })

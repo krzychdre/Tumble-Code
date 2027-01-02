@@ -36,6 +36,8 @@ export class SkillsManager {
 	private discoveryPromise: Promise<void> | null = null
 	/** Monotonic counter so a slower older discovery pass never overwrites newer state. */
 	private discoveryGeneration = 0
+	private discoverDebounceTimer?: NodeJS.Timeout
+	private static readonly WATCH_DEBOUNCE_MS = 300
 
 	constructor(provider: ClineProvider) {
 		this.providerRef = new WeakRef(provider)
@@ -86,12 +88,15 @@ export class SkillsManager {
 	private async runDiscovery(generation: number): Promise<void> {
 		const discovered = new Map<string, SkillMetadata>()
 		const skillsDirs = await this.getSkillsDirectories()
+		if (this.isDisposed) {
+			return
+		}
 
 		for (const { dir, source, mode } of skillsDirs) {
 			await this.scanSkillsDirectory(discovered, dir, source, mode)
 		}
 
-		if (generation === this.discoveryGeneration) {
+		if (!this.isDisposed && generation === this.discoveryGeneration) {
 			this.skills = discovered
 		}
 	}
@@ -651,9 +656,26 @@ export class SkillsManager {
 		if (!provider?.cwd) return
 
 		// Watch the same directories discovery reads.
-		for (const { dir } of await this.getSkillsDirectories()) {
+		const dirs = await this.getSkillsDirectories()
+		if (this.isDisposed) {
+			return
+		}
+		for (const { dir } of dirs) {
 			this.watchDirectory(dir)
 		}
+	}
+
+	private scheduleDiscoverSkills(): void {
+		if (this.isDisposed) return
+		if (this.discoverDebounceTimer) {
+			clearTimeout(this.discoverDebounceTimer)
+		}
+		this.discoverDebounceTimer = setTimeout(() => {
+			this.discoverDebounceTimer = undefined
+			if (this.isDisposed) return
+			void this.discoverSkills()
+		}, SkillsManager.WATCH_DEBOUNCE_MS)
+		this.discoverDebounceTimer.unref?.()
 	}
 
 	private watchDirectory(dirPath: string): void {
@@ -663,27 +685,22 @@ export class SkillsManager {
 
 		const pattern = new vscode.RelativePattern(dirPath, "**/SKILL.md")
 		const watcher = vscode.workspace.createFileSystemWatcher(pattern)
+		const onChange = () => this.scheduleDiscoverSkills()
 
-		watcher.onDidChange(async (uri) => {
-			if (this.isDisposed) return
-			await this.discoverSkills()
-		})
-
-		watcher.onDidCreate(async (uri) => {
-			if (this.isDisposed) return
-			await this.discoverSkills()
-		})
-
-		watcher.onDidDelete(async (uri) => {
-			if (this.isDisposed) return
-			await this.discoverSkills()
-		})
-
-		this.disposables.push(watcher)
+		this.disposables.push(
+			watcher.onDidChange(onChange),
+			watcher.onDidCreate(onChange),
+			watcher.onDidDelete(onChange),
+			watcher,
+		)
 	}
 
 	async dispose(): Promise<void> {
 		this.isDisposed = true
+		if (this.discoverDebounceTimer) {
+			clearTimeout(this.discoverDebounceTimer)
+			this.discoverDebounceTimer = undefined
+		}
 		this.disposables.forEach((d) => d.dispose())
 		this.disposables = []
 		this.skills.clear()

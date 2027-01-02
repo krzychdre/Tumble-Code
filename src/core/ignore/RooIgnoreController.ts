@@ -210,36 +210,167 @@ function entriesOf(directory: string): fsSync.Dirent[] {
 	}
 }
 
-/** One glob segment (`sec*`, `key?.txt`, `[ab]*`) as a regular expression; literal when its brackets do not pair. */
-function segmentPattern(segment: string): RegExp {
-	const escaped = segment.replace(/[.+^${}()|\\]/g, "\\$&")
-	try {
-		return new RegExp(`^${escaped.replace(/\*/g, ".*").replace(/\?/g, ".").replace(/\[!/g, "[^")}$`)
-	} catch {
-		return new RegExp(`^${escaped.replace(/[*?[\]]/g, "\\$&")}$`)
+type GlobToken =
+	| { kind: "star" }
+	| { kind: "any" }
+	| { kind: "literal"; char: string }
+	| { kind: "class"; negated: boolean; ranges: Array<[number, number]> }
+
+function parseCharClass(
+	segment: string,
+	start: number,
+): { token: Extract<GlobToken, { kind: "class" }>; nextIndex: number } | null {
+	let i = start + 1
+	if (i >= segment.length) {
+		return null
 	}
+	let negated = false
+	if (segment[i] === "!" || segment[i] === "^") {
+		negated = true
+		i++
+	}
+	const ranges: Array<[number, number]> = []
+	const first = i
+	while (i < segment.length && (segment[i] !== "]" || i === first)) {
+		const code = segment.charCodeAt(i)
+		if (i + 2 < segment.length && segment[i + 1] === "-" && segment[i + 2] !== "]") {
+			const endCode = segment.charCodeAt(i + 2)
+			if (code > endCode) {
+				return null
+			}
+			ranges.push([code, endCode])
+			i += 3
+		} else {
+			ranges.push([code, code])
+			i++
+		}
+	}
+	if (i >= segment.length) {
+		return null
+	}
+	return { token: { kind: "class", negated, ranges }, nextIndex: i + 1 }
+}
+
+function parseGlobSegment(segment: string): GlobToken[] {
+	const tokens: GlobToken[] = []
+	let i = 0
+	while (i < segment.length) {
+		const ch = segment[i]
+		if (ch === "*") {
+			// Collapse consecutive '*' tokens so matching never pays redundant work.
+			if (tokens[tokens.length - 1]?.kind !== "star") {
+				tokens.push({ kind: "star" })
+			}
+			i++
+		} else if (ch === "?") {
+			tokens.push({ kind: "any" })
+			i++
+		} else if (ch === "[") {
+			const parsed = parseCharClass(segment, i)
+			if (parsed) {
+				tokens.push(parsed.token)
+				i = parsed.nextIndex
+			} else {
+				tokens.push({ kind: "literal", char: "[" })
+				i++
+			}
+		} else {
+			tokens.push({ kind: "literal", char: ch })
+			i++
+		}
+	}
+	return tokens
+}
+
+function matchGlobToken(token: Exclude<GlobToken, { kind: "star" }>, ch: string): boolean {
+	if (token.kind === "any") {
+		return true
+	}
+	if (token.kind === "literal") {
+		return ch === token.char
+	}
+	const code = ch.charCodeAt(0)
+	const hit = token.ranges.some(([lo, hi]) => code >= lo && code <= hi)
+	return token.negated ? !hit : hit
+}
+
+/**
+ * One glob segment (`sec*`, `key?.txt`, `[ab]*`) compiled to a backtracking-free
+ * two-pointer matcher (immune to exponential regex backtracking on patterns like
+ * `a*a*a*a*b`); malformed character classes are treated literally.
+ */
+function matchGlobSegment(segment: string): (name: string) => boolean {
+	const tokens = parseGlobSegment(segment)
+	return (name: string) => {
+		let ti = 0
+		let ni = 0
+		let starIdx = -1
+		let matchIdx = 0
+		while (ni < name.length) {
+			const token = tokens[ti]
+			if (token?.kind === "star") {
+				starIdx = ti
+				matchIdx = ni
+				ti++
+			} else if (token && matchGlobToken(token, name[ni])) {
+				ti++
+				ni++
+			} else if (starIdx !== -1) {
+				ti = starIdx + 1
+				matchIdx++
+				ni = matchIdx
+			} else {
+				return false
+			}
+		}
+		while (tokens[ti]?.kind === "star") {
+			ti++
+		}
+		return ti === tokens.length
+	}
+}
+
+const GLOB_EXPAND_DIR_LIMIT = 200
+const GLOB_EXPAND_MATCH_LIMIT = 1_000
+
+interface GlobExpandResult {
+	matches: string[]
+	truncated: boolean
 }
 
 /**
  * The existing paths a glob names, as bash expands it: segment by segment,
  * hidden entries only for a segment starting with a dot. Relative globs are
- * matched in `base` and returned relative to it.
+ * matched in `base` and returned relative to it. Aborts conservatively once
+ * the directory-visit or match budget is exceeded.
  */
-function expandGlob(pattern: string, base: string): string[] {
+function expandGlob(pattern: string, base: string): GlobExpandResult {
 	let matches = [path.isAbsolute(pattern) ? path.parse(pattern).root : ""]
+	let visitedDirs = 0
 	for (const segment of pattern.split(/[\\/]+/).filter(Boolean)) {
 		if (!/[*?[]/.test(segment)) {
 			matches = matches.map((match) => path.join(match, segment))
 			continue
 		}
-		const regex = segmentPattern(segment)
-		matches = matches.flatMap((match) =>
-			entriesOf(path.resolve(base, match))
-				.filter((entry) => regex.test(entry.name) && (segment.startsWith(".") || !entry.name.startsWith(".")))
-				.map((entry) => path.join(match, entry.name)),
-		)
+		const matcher = matchGlobSegment(segment)
+		const nextMatches: string[] = []
+		const allowHidden = segment.startsWith(".")
+		for (const match of matches) {
+			if (++visitedDirs > GLOB_EXPAND_DIR_LIMIT) {
+				return { matches: nextMatches, truncated: true }
+			}
+			for (const entry of entriesOf(path.resolve(base, match))) {
+				if ((allowHidden || !entry.name.startsWith(".")) && matcher(entry.name)) {
+					nextMatches.push(path.join(match, entry.name))
+					if (nextMatches.length > GLOB_EXPAND_MATCH_LIMIT) {
+						return { matches: nextMatches, truncated: true }
+					}
+				}
+			}
+		}
+		matches = nextMatches
 	}
-	return matches
+	return { matches, truncated: false }
 }
 
 /** The real path of `absolutePath` (symlinks followed), or `absolutePath` itself when it cannot be resolved. */
@@ -516,10 +647,14 @@ export class RooIgnoreController {
 				if (expanded === null) {
 					reads.unknown = true
 				}
-				const globbed =
+				const globExpansion =
 					expanded !== null && arg.literal === null && /[*?[]/.test(expanded)
 						? expandGlob(expanded, path.resolve(this.cwd, directory))
-						: []
+						: undefined
+				if (globExpansion?.truncated) {
+					reads.unknown = true
+				}
+				const globbed = globExpansion?.matches ?? []
 				const candidates = [...pathCandidates(arg), ...(expanded === arg.literal ? [] : [expanded]), ...globbed]
 				for (const candidate of candidates) {
 					if (
