@@ -69,5 +69,32 @@
 		"completed": "Hoàn thành",
 		"unfinished": "Chưa hoàn thành"
 	},
-	"tokensInOutWithSubtasks": "Token gồm cả tác vụ con: {{in}} đầu vào, {{out}} đầu ra (riêng tác vụ này: {{ownIn}} đầu vào, {{ownOut}} đầu ra)"
+	"tokensInOutWithSubtasks": "Token gồm cả tác vụ con: {{in}} đầu vào, {{out}} đầu ra (riêng tác vụ này: {{ownIn}} đầu vào, {{ownOut}} đầu ra)",
+	"cloud": {
+		"tabLocal": "Cục bộ",
+		"tabCloud": "Đám mây",
+		"searchPlaceholder": "Tìm kiếm phiên đám mây...",
+		"refresh": "Làm mới",
+		"loading": "Đang tải phiên đám mây...",
+		"notSignedIn": "Đăng nhập vào Tumble Code Cloud để duyệt và tìm kiếm các phiên đám mây của bạn.",
+		"empty": "Không tìm thấy phiên đám mây nào.",
+		"filterClientAll": "Tất cả ứng dụng",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Tất cả trạng thái",
+		"filterStatusDone": "Hoàn thành",
+		"filterStatusUnfinished": "Chưa xong",
+		"openInBrowser": "Mở trong trình duyệt",
+		"copyShareUrl": "Sao chép liên kết chia sẻ",
+		"shareUrlCopied": "Đã sao chép liên kết chia sẻ.",
+		"unshare": "Ngừng chia sẻ",
+		"unshared": "Đã thu hồi liên kết chia sẻ.",
+		"delete": "Xóa bản sao đám mây",
+		"deleteTitle": "Xóa phiên đám mây",
+		"deleteMessage": "Bạn có chắc muốn xóa phiên này khỏi đám mây không? Bản sao cục bộ sẽ không bị ảnh hưởng.",
+		"previous": "Trước",
+		"next": "Sau",
+		"pageSummary": "{{start}}–{{end}} trên {{total}}",
+		"sharedBadge": "Đã chia sẻ"
+	}
 }

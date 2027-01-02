@@ -71,5 +71,32 @@
 		"completed": "Ukończone",
 		"unfinished": "Nieukończone"
 	},
-	"tokensInOutWithSubtasks": "Tokeny z podzadaniami: {{in}} wejściowych, {{out}} wyjściowych (samo to zadanie: {{ownIn}} wejściowych, {{ownOut}} wyjściowych)"
+	"tokensInOutWithSubtasks": "Tokeny z podzadaniami: {{in}} wejściowych, {{out}} wyjściowych (samo to zadanie: {{ownIn}} wejściowych, {{ownOut}} wyjściowych)",
+	"cloud": {
+		"tabLocal": "Lokalne",
+		"tabCloud": "Chmura",
+		"searchPlaceholder": "Szukaj sesji w chmurze...",
+		"refresh": "Odśwież",
+		"loading": "Ładowanie sesji w chmurze...",
+		"notSignedIn": "Zaloguj się do Tumble Code Cloud, aby przeglądać i wyszukiwać sesje w chmurze.",
+		"empty": "Nie znaleziono sesji w chmurze.",
+		"filterClientAll": "Wszyscy klienci",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Wszystkie statusy",
+		"filterStatusDone": "Zakończone",
+		"filterStatusUnfinished": "Niezakończone",
+		"openInBrowser": "Otwórz w przeglądarce",
+		"copyShareUrl": "Kopiuj link udostępniania",
+		"shareUrlCopied": "Skopiowano link udostępniania.",
+		"unshare": "Przestań udostępniać",
+		"unshared": "Link udostępniania został unieważniony.",
+		"delete": "Usuń kopię w chmurze",
+		"deleteTitle": "Usuń sesję z chmury",
+		"deleteMessage": "Czy na pewno chcesz usunąć tę sesję z chmury? Twoja lokalna kopia nie zostanie usunięta.",
+		"previous": "Poprzednia",
+		"next": "Następna",
+		"pageSummary": "{{start}}–{{end}} z {{total}}",
+		"sharedBadge": "Udostępnione"
+	}
 }

@@ -77,5 +77,32 @@
 		"completed": "Completada",
 		"unfinished": "Sin terminar"
 	},
-	"tokensInOutWithSubtasks": "Tokens con subtareas: {{in}} de entrada, {{out}} de salida (solo esta tarea: {{ownIn}} de entrada, {{ownOut}} de salida)"
+	"tokensInOutWithSubtasks": "Tokens con subtareas: {{in}} de entrada, {{out}} de salida (solo esta tarea: {{ownIn}} de entrada, {{ownOut}} de salida)",
+	"cloud": {
+		"tabLocal": "Local",
+		"tabCloud": "Nube",
+		"searchPlaceholder": "Buscar sesiones en la nube...",
+		"refresh": "Actualizar",
+		"loading": "Cargando sesiones en la nube...",
+		"notSignedIn": "Inicia sesión en Tumble Code Cloud para explorar y buscar tus sesiones en la nube.",
+		"empty": "No se encontraron sesiones en la nube.",
+		"filterClientAll": "Todos los clientes",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Todos los estados",
+		"filterStatusDone": "Completado",
+		"filterStatusUnfinished": "Sin terminar",
+		"openInBrowser": "Abrir en el navegador",
+		"copyShareUrl": "Copiar URL compartida",
+		"shareUrlCopied": "URL compartida copiada.",
+		"unshare": "Dejar de compartir",
+		"unshared": "Enlace compartido revocado.",
+		"delete": "Eliminar copia en la nube",
+		"deleteTitle": "Eliminar sesión en la nube",
+		"deleteMessage": "¿Estás seguro de que quieres eliminar esta sesión de la nube? Tu copia local no se verá afectada.",
+		"previous": "Anterior",
+		"next": "Siguiente",
+		"pageSummary": "{{start}}–{{end}} de {{total}}",
+		"sharedBadge": "Compartido"
+	}
 }

@@ -77,5 +77,32 @@
 		"completed": "Terminée",
 		"unfinished": "Inachevée"
 	},
-	"tokensInOutWithSubtasks": "Jetons avec les sous-tâches : {{in}} en entrée, {{out}} en sortie (cette tâche seule : {{ownIn}} en entrée, {{ownOut}} en sortie)"
+	"tokensInOutWithSubtasks": "Jetons avec les sous-tâches : {{in}} en entrée, {{out}} en sortie (cette tâche seule : {{ownIn}} en entrée, {{ownOut}} en sortie)",
+	"cloud": {
+		"tabLocal": "Local",
+		"tabCloud": "Cloud",
+		"searchPlaceholder": "Rechercher des sessions cloud...",
+		"refresh": "Actualiser",
+		"loading": "Chargement des sessions cloud...",
+		"notSignedIn": "Connectez-vous à Tumble Code Cloud pour parcourir et rechercher vos sessions cloud.",
+		"empty": "Aucune session cloud trouvée.",
+		"filterClientAll": "Tous les clients",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Tous les statuts",
+		"filterStatusDone": "Terminé",
+		"filterStatusUnfinished": "Inachevé",
+		"openInBrowser": "Ouvrir dans le navigateur",
+		"copyShareUrl": "Copier le lien de partage",
+		"shareUrlCopied": "Lien de partage copié.",
+		"unshare": "Arrêter le partage",
+		"unshared": "Lien de partage révoqué.",
+		"delete": "Supprimer la copie cloud",
+		"deleteTitle": "Supprimer la session cloud",
+		"deleteMessage": "Voulez-vous vraiment supprimer cette session du cloud ? Votre copie locale ne sera pas affectée.",
+		"previous": "Précédent",
+		"next": "Suivant",
+		"pageSummary": "{{start}}–{{end}} sur {{total}}",
+		"sharedBadge": "Partagé"
+	}
 }

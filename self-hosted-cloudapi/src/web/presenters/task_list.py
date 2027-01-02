@@ -29,10 +29,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from src.models.project import Project
+from src.models.recall import SessionCard
 from src.models.task import Task, TaskShare
 from src.services.client_kind import CLIENT_LABELS, parse_client
 from src.services.model_attribution import split_models_label
 from src.services.projects import visible_to
+from src.services.recall_text import SIMPLE, tsquery
 from src.services.session_quality import (
     GRADE_CLEAN,
     GRADE_FRICTION,
@@ -365,24 +367,13 @@ class ListView:
         user_id: str,
         zone: ZoneInfo = UTC,
         live_ids: Optional[set[str]] = None,
+        *,
+        dialect_name: Optional[str] = None,
     ) -> list:
         """WHERE clauses for this view, the user's own tasks only."""
         out = [Task.user_id == user_id]
         if self.q:
-            # autoescape: "%" and "_" typed into the box mean those characters,
-            # not LIKE wildcards (SQLAlchemy escapes them, and its escape char).
-            out.append(
-                or_(
-                    Task.title.icontains(self.q, autoescape=True),
-                    Task.workspace_path.icontains(self.q, autoescape=True),
-                    Task.project_id.in_(
-                        select(Project.id).where(
-                            visible_to(user_id),
-                            Project.name.icontains(self.q, autoescape=True),
-                        )
-                    ),
-                )
-            )
+            out.append(task_search_clause(user_id, self.q, dialect_name))
         if self.scope == "roots":
             out.append(Task.parent_task_id.is_(None))
         if self.only:
@@ -439,6 +430,57 @@ class ListView:
         return [primary, Task.updated_at.desc(), Task.id]
 
 
+def task_search_clause(
+    user_id: str,
+    query: str,
+    dialect_name: Optional[str] = None,
+):
+    """Free-text search predicate scoped to ``user_id``'s tasks.
+
+    Matches task metadata (title, prompt excerpt, workspace path, visible
+    project name) plus ``session_cards`` via Postgres FTS (when on PostgreSQL
+    and ``tsquery`` produces tokens) or safe escaped LIKE fallback on SQLite.
+    """
+    # autoescape: "%" and "_" typed into the box mean those characters,
+    # not LIKE wildcards (SQLAlchemy escapes them, and its escape char).
+    clauses = [
+        Task.title.icontains(query, autoescape=True),
+        Task.prompt_excerpt.icontains(query, autoescape=True),
+        Task.workspace_path.icontains(query, autoescape=True),
+        Task.project_id.in_(
+            select(Project.id).where(
+                visible_to(user_id),
+                Project.name.icontains(query, autoescape=True),
+            )
+        ),
+    ]
+    expression = tsquery(query) if dialect_name == "postgresql" else ""
+    if dialect_name == "postgresql" and expression:
+        clauses.append(
+            Task.id.in_(
+                select(SessionCard.task_id).where(
+                    SessionCard.author_id == user_id,
+                    SessionCard.search_vector.op("@@")(
+                        func.to_tsquery(SIMPLE, expression)
+                    ),
+                )
+            )
+        )
+    else:
+        clauses.append(
+            Task.id.in_(
+                select(SessionCard.task_id).where(
+                    SessionCard.author_id == user_id,
+                    or_(
+                        SessionCard.title.icontains(query, autoescape=True),
+                        SessionCard.body.icontains(query, autoescape=True),
+                    ),
+                )
+            )
+        )
+    return or_(*clauses)
+
+
 def _grade_condition(grade: str):
     """The grade rule of services/session_quality.Quality.grade, as SQL."""
     repeated = Task.q_tool_paths > Task.q_distinct_tool_paths
@@ -478,7 +520,10 @@ async def list_page(
     on the nearest one. ``live`` maps the reader's running or waiting tasks to
     that state.
     """
-    filters = view.conditions(user_id, zone, live_ids=set(live.keys()))
+    dialect_name = db.bind.dialect.name if db.bind is not None else None
+    filters = view.conditions(
+        user_id, zone, live_ids=set(live.keys()), dialect_name=dialect_name
+    )
     projects = await _reader_projects(db, user_id)
     project_names = {p.id: p.name for p in projects}
     names = {"project": project_names}.get(view.group, {})

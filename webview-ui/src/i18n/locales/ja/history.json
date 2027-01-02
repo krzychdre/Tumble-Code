@@ -69,5 +69,32 @@
 		"completed": "完了",
 		"unfinished": "未完了"
 	},
-	"tokensInOutWithSubtasks": "サブタスクを含むトークン: 入力 {{in}}、出力 {{out}}（このタスクのみ: 入力 {{ownIn}}、出力 {{ownOut}}）"
+	"tokensInOutWithSubtasks": "サブタスクを含むトークン: 入力 {{in}}、出力 {{out}}（このタスクのみ: 入力 {{ownIn}}、出力 {{ownOut}}）",
+	"cloud": {
+		"tabLocal": "ローカル",
+		"tabCloud": "クラウド",
+		"searchPlaceholder": "クラウドセッションを検索...",
+		"refresh": "更新",
+		"loading": "クラウドセッションを読み込み中...",
+		"notSignedIn": "クラウドセッションを閲覧・検索するには Tumble Code Cloud にサインインしてください。",
+		"empty": "クラウドセッションが見つかりません。",
+		"filterClientAll": "すべてのクライアント",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "すべてのステータス",
+		"filterStatusDone": "完了",
+		"filterStatusUnfinished": "未完了",
+		"openInBrowser": "ブラウザで開く",
+		"copyShareUrl": "共有 URL をコピー",
+		"shareUrlCopied": "共有 URL をコピーしました。",
+		"unshare": "共有を停止",
+		"unshared": "共有リンクを無効化しました。",
+		"delete": "クラウドコピーを削除",
+		"deleteTitle": "クラウドセッションを削除",
+		"deleteMessage": "このセッションをクラウドから削除してもよろしいですか？ローカルのコピーには影響しません。",
+		"previous": "前へ",
+		"next": "次へ",
+		"pageSummary": "{{total}} 件中 {{start}}–{{end}} 件",
+		"sharedBadge": "共有中"
+	}
 }

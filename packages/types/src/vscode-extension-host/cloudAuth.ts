@@ -15,6 +15,11 @@ export type CloudAuthWebviewMessageType =
 	| "rooCloudManualUrl"
 	| "switchOrganization"
 	| "requestOpenAiCodexModels"
+	| "requestCloudTasks"
+	| "deleteCloudTask"
+	| "unshareCloudTask"
+	| "openCloudTask"
+	| "copyCloudShareUrl"
 
 /**
  * Cloud account, sharing, organization and OpenAI Codex replies.
@@ -25,7 +30,12 @@ export type CloudAuthWebviewMessageType =
  * mutes the extension's notifications.
  */
 export type CloudAuthExtensionMessageType =
-	"shareTaskSuccess" | "organizationSwitchResult" | "openAiCodexModels" | "cloudAuthResult"
+	| "shareTaskSuccess"
+	| "organizationSwitchResult"
+	| "openAiCodexModels"
+	| "cloudAuthResult"
+	| "cloudTasks"
+	| "cloudTaskActionResult"
 
 /** The models the signed-in ChatGPT account may use (`GET /v1/models`), or why they are unknown. */
 export interface OpenAiCodexModelsMessage {

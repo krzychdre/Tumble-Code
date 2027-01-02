@@ -69,5 +69,32 @@
 		"completed": "Tamamlandı",
 		"unfinished": "Tamamlanmadı"
 	},
-	"tokensInOutWithSubtasks": "Alt görevlerle token: {{in}} giriş, {{out}} çıkış (yalnızca bu görev: {{ownIn}} giriş, {{ownOut}} çıkış)"
+	"tokensInOutWithSubtasks": "Alt görevlerle token: {{in}} giriş, {{out}} çıkış (yalnızca bu görev: {{ownIn}} giriş, {{ownOut}} çıkış)",
+	"cloud": {
+		"tabLocal": "Yerel",
+		"tabCloud": "Bulut",
+		"searchPlaceholder": "Bulut oturumlarında ara...",
+		"refresh": "Yenile",
+		"loading": "Bulut oturumları yükleniyor...",
+		"notSignedIn": "Bulut oturumlarınıza göz atmak ve arama yapmak için Tumble Code Cloud'a giriş yapın.",
+		"empty": "Bulut oturumu bulunamadı.",
+		"filterClientAll": "Tüm istemciler",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "Tüm durumlar",
+		"filterStatusDone": "Tamamlandı",
+		"filterStatusUnfinished": "Tamamlanmadı",
+		"openInBrowser": "Tarayıcıda aç",
+		"copyShareUrl": "Paylaşım URL'sini kopyala",
+		"shareUrlCopied": "Paylaşım URL'si kopyalandı.",
+		"unshare": "Paylaşımı durdur",
+		"unshared": "Paylaşım bağlantısı iptal edildi.",
+		"delete": "Bulut kopyasını sil",
+		"deleteTitle": "Bulut Oturumunu Sil",
+		"deleteMessage": "Bu oturumu buluttan silmek istediğinizden emin misiniz? Yerel kopyanız etkilenmez.",
+		"previous": "Önceki",
+		"next": "Sonraki",
+		"pageSummary": "{{total}} kayıttan {{start}}–{{end}}",
+		"sharedBadge": "Paylaşıldı"
+	}
 }

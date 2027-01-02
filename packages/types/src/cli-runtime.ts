@@ -164,6 +164,8 @@ export function clearCliRuntimeGlobals(target: CliRuntimeGlobals = globalThis as
 	delete target[CLI_RUNTIME_GLOBAL_SLOTS.extensionHost]
 }
 
+import type { CloudTaskListParams, CloudTaskListResponse } from "./cloud.js"
+
 /** What `CliCloudAuthApi.getStatus` reports. */
 export interface CliCloudAuthStatus {
 	/** Credentials are stored (the session may still be starting or unreachable). */
@@ -195,6 +197,8 @@ export interface CliCloudAuthApi {
 	 * known, or inactive) or after `timeoutMs`, with the status at that point.
 	 */
 	waitForSettledSession(timeoutMs: number): Promise<CliCloudAuthStatus>
+	/** Lists or searches the signed-in user's cloud tasks via `/api/tasks`. */
+	listCloudTasks?(params?: CloudTaskListParams): Promise<CloudTaskListResponse>
 	/** Stops the cloud service. */
 	dispose(): void
 }

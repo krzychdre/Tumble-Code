@@ -210,6 +210,204 @@ export const shareResponseSchema = z.object({
 
 export type ShareResponse = z.infer<typeof shareResponseSchema>
 
+export const unshareResponseSchema = z.object({
+	success: z.boolean(),
+	revoked: z.boolean(),
+})
+
+export type UnshareResponse = z.infer<typeof unshareResponseSchema>
+
+/**
+ * Cloud Sessions API Schemas (/api/tasks)
+ *
+ * All optional fields use `.optional()` (NOT `.nullable()`), matching the
+ * backend's `response_model_exclude_none=True` contract.
+ */
+
+export const cloudTaskShareStatusSchema = z.object({
+	shareUrl: z.string().optional(),
+	visibility: z.string(),
+	expiresAt: z.string().optional(),
+	expired: z.boolean(),
+})
+
+export type CloudTaskShareStatus = z.infer<typeof cloudTaskShareStatusSchema>
+
+export const cloudTaskQualitySchema = z.object({
+	grade: z.string(),
+	gradeLabel: z.string(),
+	requests: z.number(),
+	errors: z.number(),
+	retries: z.number(),
+	interventions: z.number(),
+	completionReplies: z.number(),
+	condense: z.number(),
+	tools: z.number(),
+	toolPaths: z.number(),
+	distinctToolPaths: z.number(),
+	repeatedWork: z.number(),
+	completed: z.boolean(),
+})
+
+export type CloudTaskQuality = z.infer<typeof cloudTaskQualitySchema>
+
+export const cloudTaskSummarySchema = z.object({
+	id: z.string(),
+	title: z.string(),
+	promptExcerpt: z.string().optional(),
+	projectId: z.string().optional(),
+	projectName: z.string().optional(),
+	workspacePath: z.string().optional(),
+	clientKind: z.string(),
+	models: z.string().optional(),
+	primaryModel: z.string().optional(),
+	parentTaskId: z.string().optional(),
+	messageCount: z.number(),
+	tokensIn: z.number(),
+	tokensOut: z.number(),
+	cacheReads: z.number(),
+	cacheWrites: z.number(),
+	cost: z.number(),
+	durationMs: z.number(),
+	runCost: z.number(),
+	runTokens: z.number(),
+	runDurationMs: z.number(),
+	grade: z.string(),
+	gradeLabel: z.string(),
+	completed: z.boolean(),
+	isShared: z.boolean(),
+	shareUrl: z.string().optional(),
+	shareVisibility: z.string().optional(),
+	createdAt: z.string(),
+	updatedAt: z.string(),
+	firstTs: z.number().optional(),
+	lastTs: z.number().optional(),
+})
+
+export type CloudTaskSummary = z.infer<typeof cloudTaskSummarySchema>
+
+export const cloudTaskListResponseSchema = z.object({
+	tasks: z.array(cloudTaskSummarySchema),
+	total: z.number(),
+	limit: z.number(),
+	offset: z.number(),
+	hasMore: z.boolean(),
+})
+
+export type CloudTaskListResponse = z.infer<typeof cloudTaskListResponseSchema>
+
+export const cloudTaskDetailSchema = cloudTaskSummarySchema.extend({
+	quality: cloudTaskQualitySchema,
+	share: cloudTaskShareStatusSchema.optional(),
+	subtaskCount: z.number(),
+	isLive: z.boolean(),
+})
+
+export type CloudTaskDetail = z.infer<typeof cloudTaskDetailSchema>
+
+export interface CloudTaskSubtask {
+	id: string
+	parentTaskId?: string
+	title: string
+	messageCount: number
+	cost: number
+	tokensIn: number
+	tokensOut: number
+	durationMs: number
+	runCost: number
+	runTokens: number
+	runDurationMs: number
+	grade: string
+	gradeLabel: string
+	completed: boolean
+	createdAt: string
+	updatedAt: string
+	children: CloudTaskSubtask[]
+}
+
+export const cloudTaskSubtaskSchema: z.ZodType<CloudTaskSubtask> = z.lazy(() =>
+	z.object({
+		id: z.string(),
+		parentTaskId: z.string().optional(),
+		title: z.string(),
+		messageCount: z.number(),
+		cost: z.number(),
+		tokensIn: z.number(),
+		tokensOut: z.number(),
+		durationMs: z.number(),
+		runCost: z.number(),
+		runTokens: z.number(),
+		runDurationMs: z.number(),
+		grade: z.string(),
+		gradeLabel: z.string(),
+		completed: z.boolean(),
+		createdAt: z.string(),
+		updatedAt: z.string(),
+		children: z.array(cloudTaskSubtaskSchema),
+	}),
+)
+
+export const cloudTaskSubtasksResponseSchema = z.object({
+	taskId: z.string(),
+	total: z.number(),
+	subtasks: z.array(cloudTaskSubtaskSchema),
+})
+
+export type CloudTaskSubtasksResponse = z.infer<typeof cloudTaskSubtasksResponseSchema>
+
+export const cloudTaskMessageItemSchema = z.object({
+	id: z.string(),
+	messageTs: z.number().optional(),
+	isPartial: z.boolean(),
+	qKind: z.string().optional(),
+	toolPath: z.string().optional(),
+	tokensIn: z.number(),
+	tokensOut: z.number(),
+	cost: z.number(),
+	durationMs: z.number(),
+	data: z.unknown(),
+})
+
+export type CloudTaskMessageItem = z.infer<typeof cloudTaskMessageItemSchema>
+
+export const cloudTaskMessagesResponseSchema = z.object({
+	taskId: z.string(),
+	total: z.number(),
+	limit: z.number(),
+	offset: z.number(),
+	order: z.enum(["asc", "desc"]),
+	hasMore: z.boolean(),
+	messages: z.array(cloudTaskMessageItemSchema),
+})
+
+export type CloudTaskMessagesResponse = z.infer<typeof cloudTaskMessagesResponseSchema>
+
+export const cloudTaskDeleteResponseSchema = z.object({
+	success: z.boolean(),
+	deleted: z.number(),
+})
+
+export type CloudTaskDeleteResponse = z.infer<typeof cloudTaskDeleteResponseSchema>
+
+export interface CloudTaskListParams {
+	q?: string
+	projectId?: string
+	model?: string
+	completed?: boolean
+	clientKind?: "vscode" | "cli"
+	sort?: "updated" | "created" | "cost" | "tokens" | "messages" | "duration"
+	dir?: "asc" | "desc"
+	includeSubtasks?: boolean
+	limit?: number
+	offset?: number
+}
+
+export interface CloudTaskMessagesParams {
+	order?: "asc" | "desc"
+	limit?: number
+	offset?: number
+}
+
 /**
  * Cloud sign-in options and the loopback redirect (RFC 8252)
  */

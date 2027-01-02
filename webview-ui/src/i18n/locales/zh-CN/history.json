@@ -69,5 +69,32 @@
 		"completed": "已完成",
 		"unfinished": "未完成"
 	},
-	"tokensInOutWithSubtasks": "含子任务的 Token：输入 {{in}}，输出 {{out}}（仅此任务：输入 {{ownIn}}，输出 {{ownOut}}）"
+	"tokensInOutWithSubtasks": "含子任务的 Token：输入 {{in}}，输出 {{out}}（仅此任务：输入 {{ownIn}}，输出 {{ownOut}}）",
+	"cloud": {
+		"tabLocal": "本地",
+		"tabCloud": "云端",
+		"searchPlaceholder": "搜索云端会话...",
+		"refresh": "刷新",
+		"loading": "正在加载云端会话...",
+		"notSignedIn": "登录 Tumble Code Cloud 以浏览和搜索您的云端会话。",
+		"empty": "未找到云端会话。",
+		"filterClientAll": "所有客户端",
+		"filterClientVscode": "VS Code",
+		"filterClientCli": "CLI",
+		"filterStatusAll": "所有状态",
+		"filterStatusDone": "已完成",
+		"filterStatusUnfinished": "未完成",
+		"openInBrowser": "在浏览器中打开",
+		"copyShareUrl": "复制分享链接",
+		"shareUrlCopied": "已复制分享链接。",
+		"unshare": "停止分享",
+		"unshared": "分享链接已撤销。",
+		"delete": "删除云端副本",
+		"deleteTitle": "删除云端会话",
+		"deleteMessage": "确定要从云端删除此会话吗？您的本地副本不会受到影响。",
+		"previous": "上一页",
+		"next": "下一页",
+		"pageSummary": "第 {{start}}–{{end}} 项，共 {{total}} 项",
+		"sharedBadge": "已分享"
+	}
 }

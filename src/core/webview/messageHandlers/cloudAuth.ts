@@ -1,7 +1,7 @@
 // Cloud and OpenAI Codex sign-in, organizations, task sharing and sync.
 
 import * as vscode from "vscode"
-import { CloudService } from "@tumble-code/cloud"
+import { CloudService, getTumbleCodeApiUrl } from "@tumble-code/cloud"
 import { TelemetryService } from "@tumble-code/telemetry"
 import { type UserSettingsConfig, TelemetryEventName } from "@tumble-code/types"
 import { t } from "../../../i18n"
@@ -262,6 +262,155 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			logger.error(`Error listing the ChatGPT plan models: ${errorMessage}`)
 			provider.postMessageToWebview({ type: "openAiCodexModels", error: errorMessage })
+		}
+	},
+
+	requestCloudTasks: async (ctx, message) => {
+		const { provider } = ctx
+		try {
+			await waitForCloudStart()
+			const cloudAPI = CloudService.hasInstance() ? CloudService.instance.cloudAPI : null
+			if (!cloudAPI || !CloudService.instance.isAuthenticated()) {
+				await provider.postMessageToWebview({
+					type: "cloudTasks",
+					error: t("common:errors.share_auth_required"),
+				})
+				return
+			}
+			const cloudTasks = await cloudAPI.listCloudTasks(message.cloudTaskQuery)
+			await provider.postMessageToWebview({ type: "cloudTasks", cloudTasks })
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[requestCloudTasks] Failed to list cloud tasks: ${errorMessage}`)
+			await provider.postMessageToWebview({ type: "cloudTasks", error: errorMessage })
+		}
+	},
+
+	deleteCloudTask: async (ctx, message) => {
+		const { provider } = ctx
+		const taskId = message.taskId
+		if (!taskId) {
+			return
+		}
+		try {
+			await waitForCloudStart()
+			const cloudAPI = CloudService.hasInstance() ? CloudService.instance.cloudAPI : null
+			if (!cloudAPI || !CloudService.instance.isAuthenticated()) {
+				await provider.postMessageToWebview({
+					type: "cloudTaskActionResult",
+					cloudTaskActionResult: {
+						action: "delete",
+						taskId,
+						success: false,
+						error: t("common:errors.share_auth_required"),
+					},
+				})
+				return
+			}
+			await cloudAPI.deleteCloudTask(taskId, Boolean(message.includeSubtasks))
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "delete", taskId, success: true },
+			})
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[deleteCloudTask] Failed to delete cloud task ${taskId}: ${errorMessage}`)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "delete", taskId, success: false, error: errorMessage },
+			})
+		}
+	},
+
+	unshareCloudTask: async (ctx, message) => {
+		const { provider } = ctx
+		const taskId = message.taskId
+		if (!taskId) {
+			return
+		}
+		try {
+			await waitForCloudStart()
+			const cloudAPI = CloudService.hasInstance() ? CloudService.instance.cloudAPI : null
+			if (!cloudAPI || !CloudService.instance.isAuthenticated()) {
+				await provider.postMessageToWebview({
+					type: "cloudTaskActionResult",
+					cloudTaskActionResult: {
+						action: "unshare",
+						taskId,
+						success: false,
+						error: t("common:errors.share_auth_required"),
+					},
+				})
+				return
+			}
+			await cloudAPI.unshareTask(taskId)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "unshare", taskId, success: true },
+			})
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[unshareCloudTask] Failed to unshare cloud task ${taskId}: ${errorMessage}`)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "unshare", taskId, success: false, error: errorMessage },
+			})
+		}
+	},
+
+	openCloudTask: async (ctx, message) => {
+		const { provider } = ctx
+		const taskId = message.taskId
+		if (!taskId) {
+			return
+		}
+		try {
+			const baseUrl = getTumbleCodeApiUrl().replace(/\/+$/, "")
+			const targetUrl = `${baseUrl}/app/tasks/${encodeURIComponent(taskId)}`
+			await vscode.env.openExternal(vscode.Uri.parse(targetUrl))
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "open", taskId, success: true },
+			})
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[openCloudTask] Failed to open cloud task ${taskId}: ${errorMessage}`)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "open", taskId, success: false, error: errorMessage },
+			})
+		}
+	},
+
+	copyCloudShareUrl: async (ctx, message) => {
+		const { provider } = ctx
+		const taskId = message.taskId ?? ""
+		const shareUrl = message.shareUrl?.trim()
+		if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "copyShareUrl",
+					taskId,
+					success: false,
+					error: "Invalid share URL",
+				},
+			})
+			return
+		}
+		try {
+			await vscode.env.clipboard.writeText(shareUrl)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "copyShareUrl", taskId, success: true },
+			})
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[copyCloudShareUrl] Failed to copy share URL: ${errorMessage}`)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "copyShareUrl", taskId, success: false, error: errorMessage },
+			})
 		}
 	},
 }

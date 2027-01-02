@@ -32,6 +32,7 @@ from src.routers import (
     browser,
     llm_exchanges,
     recall,
+    sessions,
 )
 from src.routers import task_images
 from src.routers import (
@@ -196,6 +197,9 @@ app.include_router(extension.router)
 
 # Cross-session recall for the extension
 app.include_router(recall.router)
+
+# Cloud sessions JSON API for the extension and CLI
+app.include_router(sessions.router)
 
 # Settings API
 app.include_router(settings_router.router)
