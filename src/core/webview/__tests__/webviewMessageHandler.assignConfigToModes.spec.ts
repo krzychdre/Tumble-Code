@@ -6,7 +6,7 @@ import type { ClineProvider } from "../ClineProvider"
 describe("webviewMessageHandler - assignCurrentApiConfigToModes", () => {
 	let mockProvider: {
 		getState: ReturnType<typeof vi.fn>
-		postStateToWebview: ReturnType<typeof vi.fn>
+		postStateToWebviewWithoutClineMessages: ReturnType<typeof vi.fn>
 		providerSettingsManager: {
 			setModeConfigs: ReturnType<typeof vi.fn>
 		}
@@ -21,7 +21,7 @@ describe("webviewMessageHandler - assignCurrentApiConfigToModes", () => {
 				listApiConfigMeta: [{ name: "local", id: "local-id" }],
 				customModes: [],
 			}),
-			postStateToWebview: vi.fn(),
+			postStateToWebviewWithoutClineMessages: vi.fn(),
 			providerSettingsManager: {
 				setModeConfigs: vi.fn().mockResolvedValue(undefined),
 			},
@@ -38,7 +38,7 @@ describe("webviewMessageHandler - assignCurrentApiConfigToModes", () => {
 			["code", "architect", "ask"],
 			"local-id",
 		)
-		expect(mockProvider.postStateToWebview).toHaveBeenCalled()
+		expect(mockProvider.postStateToWebviewWithoutClineMessages).toHaveBeenCalled()
 	})
 
 	it.each([

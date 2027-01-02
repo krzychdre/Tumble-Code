@@ -84,7 +84,7 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 		const enabled = message.bool ?? false
 		await provider.context.workspaceState.update("lockApiConfigAcrossModes", enabled)
 
-		await provider.postStateToWebview()
+		await provider.postStateToWebviewWithoutClineMessages()
 	},
 
 	// Locking binds the shown profile to the mode first: with the workspace
@@ -102,7 +102,7 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 		}
 
 		await updateGlobalState("lockedApiConfigModes", lockedModes)
-		await provider.postStateToWebview()
+		await provider.postStateToWebviewWithoutClineMessages()
 	},
 
 	cliSessionStart: (ctx, message) =>
@@ -119,7 +119,7 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 
 		if (configId && modeSlugs.length > 0) {
 			await provider.providerSettingsManager.setModeConfigs(modeSlugs, configId)
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 		}
 	},
 
@@ -136,14 +136,14 @@ export const providerProfilesHandlers: DomainHandlerMap<"providerProfiles"> = {
 			}
 
 			await updateGlobalState("pinnedApiConfigs", updatedPinned)
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 		}
 	},
 
 	enhancementApiConfigId: async (ctx, message) => {
 		const { provider, updateGlobalState } = ctx
 		await updateGlobalState("enhancementApiConfigId", message.text)
-		await provider.postStateToWebview()
+		await provider.postStateToWebviewWithoutClineMessages()
 	},
 
 	upsertApiConfiguration: async (ctx, message) => {

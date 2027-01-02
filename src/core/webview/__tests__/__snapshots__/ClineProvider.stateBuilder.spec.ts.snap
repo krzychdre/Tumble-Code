@@ -315,7 +315,6 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a fully 
   "maxTotalImageSize": 30,
   "maxWorkspaceFiles": 50,
   "mcpEnabled": false,
-  "mcpServers": [],
   "memoryActivity": {
     "recall": 0,
     "write": 0,
@@ -625,7 +624,6 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with a missin
   "maxTotalImageSize": 20,
   "maxWorkspaceFiles": 200,
   "mcpEnabled": true,
-  "mcpServers": [],
   "memoryActivity": {
     "recall": 0,
     "write": 0,
@@ -924,7 +922,6 @@ exports[`ClineProvider state builders (CORE-R1 characterization) > with an empty
   "maxTotalImageSize": 20,
   "maxWorkspaceFiles": 200,
   "mcpEnabled": true,
-  "mcpServers": [],
   "memoryActivity": {
     "recall": 0,
     "write": 0,

@@ -274,4 +274,87 @@ describe("TaskHistoryStore watcher gating (P7: live + recent only)", () => {
 		await (store as unknown as { refreshTaskDirWatchers(): Promise<void> }).refreshTaskDirWatchers()
 		expect(watcher?.closed).toBeFalsy() // still recent → kept
 	})
+
+	it("ensureTaskDirWatcher deduplicates concurrent arming for the same taskId (no leaked handle)", async () => {
+		await writeTaskDirOnDisk("concurrent-task")
+		store = new TaskHistoryStore(tmpDir)
+		await store.initialize()
+		await settle()
+		watchCalls.length = 0
+		FakeWatcher.instances.length = 0
+
+		// Drop any existing watcher so two concurrent calls race from scratch.
+		const watchers = (store as unknown as { taskDirWatchers: Map<string, fsSyncType.FSWatcher> }).taskDirWatchers
+		watchers.delete("concurrent-task")
+
+		const ensure = (store as unknown as { ensureTaskDirWatcher(taskId: string): Promise<void> })
+			.ensureTaskDirWatcher
+		await Promise.all([
+			ensure.call(store, "concurrent-task"),
+			ensure.call(store, "concurrent-task"),
+			ensure.call(store, "concurrent-task"),
+		])
+
+		expect(watchCalls.filter((c) => c === path.join(tasksDir, "concurrent-task"))).toHaveLength(1)
+		expect(watchers.has("concurrent-task")).toBe(true)
+		expect((store as unknown as { inFlightTaskWatchers: Set<string> }).inFlightTaskWatchers.size).toBe(0)
+	})
+
+	it("ensureTaskDirWatcher does not arm a watcher if disposed while awaiting getTasksDir/stat", async () => {
+		await writeTaskDirOnDisk("dispose-race-task")
+		store = new TaskHistoryStore(tmpDir)
+		await store.initialize()
+		await settle()
+		watchCalls.length = 0
+		FakeWatcher.instances.length = 0
+
+		const watchers = (store as unknown as { taskDirWatchers: Map<string, fsSyncType.FSWatcher> }).taskDirWatchers
+		watchers.delete("dispose-race-task")
+
+		// Pause getTasksDir so dispose() runs between entry and fsSync.watch.
+		let releaseTasksDir!: (dir: string) => void
+		vi.spyOn(store as unknown as { getTasksDir(): Promise<string> }, "getTasksDir").mockImplementationOnce(
+			() => new Promise((resolve) => (releaseTasksDir = resolve)),
+		)
+
+		const ensurePromise = (
+			store as unknown as { ensureTaskDirWatcher(taskId: string): Promise<void> }
+		).ensureTaskDirWatcher("dispose-race-task")
+		store.dispose()
+		releaseTasksDir(tasksDir)
+		await ensurePromise
+
+		expect(watchCalls).toHaveLength(0)
+		expect(watchers.size).toBe(0)
+		expect((store as unknown as { inFlightTaskWatchers: Set<string> }).inFlightTaskWatchers.size).toBe(0)
+	})
+
+	it("ensureTaskDirWatcher re-checks taskDirWatchers after awaits before calling fsSync.watch", async () => {
+		await writeTaskDirOnDisk("recheck-task")
+		store = new TaskHistoryStore(tmpDir)
+		await store.initialize()
+		await settle()
+		watchCalls.length = 0
+		FakeWatcher.instances.length = 0
+
+		const watchers = (store as unknown as { taskDirWatchers: Map<string, fsSyncType.FSWatcher> }).taskDirWatchers
+		watchers.delete("recheck-task")
+
+		let releaseTasksDir!: (dir: string) => void
+		vi.spyOn(store as unknown as { getTasksDir(): Promise<string> }, "getTasksDir").mockImplementationOnce(
+			() => new Promise((resolve) => (releaseTasksDir = resolve)),
+		)
+
+		const ensurePromise = (
+			store as unknown as { ensureTaskDirWatcher(taskId: string): Promise<void> }
+		).ensureTaskDirWatcher("recheck-task")
+		const existingWatcher = new FakeWatcher(path.join(tasksDir, "recheck-task"))
+		watchers.set("recheck-task", existingWatcher as unknown as fsSyncType.FSWatcher)
+		releaseTasksDir(tasksDir)
+		await ensurePromise
+
+		expect(watchCalls).toHaveLength(0)
+		expect(watchers.get("recheck-task")).toBe(existingWatcher)
+		expect(existingWatcher.closed).toBe(false)
+	})
 })

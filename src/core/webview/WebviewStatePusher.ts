@@ -14,7 +14,10 @@ export interface WebviewStatePusherHost extends CurrentTaskHostMember, PostMessa
 	 * Builds the state snapshot to post (CORE-R1, ProviderStateBuilder).
 	 * The overload set of ClineProvider.getStateToPostToWebview applies.
 	 */
-	getStateToPostToWebview(options?: { includeTaskHistory?: TaskHistoryInclusion }): Promise<WebviewStatePush>
+	getStateToPostToWebview(options?: {
+		includeTaskHistory?: TaskHistoryInclusion
+		incremental?: boolean
+	}): Promise<WebviewStatePush>
 	// getCurrentTask (CurrentTaskHostMember): only the `messageAdded` fast
 	// path consults it (the message must belong to the task the view is bound to).
 	/** True while a webview is resolved (a push without a view is a no-op). */
@@ -98,6 +101,9 @@ export class WebviewStatePusher {
 	 * invoked with `includeTaskHistory: false`).
 	 */
 	async postStateToWebviewWithoutClineMessages(): Promise<void> {
+		if (!this.host.hasView() || this.host.getCurrentTask() === undefined) {
+			this.viewClineMessages = undefined
+		}
 		const state = await this.host.getStateToPostToWebview({ includeTaskHistory: false })
 		// Drop the sequence number with the messages: a push without messages must not raise the
 		// webview's high-water mark and make it reject an older-numbered push that has them.
@@ -127,10 +133,13 @@ export class WebviewStatePusher {
 		const index = task.clineMessages.lastIndexOf(message)
 
 		if (!this.canSendClineMessageAlone(task, index)) {
+			if (!this.host.hasView() || this.host.getCurrentTask() === undefined) {
+				this.viewClineMessages = undefined
+			}
 			return false
 		}
 
-		const state = await this.host.getStateToPostToWebview({ includeTaskHistory: false })
+		const state = await this.host.getStateToPostToWebview({ includeTaskHistory: false, incremental: true })
 
 		// Re-checked after the await: the view may have been replaced or
 		// reloaded (it holds nothing then), or a full push may already have
@@ -141,7 +150,16 @@ export class WebviewStatePusher {
 			return true
 		}
 
-		const { clineMessages: _omitMessages, clineMessagesSeq: _omitSeq, taskHistory: _omitHistory, ...rest } = state
+		const {
+			clineMessages: _omitMessages,
+			clineMessagesSeq: _omitSeq,
+			taskHistory: _omitHistory,
+			mcpServers: _omitMcpServers,
+			codebaseIndexModels: _omitCodebaseIndexModels,
+			customSoundUris: _omitCustomSoundUris,
+			openAiCodexIsAuthenticated: _omitOpenAiCodexAuth,
+			...rest
+		} = state
 		this.viewClineMessages!.count = Math.max(this.viewClineMessages!.count, index + 1)
 		this.host.postMessageToWebview({
 			type: "messageAdded",
@@ -167,6 +185,10 @@ export class WebviewStatePusher {
 		task: { readonly taskId: string; readonly clineMessages: ClineMessage[] },
 		message: ClineMessage,
 	): Promise<void> {
+		if (!this.host.hasView() || this.host.getCurrentTask() === undefined) {
+			this.viewClineMessages = undefined
+			return
+		}
 		if (!this.webviewAcceptsMessageAdded || this.viewClineMessages?.list !== task.clineMessages) {
 			return
 		}
@@ -197,6 +219,7 @@ export class WebviewStatePusher {
 		const current = this.host.getCurrentTask()
 
 		return (
+			this.host.hasView() &&
 			this.webviewAcceptsMessageAdded &&
 			index !== -1 &&
 			current !== undefined &&
@@ -209,10 +232,14 @@ export class WebviewStatePusher {
 	/**
 	 * Records the message list a state push is about to post. `postMessage`
 	 * serializes the live array at once, so its length now is what the view
-	 * receives.
+	 * receives. Clears the reference when there is no active view or task so
+	 * a cleared/disposed task's message array is never retained in memory.
 	 */
 	private rememberViewClineMessages(clineMessages: ClineMessage[] | undefined): void {
+		const current = this.host.getCurrentTask()
 		this.viewClineMessages =
-			this.host.hasView() && clineMessages ? { list: clineMessages, count: clineMessages.length } : undefined
+			this.host.hasView() && current !== undefined && clineMessages === current.clineMessages
+				? { list: clineMessages, count: clineMessages.length }
+				: undefined
 	}
 }

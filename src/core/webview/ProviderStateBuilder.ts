@@ -336,12 +336,15 @@ export class ProviderStateBuilder {
 	 * The revision is remembered only once the state is fully built, and
 	 * {@link forgetViewTaskHistory} clears it for a new or reloaded webview.
 	 */
-	getStateToPostToWebview(options?: { includeTaskHistory?: boolean }): Promise<ExtensionState>
-	getStateToPostToWebview(options: { includeTaskHistory: TaskHistoryInclusion }): Promise<WebviewStatePush>
+	getStateToPostToWebview(options?: { includeTaskHistory?: boolean; incremental?: boolean }): Promise<ExtensionState>
+	getStateToPostToWebview(options: {
+		includeTaskHistory: TaskHistoryInclusion
+		incremental?: boolean
+	}): Promise<WebviewStatePush>
 	async getStateToPostToWebview(
-		options: { includeTaskHistory?: TaskHistoryInclusion } = {},
+		options: { includeTaskHistory?: TaskHistoryInclusion; incremental?: boolean } = {},
 	): Promise<WebviewStatePush> {
-		const { includeTaskHistory = true } = options
+		const { includeTaskHistory = true, incremental = false } = options
 		// Ensure the store is initialized before reading task history. Even
 		// when `includeTaskHistory` is false we still await readiness so the
 		// cache is populated for `currentTaskItem` lookups below.
@@ -378,12 +381,19 @@ export class ProviderStateBuilder {
 			lastShownAnnouncementId: _lastShownAnnouncementId,
 			apiModelId: _apiModelId,
 			diagnosticsEnabled: _diagnosticsEnabled,
+			// `resolveSettings` preserves extra keys from `getState()`, so strip
+			// `mcpServers` here: the webview reducer ignores it inside
+			// `case "state"` and updates come exclusively via `case "mcpServers"`.
+			mcpServers: _mcpServers,
 			...shared
-		} = settings as typeof settings & Record<(typeof HOST_ONLY_KEYS)[number], unknown>
+		} = settings as typeof settings & Record<(typeof HOST_ONLY_KEYS)[number], unknown> & { mcpServers?: unknown }
 
 		const cloudOrganizations = await this.getCloudOrganizations()
 		const currentTask = this.sources.getCurrentTask()
-		const customSoundUris = await this.resolveCustomSoundUris(settings)
+		// Incremental pushes (`messageAdded`) omit fields the webview reducer
+		// preserves from the preceding full push so every new chat message
+		// avoids redundant FS checks, dynamic OAuth lookups, and static data.
+		const customSoundUris = incremental ? undefined : await this.resolveCustomSoundUris(settings)
 		const history = this.selectTaskHistory(includeTaskHistory, taskHistoryStore)
 
 		const webviewState: WebviewStatePush = {
@@ -418,9 +428,11 @@ export class ProviderStateBuilder {
 			// its list in sync through the targeted history messages. Left
 			// out below when the view already holds it ("whenChanged").
 			taskHistory: history.items ?? [],
-			customSoundUris,
+			...(customSoundUris !== undefined ? { customSoundUris } : {}),
 			shouldShowAnnouncement: state.lastShownAnnouncementId !== this.sources.latestAnnouncementId,
-			mcpServers: this.sources.getMcpServers(),
+			// `mcpServers` is intentionally omitted: the webview reducer ignores
+			// it inside `case "state"` and receives updates exclusively via the
+			// dedicated `mcpServers` message (McpHub and webviewDidLaunch).
 			renderContext: this.sources.renderContext,
 			settingsImportedAt: this.sources.getSettingsImportedAt(),
 			cloudOrganizations,
@@ -431,15 +443,26 @@ export class ProviderStateBuilder {
 			codebaseIndexConfig: settings.codebaseIndexConfig,
 			cloudApiUrl: getTumbleCodeApiUrl(),
 			hasOpenedModeSelector: this.sources.getHasOpenedModeSelector() ?? false,
-			openAiCodexIsAuthenticated: await (async () => {
-				try {
-					const { openAiCodexOAuthManager } = await import("../../integrations/openai-codex/oauth")
-					return await openAiCodexOAuthManager.getAuthenticationStatus()
-				} catch {
-					return false
-				}
-			})(),
+			// Read after `clineMessages` / `clineMessagesSeq` above so overlapping
+			// state builds keep their snapshot sequence ordering intact.
+			...(incremental
+				? {}
+				: {
+						openAiCodexIsAuthenticated: await (async () => {
+							try {
+								const { openAiCodexOAuthManager } =
+									await import("../../integrations/openai-codex/oauth")
+								return await openAiCodexOAuthManager.getAuthenticationStatus()
+							} catch {
+								return false
+							}
+						})(),
+					}),
 			debug: vscode.workspace.getConfiguration(Package.name).get<boolean>("debug", false),
+		}
+
+		if (incremental) {
+			delete webviewState.codebaseIndexModels
 		}
 
 		if (includeTaskHistory === "whenChanged") {

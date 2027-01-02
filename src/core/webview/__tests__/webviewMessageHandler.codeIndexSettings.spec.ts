@@ -53,7 +53,7 @@ function createProvider(manager: Manager | undefined, currentConfig: Record<stri
 			storeSecret: vi.fn().mockResolvedValue(undefined),
 		},
 		postMessageToWebview: vi.fn().mockResolvedValue(undefined),
-		postStateToWebview: vi.fn().mockResolvedValue(undefined),
+		postStateToWebviewWithoutClineMessages: vi.fn().mockResolvedValue(undefined),
 		getCurrentWorkspaceCodeIndexManager: vi.fn(() => manager),
 	}
 	return { provider, state }
@@ -150,7 +150,7 @@ describe("webviewMessageHandler: saveCodeIndexSettingsAtomic", () => {
 			type: "codeIndexSettingsSaved",
 			success: true,
 		})
-		expect(provider.postStateToWebview).toHaveBeenCalledTimes(1)
+		expect(provider.postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 		expect(provider.postMessageToWebview.mock.calls[1][0]).toEqual({
 			type: "indexingStatusUpdate",
 			values: {
@@ -230,6 +230,6 @@ describe("webviewMessageHandler: saveCodeIndexSettingsAtomic", () => {
 			success: false,
 			error: "disk full",
 		})
-		expect(provider.postStateToWebview).not.toHaveBeenCalled()
+		expect(provider.postStateToWebviewWithoutClineMessages).not.toHaveBeenCalled()
 	})
 })

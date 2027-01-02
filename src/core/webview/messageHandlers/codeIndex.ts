@@ -78,7 +78,7 @@ export const codeIndexHandlers: DomainHandlerMap<"codeIndex"> = {
 			})
 
 			// Update webview state
-			await provider.postStateToWebview()
+			await provider.postStateToWebviewWithoutClineMessages()
 
 			// Then handle validation and initialization for the current workspace
 			const currentCodeIndexManager = provider.getCurrentWorkspaceCodeIndexManager()

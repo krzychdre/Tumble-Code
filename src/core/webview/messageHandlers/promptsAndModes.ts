@@ -55,7 +55,7 @@ export const promptsAndModesHandlers: DomainHandlerMap<"promptsAndModes"> = {
 	hasOpenedModeSelector: async (ctx, message) => {
 		const { provider, updateGlobalState } = ctx
 		await updateGlobalState("hasOpenedModeSelector", message.bool ?? true)
-		await provider.postStateToWebview()
+		await provider.postStateToWebviewWithoutClineMessages()
 	},
 
 	requestModes: async (ctx) => {
