@@ -190,6 +190,7 @@ type ExpectedWebviewMessageType =
 	| "unshareCloudTask"
 	| "openCloudTask"
 	| "copyCloudShareUrl"
+	| "handoffCloudTask"
 	| "condenseTaskContextRequest"
 	| "requestIndexingStatus"
 	| "startIndexing"

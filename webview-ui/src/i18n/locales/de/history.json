@@ -104,6 +104,8 @@
 		"pageSummary": "{{start}}–{{end}} von {{total}}",
 		"sharedBadge": "Geteilt",
 		"actionFailed": "Aktion fehlgeschlagen.",
-		"dismissNotice": "Benachrichtigung schließen"
+		"dismissNotice": "Benachrichtigung schließen",
+		"handoff": "Hier fortsetzen (Übergabe)",
+		"handoffStarted": "Eine neue lokale Aufgabe wurde aus dem Cloud-Übergabebriefing gestartet."
 	}
 }

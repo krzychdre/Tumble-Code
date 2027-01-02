@@ -97,6 +97,8 @@
 		"pageSummary": "{{start}}–{{end}} of {{total}}",
 		"sharedBadge": "Shared",
 		"actionFailed": "Action failed.",
-		"dismissNotice": "Dismiss notification"
+		"dismissNotice": "Dismiss notification",
+		"handoff": "Continue here (Handoff)",
+		"handoffStarted": "Started a new local task from the cloud handoff briefing."
 	}
 }

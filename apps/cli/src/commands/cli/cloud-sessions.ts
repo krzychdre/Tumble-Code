@@ -6,9 +6,11 @@
  * intact and reuses the exact credentials stored by `tumble auth cloud login`.
  */
 
+import { isSafeTaskId } from "@tumble-code/core"
 import {
 	CLI_RUNTIME_ENV,
 	type CliCloudAuthApi,
+	type CloudTaskHandoff,
 	type CloudTaskListParams,
 	type CloudTaskListResponse,
 	type CloudTaskSummary,
@@ -21,6 +23,8 @@ import type { CliSettings } from "@/types/index.js"
 import { activateHeadlessExtension } from "@/commands/auth/headless-extension.js"
 
 const SESSION_SETTLE_TIMEOUT_MS = 15_000
+export const MAX_HANDOFF_PROMPT_CHARS = 200_000
+const HANDOFF_TRUNCATION_SUFFIX = "\n\n[Handoff briefing truncated due to size limit.]"
 
 export interface CloudSessionsDependencies {
 	loadSettings?: () => Promise<CliSettings>
@@ -231,5 +235,76 @@ export async function searchCloudSessions(
 
 	for (const task of response.tasks) {
 		write(formatTaskLine(task) + "\n")
+	}
+}
+
+export function buildCloudHandoffPrompt(
+	handoff: Pick<CloudTaskHandoff, "taskId" | "title" | "handoffMarkdown" | "messages">,
+	maxChars: number = MAX_HANDOFF_PROMPT_CHARS,
+): string {
+	const parts = [
+		`Continue this cloud session ("${handoff.title}", id: ${handoff.taskId}).`,
+		"",
+		handoff.handoffMarkdown,
+	]
+	if (handoff.messages && handoff.messages.length > 0) {
+		parts.push("", "## Conversation excerpt", "")
+		for (const msg of handoff.messages) {
+			const label = msg.role === "user" ? "User" : "Assistant"
+			parts.push(`**${label}:**\n${msg.text}`, "")
+		}
+	}
+	const full = parts.join("\n").trimEnd()
+	if (full.length <= maxChars) {
+		return full
+	}
+	if (maxChars <= HANDOFF_TRUNCATION_SUFFIX.length) {
+		return full.slice(0, Math.max(0, maxChars))
+	}
+	return `${full.slice(0, maxChars - HANDOFF_TRUNCATION_SUFFIX.length)}${HANDOFF_TRUNCATION_SUFFIX}`
+}
+
+export async function fetchCloudTaskHandoff(
+	taskId: string,
+	dependencies: CloudSessionsDependencies = {},
+): Promise<CloudTaskHandoff> {
+	const trimmed = taskId.trim()
+	if (!isSafeTaskId(trimmed)) {
+		throw new Error(`Invalid cloud task ID: "${taskId}".`)
+	}
+
+	const resolution = resolveCloudApiUrl(
+		await (dependencies.loadSettings ?? loadCliSettings)(),
+		dependencies.env ?? process.env,
+	)
+
+	if (!resolution.ok) {
+		throw new Error(resolution.message)
+	}
+
+	const restoreConsole = muteConsole()
+	let api: CliCloudAuthApi | undefined
+
+	try {
+		api = await (dependencies.createCloudAuth ?? defaultCreateCloudAuth)({
+			cloudApiUrl: resolution.source === "settings" ? resolution.url : undefined,
+		})
+
+		const status = await api.waitForSettledSession(dependencies.sessionTimeoutMs ?? SESSION_SETTLE_TIMEOUT_MS)
+		if (!status.authenticated) {
+			throw new Error(`Not signed in to Tumble Code Cloud (${status.cloudApiUrl}). Run: tumble auth cloud login`)
+		}
+
+		if (typeof api.getCloudTaskHandoff !== "function") {
+			throw new Error("The installed extension does not support cloud session handoff; rebuild or upgrade it.")
+		}
+
+		return await api.getCloudTaskHandoff(trimmed, { includeMessages: true })
+	} finally {
+		try {
+			api?.dispose()
+		} finally {
+			restoreConsole()
+		}
 	}
 }

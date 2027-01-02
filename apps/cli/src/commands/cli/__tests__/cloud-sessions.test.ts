@@ -1,6 +1,13 @@
-import type { CliCloudAuthApi, CloudTaskListResponse } from "@tumble-code/types"
+import type { CliCloudAuthApi, CloudTaskHandoff, CloudTaskListResponse } from "@tumble-code/types"
 
-import { listCloudSessions, searchCloudSessions, type CloudSessionsDependencies } from "../cloud-sessions.js"
+import {
+	MAX_HANDOFF_PROMPT_CHARS,
+	buildCloudHandoffPrompt,
+	fetchCloudTaskHandoff,
+	listCloudSessions,
+	searchCloudSessions,
+	type CloudSessionsDependencies,
+} from "../cloud-sessions.js"
 
 const SAMPLE_RESPONSE: CloudTaskListResponse = {
 	tasks: [
@@ -32,13 +39,27 @@ const SAMPLE_RESPONSE: CloudTaskListResponse = {
 	hasMore: false,
 }
 
+const SAMPLE_HANDOFF: CloudTaskHandoff = {
+	taskId: "task-1",
+	title: "Fix retry bug in payments",
+	status: "open",
+	createdAt: "2027-01-01T00:00:00Z",
+	updatedAt: "2027-01-01T01:00:00Z",
+	gitBranch: "feat/retry",
+	handoffMarkdown: "---\nid: h1\n---\n# Fix retry bug in payments\n",
+	truncated: false,
+	messages: [{ role: "user", text: "Fix the retry loop", ts: 1000 }],
+}
+
 function makeDeps(overrides: {
 	authenticated?: boolean
 	cloudApiUrl?: string
 	listCloudTasks?: CliCloudAuthApi["listCloudTasks"]
+	getCloudTaskHandoff?: CliCloudAuthApi["getCloudTaskHandoff"]
 }) {
 	const chunks: string[] = []
 	const listCloudTasks = overrides.listCloudTasks ?? vi.fn(async () => SAMPLE_RESPONSE)
+	const getCloudTaskHandoff = overrides.getCloudTaskHandoff ?? vi.fn(async () => SAMPLE_HANDOFF)
 	const dispose = vi.fn()
 
 	const deps: CloudSessionsDependencies = {
@@ -61,12 +82,13 @@ function makeDeps(overrides: {
 				cloudApiUrl: "https://cloud.example",
 			}),
 			listCloudTasks,
+			getCloudTaskHandoff,
 			dispose,
 		}),
 		write: (text) => chunks.push(text),
 	}
 
-	return { deps, listCloudTasks, dispose, output: () => chunks.join("") }
+	return { deps, listCloudTasks, getCloudTaskHandoff, dispose, output: () => chunks.join("") }
 }
 
 describe("cloud-sessions CLI commands", () => {
@@ -122,5 +144,48 @@ describe("cloud-sessions CLI commands", () => {
 		const { deps } = makeDeps({})
 
 		await expect(searchCloudSessions("   ", {}, deps)).rejects.toThrow("Search query must not be empty.")
+	})
+
+	it("validates task ID before fetching handoff briefing", async () => {
+		const { deps, getCloudTaskHandoff } = makeDeps({})
+
+		for (const badId of ["", "../evil", "a/b", ".hidden"]) {
+			await expect(fetchCloudTaskHandoff(badId, deps)).rejects.toThrow("Invalid cloud task ID")
+		}
+		expect(getCloudTaskHandoff).not.toHaveBeenCalled()
+	})
+
+	it("fetches handoff briefing with includeMessages and cleans up", async () => {
+		const { deps, getCloudTaskHandoff, dispose } = makeDeps({})
+
+		const res = await fetchCloudTaskHandoff("task-1", deps)
+
+		expect(res).toEqual(SAMPLE_HANDOFF)
+		expect(getCloudTaskHandoff).toHaveBeenCalledWith("task-1", { includeMessages: true })
+		expect(dispose).toHaveBeenCalledTimes(1)
+	})
+
+	it("fails cleanly on unauthenticated and 404 handoff responses", async () => {
+		const unauth = makeDeps({ authenticated: false })
+		await expect(fetchCloudTaskHandoff("task-1", unauth.deps)).rejects.toThrow("tumble auth cloud login")
+		expect(unauth.dispose).toHaveBeenCalledTimes(1)
+
+		const missing = makeDeps({
+			getCloudTaskHandoff: vi.fn(async () => {
+				throw new Error("Resource not found: /api/tasks/task-404/handoff")
+			}),
+		})
+		await expect(fetchCloudTaskHandoff("task-404", missing.deps)).rejects.toThrow("Resource not found")
+		expect(missing.dispose).toHaveBeenCalledTimes(1)
+	})
+
+	it("caps oversized handoff prompt payloads", () => {
+		const prompt = buildCloudHandoffPrompt({
+			...SAMPLE_HANDOFF,
+			handoffMarkdown: "x".repeat(MAX_HANDOFF_PROMPT_CHARS + 50_000),
+		})
+
+		expect(prompt.length).toBeLessThanOrEqual(MAX_HANDOFF_PROMPT_CHARS)
+		expect(prompt).toContain("[Handoff briefing truncated due to size limit.]")
 	})
 })

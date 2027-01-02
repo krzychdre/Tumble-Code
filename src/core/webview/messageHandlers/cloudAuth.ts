@@ -10,6 +10,34 @@ import type { DomainHandlerMap } from "./types"
 import { logger } from "../../../utils/logging"
 import { waitForCloudStart } from "../../../extension/cloudStartup"
 
+const MAX_HANDOFF_PROMPT_CHARS = 200_000
+const HANDOFF_TRUNCATION_SUFFIX = "\n\n[Handoff briefing truncated due to size limit.]"
+
+function buildCloudHandoffPrompt(handoff: {
+	taskId: string
+	title: string
+	handoffMarkdown: string
+	messages?: Array<{ role: "user" | "assistant"; text: string }>
+}): string {
+	const parts = [
+		`Continue this cloud session ("${handoff.title}", id: ${handoff.taskId}).`,
+		"",
+		handoff.handoffMarkdown,
+	]
+	if (handoff.messages && handoff.messages.length > 0) {
+		parts.push("", "## Conversation excerpt", "")
+		for (const msg of handoff.messages) {
+			const label = msg.role === "user" ? "User" : "Assistant"
+			parts.push(`**${label}:**\n${msg.text}`, "")
+		}
+	}
+	const full = parts.join("\n").trimEnd()
+	if (full.length <= MAX_HANDOFF_PROMPT_CHARS) {
+		return full
+	}
+	return `${full.slice(0, MAX_HANDOFF_PROMPT_CHARS - HANDOFF_TRUNCATION_SUFFIX.length)}${HANDOFF_TRUNCATION_SUFFIX}`
+}
+
 function validateCloudUrl(rawUrl: string): string | null {
 	try {
 		const apiUrl = new URL(getTumbleCodeApiUrl())
@@ -487,6 +515,53 @@ export const cloudAuthHandlers: DomainHandlerMap<"cloudAuth"> = {
 			await provider.postMessageToWebview({
 				type: "cloudTaskActionResult",
 				cloudTaskActionResult: { action: "copyShareUrl", taskId, success: false, error: errorMessage },
+			})
+		}
+	},
+
+	handoffCloudTask: async (ctx, message) => {
+		const { provider } = ctx
+		const taskId = message.taskId ?? ""
+		if (!isSafeTaskId(taskId)) {
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: {
+					action: "handoff",
+					taskId,
+					success: false,
+					error: "Invalid task ID",
+				},
+			})
+			return
+		}
+		try {
+			await waitForCloudStart()
+			const cloudAPI = CloudService.hasInstance() ? CloudService.instance.cloudAPI : null
+			if (!cloudAPI || !CloudService.instance.isAuthenticated()) {
+				await provider.postMessageToWebview({
+					type: "cloudTaskActionResult",
+					cloudTaskActionResult: {
+						action: "handoff",
+						taskId,
+						success: false,
+						error: t("common:errors.share_auth_required"),
+					},
+				})
+				return
+			}
+			const handoff = await cloudAPI.getCloudTaskHandoff(taskId, { includeMessages: true })
+			const prompt = buildCloudHandoffPrompt(handoff)
+			await provider.createTask(prompt)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "handoff", taskId, success: true },
+			})
+		} catch (error) {
+			const errorMessage = error instanceof Error ? error.message : String(error)
+			logger.error(`[handoffCloudTask] Failed to hand off cloud task ${taskId}: ${errorMessage}`)
+			await provider.postMessageToWebview({
+				type: "cloudTaskActionResult",
+				cloudTaskActionResult: { action: "handoff", taskId, success: false, error: errorMessage },
 			})
 		}
 	},

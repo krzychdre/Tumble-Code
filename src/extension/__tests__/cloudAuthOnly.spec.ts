@@ -22,6 +22,10 @@ class FakeCloud extends EventEmitter {
 	isAuthenticated = () => ["active-session", "attempting-session", "inactive-session"].includes(this.state)
 	getAuthState = () => this.state
 	getUserInfo = () => this.userInfo
+	cloudAPI = {
+		listCloudTasks: vi.fn(),
+		getCloudTaskHandoff: vi.fn(),
+	}
 
 	emitState(state: string) {
 		const previousState = this.state
@@ -131,5 +135,27 @@ describe("activateCloudAuthOnly", () => {
 
 		expect(cloud.logout).toHaveBeenCalledTimes(1)
 		expect(disposeCloudService).toHaveBeenCalledTimes(1)
+	})
+
+	it("delegates getCloudTaskHandoff when signed in and rejects when signed out", async () => {
+		const { cloud, api } = await setup()
+
+		await expect(api.getCloudTaskHandoff!("task-1")).rejects.toThrow("tumble auth cloud login")
+		expect(cloud.cloudAPI.getCloudTaskHandoff).not.toHaveBeenCalled()
+
+		cloud.emitState("active-session")
+		const sample = {
+			taskId: "task-1",
+			title: "Demo",
+			status: "open" as const,
+			createdAt: "2027-01-01T00:00:00Z",
+			updatedAt: "2027-01-01T01:00:00Z",
+			handoffMarkdown: "# Demo\n",
+			truncated: false,
+		}
+		cloud.cloudAPI.getCloudTaskHandoff.mockResolvedValueOnce(sample)
+
+		await expect(api.getCloudTaskHandoff!("task-1", { includeMessages: true })).resolves.toEqual(sample)
+		expect(cloud.cloudAPI.getCloudTaskHandoff).toHaveBeenCalledWith("task-1", { includeMessages: true })
 	})
 })

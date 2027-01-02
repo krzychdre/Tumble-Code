@@ -105,6 +105,8 @@
 		"pageSummary": "{{start}}–{{end}} de {{total}}",
 		"sharedBadge": "Compartit",
 		"actionFailed": "L'acció ha fallat.",
-		"dismissNotice": "Tanca la notificació"
+		"dismissNotice": "Tanca la notificació",
+		"handoff": "Continua aquí (traspàs)",
+		"handoffStarted": "S’ha iniciat una nova tasca local a partir del resum de traspàs al núvol."
 	}
 }

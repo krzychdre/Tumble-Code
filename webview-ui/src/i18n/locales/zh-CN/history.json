@@ -97,6 +97,8 @@
 		"pageSummary": "第 {{start}}–{{end}} 项，共 {{total}} 项",
 		"sharedBadge": "已分享",
 		"actionFailed": "操作失败。",
-		"dismissNotice": "关闭通知"
+		"dismissNotice": "关闭通知",
+		"handoff": "在此继续（交接）",
+		"handoffStarted": "已根据云端交接摘要启动新的本地任务。"
 	}
 }

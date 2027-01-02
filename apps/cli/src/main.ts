@@ -1,6 +1,6 @@
 import { Command, InvalidArgumentError } from "commander"
 
-import { DEFAULT_FLAGS, REASONING_EFFORTS } from "@/types/constants.js"
+import { DEFAULT_FLAGS, REASONING_EFFORTS, type FlagOptions } from "@/types/index.js"
 import { VERSION } from "@/lib/utils/version.js"
 import { loadReactProductionBuilds } from "@/lib/utils/react-production.js"
 import type { run } from "@/commands/cli/run.js"
@@ -156,6 +156,80 @@ program
 		const { searchCloudSessions } = await import("@/commands/cli/cloud-sessions.js")
 		await runAndExit(() => searchCloudSessions(query, options))
 	})
+
+program
+	.command("resume")
+	.description("Continue a cloud session locally using a redacted handoff briefing")
+	.requiredOption("--cloud <task-id>", "Cloud task ID to hand off into a new local session")
+	.option("-w, --workspace <path>", "Workspace directory path (defaults to current working directory)")
+	.option("-e, --extension <path>", "Path to the extension bundle directory")
+	.option("--provider <provider>", "API provider for every mode of this session")
+	.option("-m, --model <model>", "Model for every mode of this session")
+	.option("--base-url <url>", "Base URL of the provider for every mode of this session")
+	.option("--mode <mode>", `Mode to start in (defaults to the settings mode, then ${DEFAULT_FLAGS.mode})`)
+	.option("-p, --print", "Print response and exit (non-interactive mode)", false)
+	.option("-a, --require-approval", "Require manual approval for actions", false)
+	.option("-d, --debug", "Enable debug output", false)
+	.option("--exit-on-error", "Exit on API request errors instead of retrying", false)
+	.option("--ephemeral", "Run without persisting state (uses temporary storage)", false)
+	.option("--oneshot", "Exit upon task completion", false)
+	.option(
+		"--output-format <format>",
+		'Output format (only works with --print): "text" (default), "json", or "stream-json"',
+		"text",
+	)
+	.action(
+		async (
+			options: { cloud: string } & Partial<
+				Pick<
+					FlagOptions,
+					| "workspace"
+					| "extension"
+					| "provider"
+					| "model"
+					| "baseUrl"
+					| "mode"
+					| "print"
+					| "requireApproval"
+					| "debug"
+					| "exitOnError"
+					| "ephemeral"
+					| "oneshot"
+					| "outputFormat"
+				>
+			>,
+		) => {
+			try {
+				const { buildCloudHandoffPrompt, fetchCloudTaskHandoff } =
+					await import("@/commands/cli/cloud-sessions.js")
+				const handoff = await fetchCloudTaskHandoff(options.cloud)
+				const prompt = buildCloudHandoffPrompt(handoff)
+				await loadReactProductionBuilds()
+				const { run: runCli } = await import("@/commands/cli/run.js")
+				await runCli(prompt, {
+					workspace: options.workspace,
+					extension: options.extension,
+					provider: options.provider,
+					model: options.model,
+					baseUrl: options.baseUrl,
+					mode: options.mode,
+					print: Boolean(options.print),
+					requireApproval: Boolean(options.requireApproval),
+					debug: Boolean(options.debug),
+					exitOnError: Boolean(options.exitOnError),
+					ephemeral: Boolean(options.ephemeral),
+					oneshot: Boolean(options.oneshot),
+					continue: false,
+					resume: false,
+					outputFormat: options.outputFormat,
+				})
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error)
+				console.error(`[CLI] Error: ${message}`)
+				process.exit(1)
+			}
+		},
+	)
 
 applyListOptions(listCommand.command("profiles").description("List provider profiles and mode bindings")).action(
 	async (options: Parameters<typeof listProfiles>[0]) => {

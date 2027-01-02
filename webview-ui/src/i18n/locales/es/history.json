@@ -105,6 +105,8 @@
 		"pageSummary": "{{start}}–{{end}} de {{total}}",
 		"sharedBadge": "Compartido",
 		"actionFailed": "La acción ha fallado.",
-		"dismissNotice": "Descartar notificación"
+		"dismissNotice": "Descartar notificación",
+		"handoff": "Continuar aquí (traspaso)",
+		"handoffStarted": "Se ha iniciado una nueva tarea local a partir del resumen de traspaso en la nube."
 	}
 }

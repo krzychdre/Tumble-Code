@@ -135,6 +135,13 @@ export async function activateCloudAuthOnly(
 			return cloud.cloudAPI.listCloudTasks(params)
 		},
 
+		getCloudTaskHandoff: async (taskId, params) => {
+			if (!cloud.isAuthenticated() || !cloud.cloudAPI) {
+				throw new Error("Not signed in to Tumble Code Cloud. Run: tumble auth cloud login")
+			}
+			return cloud.cloudAPI.getCloudTaskHandoff(taskId, params)
+		},
+
 		dispose: () => disposeCloudService(),
 	}
 }

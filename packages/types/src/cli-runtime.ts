@@ -1,4 +1,4 @@
-import type { CloudTaskListParams, CloudTaskListResponse } from "./cloud.js"
+import type { CloudTaskHandoff, CloudTaskHandoffParams, CloudTaskListParams, CloudTaskListResponse } from "./cloud.js"
 import type { ClientKind } from "./telemetry.js"
 
 /**
@@ -198,6 +198,8 @@ export interface CliCloudAuthApi {
 	waitForSettledSession(timeoutMs: number): Promise<CliCloudAuthStatus>
 	/** Lists or searches the signed-in user's cloud tasks via `/api/tasks`. */
 	listCloudTasks?(params?: CloudTaskListParams): Promise<CloudTaskListResponse>
+	/** Fetches a redacted handoff briefing for a cloud task via `/api/tasks/{taskId}/handoff`. */
+	getCloudTaskHandoff?(taskId: string, params?: CloudTaskHandoffParams): Promise<CloudTaskHandoff>
 	/** Stops the cloud service. */
 	dispose(): void
 }

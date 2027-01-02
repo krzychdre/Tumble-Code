@@ -97,6 +97,8 @@
 		"pageSummary": "{{total}}개 중 {{start}}–{{end}}",
 		"sharedBadge": "공유됨",
 		"actionFailed": "작업에 실패했습니다.",
-		"dismissNotice": "알림 닫기"
+		"dismissNotice": "알림 닫기",
+		"handoff": "여기서 계속하기(인계)",
+		"handoffStarted": "클라우드 인계 브리핑으로 새 로컬 작업을 시작했습니다."
 	}
 }

@@ -106,6 +106,8 @@
 		"pageSummary": "{{start}}–{{end}} dari {{total}}",
 		"sharedBadge": "Dibagikan",
 		"actionFailed": "Tindakan gagal.",
-		"dismissNotice": "Tutup pemberitahuan"
+		"dismissNotice": "Tutup pemberitahuan",
+		"handoff": "Lanjutkan di sini (serah terima)",
+		"handoffStarted": "Tugas lokal baru telah dimulai dari ringkasan serah terima cloud."
 	}
 }

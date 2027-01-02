@@ -98,6 +98,8 @@
 		"pageSummary": "{{start}}–{{end}} de {{total}}",
 		"sharedBadge": "Compartilhado",
 		"actionFailed": "A ação falhou.",
-		"dismissNotice": "Fechar notificação"
+		"dismissNotice": "Fechar notificação",
+		"handoff": "Continuar aqui (transferência)",
+		"handoffStarted": "Uma nova tarefa local foi iniciada a partir do resumo de transferência na nuvem."
 	}
 }

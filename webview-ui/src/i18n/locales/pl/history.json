@@ -99,6 +99,8 @@
 		"pageSummary": "{{start}}–{{end}} z {{total}}",
 		"sharedBadge": "Udostępnione",
 		"actionFailed": "Operacja nie powiodła się.",
-		"dismissNotice": "Zamknij powiadomienie"
+		"dismissNotice": "Zamknij powiadomienie",
+		"handoff": "Kontynuuj tutaj (przekazanie)",
+		"handoffStarted": "Uruchomiono nowe lokalne zadanie na podstawie podsumowania z chmury."
 	}
 }

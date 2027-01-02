@@ -97,6 +97,8 @@
 		"pageSummary": "第 {{start}}–{{end}} 項，共 {{total}} 項",
 		"sharedBadge": "已分享",
 		"actionFailed": "操作失敗。",
-		"dismissNotice": "關閉通知"
+		"dismissNotice": "關閉通知",
+		"handoff": "在此繼續（交接）",
+		"handoffStarted": "已根據雲端交接摘要啟動新的本機工作。"
 	}
 }

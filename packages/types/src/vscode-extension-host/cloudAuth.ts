@@ -20,6 +20,7 @@ export type CloudAuthWebviewMessageType =
 	| "unshareCloudTask"
 	| "openCloudTask"
 	| "copyCloudShareUrl"
+	| "handoffCloudTask"
 
 /**
  * Cloud account, sharing, organization and OpenAI Codex replies.

@@ -5,6 +5,8 @@ import {
 	type AuthService,
 	type CloudTaskDeleteResponse,
 	type CloudTaskDetail,
+	type CloudTaskHandoff,
+	type CloudTaskHandoffParams,
 	type CloudTaskListParams,
 	type CloudTaskListResponse,
 	type CloudTaskMessagesParams,
@@ -15,6 +17,7 @@ import {
 	type UnshareResponse,
 	cloudTaskDeleteResponseSchema,
 	cloudTaskDetailSchema,
+	cloudTaskHandoffSchema,
 	cloudTaskListResponseSchema,
 	cloudTaskMessagesResponseSchema,
 	cloudTaskSubtasksResponseSchema,
@@ -276,6 +279,24 @@ export class CloudAPI {
 		return this.request(endpoint, {
 			method: "GET",
 			parseResponse: (data) => cloudTaskMessagesResponseSchema.parse(data),
+		})
+	}
+
+	async getCloudTaskHandoff(taskId: string, params: CloudTaskHandoffParams = {}): Promise<CloudTaskHandoff> {
+		const query = new URLSearchParams()
+		if (params.includeMessages !== undefined) {
+			query.set("include_messages", String(params.includeMessages))
+		}
+		if (params.messageLimit !== undefined) {
+			query.set("message_limit", String(params.messageLimit))
+		}
+		const qs = query.toString()
+		const endpoint = qs
+			? `/api/tasks/${encodeURIComponent(taskId)}/handoff?${qs}`
+			: `/api/tasks/${encodeURIComponent(taskId)}/handoff`
+		return this.request(endpoint, {
+			method: "GET",
+			parseResponse: (data) => cloudTaskHandoffSchema.parse(data),
 		})
 	}
 
