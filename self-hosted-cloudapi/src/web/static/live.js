@@ -463,7 +463,7 @@
 	}
 
 	function applySubtaskTree(data) {
-		var count = typeof data.subtaskCount === "number" ? data.subtaskCount : 0
+		var count = Number.isInteger(data.subtaskCount) && data.subtaskCount > 0 ? data.subtaskCount : 0
 		if (els.subtaskCount) els.subtaskCount.textContent = String(count)
 		if (els.sumSubtasks) {
 			els.sumSubtasks.hidden = count <= 0
@@ -475,13 +475,18 @@
 		if (els.subtasksSection) els.subtasksSection.hidden = count <= 0
 
 		if (data.totals && typeof data.totals === "object") {
-			subtasks = {
-				tokensIn: Number(data.totals.tokensIn) || 0,
-				tokensOut: Number(data.totals.tokensOut) || 0,
-				cost: Number(data.totals.cost) || 0,
+			var tIn = Number(data.totals.tokensIn)
+			var tOut = Number(data.totals.tokensOut)
+			var tCost = Number(data.totals.cost)
+			if (Number.isFinite(tIn) && Number.isFinite(tOut) && Number.isFinite(tCost)) {
+				subtasks = {
+					tokensIn: tIn,
+					tokensOut: tOut,
+					cost: tCost,
+				}
+				topRow = "run"
+				showSpend()
 			}
-			topRow = "run"
-			showSpend()
 		}
 	}
 

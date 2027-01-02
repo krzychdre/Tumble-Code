@@ -161,6 +161,15 @@ async def test_cross_user_join_command_and_target_window_refused(rc_env, emit_sp
             "payload": {"text": "hijack existing"},
         },
     ) == {"success": False, "error": "forbidden"}
+    # Same user must not reuse an existing task id on start_task either.
+    assert await sio_module.on_task_command(
+        "br_owner",
+        {
+            "type": "start_task",
+            "taskId": "t_owner",
+            "payload": {"text": "reuse existing own"},
+        },
+    ) == {"success": False, "error": "forbidden"}
     emit_spy.assert_not_awaited()
 
 
@@ -346,6 +355,7 @@ async def test_post_sessions_forwards_options_and_uploads_to_targeted_client(
         ({"text": "go", "mode": "BAD MODE"}, "bad_mode"),
         ({"text": "go", "profile_name": "ok\nctrl"}, "bad_profile"),
         ({"text": "go", "target_client": "invalid"}, "bad_target"),
+        ({"text": "go", "target_window": "not-a-hex-id!"}, "bad_target"),
         (
             {"text": "go", "images": [_data_url("image/svg+xml", b"<svg/>")]},
             "bad_image",
@@ -385,6 +395,39 @@ async def test_post_sessions_refuses_foreign_target_window(rc_env, client, emit_
     assert resp.headers["location"] == (
         f"/app/projects/{rc_env['project_id']}?error=no_window"
     )
+    emit_spy.assert_not_awaited()
+
+
+async def test_post_sessions_rejects_oversized_content_length_before_parsing(
+    rc_env, client, emit_spy, monkeypatch
+):
+    from starlette.requests import Request
+
+    form_called = False
+    original_form = Request.form
+
+    async def fail_if_called(self, *args, **kwargs):
+        nonlocal form_called
+        form_called = True
+        return await original_form(self, *args, **kwargs)
+
+    monkeypatch.setattr(Request, "form", fail_if_called)
+    _override_web_user(client.app, OWNER, email=f"{OWNER}@example.com")
+    try:
+        resp = client.post(
+            "/app/sessions",
+            content=b"x",
+            headers={
+                "content-type": "application/x-www-form-urlencoded",
+                "content-length": str(10 * 1024 * 1024 + 1),
+            },
+            follow_redirects=False,
+        )
+    finally:
+        client.app.dependency_overrides.pop(get_web_user_optional, None)
+
+    assert resp.status_code == 413
+    assert form_called is False
     emit_spy.assert_not_awaited()
 
 

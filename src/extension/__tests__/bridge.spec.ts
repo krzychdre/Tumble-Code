@@ -28,7 +28,13 @@ const cloud = vi.hoisted(() => {
 		liveTasks?: () => Array<{ taskId: string; messages: readonly unknown[] }>
 		snapshot?: (taskId: string) => Promise<{ isRunning?: boolean; currentAsk?: unknown } | null>
 		clientKind?: string
-		provider?: { startTask: (taskId: string, text: string) => Promise<void> }
+		provider?: {
+			startTask: (
+				taskId: string,
+				text: string,
+				options?: { mode?: string; profileName?: string; images?: string[]; targetClient?: "vscode" | "cli" },
+			) => Promise<void>
+		}
 	}
 	const created: Array<Options> = []
 	class BridgeOrchestrator {
@@ -161,6 +167,7 @@ describe("setupRemoteControlBridge status", () => {
 	let subscriptions: Array<{ dispose: () => void }>
 	const postState = vi.fn(async () => {})
 	const createTask = vi.fn(async () => ({}))
+	const listConfig = vi.fn(async () => [{ id: "p1", name: "Default" }])
 
 	beforeEach(() => {
 		vi.useFakeTimers()
@@ -170,6 +177,8 @@ describe("setupRemoteControlBridge status", () => {
 		cloud.created.length = 0
 		postState.mockClear()
 		createTask.mockClear()
+		listConfig.mockClear()
+		listConfig.mockResolvedValue([{ id: "p1", name: "Default" }])
 		subscriptions = []
 	})
 
@@ -182,7 +191,11 @@ describe("setupRemoteControlBridge status", () => {
 		setupRemoteControlBridge({
 			context: { subscriptions } as unknown as vscode.ExtensionContext,
 			api: {} as never,
-			provider: { postStateToWebview: postState, createTask } as never,
+			provider: {
+				postStateToWebview: postState,
+				createTask,
+				providerSettingsManager: { listConfig },
+			} as never,
 			log: () => {},
 		})
 	}
@@ -194,6 +207,43 @@ describe("setupRemoteControlBridge status", () => {
 		expect(cloud.created[0]!.clientKind).toBe("vscode")
 		await cloud.created[0]!.provider!.startTask("t-new", "fix the build")
 		expect(createTask).toHaveBeenCalledWith("fix the build", undefined, undefined, { taskId: "t-new" })
+	})
+
+	it("rejects an unknown profileName without calling createTask or mutating settings", async () => {
+		setup()
+		await vi.advanceTimersByTimeAsync(0)
+
+		await cloud.created[0]!.provider!.startTask("t-bad-prof", "fix the build", {
+			mode: "architect",
+			profileName: "NonExistent",
+		})
+		expect(listConfig).toHaveBeenCalledTimes(1)
+		expect(createTask).not.toHaveBeenCalled()
+	})
+
+	it("forwards validated mode, known profileName, and images to createTask", async () => {
+		const png =
+			"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+		setup()
+		await vi.advanceTimersByTimeAsync(0)
+
+		await cloud.created[0]!.provider!.startTask("t-rich", "fix the build", {
+			mode: "architect",
+			profileName: "Default",
+			images: [png],
+			targetClient: "vscode",
+		})
+		expect(listConfig).toHaveBeenCalledTimes(1)
+		expect(createTask).toHaveBeenCalledWith(
+			"fix the build",
+			[png],
+			undefined,
+			{ taskId: "t-rich" },
+			{
+				mode: "architect",
+				currentApiConfigName: "Default",
+			},
+		)
 	})
 
 	it("starts a web session in the panel the user was in last", async () => {

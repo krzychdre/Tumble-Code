@@ -888,7 +888,7 @@ async def on_task_command(sid, data):
             existing_access = await _task_access(meta["user_id"], task_id)
         except BridgeBusy:
             return {"success": False, "error": "busy"}
-        if existing_access is False:
+        if existing_access is not None:
             return {"success": False, "error": "forbidden"}
         if target_window is not None:
             ext_sid = registry.extension_sid_for_window(meta["user_id"], target_window)

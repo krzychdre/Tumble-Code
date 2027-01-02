@@ -17,7 +17,7 @@ from src.services.client_kind import CLIENT_CLI, CLIENT_VSCODE
 MODE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 PROFILE_NAME_MAX_LEN = 128
-TARGET_WINDOW_MAX_LEN = 64
+TARGET_WINDOW_RE = re.compile(r"^[0-9a-f]{16}$")
 
 MAX_SESSION_PROMPT_CHARS = 200_000
 
@@ -111,7 +111,7 @@ def validate_target_window(value: Any) -> tuple[Optional[str], Optional[str]]:
     stripped = value.strip()
     if not stripped:
         return None, None
-    if len(stripped) > TARGET_WINDOW_MAX_LEN or CONTROL_CHARS_RE.search(stripped):
+    if not TARGET_WINDOW_RE.fullmatch(stripped):
         return None, "bad_target"
     return stripped, None
 

@@ -100,6 +100,22 @@ export function setupRemoteControlBridge(opts: {
 				log(`[bridge] rejected invalid start_task ${taskId}: ${parsed.error.message}`)
 				return
 			}
+			const host = panelRegistry.getLastActiveInstance() ?? provider
+			if (parsed.data.profileName !== undefined) {
+				try {
+					const profiles = await host.providerSettingsManager.listConfig()
+					if (!profiles.some((p) => p.name === parsed.data.profileName)) {
+						log(`[bridge] rejected start_task ${taskId}: unknown profile "${parsed.data.profileName}"`)
+						return
+					}
+				} catch (error) {
+					log(
+						`[bridge] failed to verify profile "${parsed.data.profileName}" for start_task ${taskId}: ` +
+							`${error instanceof Error ? error.message : String(error)}`,
+					)
+					return
+				}
+			}
 			const configuration: TumbleCodeSettings = {}
 			if (parsed.data.mode !== undefined) {
 				configuration.mode = parsed.data.mode
@@ -107,8 +123,11 @@ export function setupRemoteControlBridge(opts: {
 			if (parsed.data.profileName !== undefined) {
 				configuration.currentApiConfigName = parsed.data.profileName
 			}
-			const host = panelRegistry.getLastActiveInstance() ?? provider
-			await host.createTask(parsed.data.text, parsed.data.images, undefined, { taskId }, configuration)
+			if (Object.keys(configuration).length > 0) {
+				await host.createTask(parsed.data.text, parsed.data.images, undefined, { taskId }, configuration)
+			} else {
+				await host.createTask(parsed.data.text, parsed.data.images, undefined, { taskId })
+			}
 		},
 		// Auto-approval is one setting for every panel.
 		postStateToWebview: () => panelRegistry.postStateToAllWebviewsWithoutClineMessages(),
