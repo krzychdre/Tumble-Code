@@ -21,6 +21,7 @@ import {
 } from "@/components/ui"
 import { useExtensionSelector } from "@/context/ExtensionStateContext"
 import { useAppTranslation } from "@/i18n/TranslationContext"
+import { onExtensionMessage } from "@/utils/extensionBus"
 import { vscode } from "@/utils/vscode"
 
 const PAGE_SIZE = 25
@@ -92,8 +93,7 @@ const CloudHistoryListContent: React.FC = () => {
 	}, [offset, fetchTasks])
 
 	useEffect(() => {
-		const handleMessage = (event: MessageEvent<ExtensionMessage>) => {
-			const message = event.data
+		const handleMessage = (message: ExtensionMessage) => {
 			if (!message || typeof message !== "object") {
 				return
 			}
@@ -138,8 +138,7 @@ const CloudHistoryListContent: React.FC = () => {
 				}
 			}
 		}
-		window.addEventListener("message", handleMessage)
-		return () => window.removeEventListener("message", handleMessage)
+		return onExtensionMessage(["cloudTasks", "cloudTaskActionResult"], handleMessage)
 	}, [data?.tasks.length, fetchTasks, offset, t])
 
 	const tasks = data?.tasks ?? []
