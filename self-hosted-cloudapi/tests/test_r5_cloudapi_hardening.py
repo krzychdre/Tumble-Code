@@ -562,6 +562,25 @@ def test_anonymizer_exact_digest_cookie_nesting_and_midstring_json():
     ):
         assert redact_secrets(empty) == empty
 
+    # Empty header followed by a later non-empty header must preserve all earlier text.
+    assert (
+        redact_secrets("Cookie: \nCookie: session=abc")
+        == "Cookie: \nCookie: [REDACTED_SECRET]"
+    )
+    assert (
+        redact_secrets(
+            'Authorization: Digest \nAuthorization: Digest username="a", response="b"'
+        )
+        == "Authorization: Digest \nAuthorization: Digest [REDACTED_SECRET]"
+    )
+    empty_json_cookie = '{"a": "Cookie: ", "b": "Cookie: s=1"}'
+    r_empty_json_cookie = redact_secrets(empty_json_cookie)
+    assert r_empty_json_cookie == '{"a": "Cookie: ", "b": "Cookie: [REDACTED_SECRET]"}'
+    assert json.loads(r_empty_json_cookie) == {
+        "a": "Cookie: ",
+        "b": "Cookie: [REDACTED_SECRET]",
+    }
+
 
 def test_anonymizer_url_edge_cases_and_linearity():
     assert redact_secrets("https://:@example.org/api") == "https://:@example.org/api"

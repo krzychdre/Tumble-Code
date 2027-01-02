@@ -1123,31 +1123,33 @@ def _scan_digest_params_end(
 
 def _replace_digest_auth(text: str, replace: Callable[[str, str], str]) -> str:
     out: list[str] = []
-    pos = 0
+    emit_pos = 0
+    search_pos = 0
     tracker = _QuoteTracker(text)
-    while (match := _DIGEST_AUTH_PREFIX_RE.search(text, pos)) is not None:
+    while (match := _DIGEST_AUTH_PREFIX_RE.search(text, search_pos)) is not None:
         outer_quote, outer_depth = tracker.context_at(match.start())
         end = _scan_digest_params_end(text, match.end(), outer_quote, outer_depth)
         if end <= match.end():
-            pos = match.end()
-            tracker.skip_to(pos)
+            search_pos = match.end()
+            tracker.skip_to(search_pos)
             continue
-        out.append(text[pos : match.start()])
+        out.append(text[emit_pos : match.start()])
         out.append(replace(text[match.start() : end], match.group(1)))
-        pos = end
-        tracker.skip_to(pos)
+        emit_pos = search_pos = end
+        tracker.skip_to(search_pos)
     if not out:
         return text
-    out.append(text[pos:])
+    out.append(text[emit_pos:])
     return "".join(out)
 
 
 def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> str:
     out: list[str] = []
-    pos = 0
+    emit_pos = 0
+    search_pos = 0
     n = len(text)
     tracker = _QuoteTracker(text)
-    while (match := _COOKIE_HEADER_PREFIX_RE.search(text, pos)) is not None:
+    while (match := _COOKIE_HEADER_PREFIX_RE.search(text, search_pos)) is not None:
         outer_quote, outer_depth = tracker.context_at(match.start())
         i = match.end()
         bs = 0
@@ -1167,16 +1169,16 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
             bs = 0
             i += 1
         if i <= match.end():
-            pos = match.end()
-            tracker.skip_to(pos)
+            search_pos = match.end()
+            tracker.skip_to(search_pos)
             continue
-        out.append(text[pos : match.start()])
+        out.append(text[emit_pos : match.start()])
         out.append(replace(text[match.start() : i], match.group(1)))
-        pos = i
-        tracker.skip_to(pos)
+        emit_pos = search_pos = i
+        tracker.skip_to(search_pos)
     if not out:
         return text
-    out.append(text[pos:])
+    out.append(text[emit_pos:])
     return "".join(out)
 
 
