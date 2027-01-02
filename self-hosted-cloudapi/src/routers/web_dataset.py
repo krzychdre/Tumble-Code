@@ -325,6 +325,7 @@ async def dataset_task_report(
     exchanges = await load_task(
         web["db"], web["user"]["user_id"], task_id, verify_wire=True
     )
+    await web["db"].rollback()
     if not exchanges:
         return not_found_page(
             request,
