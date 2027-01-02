@@ -346,6 +346,32 @@ class QuoteTracker {
 		return [-1, -1]
 	}
 
+	/**
+	 * Return `[minDepth, maxDepth]` of the enclosing JSON `"` string for a
+	 * keyed header whose key opens with `keyQuoteChar` at `keyDepth`.
+	 * When the key's opening `"` sits on top of the stack above another frame,
+	 * exclude it so inner `\"` inside a single-quoted value cannot stop redaction early.
+	 */
+	enclosingJsonRangeForKey(keyQuoteChar: '"' | "'", keyDepth: number): [minDepth: number, maxDepth: number] {
+		const stack = this.stack
+		let topIdx = stack.length - 1
+		if (keyQuoteChar === '"' && topIdx >= 1 && stack[topIdx]![0] === keyDepth) {
+			topIdx--
+		}
+		for (let i = topIdx; i >= 0; i--) {
+			if (stack[i]![1]) {
+				let minD = stack[i]![0]
+				let k = i
+				while (k > 0 && stack[k]![2] && stack[k - 1]![1]) {
+					k--
+					minD = stack[k]![0]
+				}
+				return [minD, stack[i]![0]]
+			}
+		}
+		return [-1, -1]
+	}
+
 	/** Return `[outerQuoteChar, outerDepth, minDepth]` for a header starting at `start`. */
 	contextAt(start: number): [OuterQuote, number, number] {
 		this.advanceTo(start)
@@ -810,32 +836,96 @@ function replaceAuthSchemeHeaders(text: string): string {
 }
 
 /**
- * Offset within `val` where a placeholder skip should stop.
- * For atomic placeholders (`<YOUR_KEY>`, `<env:VAR>`, `[REDACTED]`, `${API_KEY}`,
- * `{{secret}}`) and repeated unclosed runs (`api_key:<api_key:<...x>`), this
- * returns `val.length` so scanning stays O(n). For compound values that close
- * early (e.g. `<foo> api_key: secret <bar>`), it stops after the first closing
- * delimiter so nested secret pairs are still redacted.
+ * If a secret-pair value at `valStart` starts with a closed delimited placeholder
+ * (`<...>`, `[...]`, `${...}`, `{{...}}`), return the index just after its first
+ * closing delimiter so callers can skip it in O(token_length) without scanning
+ * to the end of the line/string. Returns `-1` for non-placeholders or unclosed
+ * delimiters (including unquoted values that hit a boundary before closing).
  */
-function placeholderSkipEnd(val: string): number {
-	let closeIdx: number
-	if (val.startsWith("<") && val.endsWith(">")) {
-		closeIdx = val.indexOf(">", 1)
-		return closeIdx === -1 ? val.length : closeIdx + 1
+function findLeadingPlaceholderEnd(
+	text: string,
+	valStart: number,
+	valQuote: ParsedQuote | undefined,
+	outerQuote: OuterQuote,
+	ctxMinDepth: number,
+	ctxDepth: number,
+	nlMinDepth: number,
+	nlMaxDepth: number,
+): number {
+	const first = text[valStart]
+	let openLen: number
+	let closeChar: string
+	let needDoubleClose = false
+	if (first === "<") {
+		openLen = 1
+		closeChar = ">"
+	} else if (first === "[") {
+		openLen = 1
+		closeChar = "]"
+	} else if (first === "$" && text[valStart + 1] === "{") {
+		openLen = 2
+		closeChar = "}"
+	} else if (first === "{" && text[valStart + 1] === "{") {
+		openLen = 2
+		closeChar = "}"
+		needDoubleClose = true
+	} else {
+		return -1
 	}
-	if (val.startsWith("[") && val.endsWith("]")) {
-		closeIdx = val.indexOf("]", 1)
-		return closeIdx === -1 ? val.length : closeIdx + 1
+
+	const n = text.length
+	const quoteChar = valQuote?.quoteChar ?? null
+	const quoteDepth = valQuote ? trailingOnes(valQuote.bs) : 0
+	const closeLen = needDoubleClose ? 2 : 1
+	const minEnd = valStart + openLen + closeLen
+	let i = valStart + openLen
+	let bs = 0
+	while (i < n) {
+		const ch = text[i]!
+		if (ch === "\r" || ch === "\n") {
+			return -1
+		}
+		if (ch === "\\") {
+			bs++
+			i++
+			continue
+		}
+		const [isNl] = isEscapedNewlineInRange(ch, bs, nlMinDepth, nlMaxDepth)
+		if (isNl) {
+			return -1
+		}
+		if (valQuote) {
+			if (ch === quoteChar && isOuterClose(ch, bs, quoteChar, quoteDepth)[0]) {
+				return -1
+			}
+			if (bs === 0 && ch === closeChar && (!needDoubleClose || text[i + 1] === "}")) {
+				const end = i + closeLen
+				return end > minEnd ? end : -1
+			}
+		} else {
+			if (
+				outerQuote !== null &&
+				ch === outerQuote &&
+				isOuterCloseInRange(ch, bs, outerQuote, ctxMinDepth, ctxDepth)[0]
+			) {
+				return -1
+			}
+			if (bs === 0) {
+				if (ch === closeChar && (!needDoubleClose || text[i + 1] === "}")) {
+					const end = i + closeLen
+					return end > minEnd ? end : -1
+				}
+				if (ch === " " || ch === "\t" || ch === '"' || ch === "'" || ch === "," || ch === "}" || ch === "&") {
+					return -1
+				}
+			} else if (outerQuote === null && (ch === '"' || ch === "'")) {
+				return -1
+			}
+		}
+		bs = 0
+		i++
 	}
-	if (val.startsWith("${") && val.endsWith("}")) {
-		closeIdx = val.indexOf("}", 2)
-		return closeIdx === -1 ? val.length : closeIdx + 1
-	}
-	if (val.startsWith("{{") && val.endsWith("}}")) {
-		closeIdx = val.indexOf("}", 2)
-		return closeIdx === -1 ? val.length : closeIdx + 1
-	}
-	return val.length
+	return -1
 }
 
 function replaceCookieHeaders(text: string): string {
@@ -866,13 +956,21 @@ function replaceCookieHeaders(text: string): string {
 		let nlMinDepth: number
 		let nlMaxDepth: number
 		let fallbackQuote: OuterQuote = null
+		let fallbackMinDepth = -1
+		let fallbackMaxDepth = -1
 		if (adoptValQuote) {
 			outerQuote = header.valQuote!.quoteChar
 			outerDepth = trailingOnes(header.valQuote!.bs)
 			closeMinDepth = outerDepth
 			;[nlMinDepth, nlMaxDepth] = newlineEscapeRange(jsonMinDepth, jsonMaxDepth, header.valQuote)
-			if (ctxQuote !== null && ctxQuote !== outerQuote) {
-				fallbackQuote = ctxQuote
+			if (outerQuote !== '"') {
+				;[fallbackMinDepth, fallbackMaxDepth] = tracker.enclosingJsonRangeForKey(
+					header.keyQuote!.quoteChar,
+					trailingOnes(header.keyQuote!.bs),
+				)
+				if (fallbackMaxDepth >= 0) {
+					fallbackQuote = '"'
+				}
 			}
 			tracker.advanceTo(valStart)
 		} else {
@@ -907,7 +1005,7 @@ function replaceCookieHeaders(text: string): string {
 				}
 			}
 			if (fallbackQuote !== null && ch === fallbackQuote) {
-				const [isClose, backup] = isOuterCloseInRange(ch, bs, fallbackQuote, ctxMinDepth, ctxDepth)
+				const [isClose, backup] = isOuterCloseInRange(ch, bs, fallbackQuote, fallbackMinDepth, fallbackMaxDepth)
 				if (isClose) {
 					i -= backup
 					break
@@ -973,11 +1071,31 @@ function replaceSecretPairs(text: string): string {
 			}
 		}
 		const [nlMinDepth, nlMaxDepth] = newlineEscapeRange(jsonMinDepth, jsonMaxDepth, header.valQuote)
+		if (header.valQuote) {
+			tracker.advanceTo(valStart)
+		}
+		// Fast path: skip a closed leading placeholder (`<...>`, `[...]`, `${...}`, `{{...}}`)
+		// in O(token_length) before scanning to `valEnd`, preventing O(n^2) rescans on repeated
+		// tokens like `"api_key:<foo>".repeat(4000)` and preserving QuoteTracker state via skipTo.
+		const placeholderEnd = findLeadingPlaceholderEnd(
+			text,
+			valStart,
+			header.valQuote,
+			ctxQuote,
+			ctxMinDepth,
+			ctxDepth,
+			nlMinDepth,
+			nlMaxDepth,
+		)
+		if (placeholderEnd !== -1) {
+			SECRET_PAIR_KEY_RE.lastIndex = placeholderEnd
+			tracker.skipTo(placeholderEnd)
+			continue
+		}
 		let valEnd = valStart
 		if (header.valQuote) {
 			const quoteChar = header.valQuote.quoteChar
 			const depth = trailingOnes(header.valQuote.bs)
-			tracker.advanceTo(valStart)
 			let i = valStart
 			let bs = 0
 			while (i < n) {
@@ -1060,13 +1178,8 @@ function replaceSecretPairs(text: string): string {
 			continue
 		}
 		if (PLACEHOLDER_RE.test(val)) {
-			const skipEnd = valStart + placeholderSkipEnd(val)
-			SECRET_PAIR_KEY_RE.lastIndex = skipEnd
-			if (skipEnd === valEnd) {
-				tracker.skipTo(skipEnd)
-			} else {
-				tracker.advanceTo(skipEnd)
-			}
+			SECRET_PAIR_KEY_RE.lastIndex = valEnd
+			tracker.skipTo(valEnd)
 			continue
 		}
 		if (isBroadWord && !header.valQuote && !looksLikeSecretValue(val)) {

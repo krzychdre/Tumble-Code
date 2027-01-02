@@ -1000,9 +1000,16 @@ class _QuoteTracker:
                 return '"', depth
         return None, -1
 
-    def enclosing_json_depth(self) -> int:
-        """Top enclosing JSON-like ``"`` depth on the stack, or -1 if none."""
-        for depth, is_json_like in reversed(self._stack):
+    def enclosing_json_depth_for_key(
+        self, key_quote: str | None, key_depth: int
+    ) -> int:
+        """Top enclosing JSON-like ``"`` depth for a keyed header, excluding the key frame when nested."""
+        stack = self._stack
+        top_idx = len(stack) - 1
+        if key_quote == '"' and top_idx >= 1 and stack[top_idx][0] == key_depth:
+            top_idx -= 1
+        for i in range(top_idx, -1, -1):
+            depth, is_json_like = stack[i]
             if is_json_like:
                 return depth
         return -1
@@ -1445,10 +1452,11 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
             search_pos = match.end()
             tracker.advance_to(search_pos)
             continue
-        enclosing_json_depth = tracker.enclosing_json_depth()
+        enclosing_json_depth = tracker.enclosing_json_depth_for_key(
+            outer_quote, outer_depth
+        )
         val_quote = outer_quote
         val_depth = outer_depth
-        keep_enclosing_json = False
         val_q = match.group("val_q")
         if val_q is not None:
             val_bs_len = len(match.group("val_bs") or "")
@@ -1465,11 +1473,16 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
             tracker.advance_to(match.end())
             val_quote = val_q
             val_depth = _trailing_ones(val_bs_len) if val_q == '"' else 0
-            if has_close_q and (outer_quote is None or val_quote == outer_quote):
-                outer_quote = val_quote
-                outer_depth = val_depth
-            elif has_close_q and enclosing_json_depth >= 0:
-                keep_enclosing_json = True
+            if has_close_q:
+                if val_quote == '"':
+                    outer_quote = val_quote
+                    outer_depth = val_depth
+                else:
+                    # Keep only the enclosing JSON string depth (strictly below the
+                    # key's quote frame when nested) so inner `\"` in a single-quoted
+                    # value does not stop redaction while unclosed values still stop at `"`.
+                    outer_quote = '"' if enclosing_json_depth >= 0 else None
+                    outer_depth = enclosing_json_depth
         i = match.end()
         bs = 0
         while i < n:
@@ -1496,13 +1509,6 @@ def _replace_cookie_headers(text: str, replace: Callable[[str, str], str]) -> st
             ):
                 is_outer, backup = _is_outer_close(ch, bs, outer_quote, outer_depth)
                 if is_outer:
-                    i -= backup
-                    break
-            if keep_enclosing_json and ch == '"':
-                is_enclosing, backup = _is_outer_close(
-                    ch, bs, '"', enclosing_json_depth
-                )
-                if is_enclosing:
                     i -= backup
                     break
             bs = 0

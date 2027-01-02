@@ -668,6 +668,30 @@ describe("redactSecrets patterns", () => {
 		const start = Date.now()
 		expect(redactSecrets(evilTrailing, [])).toBe(evilTrailing)
 		expect(Date.now() - start).toBeLessThan(1_000)
+
+		// Unspaced repeated closed placeholder tokens must stay linear (O(n)), not O(n^2).
+		for (const input of [
+			"api_key:<foo>".repeat(4_000),
+			"api_key:[foo]".repeat(4_000),
+			'"' + "api_key:<foo>".repeat(4_000) + '"',
+			'"' + "api_key:[foo]".repeat(4_000) + '"',
+			'password: "<foo> ' + "api_key:<foo>".repeat(4_000) + '<bar>"',
+		]) {
+			const t0 = Date.now()
+			expect(redactSecrets(input, [])).toBe(input)
+			expect(Date.now() - t0).toBeLessThan(500)
+		}
+
+		// Escaped quotes inside leading placeholders must not corrupt QuoteTracker state.
+		const escapedDoubleBrace = String.raw`{"msg": "{\"api_key\": \"{{a\\\"b}}\", \"other\": \"x\\napi_key: realpass67890\"}"}`
+		const outBrace = redactSecrets(escapedDoubleBrace, [])
+		expect(outBrace).not.toContain("realpass67890")
+		expect(outBrace).toContain("api_key: [redacted]")
+
+		const escapedAngle = String.raw`{"msg": "{\"password\": \"<a\\\"b> api_key: real12345 <bar>\", \"other\": \"x\\napi_key: realpass67890\"}"}`
+		const outAngle = redactSecrets(escapedAngle, [])
+		expect(outAngle).not.toContain("real12345")
+		expect(outAngle).not.toContain("realpass67890")
 	})
 
 	it("preserves enclosing JSON quote stop for keyed Cookie with mismatched quote (R8-M2)", () => {
@@ -681,6 +705,45 @@ describe("redactSecrets patterns", () => {
 		const nestedOut = redactSecrets(nested, [])
 		expect(nestedOut).not.toContain("abc123456")
 		expect(JSON.parse(JSON.parse(nestedOut))).toEqual({ msg: '"Cookie": \'[redacted]' })
+
+		// Escaped quotes inside a single-quoted keyed Cookie/Set-Cookie must not stop at the key frame's depth.
+		const innerQuotedCases: Array<[string, string, string]> = [
+			[
+				String.raw`{"msg": "\"Cookie\": 'sid=\"abc123456\"; csrf=xyz987654'", "other": "keep"}`,
+				String.raw`{"msg": "\"Cookie\": '[redacted]'", "other": "keep"}`,
+				"xyz987654",
+			],
+			[
+				String.raw`{"msg": "x: \"Cookie\": 'sid=\"abc123456\"; csrf=xyz987654'", "other": "keep"}`,
+				String.raw`{"msg": "x: \"Cookie\": '[redacted]'", "other": "keep"}`,
+				"xyz987654",
+			],
+			[
+				String.raw`{"msg":"\"Set-Cookie\": 'prefs={\"a\":1}; sid=abc123456'"}`,
+				String.raw`{"msg":"\"Set-Cookie\": '[redacted]'"}`,
+				"abc123456",
+			],
+			[
+				String.raw`{"msg":"x: \"Set-Cookie\": 'prefs={\"a\":1}; sid=abc123456'"}`,
+				String.raw`{"msg":"x: \"Set-Cookie\": '[redacted]'"}`,
+				"abc123456",
+			],
+			[
+				String.raw`{"header": "x: \"Cookie\": 'sid=abc123456", "other": "keep"}`,
+				String.raw`{"header": "x: \"Cookie\": '[redacted]", "other": "keep"}`,
+				"abc123456",
+			],
+			[
+				`{"msg": "'Cookie': 'sid=abc123456", "other": "keep"}`,
+				`{"msg": "'Cookie': '[redacted]", "other": "keep"}`,
+				"abc123456",
+			],
+		]
+		for (const [input, expected, leaked] of innerQuotedCases) {
+			const out = redactSecrets(input, [])
+			expect(out).not.toContain(leaked)
+			expect(out).toBe(expected)
+		}
 
 		// Valid keyed Cookie headers still redact cleanly.
 		expect(redactSecrets('{"Cookie": "sid=abc123456", "other": "keep"}', [])).toBe(
