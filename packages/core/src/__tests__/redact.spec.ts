@@ -54,6 +54,8 @@ describe("redactSecrets patterns", () => {
 		["APP_PRIVATE_KEY=privKeyMaterial99", "APP_PRIVATE_KEY=[redacted]", "privKeyMaterial99"],
 		["CLOUD_CREDENTIALS=credTokenValue88", "CLOUD_CREDENTIALS=[redacted]", "credTokenValue88"],
 		["MY_AUTH_TOKEN=tokValue12345678", "MY_AUTH_TOKEN=[redacted]", "tokValue12345678"],
+		["api_key=test_9f8a7b6c5d4e3f2a", "api_key=[redacted]", "test_9f8a7b6c5d4e3f2a"],
+		["API_KEY=example_9f8a7b6c5d4e3f2a", "API_KEY=[redacted]", "example_9f8a7b6c5d4e3f2a"],
 	])("removes the secret from %j", (input, expected, secret) => {
 		const output = redactSecrets(input, [])
 		expect(output).toContain(expected)
@@ -72,6 +74,7 @@ describe("redactSecrets patterns", () => {
 		"password: required",
 		"export DB_PASSWORD=${DB_PASSWORD}",
 		"APP_SECRET=<your-secret>",
+		"APP_SECRET=\nNEXT_LINE_VALUE=12345678",
 	])("leaves %j alone", (text) => {
 		expect(redactSecrets(text, [])).toBe(text)
 	})
@@ -101,6 +104,12 @@ describe("redactSecrets structure, base64 skip, copy-on-write, and cycles", () =
 		expect(result.block).toBe(block)
 		expect(result.dataUri).toBe(dataUri)
 		expect(result.raw).toBe(b64)
+
+		// Non-image or non-base64 data inside a `{ type: "base64", data }` block must still be scrubbed.
+		const spoofed = { type: "base64", data: "sk-ant-abcdefghijklmnop1234" }
+		expect(redactSecrets(spoofed, []).data).toBe("[redacted-key]")
+		const nonImage = { type: "base64", media_type: "text/plain", data: "my-local-key-7f3a" }
+		expect(redactSecrets(nonImage, ["my-local-key-7f3a"]).data).toBe("[redacted]")
 	})
 
 	it("returns the exact original reference when nothing changes (copy-on-write)", () => {

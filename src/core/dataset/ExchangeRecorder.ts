@@ -82,7 +82,7 @@ export const MAX_CHAIN_LENGTH = 50
 const WIRE_INLINE_MAX_CHARS = 2_048
 
 /** Maximum in-flight queued exchange bytes across all tasks before new captures are dropped. */
-export const MAX_QUEUED_EXCHANGE_BYTES = 16 * 1024 * 1024
+const MAX_QUEUED_EXCHANGE_BYTES = 16 * 1024 * 1024
 
 /** The wire body keys that hold the conversation, delta-encoded like the canonical messages. */
 const WIRE_CONVERSATION_KEYS: ReadonlySet<string> = new Set(["messages", "input", "contents"])
@@ -146,18 +146,6 @@ interface RecorderState {
 }
 
 const states = new WeakMap<object, RecorderState>()
-
-/**
- * The cheap gate: the error report gate (signed in, telemetry not off by the environment)
- * and the user's recording switch not known to be off. Never throws.
- */
-export function isExchangeRecordingActive(): boolean {
-	try {
-		return isErrorReportingActive() && CloudService.instance.getExchangeRecordingState() !== false
-	} catch {
-		return false
-	}
-}
 
 function estimateCaptureBytes(capture: Capture): number {
 	let bytes = capture.system.length + capture.toolsJson.length + (capture.wire?.body.length ?? 0)

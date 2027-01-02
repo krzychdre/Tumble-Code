@@ -354,5 +354,23 @@ describe("CloudTelemetryClient", () => {
 				"[TelemetryClient#backfillMessages] Error uploading messages: Error: Network error",
 			)
 		})
+
+		it("aborts backfillMessages retry when the account or organization changes mid-backoff", async () => {
+			authService.getUserInfo = vi.fn().mockReturnValue({ id: "user-1", organizationId: "org-a" })
+			authService.getStoredOrganizationId = vi.fn().mockReturnValue("org-a")
+			const client = new TelemetryClient(authService, settingsService, () => [], undefined, {
+				sleep: async () => {
+					authService.getStoredOrganizationId.mockReturnValue("org-b")
+				},
+			})
+			mockFetch.mockResolvedValueOnce({ ok: false, status: 503, statusText: "Service Unavailable" })
+
+			await client.backfillMessages(MESSAGES, "t1")
+
+			expect(mockFetch).toHaveBeenCalledTimes(1)
+			expect(console.error).toHaveBeenCalledWith(
+				"[TelemetryClient#backfillMessages] Aborting retry: account or org changed.",
+			)
+		})
 	})
 })

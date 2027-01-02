@@ -171,14 +171,30 @@ export class LlmExchangeClient {
 		return this.post("llm-exchanges/outcome", parsed.data)
 	}
 
-	private rememberRedactedHash(taskId: string, originalSha: string, redactedSha: string): void {
+	private getRedactedHash(taskId: string, originalSha: string): string | undefined {
 		const key = `${taskId}\0${originalSha}`
-		this.redactedBlobHashes.delete(key)
-		this.redactedBlobHashes.set(key, redactedSha)
-		if (this.redactedBlobHashes.size > MAX_REDACTED_BLOB_HASH_MAP) {
-			const oldest = this.redactedBlobHashes.keys().next().value
-			if (oldest !== undefined) {
-				this.redactedBlobHashes.delete(oldest)
+		const value = this.redactedBlobHashes.get(key)
+		if (value !== undefined) {
+			// Refresh insertion order to keep this map LRU.
+			this.redactedBlobHashes.delete(key)
+			this.redactedBlobHashes.set(key, value)
+		}
+		return value
+	}
+
+	private applyRedactedHashUpdates(updates: readonly { key: string; sha256?: string }[]): void {
+		for (const update of updates) {
+			if (update.sha256 === undefined) {
+				this.redactedBlobHashes.delete(update.key)
+				continue
+			}
+			this.redactedBlobHashes.delete(update.key)
+			this.redactedBlobHashes.set(update.key, update.sha256)
+			if (this.redactedBlobHashes.size > MAX_REDACTED_BLOB_HASH_MAP) {
+				const oldest = this.redactedBlobHashes.keys().next().value
+				if (oldest !== undefined) {
+					this.redactedBlobHashes.delete(oldest)
+				}
 			}
 		}
 	}
@@ -187,22 +203,35 @@ export class LlmExchangeClient {
 	 * Recomputes SHA-256 digests and wire body metadata after secret redaction so the
 	 * server never rejects redacted exchanges with BlobHashMismatch (HTTP 422). When no
 	 * secrets were redacted, the original hashes and byte counts are preserved untouched.
+	 * Returns hash-map updates to commit only after the server accepts the upload.
 	 */
-	private rehashRedactedExchange(original: LlmExchange, redacted: LlmExchange): LlmExchange {
+	private rehashRedactedExchange(
+		original: LlmExchange,
+		redacted: LlmExchange,
+	): { exchange: LlmExchange; hashUpdates: Array<{ key: string; sha256?: string }> } {
 		const taskId = redacted.taskId
+		const hashUpdates: Array<{ key: string; sha256?: string }> = []
+		const localRedactedHashes = new Map<string, string>()
+		const blobTextsBySha = new Map<string, string>()
 
 		const fixBlob = (origBlob: LlmBlobRef, redBlob: LlmBlobRef): { blob: LlmBlobRef; changed: boolean } => {
 			if (typeof redBlob.text === "string") {
 				if (redBlob.text !== origBlob.text) {
 					const newSha = sha256Hex(redBlob.text)
+					blobTextsBySha.set(newSha, redBlob.text)
 					if (newSha !== origBlob.sha256) {
-						this.rememberRedactedHash(taskId, origBlob.sha256, newSha)
+						localRedactedHashes.set(origBlob.sha256, newSha)
+						hashUpdates.push({ key: `${taskId}\0${origBlob.sha256}`, sha256: newSha })
 					}
 					return { blob: { ...redBlob, sha256: newSha }, changed: true }
 				}
+				blobTextsBySha.set(redBlob.sha256, redBlob.text)
+				// Unchanged full text: clear any stale redacted mapping (e.g. after secret rotation/removal).
+				localRedactedHashes.delete(origBlob.sha256)
+				hashUpdates.push({ key: `${taskId}\0${origBlob.sha256}` })
 				return { blob: redBlob, changed: false }
 			}
-			const remapped = this.redactedBlobHashes.get(`${taskId}\0${redBlob.sha256}`)
+			const remapped = localRedactedHashes.get(redBlob.sha256) ?? this.getRedactedHash(taskId, redBlob.sha256)
 			if (remapped && remapped !== redBlob.sha256) {
 				return { blob: { ...redBlob, sha256: remapped }, changed: true }
 			}
@@ -250,11 +279,14 @@ export class LlmExchangeClient {
 								reconstructed[field.key] = field.value
 							} else if (field.kind === "array") {
 								reconstructed[field.key] = field.delta.append
-							} else if (field.blob.text !== undefined) {
-								reconstructed[field.key] = JSON.parse(field.blob.text)
 							} else {
-								complete = false
-								break
+								const blobText = field.blob.text ?? blobTextsBySha.get(field.blob.sha256)
+								if (blobText !== undefined) {
+									reconstructed[field.key] = JSON.parse(blobText)
+								} else {
+									complete = false
+									break
+								}
 							}
 						}
 						if (complete) {
@@ -271,25 +303,29 @@ export class LlmExchangeClient {
 		}
 
 		if (!system.changed && !tools.changed && wire === redacted.request.wire) {
-			return redacted
+			return { exchange: redacted, hashUpdates }
 		}
 		return {
-			...redacted,
-			request: {
-				...redacted.request,
-				system: system.blob,
-				tools: tools.blob,
-				...(wire ? { wire } : {}),
+			exchange: {
+				...redacted,
+				request: {
+					...redacted.request,
+					system: system.blob,
+					tools: tools.blob,
+					...(wire ? { wire } : {}),
+				},
 			},
+			hashUpdates,
 		}
 	}
 
 	private async post(path: string, payload: unknown): Promise<boolean> {
 		const redacted = redactSecrets(payload, this.secretValues())
-		const finalPayload =
+		const rehashed =
 			path === "llm-exchanges"
 				? this.rehashRedactedExchange(payload as LlmExchange, redacted as LlmExchange)
-				: redacted
+				: undefined
+		const finalPayload = rehashed ? rehashed.exchange : redacted
 		const body = await gzip(Buffer.from(JSON.stringify(finalPayload), "utf8"))
 		if (body.byteLength > LLM_EXCHANGE_MAX_COMPRESSED_BYTES) {
 			this.log(`[LlmExchangeClient] ${path}: ${body.byteLength} bytes compressed, above the server's limit`)
@@ -317,7 +353,11 @@ export class LlmExchangeClient {
 					signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 				})
 				if (response.ok) {
-					return (await this.readAnswer(token, response)).resnapshot !== true
+					const accepted = (await this.readAnswer(token, response)).resnapshot !== true
+					if (accepted && rehashed) {
+						this.applyRedactedHashUpdates(rehashed.hashUpdates)
+					}
+					return accepted
 				}
 				this.log(`[LlmExchangeClient] POST ${path} -> ${response.status}`)
 				// A client error will not succeed on a retry; only 5xx and 429 are retried.

@@ -131,6 +131,10 @@ describe("CloudSecretValues", () => {
 			expect([...secrets.get()].sort()).toEqual(
 				["active-session-token-3", "env-cloud-token-xyz", "mcp-env-secret-1", "mcp-header-secret-2"].sort(),
 			)
+
+			// Token rotations are picked up dynamically inside get() without another refresh().
+			vi.stubEnv("TUMBLE_CODE_CLOUD_TOKEN", "rotated-env-token-4")
+			expect(secrets.get()).toContain("rotated-env-token-4")
 			secrets.dispose()
 		} finally {
 			vi.unstubAllEnvs()

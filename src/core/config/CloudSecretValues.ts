@@ -7,15 +7,15 @@ import { onDidChangeStoredProfiles, type ProviderSettingsManager } from "./Provi
 
 const OPENAI_CODEX_CREDENTIALS_KEY = "openai-codex-oauth-credentials"
 
-export interface McpServerSecretFields {
+interface McpServerSecretFields {
 	env?: Record<string, string>
 	headers?: Record<string, string>
 }
 
-export type McpServerSecretSource = () => readonly McpServerSecretFields[]
+type McpServerSecretSource = () => readonly McpServerSecretFields[]
 
 /** Extracts env values and custom header values from configured MCP servers. */
-export function extractMcpServerSecrets(servers: readonly McpServerSecretFields[] | undefined): string[] {
+function extractMcpServerSecrets(servers: readonly McpServerSecretFields[] | undefined): string[] {
 	if (!servers || servers.length === 0) {
 		return []
 	}
@@ -83,7 +83,14 @@ export class CloudSecretValues {
 		private readonly getSessionToken?: () => string | undefined,
 	) {}
 
-	readonly get = (): readonly string[] => this.values
+	readonly get = (): readonly string[] => {
+		const sessionToken = this.getSessionToken?.() ?? activeCloudSessionToken()
+		const envToken = process.env.TUMBLE_CODE_CLOUD_TOKEN
+		const runtimeTokens = [sessionToken, envToken].filter(
+			(value): value is string => typeof value === "string" && value.length > 0,
+		)
+		return runtimeTokens.length > 0 ? [...this.values, ...runtimeTokens] : this.values
+	}
 
 	dispose() {
 		this.profilesSubscription.dispose()
@@ -94,16 +101,10 @@ export class CloudSecretValues {
 		try {
 			const profiles = await this.providerSettingsManager.listProfileSettings()
 			const codexRaw = await this.contextProxy.getRawSecret?.(OPENAI_CODEX_CREDENTIALS_KEY).catch(() => undefined)
-			const sessionToken = this.getSessionToken?.() ?? activeCloudSessionToken()
-			const envToken = process.env.TUMBLE_CODE_CLOUD_TOKEN
-			const runtimeTokens = [sessionToken, envToken].filter(
-				(value): value is string => typeof value === "string" && value.length > 0,
-			)
 			this.values = [
 				...[this.contextProxy.getValues(), ...profiles].flatMap(secretValuesOf),
 				...extractCodexOAuthSecrets(codexRaw),
 				...extractMcpServerSecrets(this.getMcpServers?.()),
-				...runtimeTokens,
 			]
 		} catch (error) {
 			logger.error(

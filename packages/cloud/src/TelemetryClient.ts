@@ -252,6 +252,12 @@ export class CloudTelemetryClient implements TelemetryClient {
 		}
 	}
 
+	private authIdentity(): string {
+		const userInfo = this.authService.getUserInfo?.()
+		const orgId = this.authService.getStoredOrganizationId?.() ?? userInfo?.organizationId ?? ""
+		return JSON.stringify([userInfo?.id ?? "", orgId])
+	}
+
 	public async backfillMessages(messages: ClineMessage[], taskId: string, workspacePath?: string): Promise<void> {
 		if (!this.isTelemetryEnabled()) {
 			return
@@ -284,6 +290,7 @@ export class CloudTelemetryClient implements TelemetryClient {
 			const effectiveWorkspacePath = workspacePath ?? this.providerRef?.deref()?.getTelemetryWorkspacePath?.()
 
 			const url = `${getTumbleCodeApiUrl()}/api/events/backfill`
+			const initialIdentity = this.authIdentity()
 
 			// Multipart FormData cannot be serialized to workspaceState RetryQueue, so retry
 			// transient 429/5xx and network failures in memory with bounded exponential backoff.
@@ -292,6 +299,10 @@ export class CloudTelemetryClient implements TelemetryClient {
 					await this.sleep(BACKFILL_RETRY_DELAYS_MS[attempt - 1]!)
 					if (!this.authService.isAuthenticated()) {
 						console.error(`[TelemetryClient#backfillMessages] Aborting retry: session no longer active.`)
+						return
+					}
+					if (this.authIdentity() !== initialIdentity) {
+						console.error(`[TelemetryClient#backfillMessages] Aborting retry: account or org changed.`)
 						return
 					}
 				}

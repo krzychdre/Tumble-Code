@@ -384,10 +384,11 @@ function dropEmpty<T extends object>(value: T | undefined): T | undefined {
 function captureIdentity(): string | undefined {
 	try {
 		const info = CloudService.instance.getUserInfo?.()
-		if (!info) {
+		const orgId = CloudService.instance.authService?.getStoredOrganizationId?.() ?? info?.organizationId ?? ""
+		if (!info && !orgId) {
 			return undefined
 		}
-		return `${info.id ?? ""}:${info.organizationId ?? ""}`
+		return JSON.stringify([info?.id ?? "", orgId])
 	} catch {
 		return undefined
 	}

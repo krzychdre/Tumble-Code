@@ -19,7 +19,8 @@ const MIN_BASE64_SKIP_LENGTH = 1024
 const PRIVATE_KEY_BEGIN_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g
 const PRIVATE_KEY_END_RE = /-----END [A-Z0-9 ]*PRIVATE KEY-----/g
 
-const PLACEHOLDER_RE = /^(?:<.*>|\$\{.*\}|\{\{.*\}\}|x+|\*+|your[-_].*|changeme|example.*|test.*|\[.*\])$/i
+const PLACEHOLDER_RE =
+	/^(?:<.*>|\$\{.*\}|\{\{.*\}\}|x+|\*+|your[-_](?:key|token|secret|password|api[-_]?key|value|here)|changeme|example|test|testing|\[.*\])$/i
 
 const TYPE_OR_PROSE_WORDS = new Set([
 	"string",
@@ -144,7 +145,7 @@ function scrubSecrets(text: string): string {
 		)
 		.replace(/\b((?:Set-)?Cookie\s*:\s*)([^\r\n]+)/gi, "$1[redacted]")
 		.replace(
-			/^([^\S\n]*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*)(["']?)([^\s"'#()[\]{}$]+)(\3)(?=\s|$)/gm,
+			/^([^\S\n]*(?:export\s+)?([A-Z][A-Z0-9_]*)[^\S\n]*=[^\S\n]*)(["']?)([^\s"'#()[\]{}$]+)(\3)(?=\s|$)/gm,
 			(match, prefix: string, name: string, quote: string, val: string) => {
 				if (!SECRET_ENV_NAME_RE.test(name) || !looksLikeSecretValue(val)) {
 					return match
@@ -232,12 +233,13 @@ function redactDeep<T>(value: T, secrets: readonly string[], seen: WeakSet<objec
 		}
 
 		const record = value as Record<string, unknown>
-		const isBase64Block = record.type === "base64"
+		const isImageBase64Block =
+			record.type === "base64" && typeof record.media_type === "string" && record.media_type.startsWith("image/")
 		let copy: Record<string, unknown> | undefined
 		for (const key of Object.keys(record)) {
 			const item = record[key]
 			// Preserve image base64 payloads untouched to avoid expensive regex scans.
-			if (isBase64Block && key === "data" && typeof item === "string") {
+			if (isImageBase64Block && key === "data" && typeof item === "string" && isStandardBase64Chars(item)) {
 				continue
 			}
 			const next = redactDeep(item, secrets, seen)
