@@ -130,7 +130,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 	): ApiStream {
 		// Use Responses API for ALL models
 		const model = this.getModel()
-		this.core.startResponse()
+		const state = this.core.createState()
 
 		const requestBody = this.buildRequestBody(
 			model,
@@ -148,24 +148,29 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 			"User-Agent": responsesApiUserAgent(),
 		}
 
-		yield* this.core.streamRequest({
-			body: requestBody,
-			modelId: model.id,
-			info: model.info,
-			signal: metadata?.signal,
-			// The request body is built as a plain record (it carries fields the SDK's
-			// overloads do not know), so the SDK call is untyped on purpose.
-			openSdkStream: (body, signal) =>
-				(this.client as any).responses.create(body, { signal, headers: requestHeaders }),
-			fallbackRequest: async () => ({
-				url: responsesEndpointUrl(this.options.openAiNativeBaseUrl),
-				headers: {
-					Authorization: `Bearer ${this.options.openAiNativeApiKey ?? "not-provided"}`,
-					...requestHeaders,
-				},
+		try {
+			yield* this.core.streamRequest({
 				body: requestBody,
-			}),
-		})
+				modelId: model.id,
+				info: model.info,
+				signal: metadata?.signal,
+				state,
+				// The request body is built as a plain record (it carries fields the SDK's
+				// overloads do not know), so the SDK call is untyped on purpose.
+				openSdkStream: (body, signal) =>
+					(this.client as any).responses.create(body, { signal, headers: requestHeaders }),
+				fallbackRequest: async () => ({
+					url: responsesEndpointUrl(this.options.openAiNativeBaseUrl),
+					headers: {
+						Authorization: `Bearer ${this.options.openAiNativeApiKey ?? "not-provided"}`,
+						...requestHeaders,
+					},
+					body: requestBody,
+				}),
+			})
+		} finally {
+			this.core.recordResponseMetadata(state)
+		}
 	}
 
 	private buildRequestBody(
@@ -276,9 +281,12 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
-		// Registered so that cancelRequest() aborts it
-		const abortController = this.core.openRequest()
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
+		// Registered so that cancelRequest() or options.signal aborts it
+		const abortController = this.core.openRequest(options?.signal)
 
 		try {
 			const model = this.getModel()
@@ -363,7 +371,7 @@ export class OpenAiNativeHandler extends BaseProvider implements SingleCompletio
 
 			throw handleProviderError(error, this.providerName)
 		} finally {
-			this.core.closeRequest()
+			this.core.closeRequest(abortController)
 		}
 	}
 }

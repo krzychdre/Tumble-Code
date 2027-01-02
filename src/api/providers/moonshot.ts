@@ -183,7 +183,10 @@ export class MoonshotHandler extends BaseOpenAiCompatibleProvider<string> {
 	 * replaced: the output limit always, temperature only when the user set one and the
 	 * model takes one.
 	 */
-	override async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	override async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const { id: model, info, maxTokens, reasoningEffort } = this.getModel()
 
 		const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
@@ -195,7 +198,7 @@ export class MoonshotHandler extends BaseOpenAiCompatibleProvider<string> {
 			...(reasoningEffort && { reasoning_effort: reasoningEffort }),
 		}
 
-		const response = await this.sendCompletion(params)
+		const response = await this.sendCompletion(params, options?.signal)
 
 		return {
 			text: response.choices?.[0]?.message.content || "",

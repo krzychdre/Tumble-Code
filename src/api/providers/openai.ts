@@ -44,10 +44,7 @@ import {
 export class OpenAiHandler extends BaseProvider implements SingleCompletionHandler {
 	protected options: ApiHandlerOptions
 	protected client: OpenAI | null = null
-	// Protected so subclasses that build their own request (DeepSeek) hand the SDK the signal
-	// that cancelRequest() aborts. Each request's controller is also tied to the task's signal
-	// (metadata.signal), see createRequestAbortController.
-	protected abortController?: AbortController
+	private readonly activeControllers = new Set<AbortController>()
 	private readonly providerName = "OpenAI"
 
 	constructor(options: ApiHandlerOptions) {
@@ -96,11 +93,11 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 	 *                        The client will be lazily recreated on the next request.
 	 */
 	cancelRequest(destroyClient: boolean = false): void {
-		// Abort any in-flight request
-		if (this.abortController) {
-			this.abortController.abort()
-			this.abortController = undefined
+		// Abort all in-flight requests
+		for (const controller of this.activeControllers) {
+			controller.abort()
 		}
+		this.activeControllers.clear()
 
 		// Optionally destroy the client to sever HTTP connections
 		if (destroyClient && this.client) {
@@ -150,9 +147,9 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			// when reasoning is enabled via settings
 			this.addGLMThinkingIfNeeded(requestOptions as GLMChatCompletionParams, modelId, modelInfo)
 
-			const stream = await this.openChatStream(requestOptions, metadata?.signal)
+			const handle = await this.openChatStream(requestOptions, metadata?.signal)
 
-			yield* this.streamUntilDone(stream, {
+			yield* this.streamUntilDone(handle, {
 				thinkTags: true,
 				mapUsage: (usage) => this.processUsageMetrics(usage, modelInfo),
 			})
@@ -253,7 +250,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		try {
 			const model = this.getModel()
 			const modelInfo = model.info
@@ -267,15 +267,17 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			this.addMaxTokensIfNeeded(requestOptions, modelInfo)
 			this.addOneShotReasoning(requestOptions)
 
-			this.abortController = new AbortController()
+			const { controller, cleanup } = createRequestAbortController(options?.signal)
+			this.activeControllers.add(controller)
 			let response
 			try {
 				response = await this.getClient().chat.completions.create(
 					requestOptions,
-					this.chatRequestOptions(this.abortController),
+					this.chatRequestOptions(controller),
 				)
 			} finally {
-				this.abortController = undefined
+				this.activeControllers.delete(controller)
+				cleanup()
 			}
 
 			return {
@@ -323,8 +325,8 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 				isGrokXAI: this._isGrokXAI(this.options.openAiBaseUrl),
 			})
 			this.addMaxTokensIfNeeded(requestOptions, modelInfo)
-			const stream = await this.openChatStream(requestOptions, metadata?.signal)
-			yield* this.streamUntilDone(stream, {
+			const handle = await this.openChatStream(requestOptions, metadata?.signal)
+			yield* this.streamUntilDone(handle, {
 				mapUsage: (usage) => this.processUsageMetrics(usage, modelInfo),
 			})
 		} else {
@@ -344,25 +346,37 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
 		taskSignal: AbortSignal | undefined,
 		providerName: string = this.providerName,
-	) {
-		this.abortController = createRequestAbortController(taskSignal)
+	): Promise<{
+		stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>
+		controller: AbortController
+		cleanup: () => void
+	}> {
+		const { controller, cleanup } = createRequestAbortController(taskSignal)
+		this.activeControllers.add(controller)
 		try {
-			return await this.getClient().chat.completions.create(params, this.chatRequestOptions(this.abortController))
+			const stream = await this.getClient().chat.completions.create(params, this.chatRequestOptions(controller))
+			return { stream, controller, cleanup }
 		} catch (error) {
-			this.abortController = undefined
+			this.activeControllers.delete(controller)
+			cleanup()
 			throw handleProviderError(error, providerName)
 		}
 	}
 
 	/** Streams a response opened by openChatStream and releases its abort controller at the end. */
 	protected async *streamUntilDone(
-		stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>,
+		handle: {
+			stream: AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>
+			controller: AbortController
+			cleanup: () => void
+		},
 		options: ChatCompletionStreamOptions,
 	): ApiStream {
 		try {
-			yield* streamChatCompletion(stream, options)
+			yield* streamChatCompletion(handle.stream, options)
 		} finally {
-			this.abortController = undefined
+			this.activeControllers.delete(handle.controller)
+			handle.cleanup()
 		}
 	}
 
@@ -410,13 +424,15 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
 		taskSignal: AbortSignal | undefined,
 	) {
-		this.abortController = createRequestAbortController(taskSignal)
+		const { controller, cleanup } = createRequestAbortController(taskSignal)
+		this.activeControllers.add(controller)
 		try {
-			return await this.getClient().chat.completions.create(params, this.chatRequestOptions(this.abortController))
+			return await this.getClient().chat.completions.create(params, this.chatRequestOptions(controller))
 		} catch (error) {
 			throw handleProviderError(error, this.providerName)
 		} finally {
-			this.abortController = undefined
+			this.activeControllers.delete(controller)
+			cleanup()
 		}
 	}
 

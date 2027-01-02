@@ -42,7 +42,10 @@ class HeldProvider {
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(_prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		_prompt: string,
+		_options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		await this.hold()
 		return { text: "done" }
 	}
@@ -152,6 +155,25 @@ describe("limitModelRequests", () => {
 		await tick()
 		const controller = new AbortController()
 		const waiting = drain(handlers[0].createMessage("", [], { taskId: "t", signal: controller.signal }))
+		await tick()
+
+		controller.abort()
+		await expect(waiting).rejects.toBeInstanceOf(ModelRequestWaitAbortedError)
+
+		requests[0].finish()
+		await running
+		const after = drain(handlers[0].createMessage())
+		await vi.waitFor(() => expect(requests).toHaveLength(2))
+		requests[1].finish()
+		await after
+	})
+
+	it("stops a waiting completePromptWithUsage request on its abort signal without taking a slot", async () => {
+		const { requests, handlers } = modelHandlers(1)
+		const running = drain(handlers[0].createMessage())
+		await tick()
+		const controller = new AbortController()
+		const waiting = handlers[0].completePromptWithUsage("p", { signal: controller.signal })
 		await tick()
 
 		controller.abort()

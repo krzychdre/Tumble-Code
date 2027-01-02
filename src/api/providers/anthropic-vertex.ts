@@ -192,7 +192,10 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		try {
 			const {
 				id,
@@ -218,7 +221,9 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 				stream: false,
 			} as Anthropic.Messages.MessageCreateParamsNonStreaming
 
-			const response = await this.client.messages.create(params)
+			const response = options?.signal
+				? await this.client.messages.create(params, { signal: options.signal })
+				: await this.client.messages.create(params)
 			// The first block is not always text: it can be missing (empty
 			// content) or be a thinking block, so look for the text block.
 			const content = response.content.find(({ type }) => type === "text")

@@ -180,7 +180,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		})
 
 		// Aborted after this.timeoutMs, or by the task's signal (Stop closes the HTTP request)
-		const controller = createRequestAbortController(metadata?.signal)
+		const { controller, cleanup } = createRequestAbortController(metadata?.signal)
 		let timeoutId: NodeJS.Timeout | undefined
 
 		try {
@@ -208,6 +208,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			})
 		} finally {
 			clearTimeout(timeoutId)
+			cleanup()
 		}
 	}
 
@@ -256,7 +257,10 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		try {
 			const modelConfig = this.getModel()
 			const reasoning = this.reasoningFor(modelConfig)
@@ -288,7 +292,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 				...additionalFieldsPayload(reasoning.fields),
 			}
 
-			const controller = createRequestAbortController()
+			const { controller, cleanup } = createRequestAbortController(options?.signal)
 			const timeoutId = setTimeout(() => {
 				controller.abort()
 			}, this.timeoutMs)
@@ -301,6 +305,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 				})
 			} finally {
 				clearTimeout(timeoutId)
+				cleanup()
 			}
 			// Converse reports usage in already-camelCased fields.
 			const usage = response.usage

@@ -4,12 +4,16 @@
 // openai-cache-usage-shapes. This spec covers what DeepSeekHandler adds: the endpoint, model
 // selection, the thinking toggle with the effort ladder, and the R1 message format.
 
-const mocks = vi.hoisted(() => ({ create: vi.fn() }))
+const mocks = vi.hoisted(() => ({ create: vi.fn(), getModelsFromCache: vi.fn() }))
 
 vi.mock("openai", async () => {
 	const { openAiModuleMock } = await import("./provider-test-helpers")
 	return openAiModuleMock(mocks.create)
 })
+
+vi.mock("../fetchers/modelCache", () => ({
+	getModelsFromCache: mocks.getModelsFromCache,
+}))
 
 import OpenAI from "openai"
 import type { Anthropic } from "@anthropic-ai/sdk"
@@ -41,6 +45,7 @@ async function requestOf(options: Partial<ApiHandlerOptions>, messages: Anthropi
 beforeEach(() => {
 	vi.clearAllMocks()
 	mocks.create.mockImplementation(defaultOpenAiCreate)
+	mocks.getModelsFromCache.mockReturnValue(undefined)
 })
 
 describe("client", () => {
@@ -79,6 +84,22 @@ describe("getModel", () => {
 	it("uses DeepSeek's default temperature unless the user set one", () => {
 		expect(handlerFor().getModel().temperature).toBe(DEEP_SEEK_DEFAULT_TEMPERATURE)
 		expect(handlerFor({ modelTemperature: 0.7 }).getModel().temperature).toBe(0.7)
+	})
+
+	it("reads cached DeepSeek models before falling back to defaults", () => {
+		mocks.getModelsFromCache.mockReturnValue({
+			"deepseek-custom-cached": {
+				contextWindow: 64_000,
+				maxTokens: 8192,
+				supportsImages: false,
+				supportsPromptCache: true,
+			},
+		})
+
+		const model = handlerFor({ apiModelId: "deepseek-custom-cached" }).getModel()
+		expect(mocks.getModelsFromCache).toHaveBeenCalledWith("deepseek")
+		expect(model.id).toBe("deepseek-custom-cached")
+		expect(model.info.contextWindow).toBe(64_000)
 	})
 })
 

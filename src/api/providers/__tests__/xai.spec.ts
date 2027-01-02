@@ -340,12 +340,15 @@ describe("XAIHandler", () => {
 		const result = await new XAIHandler(options).completePrompt("test prompt")
 
 		expect(result).toBe("This is a test response")
-		expect(mockResponsesCreate).toHaveBeenCalledWith({
-			model: options.apiModelId,
-			input: [{ role: "user", content: [{ type: "input_text", text: "test prompt" }] }],
-			store: false,
-			...(reasoning ? { reasoning } : {}),
-		})
+		expect(mockResponsesCreate).toHaveBeenCalledWith(
+			{
+				model: options.apiModelId,
+				input: [{ role: "user", content: [{ type: "input_text", text: "test prompt" }] }],
+				store: false,
+				...(reasoning ? { reasoning } : {}),
+			},
+			{ signal: expect.any(AbortSignal) },
+		)
 	})
 
 	it("should handle errors in completePrompt", async () => {

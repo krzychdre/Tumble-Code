@@ -130,13 +130,18 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const params: Anthropic.Messages.MessageCreateParamsNonStreaming = {
 			...this.modelParams(this.getModel()),
 			messages: [{ role: "user", content: prompt }],
 			stream: false,
 		}
-		const message = await this.client.messages.create(params)
+		const message = options?.signal
+			? await this.client.messages.create(params, { signal: options.signal })
+			: await this.client.messages.create(params)
 
 		const content = message.content.find(({ type }) => type === "text")
 		return {

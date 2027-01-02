@@ -219,8 +219,9 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 
 		const { id: modelId, maxTokens, temperature, topP, reasoning } = model
 
-		// Reset reasoning_details accumulator for this request
-		this.currentReasoningDetails = []
+		// Accumulate reasoning_details locally so overlapping calls never clobber each other;
+		// publish to the handler field once the stream completes.
+		let reasoningDetails: any[] = []
 
 		// Convert Anthropic messages to OpenAI format.
 		// Pass normalization function for Mistral compatibility (requires 9-char alphanumeric IDs)
@@ -351,11 +352,12 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 			},
 			// Kept for the next request; corrupted encrypted blocks (no `data`) are dropped.
 			onReasoningDetails: (details) => {
-				this.currentReasoningDetails = consolidateReasoningDetails(details)
+				reasoningDetails = consolidateReasoningDetails(details)
 			},
 			// OpenRouter bills the request itself: its cost, not one computed from model prices.
 			mapUsage: (usage) => openAiUsageChunk(usage, { billedCost: true }),
 		})
+		this.currentReasoningDetails = reasoningDetails
 	}
 
 	public async fetchModel() {
@@ -421,7 +423,10 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const { id: modelId, maxTokens, temperature, reasoning } = await this.fetchModel()
 
 		const completionParams: OpenRouterChatCompletionParams = {
@@ -443,9 +448,15 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 		}
 
 		// Add Anthropic beta header for fine-grained tool streaming when using Anthropic models
-		const requestOptions = isAnthropicModelId(modelId)
-			? { headers: { "x-anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } }
-			: undefined
+		const requestOptions =
+			isAnthropicModelId(modelId) || options?.signal
+				? {
+						...(isAnthropicModelId(modelId)
+							? { headers: { "x-anthropic-beta": "fine-grained-tool-streaming-2025-05-14" } }
+							: {}),
+						...(options?.signal ? { signal: options.signal } : {}),
+					}
+				: undefined
 
 		let response
 

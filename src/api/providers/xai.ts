@@ -142,7 +142,7 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const model = this.getModel()
-		this.core.startResponse()
+		const state = this.core.createState()
 
 		// Convert directly from Anthropic format to Responses API input format
 		const input = convertToResponsesApiInput(messages)
@@ -189,9 +189,9 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			)) as unknown as AsyncIterable<any>
 
 			for await (const event of stream) {
-				yield* this.core.processEvent(event, model.info)
+				yield* this.core.processEvent(event, model.info, state)
 			}
-			yield* reasoningItemChunks(this.core.getResponseOutput())
+			yield* reasoningItemChunks(state.lastResponseOutput ?? [])
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model.id, "createMessage")
@@ -210,16 +210,23 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 		return (await this.completePromptWithUsage(prompt)).text
 	}
 
-	async completePromptWithUsage(prompt: string): Promise<CompletionResult> {
+	async completePromptWithUsage(
+		prompt: string,
+		options?: { signal?: AbortSignal; reasoning?: "default" | "low" },
+	): Promise<CompletionResult> {
 		const model = this.getModel()
+		const abortController = this.core.openRequest(options?.signal)
 
 		try {
-			const response = await this.client.responses.create({
-				model: model.id,
-				input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
-				store: false,
-				...this.reasoningField(model),
-			})
+			const response = await this.client.responses.create(
+				{
+					model: model.id,
+					input: [{ role: "user", content: [{ type: "input_text", text: prompt }] }],
+					store: false,
+					...this.reasoningField(model),
+				},
+				{ signal: abortController.signal },
+			)
 
 			// output_text is a convenience field on the Responses API response
 			// The Responses API names its usage fields input_tokens/output_tokens.
@@ -232,6 +239,8 @@ export class XAIHandler extends BaseProvider implements SingleCompletionHandler 
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model.id, "completePrompt")
 			TelemetryService.instance.captureException(apiError)
 			throw handleProviderError(error, this.providerName)
+		} finally {
+			this.core.closeRequest(abortController)
 		}
 	}
 }

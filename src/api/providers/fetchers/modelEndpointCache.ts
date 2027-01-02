@@ -73,11 +73,26 @@ export const getModelEndpoints = async ({
 
 		if (parentModel) {
 			// Copy model-level capabilities to all endpoints
-			// Clone arrays to avoid shared mutable references
+			// Clone objects/arrays to avoid shared mutable references
 			for (const endpointKey of Object.keys(modelProviders)) {
 				modelProviders[endpointKey].supportsReasoningEffort = parentModel.supportsReasoningEffort
 				modelProviders[endpointKey].requiredReasoningEffort = parentModel.requiredReasoningEffort
 				modelProviders[endpointKey].reasoningEffort = parentModel.reasoningEffort
+				modelProviders[endpointKey].preserveReasoning = parentModel.preserveReasoning
+				modelProviders[endpointKey].thinkingBlocks = parentModel.thinkingBlocks
+				modelProviders[endpointKey].longContextPricing = parentModel.longContextPricing
+					? {
+							...parentModel.longContextPricing,
+							...(parentModel.longContextPricing.appliesToServiceTiers
+								? { appliesToServiceTiers: [...parentModel.longContextPricing.appliesToServiceTiers] }
+								: {}),
+						}
+					: undefined
+				modelProviders[endpointKey].maxImageSide = parentModel.maxImageSide
+				modelProviders[endpointKey].maxImagePixels = parentModel.maxImagePixels
+				modelProviders[endpointKey].maxImageTokens = parentModel.maxImageTokens
+				modelProviders[endpointKey].imagePatchSize = parentModel.imagePatchSize
+				modelProviders[endpointKey].maxImagesPerRequest = parentModel.maxImagesPerRequest
 				modelProviders[endpointKey].supportedParameters = parentModel.supportedParameters
 					? [...parentModel.supportedParameters]
 					: undefined
