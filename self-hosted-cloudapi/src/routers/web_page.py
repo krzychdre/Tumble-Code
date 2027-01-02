@@ -49,7 +49,11 @@ async def require_web_page(
     before.
     """
     zone = client_zone(request)
-    budget_alerts = await alert_banners_for_user(db, user["user_id"], zone=zone)
+    budget_alerts = (
+        await alert_banners_for_user(db, user["user_id"], zone=zone)
+        if request.method == "GET"
+        else []
+    )
     return WebPage(user=user, db=db, zone=zone, budget_alerts=budget_alerts)
 
 

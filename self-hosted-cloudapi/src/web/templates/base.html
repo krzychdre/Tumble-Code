@@ -97,7 +97,7 @@
       <div class="notice {{ 'notice-error' if alert.status == 'exceeded' else 'notice-warn' }} budget-banner">
         <strong>{{ 'Budget exceeded' if alert.status == 'exceeded' else 'Budget warning' }}:</strong>
         {{ alert.label }} — {{ alert.spend_fmt }} of {{ alert.limit_fmt }} ({{ alert.pct_fmt }})
-        <a href="{{ alert.href }}">Manage</a>
+        {% if alert.can_manage %}<a href="{{ alert.href }}">Manage</a>{% endif %}
       </div>
       {% endfor %}
     </div>

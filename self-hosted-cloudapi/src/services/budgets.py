@@ -2,16 +2,19 @@
 
 Period spend is computed strictly from ``UsageRollup`` (using the
 ``organization_id`` snapshot for org budgets and ``user_id`` for personal
-budgets) so deleting or retention-sweeping tasks never reduces spend totals.
+budgets). Organization-wide and personal-wide budgets therefore survive
+``Task`` deletion and retention sweeps intact; project-scoped budgets rely on
+``Task.project_id`` because ``usage_rollup`` does not store a project column.
 """
 
 from __future__ import annotations
 
 import logging
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -32,6 +35,7 @@ from src.models.event import UsageRollup, quarter_of
 from src.models.organization import Membership, Organization
 from src.models.project import Project
 from src.models.task import Task
+from src.services.organizations import ROLE_ADMIN
 from src.services.telemetry_vocab import LLM_COMPLETION_EVENT
 from src.utils.clientzone import UTC, day_start_utc, today
 
@@ -45,7 +49,11 @@ PERIOD_LABELS: dict[str, str] = {
 MIN_WARN_PCT = 1
 MAX_WARN_PCT = 100
 _MICRO = Decimal("1000000")
-_MAX_USD = Decimal(MAX_BUDGET_LIMIT_MICROUSD) / _MICRO
+_USD_PATTERN = re.compile(r"\d+(?:\.\d+)?")
+_MAX_USD_INPUT_LEN = 32
+_PROJECT_SCOPE_ERROR = (
+    "Selected project was not found or is not accessible in this scope."
+)
 
 
 class BudgetValidationError(ValueError):
@@ -64,6 +72,7 @@ class BudgetEvaluation:
     pct: float
     status: str  # "ok" | "warning" | "exceeded"
     period_start: datetime
+    can_manage: bool = True
 
     @property
     def label(self) -> str:
@@ -103,7 +112,11 @@ class BudgetEvaluation:
     @property
     def href(self) -> str:
         if self.scope == "organization" and self.budget.organization_id:
-            return f"/app/organizations/{self.budget.organization_id}/settings#budgets"
+            if self.can_manage:
+                return (
+                    f"/app/organizations/{self.budget.organization_id}/settings#budgets"
+                )
+            return f"/app/organizations/{self.budget.organization_id}"
         return "/app/settings#budgets"
 
     @property
@@ -122,34 +135,37 @@ def parse_period(raw: object) -> str:
 
 
 def parse_limit_microusd(raw: object) -> int:
-    """Parse a positive finite USD value into exact integer microdollars."""
+    """Parse a positive finite USD value into exact integer microdollars.
+
+    Uses strict syntax validation (no signs, underscores, exponents, or
+    arbitrary-precision Decimal rounding) before converting via pure integers.
+    """
     if raw is None or isinstance(raw, bool):
         raise BudgetValidationError("Budget limit must be a positive USD amount.")
     text = str(raw).strip()
     if not text:
         raise BudgetValidationError("Budget limit must be a positive USD amount.")
     if text.startswith("$"):
-        text = text[1:].strip()
-    try:
-        amount = Decimal(text)
-    except InvalidOperation as exc:
+        text = text[1:]
+    if len(text) > _MAX_USD_INPUT_LEN or not _USD_PATTERN.fullmatch(text):
         raise BudgetValidationError(
-            "Budget limit must be a valid finite USD number."
-        ) from exc
-    if not amount.is_finite():
-        raise BudgetValidationError("Budget limit must be a finite USD number.")
-    if amount <= 0:
-        raise BudgetValidationError("Budget limit must be greater than $0.")
-    if amount > _MAX_USD:
-        raise BudgetValidationError("Budget limit cannot exceed $1,000,000.")
-    micro = amount * _MICRO
-    if micro != micro.to_integral_value():
-        raise BudgetValidationError(
-            "Budget limit supports at most 6 decimal places (microdollars)."
+            "Budget limit must be a plain positive USD amount (e.g. 25.00)."
         )
-    result = int(micro)
-    if result <= 0 or result > MAX_BUDGET_LIMIT_MICROUSD:
-        raise BudgetValidationError("Budget limit is out of range.")
+    if "." in text:
+        whole_str, frac_str = text.split(".", 1)
+        frac_sig = frac_str.rstrip("0")
+        if len(frac_sig) > 6:
+            raise BudgetValidationError(
+                "Budget limit supports at most 6 decimal places (microdollars)."
+            )
+    else:
+        whole_str = text
+        frac_sig = ""
+    result = int(whole_str) * 1_000_000 + int(frac_sig.ljust(6, "0") or "0")
+    if result <= 0:
+        raise BudgetValidationError("Budget limit must be greater than $0.")
+    if result > MAX_BUDGET_LIMIT_MICROUSD:
+        raise BudgetValidationError("Budget limit cannot exceed $1,000,000.")
     return result
 
 
@@ -238,17 +254,13 @@ async def validate_budget_project(
         return None
     project = await db.get(Project, clean)
     if project is None:
-        raise BudgetValidationError("Selected project was not found.")
+        raise BudgetValidationError(_PROJECT_SCOPE_ERROR)
     if organization_id is None:
         if project.organization_id is not None or project.user_id != user_id:
-            raise BudgetValidationError(
-                "Personal budgets can only target your own personal projects."
-            )
+            raise BudgetValidationError(_PROJECT_SCOPE_ERROR)
     else:
         if project.organization_id != organization_id:
-            raise BudgetValidationError(
-                "Organization budgets can only target projects belonging to this organization."
-            )
+            raise BudgetValidationError(_PROJECT_SCOPE_ERROR)
     return project.id
 
 
@@ -276,23 +288,29 @@ async def get_org_budget(
 
 
 def _log_org_budget_audit(
-    event: str, *, org_id: str, actor_user_id: str, budget: SpendBudget
+    event: str,
+    *,
+    org_id: str,
+    actor_user_id: str,
+    budget_id: str,
+    period: str,
+    limit_microusd: int,
 ) -> None:
     logger.info(
         "event=%s org_id=%s actor_user_id=%s budget_id=%s period=%s limit_microusd=%s",
         event,
         org_id,
         actor_user_id,
-        budget.id,
-        budget.period,
-        budget.limit_microusd,
+        budget_id,
+        period,
+        limit_microusd,
         extra={
             "event": event,
             "org_id": org_id,
             "actor_user_id": actor_user_id,
-            "budget_id": budget.id,
-            "period": budget.period,
-            "limit_microusd": budget.limit_microusd,
+            "budget_id": budget_id,
+            "period": period,
+            "limit_microusd": limit_microusd,
         },
     )
 
@@ -330,7 +348,9 @@ async def create_budget(
             "org_budget_updated",
             org_id=organization_id,
             actor_user_id=user_id,
-            budget=budget,
+            budget_id=budget.id,
+            period=budget.period,
+            limit_microusd=int(budget.limit_microusd),
         )
     return budget
 
@@ -366,7 +386,9 @@ async def update_budget(
             "org_budget_updated",
             org_id=budget.organization_id,
             actor_user_id=actor_user_id,
-            budget=budget,
+            budget_id=budget.id,
+            period=budget.period,
+            limit_microusd=int(budget.limit_microusd),
         )
     return budget
 
@@ -375,15 +397,20 @@ async def delete_budget(
     db: AsyncSession, budget: SpendBudget, *, actor_user_id: str
 ) -> None:
     org_id = budget.organization_id
+    budget_id = budget.id
+    period = budget.period
+    limit_microusd = int(budget.limit_microusd)
+    await db.delete(budget)
+    await db.flush()
     if org_id is not None:
         _log_org_budget_audit(
             "org_budget_deleted",
             org_id=org_id,
             actor_user_id=actor_user_id,
-            budget=budget,
+            budget_id=budget_id,
+            period=period,
+            limit_microusd=limit_microusd,
         )
-    await db.delete(budget)
-    await db.flush()
 
 
 async def evaluate_budgets(
@@ -395,6 +422,7 @@ async def evaluate_budgets(
     zone: ZoneInfo = UTC,
     org_names: Optional[dict[str, str]] = None,
     project_names: Optional[dict[str, str]] = None,
+    org_roles: Optional[dict[str, str]] = None,
 ) -> list[BudgetEvaluation]:
     """Evaluate a list of budgets against ``UsageRollup`` in batched queries."""
     if not budgets:
@@ -502,7 +530,14 @@ async def evaluate_budgets(
             .where(
                 UsageRollup.event_type == LLM_COMPLETION_EVENT,
                 UsageRollup.quarter >= min_q,
-                org_expr.in_(target_org_ids),
+                # Split coalesce so Postgres can use ix_usage_rollup_organization_id.
+                or_(
+                    UsageRollup.organization_id.in_(target_org_ids),
+                    and_(
+                        UsageRollup.organization_id.is_(None),
+                        Task.organization_id.in_(target_org_ids),
+                    ),
+                ),
                 or_(
                     Task.id.is_not(None),
                     ~exists(
@@ -540,6 +575,15 @@ async def evaluate_budgets(
         pct, alert_status = _evaluate_status(
             spend_microusd, int(b.limit_microusd), int(b.warn_pct)
         )
+        can_manage = (
+            True
+            if b.organization_id is None
+            else (
+                org_roles.get(b.organization_id) == ROLE_ADMIN
+                if org_roles is not None
+                else True
+            )
+        )
         evaluations.append(
             BudgetEvaluation(
                 budget=b,
@@ -554,6 +598,7 @@ async def evaluate_budgets(
                 pct=pct,
                 status=alert_status,
                 period_start=period_starts[b.period],
+                can_manage=can_manage,
             )
         )
     return evaluations
@@ -606,13 +651,15 @@ async def list_user_budgets_with_status(
     include_disabled: bool = False,
 ) -> list[BudgetEvaluation]:
     """Return personal budgets + active org budgets for orgs the user belongs to."""
-    active_org_ids = list(
-        (
-            await db.scalars(
-                select(Membership.organization_id).where(Membership.user_id == user_id)
+    memberships = (
+        await db.execute(
+            select(Membership.organization_id, Membership.role).where(
+                Membership.user_id == user_id
             )
-        ).all()
-    )
+        )
+    ).all()
+    org_roles = {org_id: role for org_id, role in memberships}
+    active_org_ids = list(org_roles.keys())
     scope_filter = and_(
         SpendBudget.user_id == user_id, SpendBudget.organization_id.is_(None)
     )
@@ -628,7 +675,9 @@ async def list_user_budgets_with_status(
     )
     if not rows:
         return []
-    return await evaluate_budgets(db, rows, user_id=user_id, now=now, zone=zone)
+    return await evaluate_budgets(
+        db, rows, user_id=user_id, now=now, zone=zone, org_roles=org_roles
+    )
 
 
 async def alert_banners_for_user(

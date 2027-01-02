@@ -160,12 +160,20 @@ def _assert_no_nulls(payload) -> None:
         "-0.01",
         "NaN",
         "nan",
+        "sNaN",
         "Infinity",
         "-Infinity",
         "abc",
         "",
         "1000000.01",
         "999999999",
+        "1.00000000000000000000000000001",
+        "999999.99999999999999999999999",
+        "1e10000000",
+        "1_000",
+        "+10",
+        "1e2",
+        "$ 10",
         True,
         None,
         "0.0000001",
@@ -274,6 +282,40 @@ async def test_personal_budget_crud_and_cross_user_404(client, session_factory):
     bob_summary = client.get("/api/budgets/summary")
     assert bob_summary.status_code == 200
     assert bob_summary.json()["budgets"] == []
+
+    # Foreign personal/org project_id rejected with uniform message.
+    async with session_factory() as db:
+        await _seed_project(db, "proj_bob", user_id="bob", name="Bob Personal")
+        await db.commit()
+    _as_web_user(client.app, "alice")
+    bad_foreign_proj = client.post(
+        "/app/settings/budgets",
+        data={
+            "period": "monthly",
+            "project_id": "proj_bob",
+            "limit_usd": "10",
+            "warn_pct": "80",
+        },
+    )
+    bad_missing_proj = client.post(
+        "/app/settings/budgets",
+        data={
+            "period": "monthly",
+            "project_id": "proj_nonexistent",
+            "limit_usd": "10",
+            "warn_pct": "80",
+        },
+    )
+    assert bad_foreign_proj.status_code == 400
+    assert bad_missing_proj.status_code == 400
+    assert (
+        "Selected project was not found or is not accessible in this scope."
+        in bad_foreign_proj.text
+    )
+    assert (
+        "Selected project was not found or is not accessible in this scope."
+        in bad_missing_proj.text
+    )
 
     # Alice can update and delete her own budget.
     _as_web_user(client.app, "alice")
@@ -687,3 +729,92 @@ def test_spend_budgets_migration_round_trip(tmp_path):
             for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
     assert "spend_budgets" in tables
+
+
+async def test_deleting_admin_creator_preserves_org_budget(session_factory):
+    from sqlalchemy.exc import IntegrityError
+
+    async with session_factory() as db:
+        admin = await _seed_user(db, "creator_admin")
+        await _seed_org(db, "org_keep", "Keep Org")
+        budget = SpendBudget(
+            id="bgt_org_keep",
+            user_id=admin.id,
+            organization_id="org_keep",
+            period="monthly",
+            limit_microusd=50_000_000,
+            warn_pct=80,
+            enabled=True,
+        )
+        db.add(budget)
+        await db.commit()
+
+        await db.delete(admin)
+        await db.commit()
+
+    async with session_factory() as db:
+        kept = await db.get(SpendBudget, "bgt_org_keep")
+        assert kept is not None
+        assert kept.organization_id == "org_keep"
+        assert kept.user_id is None
+
+        # CHECK constraint rejects rows with neither user_id nor organization_id.
+        db.add(
+            SpendBudget(
+                id="bgt_orphan",
+                user_id=None,
+                organization_id=None,
+                period="monthly",
+                limit_microusd=1_000_000,
+                warn_pct=80,
+                enabled=True,
+            )
+        )
+        with pytest.raises(IntegrityError):
+            await db.flush()
+        await db.rollback()
+
+
+async def test_org_member_alert_banner_omits_admin_settings_link(
+    client, session_factory
+):
+    async with session_factory() as db:
+        await _seed_user(db, "org_admin")
+        await _seed_user(db, "org_member")
+        await _seed_org(db, "org_banner", "Banner Org")
+        await _add_member(db, "org_banner", "org_admin", ROLE_ADMIN)
+        await _add_member(db, "org_banner", "org_member", ROLE_MEMBER)
+        await _add_rollup_event(
+            db,
+            user_id="org_admin",
+            task_id="task_banner_1",
+            organization_id="org_banner",
+            model_id="claude-3.5-sonnet",
+            cost=9.0,
+        )
+        db.add(
+            SpendBudget(
+                id="bgt_org_banner",
+                user_id="org_admin",
+                organization_id="org_banner",
+                period="monthly",
+                limit_microusd=10_000_000,
+                warn_pct=80,
+                enabled=True,
+            )
+        )
+        await db.commit()
+
+    # Admin sees the Manage link to org settings.
+    _as_web_user(client.app, "org_admin")
+    admin_page = client.get("/app")
+    assert admin_page.status_code == 200
+    assert "Budget warning:" in admin_page.text
+    assert "/app/organizations/org_banner/settings#budgets" in admin_page.text
+
+    # Member sees the alert banner WITHOUT a link to admin-only /settings.
+    _as_web_user(client.app, "org_member")
+    member_page = client.get("/app")
+    assert member_page.status_code == 200
+    assert "Budget warning:" in member_page.text
+    assert "/app/organizations/org_banner/settings" not in member_page.text

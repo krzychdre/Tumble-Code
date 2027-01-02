@@ -3,6 +3,7 @@
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     ForeignKey,
     Index,
@@ -36,15 +37,23 @@ class SpendBudget(Base, TimestampMixin):
 
     __tablename__ = "spend_budgets"
     __table_args__ = (
+        CheckConstraint(
+            "organization_id IS NOT NULL OR user_id IS NOT NULL",
+            name="ck_spend_budgets_owner",
+        ),
         Index("ix_spend_budgets_user_enabled", "user_id", "enabled"),
         Index("ix_spend_budgets_org_enabled", "organization_id", "enabled"),
     )
 
     id = Column(String(64), primary_key=True, default=lambda: generate_id("bgt_"))
+    # Nullable with ON DELETE SET NULL so deleting an admin user who created an
+    # organization budget never deletes the shared org budget. Personal budgets
+    # (organization_id IS NULL) are guaranteed to have a user_id by
+    # ck_spend_budgets_owner.
     user_id = Column(
         String(255),
-        ForeignKey("users.id", ondelete="CASCADE", name="fk_spend_budgets_user_id"),
-        nullable=False,
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_spend_budgets_user_id"),
+        nullable=True,
         index=True,
     )
     organization_id = Column(

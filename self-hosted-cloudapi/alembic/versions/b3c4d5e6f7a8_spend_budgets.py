@@ -25,7 +25,7 @@ def upgrade() -> None:
     op.create_table(
         "spend_budgets",
         sa.Column("id", sa.String(length=64), nullable=False),
-        sa.Column("user_id", sa.String(length=255), nullable=False),
+        sa.Column("user_id", sa.String(length=255), nullable=True),
         sa.Column("organization_id", sa.String(length=255), nullable=True),
         sa.Column("project_id", sa.String(length=255), nullable=True),
         sa.Column("period", sa.String(length=16), nullable=False),
@@ -44,11 +44,15 @@ def upgrade() -> None:
             server_default=sa.func.now(),
             nullable=False,
         ),
+        sa.CheckConstraint(
+            "organization_id IS NOT NULL OR user_id IS NOT NULL",
+            name="ck_spend_budgets_owner",
+        ),
         sa.ForeignKeyConstraint(
             ["user_id"],
             ["users.id"],
             name="fk_spend_budgets_user_id",
-            ondelete="CASCADE",
+            ondelete="SET NULL",
         ),
         sa.ForeignKeyConstraint(
             ["organization_id"],
