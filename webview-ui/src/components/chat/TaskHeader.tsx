@@ -305,25 +305,27 @@ const TaskHeader = ({
 						<div className="pt-3 mt-2 -mx-2.5 px-2.5 border-t border-frame">
 							<table className="w-full text-sm">
 								<tbody>
-									<tr>
-										<th
-											className="font-medium text-left align-top w-1 whitespace-nowrap pr-3 h-[24px]"
-											data-testid={contextWindow > 0 ? "context-window-label" : undefined}>
-											{contextWindow > 0 ? t("chat:task.contextWindow") : ""}
-										</th>
-										<td className="font-light align-top">
-											<div className={`max-w-md -mt-1.5 flex flex-nowrap gap-1`}>
-												{contextWindow > 0 && (
-													<ContextWindowProgress
-														contextWindow={contextWindow}
-														contextTokens={contextTokens || 0}
-														maxTokens={maxTokens || undefined}
-													/>
-												)}
-												{condenseButton}
-											</div>
-										</td>
-									</tr>
+									{(contextWindow > 0 || condenseButton) && (
+										<tr>
+											<th
+												className="font-medium text-left align-top w-1 whitespace-nowrap pr-3 h-[24px]"
+												data-testid={contextWindow > 0 ? "context-window-label" : undefined}>
+												{contextWindow > 0 ? t("chat:task.contextWindow") : ""}
+											</th>
+											<td className="font-light align-top">
+												<div className={`max-w-md -mt-1.5 flex flex-nowrap gap-1`}>
+													{contextWindow > 0 && (
+														<ContextWindowProgress
+															contextWindow={contextWindow}
+															contextTokens={contextTokens || 0}
+															maxTokens={maxTokens || undefined}
+														/>
+													)}
+													{condenseButton}
+												</div>
+											</td>
+										</tr>
+									)}
 
 									<tr>
 										<th className="font-medium text-left align-top w-1 whitespace-nowrap pr-3 h-[24px]">

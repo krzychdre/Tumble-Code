@@ -187,6 +187,9 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	const contentRef = useRef<HTMLDivElement | null>(null)
 
 	const prevApiConfigName = useRef(currentApiConfigName)
+	// Tracks which profile name the draft buffer actually belongs to so an external
+	// profile switch while dirty cannot cause Save to overwrite the newly active profile.
+	const draftConfigNameRef = useRef(currentApiConfigName)
 	const pendingRenameRef = useRef<{ oldName: string; newName: string } | null>(null)
 	const pendingRenameTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 	const confirmDialogHandler = useRef<(() => void) | undefined>(undefined)
@@ -235,12 +238,17 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 			currentApiConfigName === pendingRename.newName
 		) {
 			prevApiConfigName.current = currentApiConfigName
+			draftConfigNameRef.current = currentApiConfigName
 			return
 		}
 
+		const wasClean = !draftStore.isDirty()
 		mergeFromState(extensionState)
+		if (wasClean) {
+			draftConfigNameRef.current = currentApiConfigName
+		}
 		prevApiConfigName.current = currentApiConfigName
-	}, [currentApiConfigName, extensionState, mergeFromState, clearPendingRename])
+	}, [currentApiConfigName, extensionState, mergeFromState, clearPendingRename, draftStore])
 
 	// Bust the cache when settings are imported, once per import. The host
 	// clears settingsImportedAt with `undefined` right after the import push,
@@ -253,9 +261,13 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 	useEffect(() => {
 		if (settingsImportedAt && settingsImportedAt !== handledImportRef.current) {
 			handledImportRef.current = settingsImportedAt
+			const wasClean = !draftStore.isDirty()
 			mergeFromState(extensionState)
+			if (wasClean) {
+				draftConfigNameRef.current = currentApiConfigName
+			}
 		}
-	}, [settingsImportedAt, extensionState, mergeFromState])
+	}, [settingsImportedAt, extensionState, mergeFromState, draftStore, currentApiConfigName])
 
 	const isSettingValid = !errorMessage
 
@@ -265,7 +277,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 			// These have more complex logic so they aren't (yet) handled
 			// by the `updateSettings` message.
-			vscode.postMessage({ type: "upsertApiConfiguration", text: currentApiConfigName, apiConfiguration })
+			vscode.postMessage({ type: "upsertApiConfiguration", text: draftConfigNameRef.current, apiConfiguration })
 			vscode.postMessage({ type: "debugSetting", bool: settings.debug })
 
 			setChangeDetected(false)
@@ -293,11 +305,12 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 			if (confirm) {
 				// Discard changes: revert the buffer to the live state and clear the flag
 				resetToState(extensionState)
+				draftConfigNameRef.current = currentApiConfigName
 				handler?.() // Execute the pending action (e.g., tab switch)
 			}
 			// If confirm is false (Cancel), do nothing, dialog closes automatically
 		},
-		[extensionState, resetToState], // Depend on extensionState to get the latest original state
+		[extensionState, resetToState, currentApiConfigName], // Depend on extensionState to get the latest original state
 	)
 
 	// Handle tab changes with unsaved changes check

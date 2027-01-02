@@ -151,6 +151,32 @@ describe("useTaskSearch", () => {
 		expect(result.current.lastNonRelevantSort).toBe(null)
 	})
 
+	it("clears lastNonRelevantSort when clearing search after an explicit sort change so a new search uses mostRelevant", () => {
+		const { result } = renderHook(() => useTaskSearch())
+
+		act(() => {
+			result.current.setSearchQuery("test")
+		})
+		expect(result.current.sortOption).toBe("mostRelevant")
+
+		act(() => {
+			result.current.setSortOption("oldest")
+		})
+		expect(result.current.sortOption).toBe("oldest")
+
+		act(() => {
+			result.current.setSearchQuery("")
+		})
+		expect(result.current.sortOption).toBe("oldest")
+		expect(result.current.lastNonRelevantSort).toBe(null)
+
+		act(() => {
+			result.current.setSearchQuery("react")
+		})
+		expect(result.current.sortOption).toBe("mostRelevant")
+		expect(result.current.lastNonRelevantSort).toBe("oldest")
+	})
+
 	it("filters out tasks without timestamp or task content", () => {
 		const incompleteTaskHistory = [
 			...mockTaskHistory,

@@ -147,10 +147,12 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 						// any concurrent edits made during the save remain unsaved.
 						setInitialSettings(submitted)
 					}
+					saveStatusRef.current = "saved"
 					setSaveStatus("saved")
 					clearSaveStatusTimer()
 					saveStatusTimerRef.current = setTimeout(() => {
 						saveStatusTimerRef.current = undefined
+						saveStatusRef.current = "idle"
 						setSaveStatus("idle")
 					}, SAVE_SUCCESS_VISIBLE_MS)
 
@@ -158,12 +160,14 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 					// This is important to maintain placeholder display after save
 					vscode.postMessage({ type: "requestCodeIndexSecretStatus" })
 				} else {
+					saveStatusRef.current = "error"
 					setSaveStatus("error")
 					setSaveError(message.error || t("settings:codeIndex.saveError"))
 					// Clear error message after 5 seconds
 					clearSaveStatusTimer()
 					saveStatusTimerRef.current = setTimeout(() => {
 						saveStatusTimerRef.current = undefined
+						saveStatusRef.current = "idle"
 						setSaveStatus("idle")
 						setSaveError(null)
 					}, SAVE_ERROR_VISIBLE_MS)
@@ -320,6 +324,7 @@ export function useCodeIndexSettings(codebaseIndexConfig: CodebaseIndexConfig | 
 
 		clearSaveStatusTimer()
 		submittedSettingsRef.current = { ...currentSettings }
+		saveStatusRef.current = "saving"
 		setSaveStatus("saving")
 		setSaveError(null)
 

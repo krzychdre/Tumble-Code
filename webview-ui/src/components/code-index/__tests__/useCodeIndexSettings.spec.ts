@@ -75,4 +75,30 @@ describe("useCodeIndexSettings", () => {
 		dispatch({ type: "codeIndexSecretStatus", values: { hasQdrantApiKey: true } })
 		expect(result.current.currentSettings.codeIndexQdrantApiKey).toBe("")
 	})
+
+	it("applies a synchronous codeIndexSecretStatus right after codeIndexSettingsSaved", () => {
+		const { result } = renderHook(() => useCodeIndexSettings(baseConfig, t))
+
+		act(() => {
+			result.current.updateSetting("codebaseIndexEmbedderModelId", "model-v2")
+		})
+		act(() => {
+			result.current.handleSaveSettings()
+		})
+
+		// Dispatch both messages synchronously in the same act before React commits.
+		act(() => {
+			window.dispatchEvent(
+				new MessageEvent("message", { data: { type: "codeIndexSettingsSaved", success: true } }),
+			)
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					data: { type: "codeIndexSecretStatus", values: { hasQdrantApiKey: true } },
+				}),
+			)
+		})
+
+		expect(result.current.saveStatus).toBe("saved")
+		expect(result.current.currentSettings.codeIndexQdrantApiKey).toBe(SECRET_PLACEHOLDER)
+	})
 })

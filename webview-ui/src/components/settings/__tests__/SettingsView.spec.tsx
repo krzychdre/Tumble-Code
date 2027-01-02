@@ -479,7 +479,7 @@ describe("SettingsView provider profiles", () => {
 		expect(saveButton()).toBeDisabled()
 	})
 
-	it("an external profile switch does not silently wipe unsaved edits", () => {
+	it("an external profile switch does not silently wipe unsaved edits and Save still targets the original draft profile", () => {
 		const { pushState } = renderView()
 		fireEvent.click(screen.getByTestId("edit-model"))
 
@@ -487,6 +487,17 @@ describe("SettingsView provider profiles", () => {
 
 		expect(screen.getByTestId("model-id").textContent).toBe("user-edit")
 		expect(saveButton()).toBeEnabled()
+
+		vi.mocked(vscode.postMessage).mockClear()
+		fireEvent.click(saveButton())
+
+		expect(messagesOfType("upsertApiConfiguration")).toEqual([
+			{
+				type: "upsertApiConfiguration",
+				text: "default",
+				apiConfiguration: { apiProvider: "anthropic", apiModelId: "user-edit" },
+			},
+		])
 	})
 
 	it("upsert-profile after discard posts the reverted live apiConfiguration", async () => {

@@ -161,8 +161,10 @@ export const useTaskSearch = () => {
 	if (searchQuery && sortOption !== "mostRelevant" && !lastNonRelevantSort) {
 		setLastNonRelevantSort(sortOption)
 		setSortOptionState("mostRelevant")
-	} else if (!searchQuery && sortOption === "mostRelevant" && lastNonRelevantSort) {
-		setSortOptionState(lastNonRelevantSort)
+	} else if (!searchQuery && lastNonRelevantSort) {
+		if (sortOption === "mostRelevant") {
+			setSortOptionState(lastNonRelevantSort)
+		}
 		setLastNonRelevantSort(null)
 	}
 
