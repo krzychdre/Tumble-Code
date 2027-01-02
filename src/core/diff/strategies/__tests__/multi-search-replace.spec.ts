@@ -580,7 +580,7 @@ class Example {
 				)
 			})
 
-			it("should preserve empty lines with indentation", async () => {
+			it("should preserve empty lines without filling them with indentation", async () => {
 				const originalContent = `function test() {
     const x = 1;
     
@@ -606,7 +606,7 @@ class Example {
 					diffContent,
 					`function test() {
     const x = 1;
-    
+
     // Check x
     if (x) {
         return true;
@@ -1100,10 +1100,10 @@ function sum(a, b) {
 			)
 		})
 
-		it("should handle empty search content with missing replace marker", () => {
+		it("leaves a single content line with missing separator and closer unrepaired", () => {
 			const diff = "<<<<<<< SEARCH\n" + "replacement text"
 			const result = strategy["repairTruncatedDiff"](diff)
-			expect(result).toBe("<<<<<<< SEARCH\n" + "=======\n" + "replacement text\n" + ">>>>>>> REPLACE")
+			expect(result).toBe(diff)
 		})
 
 		it("should not add trailing newline if content already ends with one", () => {
@@ -1136,18 +1136,16 @@ function sum(a, b) {
 			)
 		})
 
-		it("treats a single content line after a directive header as the SEARCH target", () => {
+		it("leaves a header plus single content line unrepaired instead of synthesizing a deletion", () => {
 			const diff = "<<<<<<< SEARCH\n" + ":start_line:5\n" + "-------\n" + "old line"
 			const result = strategy["repairTruncatedDiff"](diff)
-			expect(result).toBe(
-				"<<<<<<< SEARCH\n" +
-					":start_line:5\n" +
-					"-------\n" +
-					"old line\n" +
-					"=======\n" +
-					"\n" +
-					">>>>>>> REPLACE",
-			)
+			expect(result).toBe(diff)
+		})
+
+		it("does not split on mid-line SEARCH markers", () => {
+			const diff = "<<<<<<< SEARCH\nfoo <<<<<<< SEARCH\n=======\nbar\n>>>>>>> REPLACE"
+			const result = strategy["repairTruncatedDiff"](diff)
+			expect(result).toBe(diff)
 		})
 	})
 

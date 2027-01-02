@@ -111,7 +111,7 @@ export const TOOL_MINIMAL_EXAMPLES = {
  * it verbatim.
  */
 export function getToolMinimalExample(toolName: string | undefined): Record<string, unknown> | undefined {
-	if (!toolName) {
+	if (!toolName || !Object.hasOwn(TOOL_MINIMAL_EXAMPLES, toolName)) {
 		return undefined
 	}
 

@@ -4687,17 +4687,14 @@ exports[`NativeToolCallParser argument parsing (characterization) > generic inpu
     "complete": null,
     "completeLog": {
       "errors": [
-        "Failed to parse tool call arguments: [NativeToolCallParser] Invalid arguments for tool 'web_fetch'. Native tool calls require a valid JSON payload matching the tool schema. Received: ["https://example.com"]",
+        "Failed to parse tool call arguments: [NativeToolCallParser] Invalid arguments for tool 'web_fetch': expected a JSON object.",
         "Tool call: {
   "id": "call_web_fetch",
   "name": "web_fetch",
   "arguments": "[\\"https://example.com\\"]"
 }",
       ],
-      "warnings": [
-        "Unknown parameter '0' for tool 'web_fetch'",
-        "Valid param names:",
-      ],
+      "warnings": [],
     },
     "label": "JSON array instead of object",
     "streamed": {

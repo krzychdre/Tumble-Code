@@ -78,6 +78,27 @@ describe("computeCondenseKeepBoundary", () => {
 		expect(boundary).toBe(expected)
 		expect(toolPairsSatisfiedFrom(messages, boundary)).toBe(true)
 	})
+
+	it("excludes hidden truncated messages when measuring raw tail size", () => {
+		// 16 visible messages + 4 hidden truncated messages in the tail region.
+		const messages: ApiMessage[] = [
+			...conversation(10),
+			...Array.from({ length: 4 }, (_, i) => ({
+				role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+				content: `hidden ${i}`,
+				ts: 100 + i,
+				truncationParent: "t1",
+			})),
+			{ role: "assistant", content: "marker", ts: 104, isTruncationMarker: true, truncationId: "t1" },
+			...conversation(5).map((m, i) => ({ ...m, ts: 200 + i })),
+		]
+
+		const boundary = computeCondenseKeepBoundary(messages, 6)
+		const visibleInTail = messages.slice(boundary).filter((m) => !(m.truncationParent === "t1"))
+
+		expect(visibleInTail).toHaveLength(6)
+		expect(boundary).toBe(14)
+	})
 })
 
 describe("summarizeConversation with a recent raw tail", () => {

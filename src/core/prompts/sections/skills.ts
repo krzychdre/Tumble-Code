@@ -65,6 +65,7 @@ export async function getSkillsSection(
 			? `\n- ${omittedCount} additional installed skill(s) are omitted from this list to keep the prompt compact. Use search_marketplace to discover them and load any matching skill with the skill tool.`
 			: ""
 
+	const escapedCurrentMode = escapeXml(currentMode)
 	return `====
 
 AVAILABLE SKILLS
@@ -117,8 +118,8 @@ CONSTRAINTS:
 </linked_file_handling>
 
 <context_notes>
-- The skill list is already filtered for the current mode: "${currentMode}".
-- Mode-specific skills may come from skills-${currentMode}/ with project-level overrides taking precedence over global skills.${overflowNote}
+- The skill list is already filtered for the current mode: "${escapedCurrentMode}".
+- Mode-specific skills may come from skills-${escapedCurrentMode}/ with project-level overrides taking precedence over global skills.${overflowNote}
 </context_notes>
 
 <internal_verification>

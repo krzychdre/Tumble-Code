@@ -105,6 +105,19 @@ export function escapeControlCharsInJsonStrings(raw: string): string {
 	return result
 }
 
+const MAX_LOG_PAYLOAD_LENGTH = 500
+const MAX_BUFFERED_DELTA_CHARS = 1_048_576
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function truncateForLog(value: string): string {
+	return value.length > MAX_LOG_PAYLOAD_LENGTH
+		? `${value.slice(0, MAX_LOG_PAYLOAD_LENGTH)}... [truncated ${value.length - MAX_LOG_PAYLOAD_LENGTH} chars]`
+		: value
+}
+
 function parseJsonWithControlCharFallback(raw: string): unknown {
 	try {
 		return JSON.parse(raw)
@@ -152,6 +165,8 @@ export class NativeToolCallParser {
 			name: string
 			hasStarted: boolean
 			deltaBuffer: string[]
+			deltaBufferLength: number
+			deltaBufferOverflowed: boolean
 		}
 	>()
 
@@ -185,6 +200,8 @@ export class NativeToolCallParser {
 				name: name || "",
 				hasStarted: false,
 				deltaBuffer: [],
+				deltaBufferLength: 0,
+				deltaBufferOverflowed: false,
 			}
 			this.rawChunkTracker.set(index, tracked)
 		}
@@ -227,6 +244,7 @@ export class NativeToolCallParser {
 				})
 			}
 			tracked.deltaBuffer = []
+			tracked.deltaBufferLength = 0
 		}
 
 		// Emit delta event for argument chunks
@@ -237,8 +255,17 @@ export class NativeToolCallParser {
 					id: tracked.id,
 					delta: args,
 				})
-			} else {
+			} else if (
+				!tracked.deltaBufferOverflowed &&
+				tracked.deltaBufferLength + args.length <= MAX_BUFFERED_DELTA_CHARS
+			) {
 				tracked.deltaBuffer.push(args)
+				tracked.deltaBufferLength += args.length
+			} else if (!tracked.deltaBufferOverflowed) {
+				tracked.deltaBufferOverflowed = true
+				logger.warn(
+					`[NativeToolCallParser] Dropping buffered argument deltas for index ${index}: exceeded ${MAX_BUFFERED_DELTA_CHARS} chars before tool name arrived`,
+				)
 			}
 		}
 
@@ -512,6 +539,11 @@ export class NativeToolCallParser {
 			// Parse the arguments JSON string, then put back an argument a GLM server glued
 			// onto the previous one, before any required-parameter check sees the call.
 			const parsedArgs = toolCall.arguments === "" ? {} : parseJsonWithControlCharFallback(toolCall.arguments)
+			if (!isPlainObject(parsedArgs)) {
+				throw new Error(
+					`[NativeToolCallParser] Invalid arguments for tool '${resolvedName}': expected a JSON object.`,
+				)
+			}
 			const recoveredArgs = recoverGluedToolArgs(resolvedName, parsedArgs) as Record<string, unknown>
 			if (recoveredArgs !== parsedArgs) {
 				logger.warn(`Recovered tool arguments glued onto another argument for tool '${resolvedName}'`)
@@ -549,7 +581,7 @@ export class NativeToolCallParser {
 				throw new Error(
 					`[NativeToolCallParser] Invalid arguments for tool '${resolvedName}'. ` +
 						`Native tool calls require a valid JSON payload matching the tool schema. ` +
-						`Received: ${JSON.stringify(args)}`,
+						`Received: ${truncateForLog(JSON.stringify(args))}`,
 				)
 			}
 
@@ -577,7 +609,7 @@ export class NativeToolCallParser {
 				`Failed to parse tool call arguments: ${error instanceof Error ? error.message : String(error)}`,
 			)
 
-			logger.error(`Tool call: ${JSON.stringify(toolCall, null, 2)}`)
+			logger.error(`Tool call: ${truncateForLog(JSON.stringify(toolCall, null, 2))}`)
 			return null
 		}
 	}
@@ -590,7 +622,12 @@ export class NativeToolCallParser {
 	public static parseDynamicMcpTool(toolCall: { id: string; name: string; arguments: string }): McpToolUse | null {
 		try {
 			// Parse the arguments - these are the actual tool arguments passed directly
-			const args = parseJsonWithControlCharFallback(toolCall.arguments || "{}") as Record<string, unknown>
+			const parsedArgs = parseJsonWithControlCharFallback(toolCall.arguments || "{}")
+			if (!isPlainObject(parsedArgs)) {
+				logger.error(`Invalid arguments for dynamic MCP tool '${toolCall.name}': expected a JSON object`)
+				return null
+			}
+			const args = parsedArgs
 
 			// Normalize the tool name to handle models that output underscores instead of hyphens
 			// e.g., mcp__serverName__toolName -> mcp--serverName--toolName

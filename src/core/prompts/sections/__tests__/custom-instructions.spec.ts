@@ -302,6 +302,55 @@ generic rule
 
 				expect(await addCustomInstructions("", "", cwd, "code")).toContain("linked agents")
 			})
+
+			it.skipIf(onWindows)(
+				"blocks symlinks escaping workspace cwd in rules, AGENTS.md, and .roorules",
+				async () => {
+					const outsideDir = path.join(root, "outside")
+					await fs.mkdir(outsideDir, { recursive: true })
+					const secretPath = path.join(outsideDir, "secret.txt")
+					await fs.writeFile(secretPath, "TOP_SECRET_VALUE")
+
+					await fs.mkdir(path.join(cwd, ".roo", "rules"), { recursive: true })
+					await fs.symlink(secretPath, path.join(cwd, ".roo", "rules", "escape.md"))
+					await fs.symlink(secretPath, path.join(cwd, "AGENTS.md"))
+					await fs.symlink(secretPath, path.join(cwd, ".roorules"))
+
+					const rules = await loadRuleFiles(cwd)
+					expect(rules).not.toContain("TOP_SECRET_VALUE")
+
+					const combined = await addCustomInstructions("", "", cwd, "code")
+					expect(combined).not.toContain("TOP_SECRET_VALUE")
+				},
+			)
+
+			it.skipIf(onWindows)("blocks symlinks inside global ~/.roo/rules/ pointing outside ~/.roo", async () => {
+				const outsideDir = path.join(root, "outside-global")
+				await fs.mkdir(outsideDir, { recursive: true })
+				const secretPath = path.join(outsideDir, "id_rsa")
+				await fs.writeFile(secretPath, "GLOBAL_SECRET_KEY")
+
+				const globalRulesDir = path.join(dirs.home, ".roo", "rules")
+				await fs.mkdir(globalRulesDir, { recursive: true })
+				await fs.symlink(secretPath, path.join(globalRulesDir, "escape.md"))
+				await write(".roo/rules/safe.md", "global safe rule", dirs.home)
+
+				const rules = await loadRuleFiles(cwd)
+				expect(rules).toContain("global safe rule")
+				expect(rules).not.toContain("GLOBAL_SECRET_KEY")
+			})
+
+			it("caps oversized single rule files and total rule bytes", async () => {
+				// 150 KiB single file exceeds 128 KiB per-file cap
+				await write(".roo/rules/huge.md", "A".repeat(150 * 1024))
+				// 4 additional 120 KiB files exceed 512 KiB total cap
+				for (let i = 0; i < 4; i++) {
+					await write(`.roo/rules/part-${i}.md`, String(i).repeat(120 * 1024))
+				}
+
+				const rules = await loadRuleFiles(cwd)
+				expect(Buffer.byteLength(rules, "utf-8")).toBeLessThan(520 * 1024)
+			})
 		})
 	})
 })

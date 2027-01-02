@@ -201,13 +201,13 @@ export function validateMarkerSequencing(
  * the missing markers so the diff can still be parsed and applied.
  */
 export function repairTruncatedDiff(diffContent: string): string {
-	// Only repair if the diff has at least one SEARCH marker
-	if (!/(?<!\\)<<<<<<< SEARCH/.test(diffContent)) {
+	// Only repair if the diff has at least one SEARCH marker at the start of a line.
+	if (!/^<<<<<<< SEARCH/m.test(diffContent)) {
 		return diffContent
 	}
 
-	// Split into blocks based on SEARCH markers
-	const blocks = diffContent.split(/(?=(?<!\\)<<<<<<< SEARCH)/)
+	// Split into blocks only on SEARCH markers anchored at line starts.
+	const blocks = diffContent.split(/(?=^<<<<<<< SEARCH)/m)
 
 	let repaired = ""
 
@@ -218,9 +218,9 @@ export function repairTruncatedDiff(diffContent: string): string {
 			continue
 		}
 
-		// Skip prefix blocks that don't contain a SEARCH marker
+		// Skip prefix blocks that don't start with a SEARCH marker
 		// (e.g., the filename line before the first <<<<<<< SEARCH)
-		if (!/(?<!\\)<<<<<<< SEARCH/.test(block)) {
+		if (!/^<<<<<<< SEARCH/m.test(block)) {
 			repaired += block
 			continue
 		}
@@ -283,13 +283,10 @@ export function repairTruncatedDiff(diffContent: string): string {
 					replaceContent +
 					"\n>>>>>>> REPLACE" +
 					separator
-			} else if (header) {
-				// Only a directive header plus a single content line: that line is the SEARCH
-				// target (the user pinned it with start_line); the REPLACE section is empty.
-				repaired += "<<<<<<< SEARCH\n" + header + content + "\n=======\n\n>>>>>>> REPLACE" + separator
 			} else {
-				// Single line — treat as empty SEARCH with content as REPLACE
-				repaired += "<<<<<<< SEARCH\n=======\n" + content + "\n>>>>>>> REPLACE" + separator
+				// Severely truncated (no separator, no closer, fewer than 2 content lines):
+				// leave unrepaired instead of synthesizing a silent deletion or an empty SEARCH.
+				repaired += block
 			}
 		}
 	}

@@ -2,6 +2,7 @@ import * as path from "path"
 import { parseSourceCodeDefinitionsForFile } from "../../services/tree-sitter"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import { logger } from "../../utils/logging"
+import { escapeSystemReminderTags } from "./escapeSystemReminder"
 
 /**
  * Checks if a definitions string is actually an error message from tree-sitter
@@ -111,30 +112,33 @@ export async function generateFoldedFileContext(
 				continue
 			}
 
-			// Wrap each file in its own <system-reminder> block
-			const sectionContent = `<system-reminder>
-## File Context: ${filePath}
-${definitions}
-</system-reminder>`
+			const safeFilePath = escapeSystemReminderTags(filePath)
+			const safeDefinitions = escapeSystemReminderTags(definitions)
 
-			// Check if adding this file would exceed the character limit
-			if (currentCharCount + sectionContent.length > maxCharacters) {
+			// Wrap each file in its own <system-reminder> block
+			const sectionPrefix = `<system-reminder>\n## File Context: ${safeFilePath}\n`
+			const sectionSuffix = `\n</system-reminder>`
+			const sectionContent = `${sectionPrefix}${safeDefinitions}${sectionSuffix}`
+
+			// Check if adding this file (plus the joining newline after any prior section) would exceed the limit
+			const separatorOverhead = foldedSections.length > 0 ? 1 : 0
+			if (currentCharCount + separatorOverhead + sectionContent.length > maxCharacters) {
 				// Would exceed limit - check if we can fit at least a truncated version
-				const remainingChars = maxCharacters - currentCharCount
-				if (remainingChars < 200) {
+				const remainingChars = maxCharacters - currentCharCount - separatorOverhead
+				const truncationMarker = "\n... (truncated)"
+				const wrapperOverhead = sectionPrefix.length + truncationMarker.length + sectionSuffix.length
+				const maxDefChars = remainingChars - wrapperOverhead
+				if (maxDefChars < 50) {
 					// Not enough room for meaningful content, stop processing all remaining files
 					result.filesSkipped += filePaths.length - i
 					break
 				}
 
 				// Truncate the definitions to fit within the system-reminder block
-				const truncatedDefinitions = definitions.substring(0, remainingChars - 100) + "\n... (truncated)"
-				const truncatedContent = `<system-reminder>
-## File Context: ${filePath}
-${truncatedDefinitions}
-</system-reminder>`
+				const truncatedDefinitions = safeDefinitions.substring(0, maxDefChars) + truncationMarker
+				const truncatedContent = `${sectionPrefix}${truncatedDefinitions}${sectionSuffix}`
 				foldedSections.push(truncatedContent)
-				currentCharCount += truncatedContent.length
+				currentCharCount += separatorOverhead + truncatedContent.length
 				result.filesProcessed++
 
 				// Stop processing more files since we've hit the limit
@@ -143,7 +147,7 @@ ${truncatedDefinitions}
 			}
 
 			foldedSections.push(sectionContent)
-			currentCharCount += sectionContent.length
+			currentCharCount += separatorOverhead + sectionContent.length
 			result.filesProcessed++
 		} catch (error) {
 			// Collect failed files for batch logging to reduce noise

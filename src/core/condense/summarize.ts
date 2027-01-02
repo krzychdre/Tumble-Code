@@ -14,11 +14,17 @@ import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import type { ContextLedger } from "../context-management/ledger/types"
 import { applyMicrocompactCleared } from "../context-management/microcompact"
 import { applyReasoningTrims } from "../context-management/reasoningTrim"
+import { escapeSystemReminderTags } from "./escapeSystemReminder"
 import { fitSummaryRequest } from "./fitSummaryRequest"
 import { generateFoldedFileContext } from "./foldedFileContext"
 import { validateSummaryFacts } from "./factValidation"
 import { transformMessagesForCondensing } from "./toolBlocksToText"
-import { computeCondenseKeepBoundary, getMessagesSinceLastSummary } from "./historyView"
+import {
+	CONDENSE_KEEP_RECENT_MESSAGES,
+	computeCondenseKeepBoundary,
+	getMessagesSinceLastSummary,
+	withoutTruncated,
+} from "./historyView"
 import { logger } from "../../utils/logging"
 
 const SUMMARY_PROMPT = `You are a helpful AI assistant tasked with summarizing conversations.
@@ -87,35 +93,63 @@ export function injectSyntheticToolResults(messages: ApiMessage[]): ApiMessage[]
 	return [...messages, syntheticMessage]
 }
 
+const LEADING_COMMAND_ENVELOPE_REGEX = /^<command name="[^"\r\n]+">[\s\S]*?<\/command>/
+
 /**
- * Extracts <command> blocks from a message's content.
- * These blocks represent active workflows that must be preserved across condensings.
+ * Extracts trusted top-level `<command name="...">...</command>` envelopes emitted
+ * by slash-command expansion. Only accepts standalone text blocks consisting solely
+ * of one or more top-level `<command name="...">...</command>` blocks separated by
+ * blank lines, ignoring arbitrary `<command>` substrings embedded inside user prose,
+ * `<user_message>` wrappers, or tool results.
  *
  * @param message - The message to extract command blocks from
  * @returns A string containing all command blocks found, or empty string if none
  */
 export function extractCommandBlocks(message: ApiMessage): string {
-	const content = message.content
-	let text: string
-
-	if (typeof content === "string") {
-		text = content
-	} else if (Array.isArray(content)) {
-		// Concatenate all text blocks
-		text = content
-			.filter((block): block is Anthropic.Messages.TextBlockParam => block.type === "text")
-			.map((block) => block.text)
-			.join("\n")
-	} else {
+	if (message.role !== "user") {
 		return ""
 	}
 
-	// Match all <command> blocks including their content
-	const commandRegex = /<command[^>]*>[\s\S]*?<\/command>/g
-	const matches = text.match(commandRegex)
+	const content = message.content
+	const candidates: string[] =
+		typeof content === "string"
+			? [content]
+			: Array.isArray(content)
+				? content
+						.filter((block): block is Anthropic.Messages.TextBlockParam => block.type === "text")
+						.map((block) => block.text)
+				: []
 
-	if (!matches || matches.length === 0) {
-		return ""
+	const matches: string[] = []
+	for (const candidate of candidates) {
+		let remaining = candidate.trim()
+		if (!remaining.startsWith('<command name="') || !remaining.endsWith("</command>")) {
+			continue
+		}
+
+		const extracted: string[] = []
+		let valid = true
+		while (remaining.length > 0) {
+			const match = remaining.match(LEADING_COMMAND_ENVELOPE_REGEX)
+			if (!match) {
+				valid = false
+				break
+			}
+			extracted.push(match[0])
+			remaining = remaining.slice(match[0].length)
+			if (remaining.length > 0) {
+				const sep = remaining.match(/^[ \t]*\r?\n[ \t]*\r?\n\s*/)
+				if (!sep) {
+					valid = false
+					break
+				}
+				remaining = remaining.slice(sep[0].length)
+			}
+		}
+
+		if (valid && extracted.length > 0) {
+			matches.push(...extracted)
+		}
 	}
 
 	return matches.join("\n")
@@ -337,7 +371,7 @@ async function prepareSummaryRequest(options: {
 			maxImagesForModel(apiHandler.getModel().info, undefined),
 		),
 		apiHandler,
-		`${promptToUse}\n${JSON.stringify(metadata?.tools ?? [])}`,
+		promptToUse,
 	)
 
 	// Transform tool_use and tool_result blocks to text representations.
@@ -423,7 +457,7 @@ async function buildSummaryBlocks(options: {
 			text: `<system-reminder>
 ## Active Workflows
 The following directives must be maintained across all future condensings:
-${commandBlocks}
+${escapeSystemReminderTags(commandBlocks)}
 </system-reminder>`,
 		})
 	}
@@ -595,15 +629,6 @@ export async function summarizeConversation(options: SummarizeConversationOption
 		ledger,
 		pruneStats,
 	} = options
-	// Only widen the event when a prune actually ran, so rounds that never
-	// reached the pruner keep emitting exactly the properties they always did.
-	TelemetryService.instance.capture(TelemetryEventName.CONTEXT_CONDENSED, {
-		taskId,
-		isAutomaticTrigger: isAutomaticTrigger ?? false,
-		usedCustomPrompt: !!customCondensingPrompt?.trim(),
-		...(pruneStats && { ...pruneStats, summarySkipped: false }),
-	})
-
 	const response: SummarizeResponse = { messages, cost: 0, summary: "" }
 
 	// Get messages to summarize (all messages since the last summary, if any)
@@ -617,10 +642,14 @@ export async function summarizeConversation(options: SummarizeConversationOption
 		return { ...response, error }
 	}
 
-	// Check if there's a recent summary in the messages (edge case)
-	const recentSummaryExists = messagesToSummarize.some((message: ApiMessage) => message.isSummary)
+	// Check if there's a recent summary in the messages (edge case).
+	// Account for the kept raw tail (CONDENSE_KEEP_RECENT_MESSAGES): right after condensing
+	// with a tail, messagesToSummarize holds [summary, ...recentTail], so checking only
+	// length <= 2 lets an immediate re-condense re-summarize the same kept tail.
+	const visibleMessagesSinceSummary = withoutTruncated(messagesToSummarize)
+	const recentSummaryExists = visibleMessagesSinceSummary.some((message: ApiMessage) => message.isSummary)
 
-	if (recentSummaryExists && messagesToSummarize.length <= 2) {
+	if (recentSummaryExists && visibleMessagesSinceSummary.length <= 2 + CONDENSE_KEEP_RECENT_MESSAGES) {
 		const error = t("common:errors.condensed_recently")
 		return { ...response, error }
 	}
@@ -710,6 +739,16 @@ export async function summarizeConversation(options: SummarizeConversationOption
 		recentTail,
 		metadata,
 	)
+
+	// Emit only after the summary succeeded and was assembled.
+	// Only widen the event when a prune actually ran, so rounds that never
+	// reached the pruner keep emitting exactly the properties they always did.
+	TelemetryService.instance.capture(TelemetryEventName.CONTEXT_CONDENSED, {
+		taskId,
+		isAutomaticTrigger: isAutomaticTrigger ?? false,
+		usedCustomPrompt: !!customCondensingPrompt?.trim(),
+		...(pruneStats && { ...pruneStats, summarySkipped: false }),
+	})
 
 	return {
 		messages: newMessages,

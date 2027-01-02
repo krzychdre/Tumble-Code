@@ -176,7 +176,7 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 				continue
 			}
 
-			const endLine = replacement.startLine + searchLines.length - 1
+			const endLine = startLine ? startLine + searchLines.length - 1 : 0
 			const searchChunk = searchLines.join("\n")
 			let matchIndex = -1
 			let bestMatchScore = 0
@@ -211,12 +211,10 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 				const aggressiveSearchContent = stripLineNumbers(searchContent, true)
 				const aggressiveReplaceContent = stripLineNumbers(replaceContent, true)
 				const aggressiveSearchLines = aggressiveSearchContent ? aggressiveSearchContent.split(/\r?\n/) : []
-				const aggResult = fuzzySearch(
-					resultLines,
-					aggressiveSearchLines.join("\n"),
-					searchStartIndex,
-					searchEndIndex,
-				)
+				const aggResult =
+					aggressiveSearchContent !== searchContent
+						? fuzzySearch(resultLines, aggressiveSearchLines.join("\n"), searchStartIndex, searchEndIndex)
+						: { bestMatchIndex: -1, bestScore: 0, bestMatchContent: "" }
 
 				if (aggResult.bestMatchIndex !== -1 && aggResult.bestScore >= this.fuzzyThreshold) {
 					matchIndex = aggResult.bestMatchIndex
@@ -243,9 +241,14 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 					} else if (fragmentOffsets.length === 1) {
 						const [offset] = fragmentOffsets
 						const line = lineAt(fileText, offset)
+						const isAtLineStart = offset === 0 || fileText[offset - 1] === "\n"
+						const fragmentReplaceLines =
+							isAtLineStart && replaceLines.length > 0
+								? reindentReplacement([resultLines[line - 1]], searchLines, replaceLines)
+								: replaceLines
 						const newLines = (
 							fileText.slice(0, offset) +
-							replaceLines.join("\n") +
+							fragmentReplaceLines.join("\n") +
 							fileText.slice(offset + searchChunk.length)
 						).split("\n")
 						appliedEdits.push({ index: line - 1, lineDelta: newLines.length - resultLines.length })
@@ -253,7 +256,7 @@ export class MultiSearchReplaceDiffStrategy implements DiffStrategy {
 						fragmentEdits.push({
 							blockIndex: replacement.block.blockIndex,
 							line,
-							lineCount: Math.max(1, replaceLines.length),
+							lineCount: Math.max(1, fragmentReplaceLines.length),
 							editCount: appliedEdits.length,
 						})
 						appliedCount++

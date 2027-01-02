@@ -265,14 +265,18 @@ export function createToolCallbacks(task: Task, { block, toolCallId, toolName }:
 
 		const errorString = `Error ${action}: ${describeToolErrorForModel(error)}`
 
-		await task.askSay.say(
-			"error",
-			`Error ${action}:\n${error.message ?? JSON.stringify(serializeThrown(error), null, 2)}`,
-		)
-
-		// `failedToolName` rides beside the serialized error, never inside it, so the minimal
-		// valid example lands as a nested object the model can copy verbatim.
-		pushToolResult(formatResponse.toolError(errorString, failedToolName))
+		try {
+			await task.askSay.say(
+				"error",
+				`Error ${action}:\n${error.message ?? JSON.stringify(serializeThrown(error), null, 2)}`,
+			)
+		} catch (sayError) {
+			logger.error(`[presentAssistantMessage] Failed to surface error ${action}:`, sayError)
+		} finally {
+			// `failedToolName` rides beside the serialized error, never inside it, so the minimal
+			// valid example lands as a nested object the model can copy verbatim.
+			pushToolResult(formatResponse.toolError(errorString, failedToolName))
+		}
 	}
 
 	return {

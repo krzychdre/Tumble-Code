@@ -59,14 +59,35 @@ function shortenToolResult(text: string, maxBytes: number): string | undefined {
 }
 
 /**
+ * Truncates plain text to fit within `maxTokens` roughly proportionally, falling back
+ * to a simple character slice when needed. Always returns a strictly shorter string
+ * when `text` is non-empty and `targetRatio < 1`.
+ */
+function truncateTextProportionally(text: string, currentTokens: number, targetTokens: number): string {
+	const notice = "\n... (truncated)"
+	if (targetTokens <= 0 || text.length <= notice.length + 1) {
+		return ""
+	}
+	const ratio = Math.max(0.05, Math.min(0.95, targetTokens / Math.max(1, currentTokens)))
+	const keepChars = Math.max(0, Math.floor(text.length * ratio) - notice.length)
+	if (keepChars <= 0) {
+		return ""
+	}
+	return text.slice(0, keepChars) + notice
+}
+
+/**
  * Makes the messages of a summary request fit the context window of the model that writes the
  * summary. A request that fits is returned as it is. Otherwise messages a sliding-window
  * truncation already hid are left out (regular requests do not carry them either), then tool
- * results are shortened from the oldest on until the request fits.
+ * results are shortened from the oldest on until the request fits (reusing the fitted copy
+ * across passes and batching token counts). If the request is still over budget, oldest
+ * non-summary messages are dropped (preserving the final condense instruction message), and
+ * finally any remaining oversized text blocks are truncated.
  *
  * Works on the outgoing copy only: the input messages are never changed.
  *
- * @param fixedText What the request carries besides the messages: system prompt and tool schemas.
+ * @param fixedText What the request carries besides the messages: system prompt and any fixed instructions.
  */
 export async function fitSummaryRequest(
 	messages: ApiMessage[],
@@ -78,46 +99,181 @@ export async function fitSummaryRequest(
 		info.contextWindow,
 		getModelMaxOutputTokens({ modelId: id, model: info }),
 	)
+	// A non-positive budget indicates an unconfigured/mocked window that cannot fit anything;
+	// leave the request intact rather than wiping the entire history and instructions.
+	if (allowedTokens <= 0) {
+		return messages
+	}
+	const sendsReasoning = info.preserveReasoning === true
 	const tokensOver = async (candidate: ApiMessage[]) =>
-		(await countRawTokens([textBlock(fixedText), ...countableBlocks(candidate, info.preserveReasoning === true)])) -
-		allowedTokens
+		(await countRawTokens([textBlock(fixedText), ...countableBlocks(candidate, sendsReasoning)])) - allowedTokens
 
 	if ((await tokensOver(messages)) <= 0) {
 		return messages
 	}
 
-	const visible = withoutTruncated(messages)
-	const visibleOver = await tokensOver(visible)
+	let fitted = withoutTruncated(messages)
+	let over = await tokensOver(fitted)
+	if (over <= 0) {
+		return fitted
+	}
 
-	let fitted = visible
+	// Track tool results shortened in an earlier pass so later passes can re-shorten
+	// them cleanly from their original text without losing them or double-wrapping the notice.
+	const shortenedState = new Map<string, { originalText: string; currentText: string }>()
+
 	for (const maxBytes of SHORTENED_RESULT_BYTES) {
-		let over = visibleOver
-		fitted = []
-		for (const message of visible) {
-			if (typeof message.content === "string") {
-				fitted.push(message)
-				continue
-			}
-			const content: ContentBlock[] = []
-			for (const block of message.content) {
-				if (over <= 0 || block.type !== "tool_result") {
-					content.push(block)
-					continue
-				}
-				const text = toolResultToText(block)
-				const shortened = shortenToolResult(text, maxBytes)
-				if (shortened === undefined) {
-					content.push(block)
-					continue
-				}
-				over -= (await countRawTokens([textBlock(text)])) - (await countRawTokens([textBlock(shortened)]))
-				content.push(textBlock(shortened))
-			}
-			fitted.push({ ...message, content })
-		}
 		if (over <= 0) {
 			break
 		}
+
+		const candidates: Array<{
+			key: string
+			msgIdx: number
+			blockIdx: number
+			currentText: string
+			originalText: string
+			shortenedText: string
+		}> = []
+
+		for (let msgIdx = 0; msgIdx < fitted.length; msgIdx++) {
+			const message = fitted[msgIdx]
+			if (typeof message.content === "string") {
+				continue
+			}
+			for (let blockIdx = 0; blockIdx < message.content.length; blockIdx++) {
+				const block = message.content[blockIdx]
+				const key = `${msgIdx}:${blockIdx}`
+				const prev = shortenedState.get(key)
+				if (!prev && block.type !== "tool_result") {
+					continue
+				}
+				const originalText = prev
+					? prev.originalText
+					: toolResultToText(block as Anthropic.Messages.ToolResultBlockParam)
+				const currentText = prev ? prev.currentText : originalText
+				const shortenedText = shortenToolResult(originalText, maxBytes)
+				if (shortenedText === undefined || shortenedText.length >= currentText.length) {
+					continue
+				}
+				candidates.push({ key, msgIdx, blockIdx, currentText, originalText, shortenedText })
+			}
+		}
+
+		if (candidates.length === 0) {
+			continue
+		}
+
+		const blocksToCount: ContentBlock[] = []
+		for (const candidate of candidates) {
+			blocksToCount.push(textBlock(candidate.currentText), textBlock(candidate.shortenedText))
+		}
+		const counts = await countTokensPerBlock(blocksToCount)
+
+		const nextFitted = [...fitted]
+		const clonedContents = new Map<number, ContentBlock[]>()
+		for (let i = 0; i < candidates.length && over > 0; i++) {
+			const candidate = candidates[i]
+			const saved = counts[i * 2] - counts[i * 2 + 1]
+			if (saved <= 0) {
+				continue
+			}
+			let content = clonedContents.get(candidate.msgIdx)
+			if (!content) {
+				content = [...(nextFitted[candidate.msgIdx].content as ContentBlock[])]
+				clonedContents.set(candidate.msgIdx, content)
+				nextFitted[candidate.msgIdx] = { ...nextFitted[candidate.msgIdx], content }
+			}
+			content[candidate.blockIdx] = textBlock(candidate.shortenedText)
+			shortenedState.set(candidate.key, {
+				originalText: candidate.originalText,
+				currentText: candidate.shortenedText,
+			})
+			over -= saved
+		}
+		fitted = nextFitted
 	}
+
+	if (over <= 0) {
+		return fitted
+	}
+
+	// Fallback 1: drop oldest non-summary messages (always keep the final message,
+	// which carries the condense instructions).
+	if (fitted.length > 1) {
+		const droppableIndices: number[] = []
+		for (let i = 0; i < fitted.length - 1; i++) {
+			if (!fitted[i].isSummary) {
+				droppableIndices.push(i)
+			}
+		}
+		if (droppableIndices.length > 0) {
+			const msgCounts = await Promise.all(
+				droppableIndices.map((idx) => countRawTokens(countableBlocks([fitted[idx]], sendsReasoning))),
+			)
+			const dropped = new Set<number>()
+			for (let i = 0; i < droppableIndices.length && over > 0; i++) {
+				dropped.add(droppableIndices[i])
+				over -= msgCounts[i]
+			}
+			if (dropped.size > 0) {
+				fitted = fitted.filter((_, idx) => !dropped.has(idx))
+			}
+		}
+	}
+
+	if (over <= 0) {
+		return fitted
+	}
+
+	// Fallback 2: truncate oversized text blocks (starting from oldest messages) until under budget.
+	// Never truncate the final message, which carries the condense instructions.
+	const lastMessageIdx = fitted.length - 1
+	const textRefs: Array<{ msgIdx: number; blockIdx: number | null; text: string }> = []
+	for (let msgIdx = 0; msgIdx < lastMessageIdx; msgIdx++) {
+		const message = fitted[msgIdx]
+		if (typeof message.content === "string") {
+			if (message.content.length > 0) {
+				textRefs.push({ msgIdx, blockIdx: null, text: message.content })
+			}
+			continue
+		}
+		for (let blockIdx = 0; blockIdx < message.content.length; blockIdx++) {
+			const block = message.content[blockIdx]
+			if (block.type === "text" && block.text.length > 0) {
+				textRefs.push({ msgIdx, blockIdx, text: block.text })
+			}
+		}
+	}
+
+	if (textRefs.length > 0) {
+		const counts = await countTokensPerBlock(textRefs.map((ref) => textBlock(ref.text)))
+		const nextFitted = [...fitted]
+		const clonedContents = new Map<number, ContentBlock[]>()
+		for (let i = 0; i < textRefs.length && over > 0; i++) {
+			const ref = textRefs[i]
+			const currentTokens = counts[i]
+			if (currentTokens <= 0) {
+				continue
+			}
+			const targetTokens = Math.max(0, currentTokens - over)
+			const truncated = truncateTextProportionally(ref.text, currentTokens, targetTokens)
+			const newTokens = truncated ? await countRawTokens([textBlock(truncated)]) : 0
+			if (ref.blockIdx === null) {
+				nextFitted[ref.msgIdx] = { ...nextFitted[ref.msgIdx], content: truncated }
+			} else {
+				let content = clonedContents.get(ref.msgIdx)
+				if (!content) {
+					content = [...(nextFitted[ref.msgIdx].content as ContentBlock[])]
+					clonedContents.set(ref.msgIdx, content)
+					nextFitted[ref.msgIdx] = { ...nextFitted[ref.msgIdx], content }
+				}
+				content[ref.blockIdx] = textBlock(truncated)
+			}
+			over -= currentTokens - newTokens
+		}
+		fitted = nextFitted
+	}
+
 	return fitted
 }

@@ -1,9 +1,11 @@
+import type { Anthropic } from "@anthropic-ai/sdk"
+
 import { TelemetryService } from "@tumble-code/telemetry"
 import { PRUNE_CONDENSE_DEFAULTS, TelemetryEventName } from "@tumble-code/types"
 
 import type { ApiHandler } from "../../api"
 import type { ArtifactStore } from "../artifacts/ArtifactStore"
-import { computeCondenseKeepBoundary } from "../condense"
+import { computeCondenseKeepBoundary, getEffectiveApiHistory } from "../condense"
 import { pruneToolResults } from "../condense/toolResultPruner"
 import type { ApiMessage } from "../task-persistence/apiMessages"
 import { estimateTokenCount, truncateConversation, type ContextManagementResult } from "./index"
@@ -40,7 +42,7 @@ export interface MicrocompactStageParams {
 	taskId: string
 	previouslyClearedIds?: ReadonlySet<string>
 	trimOldReasoning?: boolean
-	getLedger: () => ContextLedger
+	getLedger: (effectiveMessages?: ApiMessage[]) => ContextLedger
 }
 
 export interface MicrocompactStageResult {
@@ -112,9 +114,14 @@ export async function runMicrocompactStage({
 	// last paragraph, so the model needs no recovery action; a cleared tool result can
 	// cost a re-read or a re-run, which is one more request. Previously trimmed blocks
 	// are carried over like previously cleared results (both live in the same id set).
+	const effectiveMessages = getEffectiveApiHistory(messages)
 	const select = (targetChars: number, needChars: number) => {
 		const reasoning = trimOldReasoning
-			? selectReasoningTrims(messages, { targetChars, alreadyTrimmed: previouslyClearedIds })
+			? selectReasoningTrims(messages, {
+					targetChars,
+					alreadyTrimmed: previouslyClearedIds,
+					effectiveMessages,
+				})
 			: { keys: [], reclaimedChars: 0 }
 		const mc = microcompactToolResults(messages, {
 			// Zero when reasoning alone met the target: the tool results a previous request
@@ -122,8 +129,9 @@ export async function runMicrocompactStage({
 			targetChars: Math.max(0, targetChars - reasoning.reclaimedChars),
 			needChars: Math.max(0, needChars - reasoning.reclaimedChars),
 			// Marks which results carry facts the model cannot cheaply re-derive.
-			criticalToolUseIds: getLedger().criticalToolUseIds,
+			criticalToolUseIds: getLedger(effectiveMessages).criticalToolUseIds,
 			alreadyClearedToolUseIds: previouslyClearedIds,
+			effectiveMessages,
 		})
 		return { reasoning, mc }
 	}
@@ -374,8 +382,10 @@ export async function runPruneStage({
 	// left to prune, since the pass is idempotent). Under-estimating
 	// would be the worse failure, because it would summarize when a free
 	// pass would have done.
-	const removedTokens = await estimateTokenCount([{ type: "text", text: pruned.prunedText }], apiHandler)
-	const replacementTokens = await estimateTokenCount([{ type: "text", text: pruned.replacementText }], apiHandler)
+	const [removedTokens, replacementTokens] = await Promise.all([
+		estimateTokenCount([{ type: "text", text: pruned.prunedText }], apiHandler),
+		estimateTokenCount([{ type: "text", text: pruned.replacementText }], apiHandler),
+	])
 	const pruneTokensSaved = Math.max(0, removedTokens - replacementTokens)
 
 	const newContextTokens = Math.max(0, prevContextTokens - microcompactTokensCleared - pruneTokensSaved)
@@ -462,16 +472,16 @@ export async function runTruncationStage({
 
 	// Include system prompt tokens so this value matches what we send to the API.
 	// Note: `prevContextTokens` is computed locally here (totalTokens + lastMessageTokens).
-	let newContextTokensAfterTruncation = await estimateTokenCount([{ type: "text", text: systemPrompt }], apiHandler)
-
+	const blocksToCount: Anthropic.Messages.ContentBlockParam[] = [{ type: "text", text: systemPrompt }]
 	for (const msg of effectiveMessages) {
 		const content = msg.content
 		if (Array.isArray(content)) {
-			newContextTokensAfterTruncation += await estimateTokenCount(content, apiHandler)
+			blocksToCount.push(...content)
 		} else if (typeof content === "string") {
-			newContextTokensAfterTruncation += await estimateTokenCount([{ type: "text", text: content }], apiHandler)
+			blocksToCount.push({ type: "text", text: content })
 		}
 	}
+	const newContextTokensAfterTruncation = await estimateTokenCount(blocksToCount, apiHandler)
 
 	return {
 		messages: truncationResult.messages,

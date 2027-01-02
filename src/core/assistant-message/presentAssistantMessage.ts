@@ -157,10 +157,10 @@ export async function presentAssistantMessage(task: Task) {
 		if (!task.abort) {
 			throw error
 		}
-		task.presentAssistantMessageLocked = false
 		logger.debug(`[Task#presentAssistantMessage] task ${task.taskId}.${task.instanceId} aborted mid-block`)
 		return
 	} finally {
+		task.presentAssistantMessageLocked = false
 		finishToolCallProbe(task, probe)
 	}
 
@@ -170,10 +170,8 @@ export async function presentAssistantMessage(task: Task) {
 	// breaking without presenting any UI. For example the write_to_file tool
 	// was breaking when relpath was undefined, and for invalid relpath it never
 	// presented UI.
-	// This needs to be placed here, if not then calling
-	// presentAssistantMessage(task) below would fail (sometimes) since it's
-	// locked.
-	task.presentAssistantMessageLocked = false
+	// The lock is released in the `finally` block above so non-abort throws
+	// cannot leave the task permanently deadlocked.
 
 	// NOTE: When tool is rejected, iterator stream is interrupted and it waits
 	// for `userMessageContentReady` to be true. Future calls to present will
@@ -243,6 +241,11 @@ async function presentMcpToolUse(task: Task, mcpBlock: McpToolUse): Promise<void
 		return
 	}
 
+	// Do not execute or report MCP tools while arguments are still streaming.
+	if (mcpBlock.partial) {
+		return
+	}
+
 	const toolCallId = mcpBlock.id
 	// MCP results are recorded under `use_mcp_tool`, the tool that runs them.
 	const { askApproval, handleError, pushToolResult } = createToolCallbacks(task, {
@@ -251,31 +254,29 @@ async function presentMcpToolUse(task: Task, mcpBlock: McpToolUse): Promise<void
 		toolName: "use_mcp_tool",
 	})
 
-	if (!mcpBlock.partial) {
-		task.recordToolUsage("use_mcp_tool") // Record as use_mcp_tool for analytics
-		TelemetryService.instance.capture(TelemetryEventName.TOOL_USED, {
-			taskId: task.taskId,
-			tool: "use_mcp_tool",
-		})
+	task.recordToolUsage("use_mcp_tool") // Record as use_mcp_tool for analytics
+	TelemetryService.instance.capture(TelemetryEventName.TOOL_USED, {
+		taskId: task.taskId,
+		tool: "use_mcp_tool",
+	})
 
-		// Prepare the tool-result spill policy before the tool runs: MCP
-		// servers are a classic source of multi-hundred-KB payloads.
-		// Only on the final block, so streaming stays allocation-free.
-		await prepareToolResultSpill(task)
+	// Prepare the tool-result spill policy before the tool runs: MCP
+	// servers are a classic source of multi-hundred-KB payloads.
+	// Only on the final block, so streaming stays allocation-free.
+	await prepareToolResultSpill(task)
 
-		// Auto-materialize: if the model called a deferred MCP tool directly
-		// (without using `tools_load` first), promote it to the active set so
-		// the next turn carries the full schema. The live MCP execution below
-		// works regardless. See ai_plans/archive/undated/deferred-tool-loading.md §8.3.
-		tryAutoMaterializeDirectCall({
-			task,
-			blockName: mcpBlock.name,
-			nativeArgs: mcpBlock.arguments,
-		})
+	// Auto-materialize: if the model called a deferred MCP tool directly
+	// (without using `tools_load` first), promote it to the active set so
+	// the next turn carries the full schema. The live MCP execution below
+	// works regardless. See ai_plans/archive/undated/deferred-tool-loading.md §8.3.
+	tryAutoMaterializeDirectCall({
+		task,
+		blockName: mcpBlock.name,
+		nativeArgs: mcpBlock.arguments,
+	})
 
-		if (await stopRepeatedToolCall(task, mcpBlock, pushToolResult)) {
-			return
-		}
+	if (await stopRepeatedToolCall(task, mcpBlock, pushToolResult)) {
+		return
 	}
 
 	// Resolve sanitized server name back to original server name

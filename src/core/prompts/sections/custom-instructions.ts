@@ -8,13 +8,72 @@ import { isLanguage, SETTINGS_DEFAULTS, LANGUAGES } from "@tumble-code/types"
 import type { SystemPromptSettings } from "../types"
 
 import { RooDirectoryResolver } from "../../../services/roo-config/RooDirectoryResolver"
+import { getGlobalRooDirectory } from "../../../services/roo-config"
+
+const MAX_DEPTH = 5
+const MAX_RULE_FILE_BYTES = 128 * 1024 // 128 KiB per rule file
+const MAX_TOTAL_RULES_BYTES = 512 * 1024 // 512 KiB total rule content
 
 /**
- * Safely read a file and return its trimmed content
+ * Returns true iff `targetRealPath` is equal to or contained within `rootRealPath`.
+ */
+function isPathWithinRoot(targetRealPath: string, rootRealPath: string): boolean {
+	const relative = path.relative(rootRealPath, targetRealPath)
+	return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+}
+
+async function resolveAllowedRoot(rootPath: string): Promise<string | undefined> {
+	try {
+		return await fs.realpath(rootPath)
+	} catch {
+		return undefined
+	}
+}
+
+async function isContainedWithinRoot(filePath: string, allowedRootReal: string): Promise<string | undefined> {
+	try {
+		const realPath = await fs.realpath(filePath)
+		return isPathWithinRoot(realPath, allowedRootReal) ? realPath : undefined
+	} catch {
+		return undefined
+	}
+}
+
+/**
+ * Safely read a file and return its trimmed content, bounded by `MAX_RULE_FILE_BYTES`.
  */
 async function safeReadFile(filePath: string): Promise<string> {
 	try {
+		let size: number | undefined
+		try {
+			const stats = await fs.stat(filePath)
+			if (stats.isDirectory()) {
+				return ""
+			}
+			size = stats.size
+		} catch (err) {
+			const errorCode = (err as NodeJS.ErrnoException).code
+			if (errorCode === "ENOENT" || errorCode === "EISDIR") {
+				return ""
+			}
+			// Defer other errors (e.g. EACCES) to fs.readFile below so behavior stays consistent.
+		}
+
+		if (size !== undefined && size > MAX_RULE_FILE_BYTES) {
+			const handle = await fs.open(filePath, "r")
+			try {
+				const buffer = Buffer.alloc(MAX_RULE_FILE_BYTES)
+				const { bytesRead } = await handle.read(buffer, 0, MAX_RULE_FILE_BYTES, 0)
+				return buffer.subarray(0, bytesRead).toString("utf-8").trim()
+			} finally {
+				await handle.close()
+			}
+		}
+
 		const content = await fs.readFile(filePath, "utf-8")
+		if (Buffer.byteLength(content, "utf-8") > MAX_RULE_FILE_BYTES) {
+			return Buffer.from(content, "utf-8").subarray(0, MAX_RULE_FILE_BYTES).toString("utf-8").trim()
+		}
 		return content.trim()
 	} catch (err) {
 		const errorCode = (err as NodeJS.ErrnoException).code
@@ -23,6 +82,34 @@ async function safeReadFile(filePath: string): Promise<string> {
 		}
 		return ""
 	}
+}
+
+/**
+ * Read a rule file only when its realpath stays inside `allowedRootReal`.
+ */
+async function safeReadContainedFile(filePath: string, allowedRootReal: string | undefined): Promise<string> {
+	if (!allowedRootReal) {
+		return ""
+	}
+	const realPath = await isContainedWithinRoot(filePath, allowedRootReal)
+	if (!realPath) {
+		return ""
+	}
+	return safeReadFile(realPath)
+}
+
+/**
+ * Truncates `text` to at most `maxBytes` UTF-8 bytes without returning more than `maxBytes`.
+ */
+function capUtf8Bytes(text: string, maxBytes: number): string {
+	if (maxBytes <= 0) {
+		return ""
+	}
+	const buf = Buffer.from(text, "utf-8")
+	if (buf.length <= maxBytes) {
+		return text
+	}
+	return buf.subarray(0, maxBytes).toString("utf-8")
 }
 
 /**
@@ -37,8 +124,6 @@ async function directoryExists(dirPath: string): Promise<boolean> {
 	}
 }
 
-const MAX_DEPTH = 5
-
 /**
  * Recursively resolve directory entries and collect file paths
  */
@@ -47,6 +132,8 @@ async function resolveDirectoryEntry(
 	dirPath: string,
 	fileInfo: Array<{ originalPath: string; resolvedPath: string }>,
 	depth: number,
+	allowedRootReal: string,
+	visited: Set<string>,
 ): Promise<void> {
 	// Avoid cyclic symlinks
 	if (depth > MAX_DEPTH) {
@@ -55,21 +142,27 @@ async function resolveDirectoryEntry(
 
 	const fullPath = path.resolve(entry.parentPath || dirPath, entry.name)
 	if (entry.isFile()) {
-		// Regular file - both original and resolved paths are the same
-		fileInfo.push({ originalPath: fullPath, resolvedPath: fullPath })
+		const realPath = await isContainedWithinRoot(fullPath, allowedRootReal)
+		if (!realPath || visited.has(realPath)) {
+			return
+		}
+		visited.add(realPath)
+		fileInfo.push({ originalPath: fullPath, resolvedPath: realPath })
 	} else if (entry.isSymbolicLink()) {
 		// Await the resolution of the symbolic link
-		await resolveSymLink(fullPath, fileInfo, depth + 1)
+		await resolveSymLink(fullPath, fileInfo, depth + 1, allowedRootReal, visited)
 	}
 }
 
 /**
- * Recursively resolve a symbolic link and collect file paths
+ * Recursively resolve a symbolic link and collect file paths contained within `allowedRootReal`.
  */
 async function resolveSymLink(
 	symlinkPath: string,
 	fileInfo: Array<{ originalPath: string; resolvedPath: string }>,
 	depth: number,
+	allowedRootReal: string,
+	visited: Set<string>,
 ): Promise<void> {
 	// Avoid cyclic symlinks
 	if (depth > MAX_DEPTH) {
@@ -92,29 +185,36 @@ async function resolveSymLink(
 		}
 		const resolvedTarget = path.resolve(realSymlinkDir, linkTarget)
 
+		// Enforce realpath containment within the allowed root (blocks symlinks escaping
+		// workspace cwd / global .roo dir, e.g. `.roo/rules/r.md -> ~/.ssh/id_rsa`).
+		const realTarget = await isContainedWithinRoot(resolvedTarget, allowedRootReal)
+		if (!realTarget || visited.has(realTarget)) {
+			return
+		}
+		visited.add(realTarget)
+
 		// Check if the target is a file
-		const stats = await fs.stat(resolvedTarget)
+		const stats = await fs.stat(realTarget)
 		if (stats.isFile()) {
-			// For symlinks to files, store the symlink path as original and target as resolved
+			// For symlinks to files, store the symlink path as original and real target as resolved
 			fileInfo.push({
 				originalPath: symlinkPath,
-				resolvedPath: resolvedTarget,
+				resolvedPath: realTarget,
 			})
 		} else if (stats.isDirectory()) {
-			const anotherEntries = await fs.readdir(resolvedTarget, {
+			const anotherEntries = await fs.readdir(realTarget, {
 				withFileTypes: true,
 				recursive: true,
 			})
 			// Collect promises for recursive calls within the directory
 			const directoryPromises: Promise<void>[] = []
 			for (const anotherEntry of anotherEntries) {
-				directoryPromises.push(resolveDirectoryEntry(anotherEntry, resolvedTarget, fileInfo, depth + 1))
+				directoryPromises.push(
+					resolveDirectoryEntry(anotherEntry, realTarget, fileInfo, depth + 1, allowedRootReal, visited),
+				)
 			}
 			// Wait for all entries in the resolved directory to be processed
 			await Promise.all(directoryPromises)
-		} else if (stats.isSymbolicLink()) {
-			// Handle nested symlinks by awaiting the recursive call
-			await resolveSymLink(resolvedTarget, fileInfo, depth + 1)
 		}
 	} catch (err) {
 		// Skip invalid symlinks
@@ -122,15 +222,34 @@ async function resolveSymLink(
 }
 
 /**
- * Read all text files from a directory in alphabetical order
+ * Read all text files from a directory in alphabetical order, enforcing realpath containment
+ * within `allowedRoot` and bounding total bytes read.
  */
-async function readTextFilesFromDirectory(dirPath: string): Promise<Array<{ filename: string; content: string }>> {
+async function readTextFilesFromDirectory(
+	dirPath: string,
+	allowedRoot: string,
+	remainingBytes: { value: number } = { value: MAX_TOTAL_RULES_BYTES },
+): Promise<Array<{ filename: string; content: string }>> {
 	try {
-		const entries = await fs.readdir(dirPath, {
+		if (remainingBytes.value <= 0) {
+			return []
+		}
+		const allowedRootReal = await resolveAllowedRoot(allowedRoot)
+		if (!allowedRootReal) {
+			return []
+		}
+		const realDirPath = await isContainedWithinRoot(dirPath, allowedRootReal)
+		if (!realDirPath) {
+			return []
+		}
+
+		const entries = await fs.readdir(realDirPath, {
 			withFileTypes: true,
 			recursive: true,
 		})
 
+		// Track visited realpaths to prevent cyclic symlink fan-out and duplicate reads.
+		const visited = new Set<string>([realDirPath])
 		// Process all entries - regular files and symlinks that might point to files
 		// Store both original path (for sorting) and resolved path (for reading)
 		const fileInfo: Array<{ originalPath: string; resolvedPath: string }> = []
@@ -138,7 +257,7 @@ async function readTextFilesFromDirectory(dirPath: string): Promise<Array<{ file
 		const initialPromises: Promise<void>[] = []
 
 		for (const entry of entries) {
-			initialPromises.push(resolveDirectoryEntry(entry, dirPath, fileInfo, 0))
+			initialPromises.push(resolveDirectoryEntry(entry, realDirPath, fileInfo, 0, allowedRootReal, visited))
 		}
 
 		// Wait for all asynchronous operations (including recursive ones) to complete
@@ -147,14 +266,18 @@ async function readTextFilesFromDirectory(dirPath: string): Promise<Array<{ file
 		const fileContents = await Promise.all(
 			fileInfo.map(async ({ originalPath, resolvedPath }) => {
 				try {
-					// Check if it's a file (not a directory)
-					const stats = await fs.stat(resolvedPath)
+					// Double-check containment and file type
+					const realPath = await isContainedWithinRoot(resolvedPath, allowedRootReal)
+					if (!realPath) {
+						return null
+					}
+					const stats = await fs.stat(realPath)
 					if (stats.isFile()) {
 						// Filter out cache files and system files that shouldn't be in rules
-						if (!shouldIncludeRuleFile(resolvedPath)) {
+						if (!shouldIncludeRuleFile(realPath)) {
 							return null
 						}
-						const content = await safeReadFile(resolvedPath)
+						const content = await safeReadFile(realPath)
 						// Use resolvedPath for display to maintain existing behavior
 						return { filename: resolvedPath, content, sortKey: originalPath }
 					}
@@ -181,7 +304,7 @@ async function readTextFilesFromDirectory(dirPath: string): Promise<Array<{ file
 		//    equal, which left their relative order equal to `fs.readdir` order
 		//    (filesystem-dependent, and not stable across a rescan). The full
 		//    path is the tie-breaker so the comparator is a total order.
-		return filteredFiles
+		const sorted = filteredFiles
 			.sort((a, b) => {
 				const filenameA = path.basename(a.sortKey).toLowerCase()
 				const filenameB = path.basename(b.sortKey).toLowerCase()
@@ -191,6 +314,26 @@ async function readTextFilesFromDirectory(dirPath: string): Promise<Array<{ file
 				return a.sortKey < b.sortKey ? -1 : 1
 			})
 			.map(({ filename, content }) => ({ filename, content }))
+
+		const capped: Array<{ filename: string; content: string }> = []
+		for (const file of sorted) {
+			if (remainingBytes.value <= 0) {
+				break
+			}
+			const byteLen = Buffer.byteLength(file.content, "utf-8")
+			if (byteLen <= remainingBytes.value) {
+				remainingBytes.value -= byteLen
+				capped.push(file)
+			} else {
+				const truncated = capUtf8Bytes(file.content, remainingBytes.value).trim()
+				remainingBytes.value = 0
+				if (truncated) {
+					capped.push({ filename: file.filename, content: truncated })
+				}
+				break
+			}
+		}
+		return capped
 	} catch (err) {
 		return []
 	}
@@ -220,18 +363,27 @@ function formatDirectoryContent(files: Array<{ filename: string; content: string
  * @param cwd - Current working directory (project root)
  * @param enableSubfolderRules - Whether to include rules from subdirectories (default: false)
  */
-export async function loadRuleFiles(cwd: string, enableSubfolderRules: boolean = false): Promise<string> {
+export async function loadRuleFiles(
+	cwd: string,
+	enableSubfolderRules: boolean = false,
+	remainingBytes: { value: number } = { value: MAX_TOTAL_RULES_BYTES },
+): Promise<string> {
 	const rules: string[] = []
 	// Subfolder .roo directories are included only when enableSubfolderRules is true.
 	const rulesDirectories = await RooDirectoryResolver.list(cwd, {
 		kind: "rules",
 		includeSubfolders: enableSubfolderRules,
 	})
+	const globalRooDir = getGlobalRooDirectory()
 
 	// Check for .roo/rules/ directories in order (global, project-local, and optionally subfolders)
-	for (const { path: rulesDir } of rulesDirectories) {
+	for (const { path: rulesDir, source } of rulesDirectories) {
 		if (await directoryExists(rulesDir)) {
-			const files = await readTextFilesFromDirectory(rulesDir)
+			const allowedRoot =
+				source === "global" && isPathWithinRoot(path.resolve(rulesDir), path.resolve(globalRooDir))
+					? globalRooDir
+					: cwd
+			const files = await readTextFilesFromDirectory(rulesDir, allowedRoot, remainingBytes)
 			if (files.length > 0) {
 				const content = formatDirectoryContent(files, cwd)
 				rules.push(content)
@@ -245,12 +397,15 @@ export async function loadRuleFiles(cwd: string, enableSubfolderRules: boolean =
 	}
 
 	// Fall back to existing behavior for legacy .roorules/.clinerules files
+	const realCwd = await resolveAllowedRoot(cwd)
 	const ruleFiles = [".roorules", ".clinerules"]
 
 	for (const file of ruleFiles) {
-		const content = await safeReadFile(path.join(cwd, file))
+		const content = await safeReadContainedFile(path.join(cwd, file), realCwd)
 		if (content) {
-			return `\n# Rules from ${file}:\n${content}\n`
+			const capped = capUtf8Bytes(content, remainingBytes.value)
+			remainingBytes.value -= Buffer.byteLength(capped, "utf-8")
+			return `\n# Rules from ${file}:\n${capped}\n`
 		}
 	}
 
@@ -259,12 +414,17 @@ export async function loadRuleFiles(cwd: string, enableSubfolderRules: boolean =
 
 /**
  * Read content from an agent rules file (AGENTS.md, AGENT.md, etc.)
- * Handles symlink resolution.
+ * Handles symlink resolution while enforcing realpath containment within `allowedRoot`.
  *
  * @param filePath - Full path to the agent rules file
- * @returns File content or empty string if file doesn't exist
+ * @param allowedRoot - Allowed root directory (workspace `cwd`)
+ * @returns File content or empty string if file doesn't exist or escapes `allowedRoot`
  */
-async function readAgentRulesFile(filePath: string): Promise<string> {
+async function readAgentRulesFile(filePath: string, allowedRoot: string): Promise<string> {
+	const allowedRootReal = await resolveAllowedRoot(allowedRoot)
+	if (!allowedRootReal) {
+		return ""
+	}
 	let resolvedPath = filePath
 
 	// Check if file exists and handle symlinks
@@ -277,21 +437,21 @@ async function readAgentRulesFile(filePath: string): Promise<string> {
 				resolvedPath: string
 			}> = []
 
-			// Use the existing resolveSymLink function to handle symlink resolution
-			await resolveSymLink(filePath, fileInfo, 0)
+			// Use the existing resolveSymLink function to enforce containment and avoid cycles
+			await resolveSymLink(filePath, fileInfo, 0, allowedRootReal, new Set<string>())
 
-			// Extract the resolved path from fileInfo
-			if (fileInfo.length > 0) {
-				resolvedPath = fileInfo[0].resolvedPath
+			if (fileInfo.length === 0) {
+				return ""
 			}
+			resolvedPath = fileInfo[0].resolvedPath
 		}
 	} catch (err) {
 		// If lstat fails (file doesn't exist), return empty
 		return ""
 	}
 
-	// Read the content from the resolved path
-	return safeReadFile(resolvedPath)
+	// Enforce containment and read the content from the resolved path
+	return safeReadContainedFile(resolvedPath, allowedRootReal)
 }
 
 /**
@@ -302,29 +462,38 @@ async function readAgentRulesFile(filePath: string): Promise<string> {
  *
  * @param directory - Directory to check for AGENTS.md
  * @param showPath - Whether to include the directory path in the header
- * @param cwd - Current working directory for computing relative paths (optional)
+ * @param cwd - Current working directory for computing relative paths and enforcing containment
  */
 async function loadAgentRulesFileFromDirectory(
 	directory: string,
 	showPath: boolean = false,
 	cwd?: string,
+	remainingBytes: { value: number } = { value: MAX_TOTAL_RULES_BYTES },
 ): Promise<string> {
 	// Try both filenames - AGENTS.md (standard) first, then AGENT.md (alternative)
 	const filenames = ["AGENTS.md", "AGENT.md"]
 	const results: string[] = []
+	const allowedRoot = cwd ?? directory
 	const displayPath = cwd ? path.relative(cwd, directory) : directory
 
 	for (const filename of filenames) {
+		if (remainingBytes.value <= 0) {
+			break
+		}
 		try {
 			const agentPath = path.join(directory, filename)
-			const content = await readAgentRulesFile(agentPath)
+			const content = await readAgentRulesFile(agentPath, allowedRoot)
 
 			if (content) {
-				// Compute relative path for display if cwd is provided
-				const header = showPath
-					? `# Agent Rules Standard (${filename}) from ${displayPath}:`
-					: `# Agent Rules Standard (${filename}):`
-				results.push(`${header}\n${content}`)
+				const capped = capUtf8Bytes(content, remainingBytes.value).trim()
+				remainingBytes.value -= Buffer.byteLength(capped, "utf-8")
+				if (capped) {
+					// Compute relative path for display if cwd is provided
+					const header = showPath
+						? `# Agent Rules Standard (${filename}) from ${displayPath}:`
+						: `# Agent Rules Standard (${filename}):`
+					results.push(`${header}\n${capped}`)
+				}
 
 				// Found a standard file, don't check alternative
 				break
@@ -335,19 +504,25 @@ async function loadAgentRulesFileFromDirectory(
 	}
 
 	// Always try to load AGENTS.local.md for personal overrides (even if AGENTS.md doesn't exist)
-	try {
-		const localFilename = "AGENTS.local.md"
-		const localPath = path.join(directory, localFilename)
-		const localContent = await readAgentRulesFile(localPath)
+	if (remainingBytes.value > 0) {
+		try {
+			const localFilename = "AGENTS.local.md"
+			const localPath = path.join(directory, localFilename)
+			const localContent = await readAgentRulesFile(localPath, allowedRoot)
 
-		if (localContent) {
-			const localHeader = showPath
-				? `# Agent Rules Local (${localFilename}) from ${displayPath}:`
-				: `# Agent Rules Local (${localFilename}):`
-			results.push(`${localHeader}\n${localContent}`)
+			if (localContent) {
+				const capped = capUtf8Bytes(localContent, remainingBytes.value).trim()
+				remainingBytes.value -= Buffer.byteLength(capped, "utf-8")
+				if (capped) {
+					const localHeader = showPath
+						? `# Agent Rules Local (${localFilename}) from ${displayPath}:`
+						: `# Agent Rules Local (${localFilename}):`
+					results.push(`${localHeader}\n${capped}`)
+				}
+			}
+		} catch (err) {
+			// Silently ignore errors - local agent rules file is optional
 		}
-	} catch (err) {
-		// Silently ignore errors - local agent rules file is optional
 	}
 
 	return results.join("\n\n")
@@ -361,12 +536,16 @@ async function loadAgentRulesFileFromDirectory(
  * @param enableSubfolderRules - Whether to include AGENTS.md from subdirectories (default: false)
  * @returns Combined AGENTS.md content from all locations
  */
-async function loadAllAgentRulesFiles(cwd: string, enableSubfolderRules: boolean = false): Promise<string> {
+async function loadAllAgentRulesFiles(
+	cwd: string,
+	enableSubfolderRules: boolean = false,
+	remainingBytes: { value: number } = { value: MAX_TOTAL_RULES_BYTES },
+): Promise<string> {
 	const agentRules: string[] = []
 
 	// When subfolder rules are disabled, only load from root
 	if (!enableSubfolderRules) {
-		const content = await loadAgentRulesFileFromDirectory(cwd, false, cwd)
+		const content = await loadAgentRulesFileFromDirectory(cwd, false, cwd, remainingBytes)
 		if (content && content.trim()) {
 			agentRules.push(content.trim())
 		}
@@ -377,9 +556,12 @@ async function loadAllAgentRulesFiles(cwd: string, enableSubfolderRules: boolean
 	const directories = await RooDirectoryResolver.list(cwd, { kind: "agent-rules", includeSubfolders: true })
 
 	for (const { path: directory } of directories) {
+		if (remainingBytes.value <= 0) {
+			break
+		}
 		// Show path for all directories except the root
 		const showPath = directory !== cwd
-		const content = await loadAgentRulesFileFromDirectory(directory, showPath, cwd)
+		const content = await loadAgentRulesFileFromDirectory(directory, showPath, cwd, remainingBytes)
 		if (content && content.trim()) {
 			agentRules.push(content.trim())
 		}
@@ -400,6 +582,7 @@ export async function addCustomInstructions(
 	} = {},
 ): Promise<string> {
 	const sections = []
+	const remainingBytes = { value: MAX_TOTAL_RULES_BYTES }
 
 	const enableSubfolderRules = options.settings?.enableSubfolderRules ?? SETTINGS_DEFAULTS.enableSubfolderRules
 
@@ -416,11 +599,16 @@ export async function addCustomInstructions(
 			mode,
 			includeSubfolders: enableSubfolderRules,
 		})
+		const globalRooDir = getGlobalRooDirectory()
 
 		// Check for .roo/rules-${mode}/ directories in order (global, project-local, and optionally subfolders)
-		for (const { path: modeRulesDir } of modeRulesDirectories) {
+		for (const { path: modeRulesDir, source } of modeRulesDirectories) {
 			if (await directoryExists(modeRulesDir)) {
-				const files = await readTextFilesFromDirectory(modeRulesDir)
+				const allowedRoot =
+					source === "global" && isPathWithinRoot(path.resolve(modeRulesDir), path.resolve(globalRooDir))
+						? globalRooDir
+						: cwd
+				const files = await readTextFilesFromDirectory(modeRulesDir, allowedRoot, remainingBytes)
 				if (files.length > 0) {
 					const content = formatDirectoryContent(files, cwd)
 					modeRules.push(content)
@@ -434,14 +622,19 @@ export async function addCustomInstructions(
 			usedRuleFile = `rules-${mode} directories`
 		} else {
 			// Fall back to existing behavior for legacy files
+			const realCwd = await resolveAllowedRoot(cwd)
 			const rooModeRuleFile = `.roorules-${mode}`
-			modeRuleContent = await safeReadFile(path.join(cwd, rooModeRuleFile))
+			modeRuleContent = await safeReadContainedFile(path.join(cwd, rooModeRuleFile), realCwd)
 			if (modeRuleContent) {
+				modeRuleContent = capUtf8Bytes(modeRuleContent, remainingBytes.value)
+				remainingBytes.value -= Buffer.byteLength(modeRuleContent, "utf-8")
 				usedRuleFile = rooModeRuleFile
 			} else {
 				const clineModeRuleFile = `.clinerules-${mode}`
-				modeRuleContent = await safeReadFile(path.join(cwd, clineModeRuleFile))
+				modeRuleContent = await safeReadContainedFile(path.join(cwd, clineModeRuleFile), realCwd)
 				if (modeRuleContent) {
+					modeRuleContent = capUtf8Bytes(modeRuleContent, remainingBytes.value)
+					remainingBytes.value -= Buffer.byteLength(modeRuleContent, "utf-8")
 					usedRuleFile = clineModeRuleFile
 				}
 			}
@@ -492,14 +685,14 @@ export async function addCustomInstructions(
 	// Add AGENTS.md content if enabled (default: true)
 	// Load from root and optionally subdirectories with .roo folders based on enableSubfolderRules setting
 	if (options.settings?.useAgentRules !== false) {
-		const agentRulesContent = await loadAllAgentRulesFiles(cwd, enableSubfolderRules)
+		const agentRulesContent = await loadAllAgentRulesFiles(cwd, enableSubfolderRules, remainingBytes)
 		if (agentRulesContent && agentRulesContent.trim()) {
 			rules.push(agentRulesContent.trim())
 		}
 	}
 
 	// Add generic rules
-	const genericRuleContent = await loadRuleFiles(cwd, enableSubfolderRules)
+	const genericRuleContent = await loadRuleFiles(cwd, enableSubfolderRules, remainingBytes)
 	if (genericRuleContent && genericRuleContent.trim()) {
 		rules.push(genericRuleContent.trim())
 	}
